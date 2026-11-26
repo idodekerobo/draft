@@ -129,6 +129,8 @@ export const INPUTS_LIST = withAuth<InputsRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
+  const foreignHome = await denyForeignHome(workspaceId, sessionId, caller.userId);
+  if (foreignHome) return foreignHome;
 
   const loaded = await loadViewerInputs(workspaceId, sessionId, caller.userId);
   if (!loaded.ok) return errorResponse("inputs_lookup_failed", 500, loaded.error, workspaceId, sessionId);
@@ -139,6 +141,8 @@ export const INPUTS_CREATE = withAuth<InputsRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
+  const foreignHome = await denyForeignHome(workspaceId, sessionId, caller.userId);
+  if (foreignHome) return foreignHome;
 
   const parsed = await readBody(req);
   if (!parsed.ok) return parsed.response;
@@ -215,6 +219,8 @@ export const INPUT_ACTION = withAuth<InputRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId, inputId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
+  const foreignHome = await denyForeignHome(workspaceId, sessionId, caller.userId);
+  if (foreignHome) return foreignHome;
 
   const parsed = await readBody(req);
   if (!parsed.ok) return parsed.response;
