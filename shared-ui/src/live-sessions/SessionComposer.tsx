@@ -77,10 +77,11 @@ export function SessionComposer({
   onResume,
   modeControl,
   agentControl,
+  placeholder,
   onCycleMode,
   sleeping = false,
   attachments,
-}: Omit<SessionInputsState, "send"> & { send(text: string, attachments?: AttachmentInfo[]): Promise<void>; attachments?: AttachmentsState; sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; onCycleMode?: () => void }) {
+}: Omit<SessionInputsState, "send"> & { send(text: string, attachments?: AttachmentInfo[]): Promise<void>; attachments?: AttachmentsState; sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; placeholder?: string; onCycleMode?: () => void }) {
   const inputLimit = MAX_INPUT_CHARS;
   const [text, setText] = useDraft(sessionId);
   const inputLength = messageLength(normalizeInputText(text).trim());
@@ -164,7 +165,7 @@ export function SessionComposer({
             className="ui-composer__input"
             rows={2}
             autoFocus={autoFocus}
-            placeholder={sleeping ? "Send a message to wake this session." : `Message ${ownerName}'s session`}
+            placeholder={sleeping ? "Send a message to wake this session." : (placeholder ?? `Message ${ownerName}'s session`)}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onPaste={attach.onPaste}
