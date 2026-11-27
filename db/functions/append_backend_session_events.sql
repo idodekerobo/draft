@@ -4,6 +4,8 @@
 -- open_approval_count goes up for a new permission_request and down for a new permission_resolved, as for a host's events.
 -- A user_message with payload.input_id also settles that input: consumed, at that seq. This is what ties a person's message
 -- to its place in the transcript.
+-- A turn_settled event gets payload.inputIds: the message inputs consumed since the previous turn_settled. A steered
+-- input joins the running turn; a queued one belongs to a later turn.
 -- Only a backend-target session takes these; a host-run session's events come from its host (append_session_events).
 -- p_outbox_keys are the embedded_agent_state outbox keys these events came from.
 create or replace function append_backend_session_events(
@@ -25,6 +27,8 @@ declare
   v_count integer;
   v_approvals integer := 0;
   v_input uuid;
+  v_payload jsonb;
+  v_prev bigint;
 begin
   select * into v_session
   from sessions
@@ -45,10 +49,18 @@ begin
   perform set_config('draft.skip_event_signal', 'on', true);
 
   for v_event in select * from jsonb_array_elements(p_events) loop
+    v_payload := coalesce(v_event->'payload', '{}'::jsonb);
+    if v_event->>'kind' = 'turn_settled' then
+      select coalesce(max(seq), 0) into v_prev from session_events where session_id = p_session_id and kind = 'turn_settled';
+      v_payload := v_payload || jsonb_build_object('inputIds', (
+        select coalesce(jsonb_agg(id order by consumed_seq), '[]'::jsonb) from session_inputs
+        where session_id = p_session_id and kind = 'message' and consumed_seq > v_prev and consumed_seq <= v_seq
+      ));
+    end if;
     insert into session_events (session_id, workspace_id, seq, source_id, kind, payload)
     values (
       p_session_id, p_workspace_id, v_seq + 1,
-      v_event->>'source_id', v_event->>'kind', coalesce(v_event->'payload', '{}'::jsonb)
+      v_event->>'source_id', v_event->>'kind', v_payload
     )
     on conflict (session_id, source_id) do nothing;
 

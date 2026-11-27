@@ -4,7 +4,7 @@ create table session_events (
   seq           bigint not null,
   source_id     text not null,
   kind          text not null check (kind in ('user_message', 'assistant_text', 'tool_use', 'tool_result', 'thinking', 'session_note',
-                                    'permission_request', 'permission_resolved')),
+                                    'permission_request', 'permission_resolved', 'turn_settled')),
   payload       jsonb not null default '{}',
   created_at    timestamptz not null default now(),
 

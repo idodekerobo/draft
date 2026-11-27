@@ -53,11 +53,26 @@ describeWithDatabase("projecting the outbox into session events", () => {
       expect(await projectOutbox({ ...deps(), onSettled: (s) => void settled.push(...s) }, { id: f.sessionId, workspaceId: f.workspaceId })).toBe(4);
 
       const rows = await events(f);
-      expect(rows.map((r) => [r.seq, r.kind, r.source_id])).toEqual([[1, "user_message", "req:1"], [2, "assistant_text", "reply:1"], [3, "permission_request", "perm:call-1"]]);
-      expect(await session(f)).toMatchObject({ last_seq: 3, approvals: 1, status: "live" });
+      expect(rows.map((r) => [r.seq, r.kind, r.source_id])).toEqual([[1, "user_message", "req:1"], [2, "assistant_text", "reply:1"], [3, "permission_request", "perm:call-1"], [4, "turn_settled", "turn:settled:1"]]);
+      expect(rows[3]!.payload).toEqual({ turnKey: "settled:1", outcome: "completed", inputIds: [input.id] });
+      expect(await session(f)).toMatchObject({ last_seq: 4, approvals: 1, status: "live" });
       expect((await pool().query(`select state, consumed_seq::int as consumed_seq from session_inputs where id = $1`, [input.id])).rows[0]).toEqual({ state: "consumed", consumed_seq: 1 });
       expect(await pending(f)).toBe(0);
       expect(settled).toEqual([{ requestId: input.id, outcome: "completed" }]);
+    }));
+
+  it("gives each turn_settled the inputs consumed since the previous one, so a steered input joins the running turn", () =>
+    withFixtureStorage(async (_storage, f) => {
+      const insert = async () => (await pool().query(`insert into session_inputs (session_id, workspace_id, author_user_id, author_name, kind, payload) values ($1, $2, $3, 'Owner', 'message', '{"text":"x"}') returning id`, [f.sessionId, f.workspaceId, f.userId])).rows[0].id as string;
+      const [a, b, c] = [await insert(), await insert(), await insert()];
+      await outbox(f.sessionId, "req:a", { kind: "user_message", requestId: a, text: "a", authorUserId: f.userId });
+      await outbox(f.sessionId, "req:b", { kind: "user_message", requestId: b, text: "b", authorUserId: f.userId });
+      await outbox(f.sessionId, "settled:1", { kind: "turn_settled", requestId: a, outcome: "completed" });
+      await outbox(f.sessionId, "req:c", { kind: "user_message", requestId: c, text: "c", authorUserId: f.userId });
+      await outbox(f.sessionId, "settled:2", { kind: "turn_settled", requestId: c, outcome: "completed" });
+      await projectOutbox(deps(), { id: f.sessionId, workspaceId: f.workspaceId });
+      const settled = (await events(f)).filter((r) => r.kind === "turn_settled");
+      expect(settled.map((r) => r.payload.inputIds)).toEqual([[a, b], [c]]);
     }));
 
   it("closes a question: its resolution lowers the approval count", () =>

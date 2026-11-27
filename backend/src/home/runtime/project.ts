@@ -81,9 +81,11 @@ export async function projectRow(row: OutboxRow, context: ProjectionContext): Pr
     }
     case "turn_settled": {
       const settled = [{ requestId: body.requestId, outcome: body.outcome, ...(body.reason ? { reason: body.reason } : {}) }];
-      if (body.outcome === "completed") return { events: [], settled };
+      // inputIds is filled in when the event is stored, from the inputs consumed since the previous turn_settled.
+      const marker: SessionEventDraft = { source_id: `turn:${row.key}`, kind: "turn_settled", payload: { turnKey: row.key, outcome: body.outcome } };
+      if (body.outcome === "completed") return { events: [marker], settled };
       const text = body.outcome === "failed" ? `Draft stopped: ${body.reason ?? "something went wrong"}` : "Stopped.";
-      return { events: [{ source_id: row.key, kind: "session_note", payload: { text, ...meta(context.adapterId, null) } }], settled };
+      return { events: [{ source_id: row.key, kind: "session_note", payload: { text, ...meta(context.adapterId, null) } }, marker], settled };
     }
   }
 }

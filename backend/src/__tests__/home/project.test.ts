@@ -36,11 +36,15 @@ describe("projecting an outbox row into the transcript", () => {
     expect(result.events[0]).toMatchObject({ kind: "tool_result", payload: { tool_use_id: "t1", content: "ok", is_error: false } });
   });
 
-  it("writes no event for a finished turn, but reports it settled; a failed or stopped turn leaves a note", async () => {
+  it("marks a finished turn with a turn_settled event and reports it settled; a failed or stopped turn also leaves a note", async () => {
     const completed = await projectRow(row("settled:r1", { kind: "turn_settled", requestId: "r1", outcome: "completed" }), context);
-    expect(completed).toEqual({ events: [], settled: [{ requestId: "r1", outcome: "completed" }] });
+    expect(completed).toEqual({
+      events: [{ source_id: "turn:settled:r1", kind: "turn_settled", payload: { turnKey: "settled:r1", outcome: "completed" } }],
+      settled: [{ requestId: "r1", outcome: "completed" }],
+    });
     const failed = await projectRow(row("settled:r2", { kind: "turn_settled", requestId: "r2", outcome: "failed", reason: "model unavailable" }), context);
     expect(failed.events[0]).toMatchObject({ kind: "session_note", payload: { text: "Draft stopped: model unavailable" } });
+    expect(failed.events[1]).toMatchObject({ kind: "turn_settled", payload: { outcome: "failed" } });
     expect(failed.settled).toEqual([{ requestId: "r2", outcome: "failed", reason: "model unavailable" }]);
     const stopped = await projectRow(row("settled:r3", { kind: "turn_settled", requestId: "r3", outcome: "interrupted" }), context);
     expect(stopped.events[0]).toMatchObject({ payload: { text: "Stopped." } });

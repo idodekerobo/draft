@@ -9,7 +9,11 @@ export type SessionEventKind =
   | "thinking"
   | "session_note"
   | "permission_request"
-  | "permission_resolved";
+  | "permission_resolved"
+  | "turn_settled";
+
+/** How an agent turn ended. */
+export type TurnOutcome = "completed" | "interrupted" | "failed";
 
 // Codex accepts 2^20 code points; Draft's author/input prefix adds at most 83.
 export const MAX_INPUT_CHARS = (1 << 20) - 83;
@@ -302,7 +306,7 @@ export interface LiveSessionLink {
   folder_name: string | null;
 }
 
-export type LiveSessionEventKind = "user_message" | "assistant_text" | "tool_use" | "tool_result" | "thinking" | "session_note" | "permission_request" | "permission_resolved";
+export type LiveSessionEventKind = "user_message" | "assistant_text" | "tool_use" | "tool_result" | "thinking" | "session_note" | "permission_request" | "permission_resolved" | "turn_settled";
 
 /** What a request waits for: an allow or deny, answers to questions, or a decision on a plan. */
 export type ApprovalKind = "approval" | "question" | "plan";
@@ -351,6 +355,11 @@ export interface LiveSessionEventPayload {
   is_error?: boolean;
   agent_result?: { id: string; async: boolean; model: string | null };
   agent_lifecycle?: { id: string; state: "working" | "idle"; isError: boolean };
+  /** turn_settled */
+  turnKey?: string;
+  outcome?: TurnOutcome;
+  /** turn_settled: the message inputs this turn answered. */
+  inputIds?: string[];
   /** permission_request and permission_resolved */
   requestId?: string;
   /** permission_resolved: decided, answered_locally, hook_gone or expired. */

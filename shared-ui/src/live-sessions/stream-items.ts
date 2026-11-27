@@ -154,6 +154,8 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
       case "thinking":
         items.push({ type: "thinking", seq: event.seq, text: payload.text ?? "", agentId });
         break;
+      case "turn_settled":
+        break;
       case "session_note":
         if (payload.agent_message) {
           const message = payload.agent_message;
