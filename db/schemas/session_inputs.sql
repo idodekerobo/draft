@@ -12,6 +12,8 @@ create table session_inputs (
   -- Why a queued input waits, or why a failed input failed.
   reason          text,
   consumed_seq    bigint,
+  -- Set by a caller that retries safely. A repeat in the same session returns the first input.
+  request_id      text,
   dismissed_at    timestamptz,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
@@ -21,6 +23,8 @@ create table session_inputs (
 );
 
 create index session_inputs_session_created_idx on session_inputs (session_id, created_at);
+
+create unique index session_inputs_request_idx on session_inputs (session_id, request_id) where request_id is not null;
 
 -- One winning decision per request. A failed decision does not count.
 create unique index session_inputs_one_decision_idx

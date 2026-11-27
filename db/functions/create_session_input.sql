@@ -3,13 +3,15 @@
 -- and a routine session never does: nothing is listening for it.
 -- A null p_author_name is filled with the author's display name, or their email.
 -- A Home session takes input only from its owner; anyone else sees it as not found.
+-- An optional request id makes a retry safe: a repeat returns the input the first call made.
 create or replace function create_session_input(
   p_session_id uuid,
   p_workspace_id uuid,
   p_author_user_id uuid,
   p_author_name text,
   p_kind text,
-  p_payload jsonb
+  p_payload jsonb,
+  p_request_id text default null
 )
 returns jsonb
 language plpgsql
@@ -35,6 +37,14 @@ begin
   if v_home and v_owner is distinct from p_author_user_id then
     raise exception 'session_not_found';
   end if;
+
+  if p_request_id is not null then
+    select * into v_row from session_inputs where session_id = p_session_id and request_id = p_request_id;
+    if found then
+      return to_jsonb(v_row);
+    end if;
+  end if;
+
   if v_type = 'routine' then
     raise exception 'routine_read_only';
   end if;
@@ -50,13 +60,18 @@ begin
     select coalesce(display_name, email) into v_name from users where id = p_author_user_id;
   end if;
 
-  insert into session_inputs (session_id, workspace_id, author_user_id, author_name, kind, payload)
-  values (p_session_id, p_workspace_id, p_author_user_id, coalesce(p_author_name, v_name, 'A teammate'), p_kind, coalesce(p_payload, '{}'::jsonb))
+  insert into session_inputs (session_id, workspace_id, author_user_id, author_name, kind, payload, request_id)
+  values (p_session_id, p_workspace_id, p_author_user_id, coalesce(p_author_name, v_name, 'A teammate'), p_kind, coalesce(p_payload, '{}'::jsonb), p_request_id)
+  on conflict (session_id, request_id) where request_id is not null do nothing
   returning * into v_row;
+
+  if v_row.id is null then
+    select * into v_row from session_inputs where session_id = p_session_id and request_id = p_request_id;
+  end if;
 
   return to_jsonb(v_row);
 end;
 $$;
 
-revoke all on function create_session_input(uuid, uuid, uuid, text, text, jsonb) from public;
-grant execute on function create_session_input(uuid, uuid, uuid, text, text, jsonb) to service_role;
+revoke all on function create_session_input(uuid, uuid, uuid, text, text, jsonb, text) from public;
+grant execute on function create_session_input(uuid, uuid, uuid, text, text, jsonb, text) to service_role;

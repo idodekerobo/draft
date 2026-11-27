@@ -56,6 +56,12 @@ create table sessions (
   concurrency_key    text,
   -- A person's Home conversation. Only its owner reads it, its events and its inputs.
   is_home            boolean not null default false,
+  -- The session whose agent started this one, for its owner. Null when a person started it.
+  parent_session_id  uuid references sessions(id) on delete set null,
+  -- The Draft run that asked for this session, when a run did. Counts toward that run's limit on starts.
+  requested_by_run_id uuid references agent_runs(id) on delete set null,
+  -- 'session_control' for every session another session's agent started (checked in code).
+  started_via        text,
 
   unique (id, workspace_id),
   constraint sessions_scheduled_task_fkey
@@ -75,6 +81,9 @@ create unique index sessions_one_home_per_owner_idx on sessions (workspace_id, o
   where is_home and ended_at is null;
 create unique index sessions_one_live_per_key_idx on sessions (scheduled_task_id, concurrency_key)
   where concurrency_key is not null and status in ('starting', 'live', 'host_offline');
+create index sessions_parent_idx on sessions (parent_session_id) where parent_session_id is not null;
+create index sessions_started_via_idx on sessions (owner_user_id)
+  where started_via = 'session_control' and status <> 'ended';
 create index sessions_scheduled_task_idx on sessions (scheduled_task_id, started_at desc)
   where scheduled_task_id is not null;
 
