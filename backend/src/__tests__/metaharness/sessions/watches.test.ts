@@ -1,0 +1,109 @@
+import { describe, expect, it } from "bun:test";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { deliverWatches, sweepWatches } from "../../../metaharness/sessions/watches";
+import type { ControlDeps } from "../../../metaharness/sessions/types";
+import { fakeDb, fakeClient, type FakeDb } from "../../routines/fake-client";
+
+const WS = "ws-1";
+const OWNER = "user-1";
+const WATCHER = "watcher-1";
+const CHILD = "child-1";
+const INPUT = "input-1";
+
+function seed(overrides: { child?: Record<string, unknown>; events?: Array<Record<string, unknown>>; input?: Record<string, unknown>; watcher?: Record<string, unknown> } = {}): { db: FakeDb; deps: ControlDeps } {
+  const base = { workspace_id: WS, owner_user_id: OWNER, is_home: false, session_type: "interactive", execution_target: "sandbox", harness: "claude", parent_session_id: null, open_approval_count: 0, last_seq: 0, deleted_at: null };
+  const db = fakeDb(
+    {
+      sessions: [
+        { id: WATCHER, ...base, status: "live", title: "Home" , ...overrides.watcher },
+        { id: CHILD, ...base, status: "live", title: "List TODOs", parent_session_id: WATCHER, end_reason: null, ...overrides.child },
+      ],
+      session_inputs: [{ id: INPUT, session_id: CHILD, kind: "message", state: "consumed", consumed_seq: 1, ...overrides.input }],
+      session_events: overrides.events ?? [],
+      session_watches: [{ id: "w1", workspace_id: WS, watcher_session_id: WATCHER, target_session_id: CHILD, target_input_id: INPUT, status: "active" }],
+    },
+    {
+      rpcs: {
+        deliver_watch_result: (args) => {
+          const watch = db.tables.session_watches!.find((w) => w.id === args.p_watch_id)!;
+          if (watch.status !== "active") return { data: null };
+          const input = { id: `delivered-${db.tables.session_inputs!.length}`, session_id: watch.watcher_session_id, kind: "message", payload: { text: args.p_text } };
+          db.tables.session_inputs!.push(input);
+          Object.assign(watch, { status: "delivered", result: args.p_result, delivered_input_id: input.id });
+          return { data: input };
+        },
+        fail_stuck_delegated_start: () => ({ data: 0 }),
+      },
+    },
+  );
+  const woken: string[] = [];
+  const deps: ControlDeps = { client: fakeClient(db) as unknown as SupabaseClient, startDeps: () => { throw new Error("no sandbox"); }, appUrl: () => "https://app.test", wakeHome: async (id) => void woken.push(id) };
+  return { db, deps };
+}
+
+const turn = (seq: number, outcome: string, inputIds: string[]) => ({ session_id: CHILD, seq, kind: "turn_settled", payload: { outcome, inputIds } });
+const reply = (seq: number, text: string) => ({ session_id: CHILD, seq, kind: "assistant_text", payload: { text } });
+
+describe("deliverWatches", () => {
+  it("does nothing while the watched reply is still going", async () => {
+    const { db, deps } = seed({ events: [reply(2, "working")] });
+    await deliverWatches(deps, WS, CHILD);
+    expect(db.tables.session_watches![0]!.status).toBe("active");
+  });
+
+  it("tells the watcher once, with the reply that belongs to the watched message and a link", async () => {
+    const { db, deps } = seed({ events: [reply(2, "first draft"), reply(3, "Found 4 TODOs."), turn(4, "completed", [INPUT])] });
+    await deliverWatches(deps, WS, CHILD);
+    await deliverWatches(deps, WS, CHILD);
+    const delivered = db.tables.session_inputs!.filter((row) => row.session_id === WATCHER);
+    expect(delivered).toHaveLength(1);
+    expect((delivered[0]!.payload as { text: string }).text).toBe('[Result from session "List TODOs" — completed] Found 4 TODOs.\nOpen: https://app.test/sessions/child-1');
+    expect(db.tables.session_watches![0]).toMatchObject({ status: "delivered" });
+  });
+
+  it("ignores a turn that answered a different message", async () => {
+    const { db, deps } = seed({ events: [reply(2, "other"), turn(3, "completed", ["someone-elses"])] });
+    await deliverWatches(deps, WS, CHILD);
+    expect(db.tables.session_watches![0]!.status).toBe("active");
+  });
+
+  it("reports an interrupted turn as interrupted", async () => {
+    const { db, deps } = seed({ events: [turn(3, "interrupted", [INPUT])] });
+    await deliverWatches(deps, WS, CHILD);
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("— interrupted]");
+  });
+
+  it("tells the watcher a start failed when the session ended before taking its task", async () => {
+    const { db, deps } = seed({ child: { status: "ended", end_reason: "start_failed" }, input: { state: "queued", consumed_seq: null } });
+    await deliverWatches(deps, WS, CHILD);
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("— failed to start]");
+  });
+
+  it("tells the watcher when a message failed", async () => {
+    const { db, deps } = seed({ input: { state: "failed", consumed_seq: null } });
+    await deliverWatches(deps, WS, CHILD);
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("— failed]");
+  });
+
+  it("cancels the watch when the target became another person's Home", async () => {
+    const { db, deps } = seed({ child: { is_home: true, owner_user_id: "someone-else" }, events: [turn(3, "completed", [INPUT])] });
+    await deliverWatches(deps, WS, CHILD);
+    expect(db.tables.session_watches![0]).toMatchObject({ status: "cancelled", result: { reason: "access_lost" } });
+  });
+
+  it("delivers nothing for a watch that was cancelled", async () => {
+    const { db, deps } = seed({ events: [turn(3, "completed", [INPUT])] });
+    db.tables.session_watches![0]!.status = "cancelled";
+    await deliverWatches(deps, WS, CHILD);
+    expect(db.tables.session_inputs!.filter((row) => row.session_id === WATCHER)).toHaveLength(0);
+  });
+});
+
+describe("sweepWatches", () => {
+  it("ends stuck starts, then delivers watches that settled without a trigger", async () => {
+    const { db, deps } = seed({ events: [reply(2, "Done."), turn(3, "completed", [INPUT])] });
+    await sweepWatches(deps);
+    expect(db.rpcCalls.map((call) => call.name)).toContain("fail_stuck_delegated_start");
+    expect(db.tables.session_watches![0]!.status).toBe("delivered");
+  });
+});

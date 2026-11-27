@@ -91,7 +91,17 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     return this;
   }
   gt(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) > value); return this; }
-  lt(column: string, value: string) { this.filters.push((r) => typeof r[column] === "string" && (r[column] as string) < value); return this; }
+  lt(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) < value); return this; }
+  /** jsonb @>: every key of the value is in the column, and an array holds every item of the value's array. */
+  contains(column: string, value: Row) {
+    const holds = (have: unknown, want: unknown): boolean => {
+      if (Array.isArray(want)) return Array.isArray(have) && want.every((item) => have.some((candidate) => holds(candidate, item)));
+      if (want && typeof want === "object") return !!have && typeof have === "object" && Object.entries(want).every(([key, inner]) => holds((have as Row)[key], inner));
+      return have === want;
+    };
+    this.filters.push((r) => holds(r[column], value));
+    return this;
+  }
   order(column: string, options?: { ascending?: boolean }) { this.sort = { column, ascending: options?.ascending ?? true }; return this; }
   limit(count: number) { this.cap = count; return this; }
   maybeSingle() { return this.run().then((r) => ({ data: (r.data as Row[] | null)?.[0] ?? null, error: r.error })); }
