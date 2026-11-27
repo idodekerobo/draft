@@ -78,6 +78,8 @@ export function SessionComposer({
   modeControl,
   agentControl,
   placeholder,
+  onStop,
+  stopping = false,
   onCycleMode,
   sleeping = false,
   attachments,
@@ -179,6 +181,11 @@ export function SessionComposer({
           />
           <div className="ui-composer__footer">
             {agentControl}
+            {onStop && (
+              <button type="button" className="ui-btn" disabled={stopping} title="Stop (Esc in the message box)" onClick={onStop}>
+                {stopping ? "Stopping…" : "Stop"}
+              </button>
+            )}
             {attach.picker}
             <button type="submit" className="ui-btn ui-btn--primary" disabled={(!text.trim() && !attachments?.ready.length) || inputLength > inputLimit || Boolean(attachments?.busy || attachments?.failed)}>
               Send
