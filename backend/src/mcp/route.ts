@@ -63,7 +63,7 @@ const sessionHandler = createSessionMcpHandler({
   async handle(request, context, userId) {
     const handler = createMcpHandler(() => buildMcpServer(userId, ["read", "write"], {
       resolveWorkspaceId: async () => context.workspaceId,
-      deps: userInvokeDeps(serviceClient, createDraftToolRegistry(serviceClient), context.sessionId),
+      deps: userInvokeDeps(serviceClient, createDraftToolRegistry(serviceClient), context.sessionId, context.hostId),
     }));
     return handler.fetch(request);
   },

@@ -10,6 +10,10 @@ create table agent_run_tool_calls (
   result_summary text,
   error_code     text,
   duration_ms    integer check (duration_ms is null or duration_ms >= 0),
+  -- The owner, when the run acts with a person's authority.
+  acting_user_id uuid references users(id) on delete set null,
+  -- Which edge served the call; null on older rows.
+  surface        text check (surface in ('mcp', 'cli', 'app')),
   created_at     timestamptz not null default now(),
 
   unique (id, workspace_id),

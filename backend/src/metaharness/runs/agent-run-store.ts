@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ACTIVE_AGENT_RUN_STATUSES, AGENT_RUN_KINDS, AGENT_RUN_SYSTEM_REASONS, executionProblem, isNativeTool, parseAgentEventId, parseAgentRunId, parseContextVersionId, parseHostId, parseInstructionFileId, parseIsoTimestamp, parseScheduledTaskId, parseSkillId, parseConnectionId, parseUserId, parseWorkspaceId, type AgentRunKind, type AgentRunSpec } from "draft-core/run-spec";
-import { callerRun, DRAFT_TOOLS, type AnyDraftToolPermission } from "draft-core/tools";
+import { callerRun, DRAFT_TOOLS, requestingRunOf, type AnyDraftToolPermission } from "draft-core/tools";
 import { isAdapterId, isHarnessId, type AdapterId, type HarnessId } from "draft-core/harnesses";
 import { recordError } from "../../errors/record-error";
 import { allowOncePer } from "../../errors/throttle";
@@ -190,8 +190,8 @@ export async function loadActiveAgentRunSpec(client: SupabaseClient, runId: stri
  * Saves the audit row for a call. A run's calls go to agent_run_tool_calls. A person's calls go to the
  * agent query log, as before, but only when they came in through an agent surface.
  */
-export function auditToDatabase(client: SupabaseClient, sessionId?: string): (record: ToolCallRecord) => Promise<void> {
-  const write = writeAudit(client, sessionId);
+export function auditToDatabase(client: SupabaseClient, sessionId?: string, options: AuditOptions = {}): (record: ToolCallRecord) => Promise<void> {
+  const write = writeAudit(client, sessionId, options);
   return async (record) => {
     try {
       await write(record);
@@ -207,21 +207,32 @@ export function auditToDatabase(client: SupabaseClient, sessionId?: string): (re
 
 const AUDIT_ERROR_WINDOW_MS = 60_000;
 
-function writeAudit(client: SupabaseClient, sessionId?: string): (record: ToolCallRecord) => Promise<void> {
+/** `hostId`: the desktop host that vouched for the session. `surface`: which edge served a run's calls. */
+export interface AuditOptions {
+  hostId?: string;
+  surface?: "mcp" | "cli" | "app";
+}
+
+function writeAudit(client: SupabaseClient, sessionId: string | undefined, options: AuditOptions): (record: ToolCallRecord) => Promise<void> {
   return async (record) => {
     const { origin } = record.caller;
     const run = callerRun(record.caller);
+    const requesting = requestingRunOf(record.caller);
     if (origin.kind === "person" && !run) {
-      if (origin.via !== "cli" && origin.via !== "mcp") return;
-      const command = origin.via === "mcp" ? `mcp.${record.toolName}` : record.toolName;
+      if (origin.via !== "cli" && origin.via !== "mcp" && !requesting) return;
+      const via = origin.via === "cli" ? "cli" : "mcp";
+      const command = via === "mcp" ? `mcp.${record.toolName}` : record.toolName;
       await recordAgentQueryLog(client, {
         workspaceId: record.caller.workspaceId,
         userId: origin.userId,
         command: command as AgentQueryLogCommand,
         argsJson: record.arguments,
         resultBytes: record.resultBytes,
-        surface: origin.via,
-        sessionId,
+        surface: via,
+        sessionId: sessionId ?? requesting?.sessionId ?? undefined,
+        agentRunId: requesting?.id ?? null,
+        origin: requesting || sessionId ? "draft_verified" : "external",
+        hostId: options.hostId ?? null,
         status: record.status,
         durationMs: record.durationMs,
         errorCode: record.errorCode,
@@ -238,6 +249,8 @@ function writeAudit(client: SupabaseClient, sessionId?: string): (record: ToolCa
       result_summary: record.resultSummary,
       error_code: record.errorCode,
       duration_ms: record.durationMs,
+      acting_user_id: origin.kind === "person" ? origin.userId : null,
+      surface: options.surface ?? (origin.kind === "person" ? origin.via === "cli" ? "cli" : origin.via === "mcp" ? "mcp" : "app" : null),
     });
     if (error) throw error;
   };

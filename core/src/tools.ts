@@ -184,7 +184,14 @@ export type ToolCaller = {
   /** Whose private data the call may use. Null means the workspace's shared data only. A person is their own userId. */
   onBehalfOf: UserId | null;
   origin: CallerOrigin;
+  /** The Draft run this call is made for, proven by the edge. Used for attribution and spawn limits, not for run limits. */
+  requestingRun?: RequestingRun;
+  /** The Draft session this call is made from, proven by the edge. */
+  sessionId?: string;
 };
+
+/** A Draft run behind a call, and the session it belongs to when it has one. */
+export type RequestingRun = { id: string; sessionId: string | null };
 
 /** A caller whose origin is a signed-in person. */
 export type PersonCaller = ToolCaller & { origin: Extract<CallerOrigin, { kind: "person" }> };
@@ -209,6 +216,10 @@ export function ownerRunCaller(run: AgentRunSpec, via: UserCallSurface = "app", 
 
 /** The run behind a call: a run's own, or the run an owner-run caller carries. Null for a person's own call. */
 export const callerRun = (caller: ToolCaller): AgentRunSpec | null => caller.origin.run ?? null;
+
+/** The run a call is made for: the one the edge proved, else the run an owner-run caller carries. */
+export const requestingRunOf = (caller: ToolCaller): RequestingRun | null =>
+  caller.requestingRun ?? (callerRun(caller) ? { id: callerRun(caller)!.id, sessionId: caller.sessionId ?? null } : null);
 
 export const runCaller = (run: AgentRunSpec): ToolCaller =>
   ({ workspaceId: run.workspaceId, onBehalfOf: run.onBehalfOf, origin: { kind: "run", run } });
