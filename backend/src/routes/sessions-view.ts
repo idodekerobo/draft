@@ -1,7 +1,7 @@
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { loadDisplayNames } from "./session-display-names";
-import { loadSessionLinks, loadTurnAuthors, loadRecentAuthors } from "./sessions-live";
+import { loadSessionLinks, loadSessionStartedBy, loadTurnAuthors, loadRecentAuthors } from "./sessions-live";
 import { loadViewerInputs } from "./sessions-live-inputs";
 import { authorize, errorResponse, knownDbError, SESSION_COLUMNS } from "./sessions-live-shared";
 import type { SessionRow } from "../types/tables";
@@ -44,13 +44,15 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   }
   const result = data as { page: SessionTranscriptPage; snapshot?: { session: SessionRow; approvals: LiveSessionEvent[]; agents: SessionAgentSummary[] } };
   const rows = [...result.page.events, ...result.page.dependencies];
-  const [authors, files, inputs, recent, links] = await Promise.all([
+  const [authors, files, inputs, recent, links, startedBy] = await Promise.all([
     loadTurnAuthors(workspaceId, sessionId, rows),
     loadTurnAttachments(workspaceId, sessionId, rows),
     query.state ? loadViewerInputs(workspaceId, sessionId, caller.userId) : null,
     query.state ? loadRecentAuthors(workspaceId, sessionId) : null,
     result.snapshot ? loadSessionLinks(workspaceId, result.snapshot.session) : null,
+    result.snapshot ? loadSessionStartedBy(workspaceId, sessionId, caller.userId) : null,
   ]);
+  if (startedBy && !startedBy.ok) return errorResponse("session_view_failed", 500, startedBy.error, workspaceId, sessionId);
   if (!authors.ok || !files.ok || (inputs && !inputs.ok) || (recent && !recent.ok)) return errorResponse("session_view_failed", 500, undefined, workspaceId, sessionId);
   if (links instanceof Response) return links;
   const ids = [...new Set([...(query.state ? [caller.userId] : []), ...authors.bySeq.values(), ...(result.snapshot ? [result.snapshot.session.owner_user_id] : []), ...(inputs?.inputs.map((i) => i.author_user_id) ?? []), ...(recent?.rows.map((r) => r.author_user_id) ?? [])])];
@@ -58,15 +60,16 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   if (!names.ok) return errorResponse(names.code, 500, names.detail, workspaceId, sessionId);
   const named = (events: LiveSessionEvent[]) => events.map((event) => {
     const id = authors.bySeq.get(event.seq);
+    const source = authors.sourceBySeq.get(event.seq);
     const attachments = files.bySeq.get(event.seq);
     const withFiles = attachments ? { ...event, attachments } : event;
-    return id ? { ...withFiles, author_user_id: id, author_name: names.users.get(id) ?? null } : withFiles;
+    return id ? { ...withFiles, author_user_id: id, author_name: source ? "Draft" : names.users.get(id) ?? null, ...(source ? { source } : {}) } : withFiles;
   });
   const page = { ...result.page, events: named(result.page.events), dependencies: named(result.page.dependencies) };
   if (!result.snapshot) return Response.json({ page });
   const session = Object.fromEntries(SESSION_COLUMNS.split(", ").map((key) => [key, result.snapshot!.session[key as keyof SessionRow]]));
   return Response.json({ page, snapshot: {
-    session: { ...session, mine: caller.userId === result.snapshot.session.owner_user_id, owner_name: names.users.get(result.snapshot.session.owner_user_id) ?? null, ...links },
+    session: { ...session, mine: caller.userId === result.snapshot.session.owner_user_id, owner_name: names.users.get(result.snapshot.session.owner_user_id) ?? null, ...links, started_by: startedBy?.ok ? startedBy.started_by : null },
     viewer: { id: caller.userId, name: names.users.get(caller.userId) ?? "A teammate" },
     inputs: inputs!.inputs.map((i) => ({ ...i, author_name: names.users.get(i.author_user_id) ?? i.author_name })),
     approvals: result.snapshot.approvals, agents: result.snapshot.agents,

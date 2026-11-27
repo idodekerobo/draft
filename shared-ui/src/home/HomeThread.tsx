@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SessionView } from "../live-sessions/SessionView";
 import type { LiveSessionsApi } from "../live-sessions/types";
 import { HomeModelPicker, type HomeModel } from "./HomeModelPicker";
@@ -16,6 +16,35 @@ export interface HomeThreadApi {
 const SUGGESTIONS = ["What needs me right now?", "What happened on my team this week?", "Help me follow up on my latest meeting"] as const;
 
 const HOME_STALE_MS = 5 * 60_000;
+const DELEGATION_NOTICE_KEY = "draft:home:delegation-notice-seen";
+
+function noticeSeen(): boolean {
+  try {
+    return window.localStorage.getItem(DELEGATION_NOTICE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Said once, before Draft first starts a session for the person: those sessions are visible to their team. */
+function DelegationNotice() {
+  const [seen, setSeen] = useState(noticeSeen);
+  if (seen) return null;
+  const dismiss = () => {
+    try {
+      window.localStorage.setItem(DELEGATION_NOTICE_KEY, "1");
+    } catch {
+      // The notice then shows again next visit.
+    }
+    setSeen(true);
+  };
+  return (
+    <>
+      Sessions Draft starts are visible to your team.{" "}
+      <button type="button" className="ui-link" onClick={dismiss}>Got it</button>
+    </>
+  );
+}
 
 type Loaded = { id: string; model: string | null; canReply: boolean };
 
@@ -59,7 +88,7 @@ export function HomeThread({ api, thread, workspaceId, onOpenConnections, onSess
       placeholder: "Ask Draft…",
       onSeq,
       modelControl: <HomeModelPicker models={models} value={loaded.model} onSelect={select} />,
-      notice: loaded.canReply ? undefined : (
+      notice: loaded.canReply ? <DelegationNotice /> : (
         <>
           Draft can&apos;t reply right now. The workspace&apos;s Claude login needs to be connected.{" "}
           <button type="button" className="ui-link" onClick={onOpenConnections}>Reconnect</button>

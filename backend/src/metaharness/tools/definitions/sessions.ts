@@ -57,7 +57,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   // Loaded on first use: the deployment settings are read only by a call that needs them.
   const sessionControl = async (): Promise<SessionControl> => {
     if (shared) return shared;
-    const [{ productionStartDeps }, { appUrl }, { createSessionControl }] = await Promise.all([import("../../../cloud-sessions/deps"), import("../../../config"), import("../../sessions/control")]);
+    const [{ productionStartDeps }, { appUrl }, { createSessionControl }] = await Promise.all([import("../../sessions/cloud/deps"), import("../../../config"), import("../../sessions/control")]);
     return (shared = createSessionControl({ client, startDeps: productionStartDeps, appUrl }));
   };
 

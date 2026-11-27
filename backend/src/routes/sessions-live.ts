@@ -1,8 +1,9 @@
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
 import { RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
-import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../../../cloud-sessions/login-failure";
-import { notifyWatches } from "../../sessions/production";
+import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../metaharness/sessions/cloud/login-failure";
+import { canReadParent } from "../metaharness/sessions/access";
+import { notifyWatches } from "../metaharness/sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
@@ -187,6 +188,18 @@ const LINK_COLUMNS = "id, title, folder_name";
 type SessionLink = Pick<SessionRow, "id" | "title" | "folder_name">;
 
 /** The session this one continues, and the one that continues it after a /clear. */
+/**
+ * Who started a session another session's agent started. Its parent's title shows only to someone who may read the
+ * parent: anyone else is told Draft started it, so a teammate cannot learn that a private Home exists.
+ */
+export async function loadSessionStartedBy(workspaceId: string, sessionId: string, viewerId: string) {
+  const { data, error } = await serviceClient.from("sessions").select("parent_session_id").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle<{ parent_session_id: string | null }>();
+  if (error) return { ok: false as const, error };
+  if (!data?.parent_session_id) return { ok: true as const, started_by: null };
+  const parent = await canReadParent(serviceClient, workspaceId, viewerId, data.parent_session_id);
+  return { ok: true as const, started_by: parent ? { id: parent.id, title: parent.title } : ({ started_by: "Draft" } as const) };
+}
+
 export async function loadSessionLinks(workspaceId: string, session: SessionRow) {
   const previous = session.previous_session_id
     ? serviceClient.from("sessions").select(LINK_COLUMNS).eq("id", session.previous_session_id).eq("workspace_id", workspaceId).is("deleted_at", null).maybeSingle<SessionLink>()
@@ -230,13 +243,15 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   if (!viewerInputs.ok) return errorResponse("inputs_lookup_failed", 500, viewerInputs.error, workspaceId, sessionId);
 
   const rows = (events ?? []) as Partial<SessionEventRow>[];
-  const [links, authors, recent, files] = await Promise.all([
+  const [links, authors, recent, files, startedBy] = await Promise.all([
     loadSessionLinks(workspaceId, session),
     loadTurnAuthors(workspaceId, sessionId, rows),
     loadRecentAuthors(workspaceId, sessionId),
     loadTurnAttachments(workspaceId, sessionId, rows),
+    loadSessionStartedBy(workspaceId, sessionId, viewerId),
   ]);
   if (links instanceof Response) return links;
+  if (!startedBy.ok) return errorResponse("session_lookup_failed", 500, startedBy.error, workspaceId, sessionId);
   if (!authors.ok) return errorResponse("inputs_lookup_failed", 500, authors.error, workspaceId, sessionId);
   if (!files.ok) return errorResponse("inputs_lookup_failed", 500, files.error, workspaceId, sessionId);
   if (!recent.ok) return errorResponse("inputs_lookup_failed", 500, recent.error, workspaceId, sessionId);
@@ -256,13 +271,14 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
     if (e.kind !== "user_message") return e;
     const authorId = authors.bySeq.get(e.seq as number) ?? null;
     const attachments = files.bySeq.get(e.seq as number);
-    return { ...e, author_user_id: authorId, author_name: authorId ? (names.users.get(authorId) ?? null) : null, ...(attachments ? { attachments } : {}) };
+    const source = authors.sourceBySeq.get(e.seq as number);
+    return { ...e, author_user_id: authorId, author_name: source ? "Draft" : authorId ? (names.users.get(authorId) ?? null) : null, ...(attachments ? { attachments } : {}), ...(source ? { source } : {}) };
   });
   // The name saved with a waiting message is from send time. The current one wins.
   const inputs = viewerInputs.inputs.map((i) => ({ ...i, author_name: names.users.get(i.author_user_id) ?? i.author_name }));
   const authorList = recent.rows.map((r) => ({ seq: r.consumed_seq, author_user_id: r.author_user_id, author_name: names.users.get(r.author_user_id) ?? null }));
   return Response.json({
-    session: { ...session, owner_name: names.users.get(session.owner_user_id) ?? null, mine: session.owner_user_id === viewerId, ...links },
+    session: { ...session, owner_name: names.users.get(session.owner_user_id) ?? null, mine: session.owner_user_id === viewerId, ...links, started_by: startedBy.started_by },
     viewer: { id: viewerId, name: names.users.get(viewerId) ?? "A teammate" },
     events: withAuthors,
     inputs,
@@ -287,21 +303,29 @@ export async function loadRecentAuthors(workspaceId: string, sessionId: string) 
   return { ok: true as const, rows: (data ?? []) as { consumed_seq: number; author_user_id: string }[] };
 }
 
+/** Where a message came from when Draft wrote it: the result of a session the reader asked to watch. */
+export type TurnSource = { type: "watch_result"; childSessionId: string };
+
 /** Who sent each user turn that came through Draft, by event seq. A turn typed in the terminal has no entry. */
 export async function loadTurnAuthors(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[]) {
   const seqs = events.filter((e) => e.kind === "user_message").map((e) => e.seq as number);
   const bySeq = new Map<number, string>();
-  if (seqs.length === 0) return { ok: true as const, bySeq };
+  const sourceBySeq = new Map<number, TurnSource>();
+  if (seqs.length === 0) return { ok: true as const, bySeq, sourceBySeq };
   const { data, error } = await serviceClient
     .from("session_inputs")
-    .select("consumed_seq, author_user_id")
+    .select("consumed_seq, author_user_id, payload")
     .eq("session_id", sessionId)
     .eq("workspace_id", workspaceId)
     .eq("kind", "message")
     .in("consumed_seq", seqs);
   if (error) return { ok: false as const, error };
-  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string }[]) bySeq.set(row.consumed_seq, row.author_user_id);
-  return { ok: true as const, bySeq };
+  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string; payload: { source?: { type?: string; childSessionId?: string } } }[]) {
+    bySeq.set(row.consumed_seq, row.author_user_id);
+    const source = row.payload?.source;
+    if (source?.type === "watch_result" && typeof source.childSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: "watch_result", childSessionId: source.childSessionId });
+  }
+  return { ok: true as const, bySeq, sourceBySeq };
 }
 
 function firstLine(text: string): string {

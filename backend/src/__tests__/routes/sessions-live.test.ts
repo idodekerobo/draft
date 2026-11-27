@@ -414,7 +414,7 @@ describe("live session routes", () => {
     const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
     const { authors: _authors, ...body } = (await (await routes.EVENTS(req)).json()) as Row;
     expect(body).toEqual({
-      session: { ...current, owner_name: "Maya", mine: true, previous_session: previous, next_session: null },
+      session: { ...current, owner_name: "Maya", mine: true, previous_session: previous, next_session: null, started_by: null },
       viewer: { id: "user-1", name: "Maya" },
       events: [
         { session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "Fix the login bug" }, created_at: "t1", author_user_id: "user-9", author_name: "Priya Shah" },
@@ -463,6 +463,29 @@ describe("live session routes", () => {
       const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
       expect((await routes.EVENTS(req)).status).toBe(500);
     });
+  });
+
+  it("says who started a session an agent started, and hides a parent the viewer may not read", async () => {
+    tables.sessions.push(
+      session({ id: "child", parent_session_id: "parent-open" }),
+      session({ id: "child-private", parent_session_id: "parent-home" }),
+      session({ id: "parent-open", title: "Research" }),
+      session({ id: "parent-home", title: "Priya's Home", is_home: true, owner_user_id: "user-9" }),
+    );
+    const startedBy = async (id: string) => {
+      const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: id } }) as never;
+      return ((await (await routes.EVENTS(req)).json()) as { session: { started_by: unknown } }).session.started_by;
+    };
+    expect(await startedBy("child")).toEqual({ id: "parent-open", title: "Research" });
+    expect(await startedBy("child-private")).toEqual({ started_by: "Draft" });
+  });
+
+  it("labels the result of a watched session as Draft's, with where it came from", async () => {
+    tables.session_events.push({ session_id: SESSION, workspace_id: WS, seq: 9, kind: "user_message", payload: { text: "[Result from session \"x\" — completed] ok" }, created_at: "t9" });
+    tables.session_inputs = [{ session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 9, author_user_id: "user-1", payload: { source: { type: "watch_result", childSessionId: "kid" } } }];
+    const req = Object.assign(new Request("http://localhost/x?after=8"), { params: { id: WS, sessionId: SESSION } }) as never;
+    const body = (await (await routes.EVENTS(req)).json()) as { events: Row[] };
+    expect(body.events[0]).toMatchObject({ seq: 9, author_name: "Draft", source: { type: "watch_result", childSessionId: "kid" } });
   });
 
   it("returns the senders of consumed messages with their current names", async () => {

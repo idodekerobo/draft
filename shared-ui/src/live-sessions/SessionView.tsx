@@ -178,6 +178,11 @@ function LinkedSession({ link, onOpenSession, lead }: { link: LiveSessionLink; o
 function SessionLinks({ session, onOpenSession }: { session: LiveSession; onOpenSession?: (id: string) => void }) {
   return (
     <>
+      {session.started_by && (
+        <p className="ui-muted ui-session__notice">
+          {"id" in session.started_by ? <>Started by {onOpenSession ? <button type="button" className="ui-link" onClick={() => onOpenSession((session.started_by as { id: string }).id)}>{sessionTitle({ title: session.started_by.title, folder_name: null })}</button> : sessionTitle({ title: session.started_by.title, folder_name: null })}</> : "Started by Draft"}
+        </p>
+      )}
       {session.previous_session && <LinkedSession lead="Continues from" link={session.previous_session} onOpenSession={onOpenSession} />}
       {session.next_session && <LinkedSession lead="This conversation was cleared. Continued in" link={session.next_session} onOpenSession={onOpenSession} />}
     </>

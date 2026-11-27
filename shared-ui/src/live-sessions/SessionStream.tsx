@@ -8,7 +8,21 @@ import { MessageActions } from "./MessageActions";
 import { messageDomId } from "./share-links";
 import { isPromptBlock } from "draft-core/live-sessions";
 import { inputStatusLine, isBlocked } from "./input-status";
-import { approvalOutcome, isMine, oneLine, type StreamItem } from "./stream-items";
+import { approvalOutcome, delegatedStatus, isMine, oneLine, type DelegatedSession, type DelegatedStatus, type StreamItem } from "./stream-items";
+
+const NO_SESSIONS: ReadonlySet<string> = new Set();
+const STATUS_LABELS: Record<DelegatedStatus, string> = { running: "Running", waiting: "Waiting for you", finished: "Finished", failed: "Failed" };
+
+/** A session this thread started: its name, how it is going, and a way to open it. */
+function DelegatedRow({ session, status }: { session: DelegatedSession; status: DelegatedStatus }) {
+  return (
+    <div className="ui-delegated">
+      <span className="ui-delegated__title">{session.title ?? "A new session"}</span>
+      <span className={`ui-delegated__status ui-delegated__status--${status}`} role="status">{STATUS_LABELS[status]}</span>
+      {session.url && <a className="ui-link" href={session.url} target="_blank" rel="noreferrer">Open</a>}
+    </div>
+  );
+}
 
 const keyOf = (item: StreamItem) => (item.type === "pending" ? `pending-${item.key}` : item.type === "live" ? `live-${item.messageId}` : item.type === "tool" && item.agent ? item.agent.key : item.seq);
 
@@ -58,7 +72,7 @@ function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, 
   );
 }
 
-function Item({ item, mine, ownerName, hostName, viewerId, linkFor, harness, onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt }: { item: StreamItem; mine: boolean; ownerName: string; hostName: string | null; viewerId?: string; linkFor?: (seq: number) => string; harness: string; onSteer?: (inputId: string) => void; onCancel?: (inputId: string) => void; onShowRequest?: () => void; onSkipQuestions?: () => void; onDismissPrompt?: () => void }) {
+function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, mine, ownerName, hostName, viewerId, linkFor, harness, onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt }: { item: StreamItem; allItems?: StreamItem[]; waitingSessions?: ReadonlySet<string>; mine: boolean; ownerName: string; hostName: string | null; viewerId?: string; linkFor?: (seq: number) => string; harness: string; onSteer?: (inputId: string) => void; onCancel?: (inputId: string) => void; onShowRequest?: () => void; onSkipQuestions?: () => void; onDismissPrompt?: () => void }) {
   switch (item.type) {
     case "user":
       if (item.agentId) {
@@ -66,6 +80,17 @@ function Item({ item, mine, ownerName, hostName, viewerId, linkFor, harness, onS
           <>
             <span className="ui-stream__who">Prompt</span>
             <p className="ui-stream__text">{item.text}</p>
+          </>
+        );
+      }
+      if (item.source) {
+        const first = item.text.split("\n").find((line) => line.trim()) ?? "";
+        const open = /^Open: (https?:\/\/\S+)$/m.exec(item.text)?.[1];
+        return (
+          <>
+            <span className="ui-stream__who"><span className="ui-stream__chip">Draft</span> result from a session it started{open && <> · <a className="ui-link" href={open} target="_blank" rel="noreferrer">Open</a></>}</span>
+            <p className="ui-stream__bubble">{first.replace(/^\[Result from session "(.*)" — (.*?)\]\s*/s, "") || item.text}</p>
+            <MessageActions text={item.text} at={item.at} linkUrl={linkFor?.(item.seq)} />
           </>
         );
       }
@@ -143,6 +168,7 @@ function Item({ item, mine, ownerName, hostName, viewerId, linkFor, harness, onS
       );
     case "tool":
       if (item.agent) return <AgentPanel agent={item.agent} seq={item.seq} />;
+      if (item.delegated) return <DelegatedRow session={item.delegated} status={delegatedStatus(allItems, item.delegated.sessionId, waitingSessions)} />;
       if (item.name === "ExitPlanMode" && typeof (item.input as { plan?: unknown } | null)?.plan === "string") {
         return (
           <Disclosure seq={item.seq} initiallyOpen summary={<span className="ui-stream__tool">Plan</span>}>
@@ -215,6 +241,7 @@ const StreamList = memo(function StreamList({
   linkFor,
   highlightSeq = null,
   showEmpty = true,
+  waitingSessions,
 }: {
   items: StreamItem[];
   ownerName?: string;
@@ -236,6 +263,8 @@ const StreamList = memo(function StreamList({
   linkFor?: (seq: number) => string;
   highlightSeq?: number | null;
   showEmpty?: boolean;
+  /** Sessions this thread started that wait on a person, so their row says so. */
+  waitingSessions?: ReadonlySet<string>;
 }) {
   const items = all.filter((item) => item.type !== "approval" || item.resolved !== null);
   if (items.length === 0) return showEmpty ? <p className="ui-muted" role="status">Waiting for the first message…</p> : null;
@@ -251,7 +280,7 @@ const StreamList = memo(function StreamList({
             id={item.type === "pending" || item.type === "live" ? undefined : item.type === "tool" && item.agent?.hostSeq === null ? `agent-${encodeURIComponent(item.agent.key)}` : messageDomId(item.seq)}
             className={`ui-stream__item ui-stream__item--${item.type === "pending" ? "user" : item.type === "live" ? "assistant" : item.type}${item.type === "tool" && (item.children || item.agent) ? " ui-stream__item--agent" : ""}${item.type === "user" || item.type === "pending" ? ` ui-stream__item--human${mine ? "" : " ui-stream__item--theirs"}` : ""}${item.type !== "pending" && item.type !== "live" && item.seq === highlightSeq ? " ui-stream__item--highlight" : ""}`}
           >
-            <Item item={item} mine={mine} ownerName={ownerName} hostName={hostName} viewerId={viewerId} linkFor={linkFor} harness={harness} onSteer={onSteer} onCancel={onCancel} onShowRequest={onShowRequest} onSkipQuestions={onSkipQuestions} onDismissPrompt={onDismissPrompt} />
+            <Item item={item} allItems={all} waitingSessions={waitingSessions} mine={mine} ownerName={ownerName} hostName={hostName} viewerId={viewerId} linkFor={linkFor} harness={harness} onSteer={onSteer} onCancel={onCancel} onShowRequest={onShowRequest} onSkipQuestions={onSkipQuestions} onDismissPrompt={onDismissPrompt} />
           </li>
         );
       })}

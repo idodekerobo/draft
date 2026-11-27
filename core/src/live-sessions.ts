@@ -295,6 +295,8 @@ export interface LiveSession {
   /** Codex only: ask-for-approval, approve-for-me or full-access. */
   approval_mode?: string | null;
   /** The session this one continues after a /clear. */
+  /** For a session another session's agent started: its parent, or Draft when the viewer may not read the parent. */
+  started_by?: { id: string; title: string | null } | { started_by: "Draft" } | null;
   previous_session?: LiveSessionLink | null;
   /** The session that continued this one after a /clear. */
   next_session?: LiveSessionLink | null;
@@ -398,6 +400,8 @@ export interface LiveSessionEvent {
   author_user_id?: string | null;
   /** The sender's current display name, when author_user_id is known. */
   author_name?: string | null;
+  /** On a user_message Draft wrote: the result of a session the agent asked to be told about. */
+  source?: { type: "watch_result"; childSessionId: string } | null;
 }
 
 export interface LiveSessionViewer {
