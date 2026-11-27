@@ -134,7 +134,7 @@ export function hostErrorAction(code: string): "stop" | "pause" | "retry" {
 }
 
 /** Why a queued message waits. */
-export type InputBlockReason = "composer_busy" | "permission_prompt" | "question_prompt" | "dialog";
+export type InputBlockReason = "composer_busy" | "permission_prompt" | "question_prompt" | "dialog" | "turn_running";
 
 /** Why a message or control input failed or may not have arrived. */
 export type InputFailReason =

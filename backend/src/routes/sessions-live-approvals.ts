@@ -1,3 +1,4 @@
+import { notifyWatches } from "../metaharness/sessions/production";
 import { harnessModes, isEffortFor, isKnownModel } from "draft-core/harnesses";
 import { MAX_DECISION_MESSAGE_CHARS } from "draft-core/live-sessions";
 import { withHostAuth } from "../auth/with-host-auth";
@@ -13,7 +14,8 @@ type ModeRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/mode
 type HostEventsRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/host-events">;
 
 const MAX_HOST_EVENTS = 20;
-const HOST_EVENT_KINDS = new Set(["permission_request", "permission_resolved", "session_note", "assistant_text"]);
+const HOST_EVENT_KINDS = new Set(["permission_request", "permission_resolved", "session_note", "assistant_text", "turn_settled"]);
+const TURN_OUTCOMES = new Set(["completed", "interrupted", "failed"]);
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 const MAX_ANSWERS = 20;
@@ -274,6 +276,11 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
 
 type HostEvent = { sourceId: string; kind: string; payload: Record<string, unknown> };
 
+function isTurnSettledPayload(payload: object): boolean {
+  const { turnKey, outcome } = payload as { turnKey?: unknown; outcome?: unknown };
+  return typeof turnKey === "string" && turnKey.length > 0 && turnKey.length <= 200 && typeof outcome === "string" && TURN_OUTCOMES.has(outcome);
+}
+
 function isHostEvent(value: unknown): value is HostEvent {
   if (!value || typeof value !== "object") return false;
   const event = value as Record<string, unknown>;
@@ -285,7 +292,8 @@ function isHostEvent(value: unknown): value is HostEvent {
     HOST_EVENT_KINDS.has(event.kind) &&
     !!event.payload &&
     typeof event.payload === "object" &&
-    !Array.isArray(event.payload)
+    !Array.isArray(event.payload) &&
+    (event.kind !== "turn_settled" || isTurnSettledPayload(event.payload))
   );
 }
 
@@ -310,8 +318,11 @@ export const HOST_EVENTS = withHostAuth<HostEventsRequest>(async (req, caller) =
     p_session_id: sessionId,
     p_workspace_id: workspaceId,
     p_host_id: hostId,
-    p_events: (events as HostEvent[]).map((e) => ({ source_id: e.sourceId, kind: e.kind, payload: e.payload })),
+    // The host sets only the turn's key and outcome. The backend fills in the inputs it answered.
+    p_events: (events as HostEvent[]).map((e) => ({ source_id: e.sourceId, kind: e.kind, payload: e.kind === "turn_settled" ? { turnKey: e.payload.turnKey, outcome: e.payload.outcome } : e.payload })),
   });
   if (error) return knownDbError(error.message) ?? errorResponse("append_failed", 500, error, workspaceId, sessionId);
-  return Response.json({ ok: true, ...(data as { last_seq: number; inserted: number }) });
+  const appended = data as { last_seq: number; inserted: number };
+  if (appended.inserted > 0 && (events as HostEvent[]).some((e) => e.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
+  return Response.json({ ok: true, ...appended });
 });

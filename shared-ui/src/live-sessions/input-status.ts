@@ -39,6 +39,7 @@ export function inputStatusLine(input: ComposerInput, ownerName: string, now = D
       if (hostWait === "cloud_starting") return "Queued, starting Draft Cloud";
       if (hostWait === "cloud_waking") return "Queued, waking the session";
       if (hostWait) return `Queued, ${ownerName}'s computer is offline`;
+      if (input.reason === "turn_running") return `Queued, ${shortName(harness)} is working`;
       if (input.reason === "composer_busy") return harness === "claude" ? `Queued, ${ownerName} is typing in the terminal` : `Queued, ${shortName(harness)} is working`;
       const blocked = BLOCKED[input.reason as InputBlockReason];
       if (blocked) return `Queued, ${shortName(harness)} ${blocked}`;

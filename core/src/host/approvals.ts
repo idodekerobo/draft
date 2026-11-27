@@ -49,7 +49,7 @@ export interface Question {
 
 export interface HostEvent {
   sourceId: string;
-  kind: "permission_request" | "permission_resolved" | "session_note" | "assistant_text";
+  kind: "permission_request" | "permission_resolved" | "session_note" | "assistant_text" | "turn_settled";
   payload: Record<string, unknown>;
 }
 

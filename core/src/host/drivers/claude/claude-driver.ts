@@ -30,6 +30,8 @@ const END_POLLS = 10;
 const END_POLL_MS = 1_000;
 const IDLE_POLL_MS = 2_000;
 const QUEUED_POLL_MS = 250;
+const FLUSH_ATTEMPTS = 20;
+const FLUSH_RETRY_MS = 250;
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -47,6 +49,7 @@ export class ClaudeDriver implements HarnessDriver {
   private caughtUp = false;
   private halted = false;
   private waiting = false;
+  private reportingTurn = false;
   /** Claude rewrites its saved default on every /model, so what "Default" means is read once, when the session starts. */
   private readonly defaults = readAgentDefaults("claude");
   /** The alias and effort the pane runs on. Null means not known yet, so the first change always types its command. */
@@ -69,6 +72,7 @@ export class ClaudeDriver implements HarnessDriver {
     this.delivery = new InputDelivery({
       setState: host.setInputState,
       capture: () => capturePane(this.tmux),
+      turnRunning: () => this.turnRunning(),
       paste: (text) => pasteIntoPane(this.tmux, text),
       pressEnter: () => pressEnter(this.tmux),
       sleep,
@@ -119,6 +123,7 @@ export class ClaudeDriver implements HarnessDriver {
       permission: (payload, signal) => this.broker.hold(payload, signal),
       stopped: () => {
         this.host.requestUpload();
+        this.recordSettledTurn();
         if (this.waiting) this.host.wake();
       },
       sessionStarted: (payload) => {
@@ -169,6 +174,41 @@ export class ClaudeDriver implements HarnessDriver {
     return this.forwarder.tick();
   }
 
+  /** Forwards what is written so far and keeps the forwarder running. True when all of it reached the server. */
+  async flushNow(): Promise<boolean> {
+    for (let attempt = 0; attempt < FLUSH_ATTEMPTS; attempt++) {
+      if (this.halted) return false;
+      if (await this.forwarder.tick()) return true;
+      await sleep(FLUSH_RETRY_MS);
+    }
+    return false;
+  }
+
+  /** Saves the turn that just ended, so it is reported even if this host restarts before the server hears of it. */
+  private recordSettledTurn(): void {
+    const state = this.host.state();
+    if (state.pendingTurn) return;
+    const counter = (state.turnCounter ?? 0) + 1;
+    this.host.persist({ turnCounter: counter, pendingTurn: { turnKey: `${state.nativeSessionId ?? state.sessionId}:${counter}`, outcome: "completed" } });
+    void this.reportSettledTurn();
+  }
+
+  /** Posts the pending turn after every line before it has reached the server. Kept pending until the server acknowledges it. */
+  private async reportSettledTurn(): Promise<void> {
+    const pending = this.host.state().pendingTurn;
+    if (!pending || this.reportingTurn || this.halted) return;
+    this.reportingTurn = true;
+    try {
+      if (!(await this.flushNow())) return;
+      await this.host.postHostEvents([{ sourceId: `turn:${pending.turnKey}`, kind: "turn_settled", payload: { turnKey: pending.turnKey, outcome: pending.outcome } }]);
+      this.host.persist({ pendingTurn: undefined });
+    } catch (error) {
+      this.host.reportError("turn report", error);
+    } finally {
+      this.reportingTurn = false;
+    }
+  }
+
   pollMs(): number {
     return this.waiting ? QUEUED_POLL_MS : IDLE_POLL_MS;
   }
@@ -185,6 +225,7 @@ export class ClaudeDriver implements HarnessDriver {
     await this.guarded("mode watch", () => this.watchMode());
     await this.guarded("control actions", () => this.controls.tick(inputs.filter((i): i is ControlInput => i.kind !== "message")));
     if (!this.caughtUp) return;
+    if (this.host.state().pendingTurn) void this.reportSettledTurn();
     await this.guarded("input delivery", () => this.delivery.tick(inputs.filter((i): i is PendingInput => i.kind === "message")));
   }
 
