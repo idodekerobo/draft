@@ -8,7 +8,7 @@ MCP is the direct in-session read path. The CLI/plugin path is useful for setup,
 
 | Path | Best for | What it provides |
 | --- | --- | --- |
-| MCP | Agents that should look up context while working | Read-only `context.*`, `sources.*`, `sessions.*` and `skills.*` tools over OAuth, plus routine management |
+| MCP | Agents that should look up context while working | Read-only `context.*`, `sources.*`, `sessions.*` (list and read, plus start, send, inspect and interrupt for your own sessions) and `skills.*` tools over OAuth, plus routine management |
 | CLI | Setup, scripts, project instructions, and manual reads | `draft context`, `draft sources`, `draft sessions`, `draft skills`, `draft add`, and integration commands |
 
 See the [MCP and agent connections guide](./mcp.md) for the complete setup.

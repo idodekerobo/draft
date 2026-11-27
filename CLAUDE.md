@@ -148,6 +148,10 @@ evidence; the calling agent owns investigation, comparison, and answer generatio
 
 - `draft sessions list [--provider <harness>] [--since <ISO>]` — list interactive conversations created in the Draft app.
 - `draft sessions read <id>` — read a Draft app conversation and its events.
+- `draft sessions start "<task>" [--repo <url> --branch <b>]` — start a Claude cloud session for you; visible to your team.
+- `draft sessions send <id> "<text>" [--steer]`, `draft sessions inspect <id>`, `draft sessions interrupt <id> [--children]` — message, check or stop one of your sessions.
+- `draft sessions start "<task>" [--repo <url> --branch <b>]` — start a Claude cloud session for you; visible to your team.
+- `draft sessions send <id> "<text>" [--steer]`, `draft sessions inspect <id>`, `draft sessions interrupt <id> [--children]` — message, check or stop one of your sessions.
 Captured coding sessions are source items with type `coding_session`; use `draft sources list` to browse them.
 
 ### Hosted connections

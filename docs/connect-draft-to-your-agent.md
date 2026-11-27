@@ -18,6 +18,7 @@ This guide helps you pick a path, connect, understand what the agent can do, and
 | Export context as files | `context.export` | `draft context export` |
 | List routines | Coming | Coming |
 | Draft app sessions | `sessions.list`, `sessions.read` | `draft sessions list`, `draft sessions read` |
+| Start and steer Claude cloud sessions | `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` (and `sessions.watch` for Draft sessions) | `draft sessions start`, `draft sessions send`, `draft sessions inspect`, `draft sessions interrupt` |
 | Captured coding sessions | `sources.list` / `sources.search` / `sources.read` | `draft sources list --type coding_session`, `draft sources search`, `draft sources read` |
 | Capture setup | CLI only | `draft sources capture enable claude-code --dir <repo>` |
 

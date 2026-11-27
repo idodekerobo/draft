@@ -329,6 +329,19 @@ draft sessions read <session-id>
 
 `--provider` filters by the app harness (`claude`, `codex`, and others). Listing is newest first and paginated; pass the returned cursor to continue. Reading returns session details and a page of events; use `--after-seq` to continue through a long event feed. `--json` returns machine-readable output.
 
+### Start and steer sessions
+
+~~~bash
+draft sessions start "List the TODOs in this repo and group them by area" --repo https://github.com/acme/app --branch main
+draft sessions send <session-id> "Also check the docs folder" [--steer]
+draft sessions inspect <session-id>
+draft sessions interrupt <session-id> [--children]
+~~~
+
+`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--title`, `--model`, `--network open` (default restricted) and `--request-id`. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. You can only start, message and stop your own sessions here.
+
+A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect` and `sessions.interrupt`; `sessions.watch` is MCP only and needs a Draft session.
+
 ## Sources
 
 Context is Draft's maintained business map. Sources are ingested evidence across providers, including captured coding sessions. List sources to browse the catalog, search to find matching content, and read an item to inspect its captured representation.

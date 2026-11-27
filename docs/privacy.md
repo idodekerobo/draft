@@ -34,6 +34,8 @@ The local machine is not the canonical home of hosted workspace context. Clients
 
 ## Agent access
 
+Sessions that Home or another Draft session starts are ordinary sessions and are visible to your team, like any session you start. Home passes only the task to the new session, not your private context. A session started from your private Home shows its parent as "Started by Draft" to teammates, and the title of your Home is never shown on its children.
+
 The remote MCP server provides authenticated, read-only access to workspace context and shared skills for connected agents. MCP calls are resolved against the caller's team workspace and checked against workspace access. The CLI uses authenticated API calls to read the same workspace and can also write project-local setup files or upload sessions when those features are enabled.
 
 ## Gmail
