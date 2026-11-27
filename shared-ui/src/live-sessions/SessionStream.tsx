@@ -13,6 +13,19 @@ import { approvalOutcome, delegatedStatus, isMine, oneLine, type DelegatedSessio
 const NO_SESSIONS: ReadonlySet<string> = new Set();
 const STATUS_LABELS: Record<DelegatedStatus, string> = { running: "Running", waiting: "Waiting for you", finished: "Finished", failed: "Failed" };
 
+/** The label and body of a message Draft wrote for the session, without the bracketed lead-in the agent reads. */
+function describeSource(source: NonNullable<Extract<StreamItem, { type: "user" }>["source"]>, text: string): { who: string; body: string } {
+  const withoutOpen = text.replace(/\nOpen: https?:\/\/\S+$/, "");
+  switch (source.type) {
+    case "peer_message":
+      return { who: `message from ${source.fromName}`, body: withoutOpen.replace(/^\[From "[^\n]*?" \(session [^)]*\)\] /, "") };
+    case "watch_waiting":
+      return { who: "a session it started is waiting for a person", body: withoutOpen.replace(/^\[Session "[^\n]*?" is waiting for a person — (.*?)\] /s, "$1. ") };
+    default:
+      return { who: "result from a session it started", body: withoutOpen.replace(/^\[Result from session "[^\n]*?" — (.*?)\]\s*/s, "") || withoutOpen };
+  }
+}
+
 /** A session this thread started: its name, how it is going, and a way to open it. */
 function DelegatedRow({ session, status }: { session: DelegatedSession; status: DelegatedStatus }) {
   return (
@@ -84,12 +97,12 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, mine, ownerN
         );
       }
       if (item.source) {
-        const first = item.text.split("\n").find((line) => line.trim()) ?? "";
         const open = /^Open: (https?:\/\/\S+)$/m.exec(item.text)?.[1];
+        const { who, body } = describeSource(item.source, item.text);
         return (
           <>
-            <span className="ui-stream__who"><span className="ui-stream__chip">Draft</span> result from a session it started{open && <> · <a className="ui-link" href={open} target="_blank" rel="noreferrer">Open</a></>}</span>
-            <p className="ui-stream__bubble">{first.replace(/^\[Result from session "(.*)" — (.*?)\]\s*/s, "") || item.text}</p>
+            <span className="ui-stream__who"><span className="ui-stream__chip">Draft</span> {who}{open && <> · <a className="ui-link" href={open} target="_blank" rel="noreferrer">Open</a></>}</span>
+            <p className="ui-stream__bubble">{body}</p>
             <MessageActions text={item.text} at={item.at} linkUrl={linkFor?.(item.seq)} />
           </>
         );

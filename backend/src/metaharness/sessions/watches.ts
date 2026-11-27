@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordError } from "../../errors/record-error";
 import { loadSession } from "./access";
 import { sessionUrl } from "./links";
+import { peerLabel } from "./team";
 import { wakeSession } from "./wake";
 import type { ControlDeps } from "./types";
 
@@ -103,6 +104,75 @@ export async function deliverWatches(deps: ControlDeps, workspaceId: string, tar
   }
 }
 
+const WAITING_REQUESTS = 3;
+const REQUEST_SUMMARY_CHARS = 200;
+
+interface OpenRequest {
+  requestId: string;
+  summary: string;
+}
+
+const flat = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
+
+/** What the person is being asked, in a line: the tool to allow, the questions, or that a plan needs a decision. */
+function describeRequest(payload: { requestId?: string; kind?: string; name?: string; input?: unknown; questions?: Array<{ question?: string }>; plan?: string }): string {
+  if (payload.kind === "question") return `question: ${flat((payload.questions ?? []).map((q) => q.question ?? "").join(" / "), REQUEST_SUMMARY_CHARS) || "an answer is needed"}`;
+  if (payload.kind === "plan") return "a plan needs a decision";
+  const input = typeof payload.input === "string" ? payload.input : JSON.stringify(payload.input ?? "");
+  return `approval needed: ${payload.name ?? "a tool"} ${flat(input, REQUEST_SUMMARY_CHARS)}`.trim();
+}
+
+/** Requests the session has posted that nobody has answered yet, oldest first. */
+async function openRequests(client: SupabaseClient, sessionId: string): Promise<OpenRequest[]> {
+  const [asked, answered] = await Promise.all([
+    client.from("session_events").select("payload").eq("session_id", sessionId).eq("kind", "permission_request").order("seq", { ascending: false }).limit(20),
+    client.from("session_events").select("payload").eq("session_id", sessionId).eq("kind", "permission_resolved").order("seq", { ascending: false }).limit(50),
+  ]);
+  if (asked.error) throw asked.error;
+  if (answered.error) throw answered.error;
+  const closed = new Set(((answered.data ?? []) as Array<{ payload: { requestId?: string } }>).map((row) => row.payload.requestId));
+  return ((asked.data ?? []) as Array<{ payload: Parameters<typeof describeRequest>[0] }>)
+    .filter((row) => row.payload.requestId && !closed.has(row.payload.requestId))
+    .map((row) => ({ requestId: row.payload.requestId!, summary: describeRequest(row.payload) }))
+    .reverse()
+    .slice(0, WAITING_REQUESTS);
+}
+
+/**
+ * Tells each watcher of this session when it stops for a person's answer or approval, so the watcher does not wait
+ * forever. The watch stays active: the result still comes when the reply is done. One notice per watcher and request.
+ */
+export async function deliverWaiting(deps: ControlDeps, workspaceId: string, targetSessionId: string): Promise<void> {
+  const { client } = deps;
+  try {
+    const watches = await activeWatches(client, targetSessionId);
+    if (watches.length === 0) return;
+    const [target, requests] = await Promise.all([loadSession(client, workspaceId, targetSessionId), openRequests(client, targetSessionId)]);
+    if (!target || requests.length === 0) return;
+    const url = sessionUrl(deps.appUrl(), target.id);
+    for (const watch of watches) {
+      const watcher = await loadSession(client, workspaceId, watch.watcher_session_id);
+      if (!watcher || watcher.status === "ended" || (target.is_home && target.owner_user_id !== watcher.owner_user_id)) continue;
+      for (const request of requests) {
+        const text = `[Session "${peerLabel(target)}" is waiting for a person — ${request.summary}] It cannot continue until someone answers in the session, and you cannot answer for them. Ask the person you work for, or tell them to open it.\nOpen: ${url}`;
+        const { data, error } = await client.rpc("create_session_input", {
+          p_session_id: watcher.id,
+          p_workspace_id: workspaceId,
+          p_author_user_id: watcher.owner_user_id,
+          p_author_name: "Draft",
+          p_kind: "message",
+          p_payload: { text, steer: false, source: { type: "watch_waiting", childSessionId: target.id } },
+          p_request_id: `waiting:${watch.id}:${request.requestId}`,
+        });
+        if (error) throw error;
+        if ((data as { state?: string } | null)?.state === "queued") await wakeSession(deps, workspaceId, watcher.id);
+      }
+    }
+  } catch (error) {
+    await recordError({ client, workspaceId, sessionId: targetSessionId, operation: "session", code: "watch_waiting_failed", message: "Telling a session that its watched session is waiting for a person failed", error });
+  }
+}
+
 /** The once-a-minute safety net: ends delegated starts that never launched, then retries every active watch. */
 export async function sweepWatches(deps: ControlDeps): Promise<void> {
   const { client } = deps;
@@ -115,5 +185,6 @@ export async function sweepWatches(deps: ControlDeps): Promise<void> {
     if (seen.has(row.target_session_id)) continue;
     seen.add(row.target_session_id);
     await deliverWatches(deps, row.workspace_id, row.target_session_id);
+    await deliverWaiting(deps, row.workspace_id, row.target_session_id);
   }
 }

@@ -62,6 +62,10 @@ create table sessions (
   requested_by_run_id uuid references agent_runs(id) on delete set null,
   -- 'session_control' for every session another session's agent started (checked in code).
   started_via        text,
+  -- A delegated session's name, unique among its parent's children. Session ids stay the unique handle.
+  agent_name         text,
+  -- The first 300 characters of the task a delegated session was started with, so peers can say what it is doing.
+  task_summary       text,
 
   unique (id, workspace_id),
   constraint sessions_scheduled_task_fkey
@@ -84,6 +88,8 @@ create unique index sessions_one_live_per_key_idx on sessions (scheduled_task_id
 create index sessions_parent_idx on sessions (parent_session_id) where parent_session_id is not null;
 create index sessions_started_via_idx on sessions (owner_user_id)
   where started_via = 'session_control' and status <> 'ended';
+create unique index sessions_parent_name_idx on sessions (parent_session_id, agent_name)
+  where parent_session_id is not null and agent_name is not null;
 create index sessions_scheduled_task_idx on sessions (scheduled_task_id, started_at desc)
   where scheduled_task_id is not null;
 

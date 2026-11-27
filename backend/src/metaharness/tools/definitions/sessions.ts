@@ -160,11 +160,12 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.start",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Returns its url. If you are a Draft session, you are told automatically when its reply is done, so you do not need sessions.watch. The session is visible to your team.",
+    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. If you start several, they work as a team: each is told who its teammates are and what they are doing, and can message them with sessions.send. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer, so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
     input: z.object({
       task: z.string().min(1).max(10_000).describe("The full task. The new session sees nothing else."),
       request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without starting twice."),
-      title: z.string().max(200).optional().describe("A short name for the session."),
+      name: z.string().max(40).optional().describe("A short handle such as researcher or reviewer: lowercase letters, digits, - and _. Unique among the sessions you start. Defaults to agent-1, agent-2 and so on."),
+      title: z.string().max(200).optional().describe("A longer title shown in lists."),
       model: z.string().optional().describe("A Claude model alias. Omit for the default."),
       repo: z.string().optional().describe("A GitHub repository URL to start from. Needs branch."),
       branch: z.string().optional().describe("The branch of repo to start from."),
@@ -173,7 +174,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     }),
     auditArguments: (input) => ({ ...input, task: input.task.slice(0, AUDIT_TEXT_CHARS) }),
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).start(controlCaller(caller, "sessions.start"), {
-      task: input.task, requestId: input.request_id, title: input.title, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
+      task: input.task, requestId: input.request_id, name: input.name, title: input.title, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
     })),
   });
 
@@ -181,16 +182,17 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.send",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Send a message to one of your owner's sessions. It is delivered after the current reply unless steer is true. Sleeping cloud sessions wake up.",
+    description: "Send a message to one of your owner's sessions: one you started, your lead, or a teammate. Give its name or session id. The recipient sees who it is from. It is delivered after the current reply unless steer is true; sleeping cloud sessions wake up. Set watch: true to be told when its reply to this message is done (Draft sessions only). Send only what you need and do not message back and forth in a loop.",
     input: z.object({
-      session_id: z.string().uuid(),
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
       text: z.string().min(1).max(10_000).describe("The message."),
       request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without sending twice."),
       steer: z.boolean().optional().describe("Put the message into the reply that is running instead of after it."),
+      watch: z.boolean().optional().describe("Be told when this session's reply to the message is done. Draft sessions only."),
     }),
     auditArguments: (input) => ({ ...input, text: input.text.slice(0, AUDIT_TEXT_CHARS) }),
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).send(controlCaller(caller, "sessions.send"), {
-      sessionId: input.session_id, text: input.text, requestId: input.request_id, steer: input.steer,
+      sessionId: input.session_id, text: input.text, requestId: input.request_id, steer: input.steer, watch: input.watch,
     })),
   });
 
@@ -198,8 +200,8 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.inspect",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Check a session: running or idle, open approvals, its last reply, url and last_reply_url. Give a person last_reply_url to show them the answer.",
-    input: z.object({ session_id: z.string().uuid() }),
+    description: "Check a session by name or id: running or idle, open approvals, its last reply, the sessions it started (children), its teammates (siblings) and what each is doing, url and last_reply_url. Give a person last_reply_url to show them the answer.",
+    input: z.object({ session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you.") }),
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).inspect(controlCaller(caller, "sessions.inspect"), { sessionId: input.session_id })),
   });
 
@@ -207,9 +209,9 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.interrupt",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Stop a session's current work. This also stops telling you about it. Use children: true to stop the sessions it started too.",
+    description: "Stop a session's current work, by name or id. This also stops telling you about it. Use children: true to stop the sessions it started too.",
     input: z.object({
-      session_id: z.string().uuid(),
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
       request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without stopping twice."),
       children: z.boolean().optional().describe("Also stop the sessions this one started."),
     }),
@@ -222,9 +224,9 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.watch",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Be told when a session's reply to a message is done. Only needed for sessions you did not start; sessions.start already watches. Only available to Draft sessions.",
+    description: "Be told when a session's reply to a message is done, by name or id. Only needed for sessions you did not start; sessions.start already watches, and sessions.send can watch with watch: true. Only available to Draft sessions.",
     input: z.object({
-      session_id: z.string().uuid(),
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
       input_id: z.string().uuid().optional().describe("The message to wait for. Defaults to the latest one."),
     }),
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).watch(controlCaller(caller, "sessions.watch"), { sessionId: input.session_id, inputId: input.input_id })),

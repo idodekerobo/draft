@@ -388,6 +388,12 @@ export interface LiveSessionEventPayload {
   failure?: SessionFailure;
 }
 
+/** Where a message Draft wrote for a session came from. */
+export type MessageSource =
+  | { type: "watch_result"; childSessionId: string }
+  | { type: "watch_waiting"; childSessionId: string }
+  | { type: "peer_message"; fromSessionId: string; fromName: string };
+
 export interface LiveSessionEvent {
   seq: number;
   source_id: string;
@@ -400,8 +406,8 @@ export interface LiveSessionEvent {
   author_user_id?: string | null;
   /** The sender's current display name, when author_user_id is known. */
   author_name?: string | null;
-  /** On a user_message Draft wrote: the result of a session the agent asked to be told about. */
-  source?: { type: "watch_result"; childSessionId: string } | null;
+  /** On a user_message Draft wrote for a session: a watched result, a note that a watched session is waiting, or a teammate's message. */
+  source?: MessageSource | null;
 }
 
 export interface LiveSessionViewer {

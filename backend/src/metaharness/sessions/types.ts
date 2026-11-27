@@ -26,7 +26,12 @@ export type RefusalCode =
   | "queue_full"
   | "claude_not_connected"
   | "start_failed"
-  | "invalid_start";
+  | "invalid_start"
+  | "invalid_name"
+  | "name_taken"
+  | "name_ambiguous"
+  | "name_unavailable"
+  | "rate_limited";
 
 /** A call that ran and was answered no. The code is stable and the message is for the agent. */
 export class ControlRefusal extends Error {
@@ -48,6 +53,7 @@ export interface ControlDeps {
 
 export interface StartResult {
   session_id: string;
+  name: string | null;
   input_id: string;
   watch_id: string | null;
   status: string;
@@ -58,12 +64,14 @@ export interface StartResult {
 
 export interface SendResult {
   input_id: string;
+  watch_id: string | null;
   state: string;
   woke: "host" | "cloud_boot" | "home" | "offline" | "ended";
 }
 
 export interface InspectResult {
   session_id: string;
+  name: string | null;
   title: string | null;
   status: string;
   harness: string;
@@ -71,8 +79,10 @@ export interface InspectResult {
   open_approvals: number;
   last_reply: string | null;
   last_turn_outcome: "completed" | "interrupted" | "failed" | null;
-  children: Array<{ session_id: string; title: string | null; status: string }>;
-  parent: { id: string; title: string | null } | { started_by: "Draft" } | null;
+  children: Array<{ session_id: string; name: string | null; title: string | null; status: string }>;
+  /** Sessions started by the same parent, so a session can see who its teammates are. */
+  siblings: Array<{ session_id: string; name: string | null; title: string | null; status: string; doing: string | null }>;
+  parent: { id: string; name: string | null; title: string | null } | { started_by: "Draft" } | null;
   url: string;
   last_reply_url: string | null;
 }

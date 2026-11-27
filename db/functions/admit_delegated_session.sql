@@ -1,6 +1,7 @@
 -- Admits a session started by another session's agent. One transaction per owner at a time, so the limits hold
 -- under concurrent starts: depth 2, 5 active per owner, 3 per requesting run. A repeat of the same request returns
--- the session it made, before any limit applies.
+-- the session it made, before any limit applies. A name is unique among the caller's children; none given becomes
+-- agent-1, agent-2 and so on.
 create or replace function admit_delegated_session(
   p_workspace_id uuid,
   p_owner_user_id uuid,
@@ -9,7 +10,8 @@ create or replace function admit_delegated_session(
   p_request_id text,
   p_task text,
   p_session jsonb,
-  p_watch boolean
+  p_watch boolean,
+  p_name text default null
 )
 returns jsonb
 language plpgsql
@@ -23,6 +25,8 @@ declare
   v_input_id uuid;
   v_watch_id uuid;
   v_depth integer;
+  v_name text := nullif(btrim(p_name), '');
+  v_n integer := 0;
 begin
   perform pg_advisory_xact_lock(hashtext('delegate:' || p_owner_user_id));
 
@@ -52,14 +56,28 @@ begin
       raise exception 'outside_limits';
     end if;
 
+    if v_name is null and p_caller_session_id is not null then
+      loop
+        v_n := v_n + 1;
+        exit when not exists (select 1 from sessions where parent_session_id = p_caller_session_id and agent_name = 'agent-' || v_n);
+      end loop;
+      v_name := 'agent-' || v_n;
+    end if;
+    if v_name is not null and p_caller_session_id is not null
+       and exists (select 1 from sessions where parent_session_id = p_caller_session_id and agent_name = v_name) then
+      raise exception 'name_taken';
+    end if;
+
     insert into sessions (
       id, workspace_id, owner_user_id, harness, model, reasoning_effort, host_id, host_name, git_remote, folder_name,
-      title, seed, execution_target, adapter_id, status, parent_session_id, requested_by_run_id, idempotency_key, started_via
+      title, seed, execution_target, adapter_id, status, parent_session_id, requested_by_run_id, idempotency_key, started_via,
+      agent_name, task_summary
     ) values (
       (p_session->>'id')::uuid, p_workspace_id, p_owner_user_id, p_session->>'harness', p_session->>'model',
       p_session->>'reasoning_effort', p_session->>'host_id', null, p_session->>'git_remote', p_session->>'folder_name',
       p_session->>'title', p_session->'seed', p_session->>'execution_target', p_session->>'adapter_id', 'starting',
-      p_caller_session_id, p_requesting_run_id, v_key, 'session_control'
+      p_caller_session_id, p_requesting_run_id, v_key, 'session_control',
+      v_name, p_session->>'task_summary'
     )
     returning * into v_session;
   end if;
@@ -78,9 +96,9 @@ begin
     order by created_at desc limit 1;
   end if;
 
-  return jsonb_build_object('session_id', v_session.id, 'input_id', v_input_id, 'watch_id', v_watch_id, 'existing', v_existing, 'status', v_session.status);
+  return jsonb_build_object('session_id', v_session.id, 'input_id', v_input_id, 'watch_id', v_watch_id, 'existing', v_existing, 'status', v_session.status, 'name', v_session.agent_name);
 end;
 $$;
 
-revoke all on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean) from public;
-grant execute on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean) to service_role;
+revoke all on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean, text) from public;
+grant execute on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean, text) to service_role;

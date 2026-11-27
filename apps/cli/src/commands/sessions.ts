@@ -252,10 +252,11 @@ function printSessionsHelp(): void {
   const cmds: [string, string][] = [
     ["list [--provider <harness>] [--since <ISO>] [--until <ISO>] [--limit <n>] [--cursor <opaque>] [--json]", "List Draft app sessions"],
     ["read <id> [--after-seq <n>] [--limit <n>] [--json]", "Read a Draft app session and its events"],
-    ["start \"<task>\" [--repo <url> --branch <b>] [--json]", "Start a Claude cloud session for you"],
-    ["send <id> \"<text>\" [--steer] [--json]", "Message one of your sessions"],
-    ["inspect <id> [--json]", "Check a session: running or idle, last reply, links"],
-    ["interrupt <id> [--children] [--json]", "Stop a session's current work"],
+    ["start \"<task>\" [--name <n>] [--repo <url> --branch <b>] [--json]", "Start a Claude cloud session for you"],
+    ["send <session> \"<text>\" [--steer] [--watch] [--json]", "Message a session you started, your lead or a teammate"],
+    ["inspect <session> [--json]", "Check a session: running or idle, last reply, children, teammates"],
+    ["interrupt <session> [--children] [--json]", "Stop a session's current work"],
+    ["watch <session> [--json]", "Be told when a reply is done (Draft sessions only)"],
   ];
   for (const [cmd, desc] of cmds) {
     console.log(`  ${cyan(cmd.padEnd(56))}${desc}`);
@@ -911,12 +912,12 @@ export async function runSessions(args: string[]): Promise<number> {
     case "ingest": return runSessionsIngest();
     case "list": return runSessionsList(rest);
     case "read": return runSessionsRead(rest);
-    case "start": case "send": case "inspect": case "interrupt": return runSessionsControl(sub, rest);
+    case "start": case "send": case "inspect": case "interrupt": case "watch": return runSessionsControl(sub, rest);
     case "search":
       console.error(red("Captured coding sessions are source evidence. Use `draft sources search <query> --type coding_session`."));
       return EXIT_USAGE_ERROR;
     default:
-      console.error(red(`draft sessions: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, start, send, inspect or interrupt.`));
+      console.error(red(`draft sessions: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, start, send, inspect, interrupt or watch.`));
       return EXIT_USAGE_ERROR;
   }
 }

@@ -8,25 +8,35 @@ import { bold, dim, red } from "../utils/output.ts";
 
 export const SESSIONS_CONTROL_HELP = `${bold("draft sessions")} — start and steer Claude cloud sessions.
 
-usage: draft sessions start "<task>" [--repo <github-url> --branch <b>] [--title <t>] [--model <m>] [--network open] [--request-id <id>] [--json]
-       draft sessions send <session-id> "<text>" [--steer] [--request-id <id>] [--json]
-       draft sessions inspect <session-id> [--json]
-       draft sessions interrupt <session-id> [--children] [--request-id <id>] [--json]
+usage: draft sessions start "<task>" [--name <name>] [--repo <github-url> --branch <b>] [--title <t>] [--model <m>] [--network open] [--request-id <id>] [--json]
+       draft sessions send <session> "<text>" [--steer] [--watch] [--request-id <id>] [--json]
+       draft sessions inspect <session> [--json]
+       draft sessions interrupt <session> [--children] [--request-id <id>] [--json]
+       draft sessions watch <session> [--json]
 
   start      Start a Claude cloud session for you. Give the full task: it sees nothing else. Visible to your team.
-  send       Message one of your sessions. It is delivered after the current reply unless --steer is set.
-  inspect    Running or idle, open approvals, the last reply, and links. Poll this to see when work is done.
+             --name gives it a short handle (a-z, 0-9, - and _), unique among the sessions you start. Start several
+             and they work as a team: each is told who its teammates are and what they are doing.
+  send       Message a session you started, your lead or a teammate. It is delivered after the current reply
+             unless --steer is set. --watch tells you when its reply is done.
+  inspect    Running or idle, open approvals, the last reply, children, teammates and links. Poll this to see when work is done.
   interrupt  Stop a session's current work. --children stops the sessions it started too.
+  watch      Be told when a session's reply to its latest message is done.
 
+<session> is a session id. Inside a Draft session it can also be a name (a session you started or a teammate),
+or "parent" for the session that started you. From a terminal, use ids.
+A Draft session is told automatically when a session it started finishes a reply or stops for a person's approval
+or answer. watch and --watch work only inside a Draft session; from a terminal, poll inspect.
 Reuse --request-id to retry without doing the same thing twice. One is made for you when you leave it out.`;
 
 type Spec = { value: string[]; flags: string[]; booleans: string[]; positionals: number };
 
 const SPECS: Record<string, Spec> = {
-  start: { value: ["--repo", "--branch", "--title", "--model", "--network", "--request-id"], flags: [], booleans: ["--json"], positionals: 1 },
-  send: { value: ["--request-id"], flags: [], booleans: ["--steer", "--json"], positionals: 2 },
+  start: { value: ["--name", "--repo", "--branch", "--title", "--model", "--network", "--request-id"], flags: [], booleans: ["--json"], positionals: 1 },
+  send: { value: ["--request-id"], flags: [], booleans: ["--steer", "--watch", "--json"], positionals: 2 },
   inspect: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
   interrupt: { value: ["--request-id"], flags: [], booleans: ["--children", "--json"], positionals: 1 },
+  watch: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
 };
 
 type Parsed = { positionals: string[]; values: Record<string, string>; booleans: Set<string> };
@@ -62,8 +72,10 @@ function fail(command: string, json: boolean, code: string, message: string, exi
 function describe(sub: string, output: Record<string, unknown>): string {
   const str = (key: string) => (typeof output[key] === "string" ? (output[key] as string) : "");
   switch (sub) {
+    case "watch":
+      return "Watching. You will be told when its reply is done.";
     case "start":
-      return `Started ${str("session_id")}${output.existing === true ? " (already started by this request id)" : ""}\n${str("url")}`;
+      return `Started ${str("name") ? `${str("name")} · ` : ""}${str("session_id")}${output.existing === true ? " (already started by this request id)" : ""}\n${str("url")}`;
     case "send":
       return `Sent (${str("state")}).${str("woke") === "cloud_boot" ? " Waking the session." : ""}`;
     case "interrupt": {
@@ -71,7 +83,9 @@ function describe(sub: string, output: Record<string, unknown>): string {
       return stopped ? `Stopped ${stopped} session${stopped === 1 ? "" : "s"}.` : "Nothing was running to stop.";
     }
     default: {
-      const lines = [`${str("title") || "Untitled"}  ${dim(str("status"))}  ${str("turn")}`];
+      const lines = [`${str("name") ? `${str("name")} · ` : ""}${str("title") || "Untitled"}  ${dim(str("status"))}  ${str("turn")}`];
+      const team = Array.isArray(output.siblings) ? (output.siblings as Array<{ name?: string; status?: string; doing?: string }>) : [];
+      if (team.length) lines.push("", "Teammates:", ...team.map((mate) => `  ${mate.name ?? "unnamed"} (${mate.status ?? ""})${mate.doing ? `: ${mate.doing}` : ""}`));
       if (typeof output.open_approvals === "number" && output.open_approvals > 0) lines.push(`${output.open_approvals} approval${output.open_approvals === 1 ? "" : "s"} waiting`);
       if (str("last_reply")) lines.push("", str("last_reply"));
       lines.push("", str("url"));
@@ -81,7 +95,7 @@ function describe(sub: string, output: Record<string, unknown>): string {
   }
 }
 
-export async function runSessionsControl(sub: "start" | "send" | "inspect" | "interrupt", args: string[]): Promise<number> {
+export async function runSessionsControl(sub: "start" | "send" | "inspect" | "interrupt" | "watch", args: string[]): Promise<number> {
   const command = `draft sessions ${sub}`;
   const json = args.includes("--json");
   if (args.includes("--help") || args.includes("-h")) {
@@ -94,11 +108,12 @@ export async function runSessionsControl(sub: "start" | "send" | "inspect" | "in
   const [first, second] = parsed.positionals;
   const input: Record<string, unknown> =
     sub === "start" ? {
-      task: first, request_id: requestId, title: parsed.values["--title"], model: parsed.values["--model"], repo: parsed.values["--repo"], branch: parsed.values["--branch"],
+      task: first, request_id: requestId, name: parsed.values["--name"], title: parsed.values["--title"], model: parsed.values["--model"], repo: parsed.values["--repo"], branch: parsed.values["--branch"],
       network: parsed.values["--network"],
     }
-    : sub === "send" ? { session_id: first, text: second, request_id: requestId, ...(parsed.booleans.has("--steer") ? { steer: true } : {}) }
+    : sub === "send" ? { session_id: first, text: second, request_id: requestId, ...(parsed.booleans.has("--steer") ? { steer: true } : {}), ...(parsed.booleans.has("--watch") ? { watch: true } : {}) }
     : sub === "interrupt" ? { session_id: first, request_id: requestId, ...(parsed.booleans.has("--children") ? { children: true } : {}) }
+    : sub === "watch" ? { session_id: first }
     : { session_id: first };
 
   const result = await callPersonTool(`sessions.${sub}`, input);

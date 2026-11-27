@@ -66,8 +66,8 @@ function delegatedFrom(name: string, result: { text: string; isError: boolean },
   try {
     const out = JSON.parse(result.text) as { session_id?: unknown; url?: unknown };
     if (typeof out.session_id !== "string") return undefined;
-    const given = (input as { title?: unknown; task?: unknown } | null) ?? {};
-    const title = typeof given.title === "string" ? given.title : typeof given.task === "string" ? oneLine(given.task) : null;
+    const given = (input as { name?: unknown; title?: unknown; task?: unknown } | null) ?? {};
+    const title = typeof given.name === "string" ? given.name : typeof given.title === "string" ? given.title : typeof given.task === "string" ? oneLine(given.task) : null;
     return { sessionId: out.session_id, title, url: typeof out.url === "string" ? out.url : null };
   } catch {
     return undefined;
@@ -81,7 +81,7 @@ const RESULT_STATUS = /^\[Result from session ".*" — (completed|interrupted|fa
 /** Running until a result message for the session shows up in the thread, then finished or failed. Waiting is for an open approval. */
 export function delegatedStatus(items: StreamItem[], sessionId: string, waiting: ReadonlySet<string> = new Set()): DelegatedStatus {
   for (const item of items) {
-    if (item.type !== "user" || item.source?.childSessionId !== sessionId) continue;
+    if (item.type !== "user" || item.source?.type !== "watch_result" || item.source.childSessionId !== sessionId) continue;
     const outcome = RESULT_STATUS.exec(item.text)?.[1];
     return outcome === "completed" || outcome === "ended" ? "finished" : "failed";
   }

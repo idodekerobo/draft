@@ -488,6 +488,21 @@ describe("live session routes", () => {
     expect(body.events[0]).toMatchObject({ seq: 9, author_name: "Draft", source: { type: "watch_result", childSessionId: "kid" } });
   });
 
+  it("labels a teammate's message and a waiting notice as Draft's, with where each came from", async () => {
+    tables.session_events.push(
+      { session_id: SESSION, workspace_id: WS, seq: 10, kind: "user_message", payload: { text: "[From \"writer\" (session w)] hi" }, created_at: "t10" },
+      { session_id: SESSION, workspace_id: WS, seq: 11, kind: "user_message", payload: { text: "[Session \"x\" is waiting for a person — approval needed: Bash] ok" }, created_at: "t11" },
+    );
+    tables.session_inputs = [
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 10, author_user_id: "user-1", payload: { source: { type: "peer_message", fromSessionId: "w", fromName: "writer" } } },
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 11, author_user_id: "user-1", payload: { source: { type: "watch_waiting", childSessionId: "kid" } } },
+    ];
+    const req = Object.assign(new Request("http://localhost/x?after=9"), { params: { id: WS, sessionId: SESSION } }) as never;
+    const body = (await (await routes.EVENTS(req)).json()) as { events: Row[] };
+    expect(body.events[0]).toMatchObject({ author_name: "Draft", source: { type: "peer_message", fromSessionId: "w", fromName: "writer" } });
+    expect(body.events[1]).toMatchObject({ author_name: "Draft", source: { type: "watch_waiting", childSessionId: "kid" } });
+  });
+
   it("returns the senders of consumed messages with their current names", async () => {
     tables.users.push({ id: "user-9", display_name: "Priya Shah", email: "priya@example.test" });
     tables.session_inputs = [

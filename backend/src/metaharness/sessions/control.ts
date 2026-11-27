@@ -8,18 +8,24 @@ import { recordError } from "../../errors/record-error";
 import { assertCanControl, assertCanRead, assertOwnSession, canReadParent, loadSession, type SessionAccessRow } from "./access";
 import { messageUrl, sessionUrl } from "./links";
 import { ControlRefusal, type ControlCaller, type ControlDeps, type InspectResult, type InterruptResult, type SendResult, type StartResult, type WatchResult } from "./types";
+import { NAME_PATTERN, UUID_PATTERN, peerLabel, peerText, taskSummary, teamBrief, teammateJoined, type TeamMember } from "./team";
 import { deliverWatches } from "./watches";
 import { wakeSession } from "./wake";
 
 const LAST_REPLY_BYTES = 2_048;
 const TITLE_CHARS = 80;
 const CHILDREN_LIMIT = 20;
-const KNOWN_ADMISSION_REFUSALS = ["too_deep", "too_many_children", "outside_limits"];
+const KNOWN_ADMISSION_REFUSALS = ["too_deep", "too_many_children", "outside_limits", "name_taken"];
+const RESERVED_NAMES = new Set(["parent", "lead", "self"]);
+const PEER_MESSAGES_PER_MINUTE = 20;
+const MINUTE_MS = 60_000;
 
 export interface StartInput {
   task: string;
   requestId: string;
   title?: string;
+  /** A short handle, unique among the caller's children. Defaults to agent-1, agent-2 and so on. */
+  name?: string;
   model?: string;
   repo?: string;
   branch?: string;
@@ -32,6 +38,8 @@ export interface SendInput {
   text: string;
   requestId: string;
   steer?: boolean;
+  /** Be told when the reply to this message is done. Only for a Draft session. */
+  watch?: boolean;
 }
 
 export interface InterruptInput {
@@ -73,6 +81,56 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     return own !== null && own.execution_target !== "host";
   }
 
+  /** A session id, or the name of a session the caller started or that its parent started. "parent" is the session that started the caller. */
+  async function resolve(caller: ControlCaller, ref: string): Promise<string> {
+    if (UUID_PATTERN.test(ref)) return ref;
+    if (!caller.sessionId) throw new ControlRefusal("name_unavailable", "Names only work inside a Draft session. Use the session id.");
+    const own = await loadSession(client, caller.workspaceId, caller.sessionId);
+    if (ref === "parent" || ref === "lead") {
+      if (!own?.parent_session_id) throw new ControlRefusal("session_not_found", "This session was not started by another session.");
+      return own.parent_session_id;
+    }
+    const parents = [caller.sessionId, ...(own?.parent_session_id ? [own.parent_session_id] : [])];
+    const { data, error } = await client.from("sessions").select("id").eq("owner_user_id", caller.userId).eq("agent_name", ref).is("deleted_at", null).in("parent_session_id", parents);
+    if (error) throw error;
+    const found = (data ?? []) as Array<{ id: string }>;
+    if (found.length === 0) throw new ControlRefusal("session_not_found", `No session named "${ref}" among yours or your teammates'.`);
+    if (found.length > 1) throw new ControlRefusal("name_ambiguous", `"${ref}" names more than one session. Use the session id.`);
+    return found[0]!.id;
+  }
+
+  /** The caller's children, for choosing a free name and for telling a new session who its teammates are. */
+  async function childrenOf(caller: ControlCaller): Promise<Array<{ id: string; agent_name: string | null; status: string; task_summary: string | null }>> {
+    const { data, error } = await client.from("sessions").select("id, agent_name, status, task_summary").eq("parent_session_id", caller.sessionId!).is("deleted_at", null);
+    if (error) throw error;
+    return (data ?? []) as Array<{ id: string; agent_name: string | null; status: string; task_summary: string | null }>;
+  }
+
+  const freeName = (taken: Set<string>): string => {
+    for (let n = 1; ; n++) if (!taken.has(`agent-${n}`)) return `agent-${n}`;
+  };
+
+  /** Tells the teammates that are still working about a new one. A failed message is recorded and never fails the start. */
+  async function announce(caller: ControlCaller, newcomer: TeamMember, others: Array<{ id: string }>): Promise<void> {
+    for (const other of others) {
+      try {
+        const { error } = await client.rpc("create_session_input", {
+          p_session_id: other.id,
+          p_workspace_id: caller.workspaceId,
+          p_author_user_id: caller.userId,
+          p_author_name: "Draft",
+          p_kind: "message",
+          p_payload: { text: teammateJoined(newcomer), steer: false },
+          p_request_id: `team:${newcomer.id}:${other.id}`,
+        });
+        if (error) throw error;
+        await wakeSession(deps, caller.workspaceId, other.id);
+      } catch (error) {
+        await recordError({ client, workspaceId: caller.workspaceId, sessionId: other.id, operation: "session", code: "team_update_failed", message: "Telling a teammate about a new session failed", error });
+      }
+    }
+  }
+
   async function launch(caller: ControlCaller, sessionId: string, parsed: Parameters<typeof beginCloudSession>[0]): Promise<void> {
     try {
       const begun = await beginCloudSession(parsed, { ...deps.startDeps(), admittedSessionId: sessionId });
@@ -101,16 +159,27 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     );
     if (!parsed.ok) throw new ControlRefusal(parsed.error === "harness_not_supported" ? "not_supported" : "invalid_start", `Could not start the session: ${parsed.error}.`);
     const { seed } = parsed.input;
+    if (input.name !== undefined && (!NAME_PATTERN.test(input.name) || RESERVED_NAMES.has(input.name))) {
+      throw new ControlRefusal("invalid_name", "A name is up to 40 lowercase letters, digits, - or _, and is not parent, lead or self.");
+    }
     const sessionId = newId();
     const watch = (input.watch ?? true) && (await canBeTold(caller));
+    const parentSession = caller.sessionId ? await loadSession(client, caller.workspaceId, caller.sessionId) : null;
+    const siblings = parentSession ? await childrenOf(caller) : [];
+    const name = input.name ?? (parentSession ? freeName(new Set(siblings.map((s) => s.agent_name).filter((n): n is string => n !== null))) : null);
+    const teammates: TeamMember[] = siblings.filter((s) => s.status !== "ended" && s.agent_name).map((s) => ({ id: s.id, name: s.agent_name!, status: s.status, summary: s.task_summary }));
+    // A session another session started is told who it is, who its lead and teammates are, and how to reach them.
+    const task = parentSession && name ? `${input.task}\n\n${teamBrief({ name, parent: { id: parentSession.id, label: peerLabel(parentSession) }, teammates })}` : input.task;
     const { data, error } = await client.rpc("admit_delegated_session", {
       p_workspace_id: caller.workspaceId,
       p_owner_user_id: caller.userId,
       p_caller_session_id: caller.sessionId,
       p_requesting_run_id: caller.requestingRun?.id ?? null,
       p_request_id: input.requestId,
-      p_task: input.task,
+      p_task: task,
+      p_name: name,
       p_session: {
+        task_summary: taskSummary(input.task),
         id: sessionId,
         harness: parsed.input.harness,
         model: parsed.input.model,
@@ -130,11 +199,15 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
       if (refusal) throw new ControlRefusal(refusal, ADMISSION_MESSAGES[refusal]);
       throw error;
     }
-    const admitted = data as { session_id: string; input_id: string; watch_id: string | null; existing: boolean; status: string };
+    const admitted = data as { session_id: string; input_id: string; watch_id: string | null; existing: boolean; status: string; name: string | null };
     // Only the request that admitted the session launches it.
-    if (!admitted.existing) void launch(caller, admitted.session_id, parsed.input);
+    if (!admitted.existing) {
+      void launch(caller, admitted.session_id, parsed.input);
+      if (parentSession && admitted.name) void announce(caller, { id: admitted.session_id, name: admitted.name, status: admitted.status, summary: taskSummary(input.task) }, teammates);
+    }
     return {
       session_id: admitted.session_id,
+      name: admitted.name,
       input_id: admitted.input_id,
       watch_id: admitted.watch_id,
       status: admitted.status,
@@ -145,19 +218,36 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
   }
 
   async function send(caller: ControlCaller, input: SendInput): Promise<SendResult> {
-    const session = assertCanControl(caller, await loadSession(client, caller.workspaceId, input.sessionId));
+    const session = assertCanControl(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
+    if (input.watch && !(await canBeTold(caller))) throw new ControlRefusal("watch_unavailable", "Only a Draft session can be told when a reply is done. Send without watch and poll sessions.inspect.");
+    let payload: Record<string, unknown> = { text: input.text, steer: input.steer === true };
+    if (caller.actor === "agent" && caller.sessionId && caller.sessionId !== session.id) {
+      await checkPeerRate(caller.sessionId);
+      const sender = await loadSession(client, caller.workspaceId, caller.sessionId);
+      const label = sender ? peerLabel(sender) : "a teammate";
+      payload = { ...payload, text: peerText({ id: caller.sessionId, label }, input.text), source: { type: "peer_message", fromSessionId: caller.sessionId, fromName: label } };
+    }
     const { data, error } = await client.rpc("create_session_input", {
       p_session_id: session.id,
       p_workspace_id: caller.workspaceId,
       p_author_user_id: caller.userId,
       p_author_name: caller.actor === "agent" ? "Draft" : null,
       p_kind: "message",
-      p_payload: { text: input.text, steer: input.steer === true },
+      p_payload: payload,
       p_request_id: input.requestId,
     });
     if (error) throw mapDbError(error);
     const stored = data as { id: string; state: string };
-    return { input_id: stored.id, state: stored.state, woke: await wakeSession(deps, caller.workspaceId, session.id) };
+    const watchId = input.watch ? await ensureWatch(caller, session, stored.id) : null;
+    return { input_id: stored.id, watch_id: watchId, state: stored.state, woke: await wakeSession(deps, caller.workspaceId, session.id) };
+  }
+
+  /** A session may send only so many messages a minute to other sessions, so two agents cannot talk each other into a loop. */
+  async function checkPeerRate(senderId: string): Promise<void> {
+    const since = new Date(Date.now() - MINUTE_MS).toISOString();
+    const { data, error } = await client.from("session_inputs").select("id").contains("payload", { source: { type: "peer_message", fromSessionId: senderId } }).gt("created_at", since).limit(PEER_MESSAGES_PER_MINUTE);
+    if (error) throw error;
+    if ((data ?? []).length >= PEER_MESSAGES_PER_MINUTE) throw new ControlRefusal("rate_limited", `Sessions can send ${PEER_MESSAGES_PER_MINUTE} messages a minute to other sessions. Wait, and combine what you need into fewer messages.`);
   }
 
   async function lastSettled(sessionId: string) {
@@ -167,19 +257,27 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
   }
 
   async function inspect(caller: ControlCaller, input: { sessionId: string }): Promise<InspectResult> {
-    const session = assertCanRead(caller, await loadSession(client, caller.workspaceId, input.sessionId));
+    const session = assertCanRead(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
     const settled = await lastSettled(session.id);
     const [reply, running, children, parent] = await Promise.all([
       client.from("session_events").select("seq, payload").eq("session_id", session.id).eq("kind", "assistant_text").order("seq", { ascending: false }).limit(1).maybeSingle(),
       client.from("session_inputs").select("id", { count: "exact", head: true }).eq("session_id", session.id).eq("kind", "message").or(`state.eq.delivering,consumed_seq.gt.${settled?.seq ?? 0}`),
-      client.from("sessions").select("id, title, status").eq("parent_session_id", session.id).is("deleted_at", null).order("started_at", { ascending: false }).limit(CHILDREN_LIMIT),
+      client.from("sessions").select("id, agent_name, title, status").eq("parent_session_id", session.id).is("deleted_at", null).order("started_at", { ascending: false }).limit(CHILDREN_LIMIT),
       session.parent_session_id ? canReadParent(client, caller.workspaceId, caller.userId, session.parent_session_id) : Promise.resolve(null),
     ]);
     for (const result of [reply, running, children]) if (result.error) throw result.error;
     const replyRow = reply.data as { seq: number; payload: { text?: string } } | null;
+    let siblings: InspectResult["siblings"] = [];
+    if (parent) {
+      const { data, error } = await client.from("sessions").select("id, agent_name, title, status, task_summary").eq("parent_session_id", parent.id).is("deleted_at", null).neq("status", "ended").neq("id", session.id).limit(CHILDREN_LIMIT);
+      if (error) throw error;
+      siblings = ((data ?? []) as Array<{ id: string; agent_name: string | null; title: string | null; status: string; task_summary: string | null }>)
+        .map((row) => ({ session_id: row.id, name: row.agent_name, title: row.title, status: row.status, doing: row.task_summary }));
+    }
     const awake = session.status === "live" || session.status === "starting";
     return {
       session_id: session.id,
+      name: session.agent_name,
       title: session.title,
       status: session.status,
       harness: session.harness,
@@ -187,8 +285,9 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
       open_approvals: session.open_approval_count,
       last_reply: replyRow?.payload.text ? truncateBytes(replyRow.payload.text, LAST_REPLY_BYTES) : null,
       last_turn_outcome: settled?.payload.outcome ?? null,
-      children: ((children.data ?? []) as Array<{ id: string; title: string | null; status: string }>).map((row) => ({ session_id: row.id, title: row.title, status: row.status })),
-      parent: session.parent_session_id ? (parent ? { id: parent.id, title: parent.title } : { started_by: "Draft" }) : null,
+      children: ((children.data ?? []) as Array<{ id: string; agent_name: string | null; title: string | null; status: string }>).map((row) => ({ session_id: row.id, name: row.agent_name, title: row.title, status: row.status })),
+      siblings,
+      parent: session.parent_session_id ? (parent ? { id: parent.id, name: parent.agent_name, title: parent.title } : { started_by: "Draft" }) : null,
       url: sessionUrl(deps.appUrl(), session.id),
       last_reply_url: replyRow ? messageUrl(deps.appUrl(), session.id, replyRow.seq) : null,
     };
@@ -243,7 +342,7 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
   }
 
   async function interrupt(caller: ControlCaller, input: InterruptInput): Promise<InterruptResult> {
-    const session = assertCanControl(caller, await loadSession(client, caller.workspaceId, input.sessionId));
+    const session = assertCanControl(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
     const targets: SessionAccessRow[] = [session];
     if (input.children) {
       const { data, error } = await client.from("sessions").select("id").eq("parent_session_id", session.id).is("deleted_at", null).neq("status", "ended").limit(CHILDREN_LIMIT);
@@ -270,8 +369,7 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
 
   async function watch(caller: ControlCaller, input: WatchInput): Promise<WatchResult> {
     if (!(await canBeTold(caller))) throw new ControlRefusal("watch_unavailable", "Only a Draft session can be told when another session's reply is done. Poll sessions.inspect instead.");
-    const session = assertOwnSession(caller, await loadSession(client, caller.workspaceId, input.sessionId));
-    const watcherId = caller.sessionId!;
+    const session = assertOwnSession(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
     let inputId = input.inputId;
     if (inputId) {
       const { data, error } = await client.from("session_inputs").select("id").eq("id", inputId).eq("session_id", session.id).eq("kind", "message").maybeSingle();
@@ -283,21 +381,27 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
       if (!data) throw new ControlRefusal("input_not_found", "That session has no message to wait for.");
       inputId = (data as { id: string }).id;
     }
+    const watchId = await ensureWatch(caller, session, inputId);
+    return { watch_id: watchId, target_input_id: inputId };
+  }
+
+  /** One active watch per watcher and message. The reply may already be done, and then the result is delivered at once. */
+  async function ensureWatch(caller: ControlCaller, target: SessionAccessRow, inputId: string): Promise<string> {
+    const watcherId = caller.sessionId!;
     const existing = await client.from("session_watches").select("id").eq("watcher_session_id", watcherId).eq("target_input_id", inputId).eq("status", "active").maybeSingle();
     if (existing.error) throw existing.error;
     let watchId = (existing.data as { id: string } | null)?.id;
     if (!watchId) {
       const { data, error } = await client
         .from("session_watches")
-        .insert({ workspace_id: caller.workspaceId, watcher_session_id: watcherId, target_session_id: session.id, target_input_id: inputId, created_by_run_id: caller.requestingRun?.id ?? null })
+        .insert({ workspace_id: caller.workspaceId, watcher_session_id: watcherId, target_session_id: target.id, target_input_id: inputId, created_by_run_id: caller.requestingRun?.id ?? null })
         .select("id")
         .single();
       if (error) throw error;
       watchId = (data as { id: string }).id;
     }
-    // The reply may already be done.
-    await deliverWatches(deps, caller.workspaceId, session.id);
-    return { watch_id: watchId, target_input_id: inputId };
+    await deliverWatches(deps, caller.workspaceId, target.id);
+    return watchId;
   }
 
   return { start, send, inspect, interrupt, watch };
@@ -307,6 +411,7 @@ const ADMISSION_MESSAGES: Record<string, string> = {
   too_deep: "Sessions started by sessions can nest two levels. Do the work in this session instead.",
   too_many_children: "Five started sessions are already running for your owner. Wait for one to finish.",
   outside_limits: "This run has already started three sessions.",
+  name_taken: "One of your sessions already has that name. Names are unique among the sessions you started.",
 };
 
 /** Maps the database's refusals to the codes the tools and routes use. */

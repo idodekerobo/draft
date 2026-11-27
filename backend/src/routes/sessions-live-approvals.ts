@@ -1,4 +1,4 @@
-import { notifyWatches } from "../metaharness/sessions/production";
+import { notifyWaiting, notifyWatches } from "../metaharness/sessions/production";
 import { harnessModes, isEffortFor, isKnownModel } from "draft-core/harnesses";
 import { MAX_DECISION_MESSAGE_CHARS } from "draft-core/live-sessions";
 import { withHostAuth } from "../auth/with-host-auth";
@@ -324,5 +324,6 @@ export const HOST_EVENTS = withHostAuth<HostEventsRequest>(async (req, caller) =
   if (error) return knownDbError(error.message) ?? errorResponse("append_failed", 500, error, workspaceId, sessionId);
   const appended = data as { last_seq: number; inserted: number };
   if (appended.inserted > 0 && (events as HostEvent[]).some((e) => e.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
+  if (appended.inserted > 0 && (events as HostEvent[]).some((e) => e.kind === "permission_request")) notifyWaiting(workspaceId, sessionId);
   return Response.json({ ok: true, ...appended });
 });

@@ -12,11 +12,13 @@ export interface SessionAccessRow {
   harness: string;
   title: string | null;
   parent_session_id: string | null;
+  agent_name: string | null;
+  task_summary: string | null;
   open_approval_count: number;
   last_seq: number;
 }
 
-const COLUMNS = "id, workspace_id, owner_user_id, is_home, session_type, status, execution_target, harness, title, parent_session_id, open_approval_count, last_seq";
+const COLUMNS = "id, workspace_id, owner_user_id, is_home, session_type, status, execution_target, harness, title, parent_session_id, agent_name, task_summary, open_approval_count, last_seq";
 
 /** A session of the workspace that is not deleted. Null when there is none. */
 export async function loadSession(client: SupabaseClient, workspaceId: string, sessionId: string): Promise<SessionAccessRow | null> {

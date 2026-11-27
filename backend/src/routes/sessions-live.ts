@@ -304,7 +304,7 @@ export async function loadRecentAuthors(workspaceId: string, sessionId: string) 
 }
 
 /** Where a message came from when Draft wrote it: the result of a session the reader asked to watch. */
-export type TurnSource = { type: "watch_result"; childSessionId: string };
+export type TurnSource = import("draft-core/live-sessions").MessageSource;
 
 /** Who sent each user turn that came through Draft, by event seq. A turn typed in the terminal has no entry. */
 export async function loadTurnAuthors(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[]) {
@@ -320,10 +320,11 @@ export async function loadTurnAuthors(workspaceId: string, sessionId: string, ev
     .eq("kind", "message")
     .in("consumed_seq", seqs);
   if (error) return { ok: false as const, error };
-  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string; payload: { source?: { type?: string; childSessionId?: string } } }[]) {
+  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string; payload: { source?: Record<string, unknown> } }[]) {
     bySeq.set(row.consumed_seq, row.author_user_id);
     const source = row.payload?.source;
-    if (source?.type === "watch_result" && typeof source.childSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: "watch_result", childSessionId: source.childSessionId });
+    if ((source?.type === "watch_result" || source?.type === "watch_waiting") && typeof source.childSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: source.type, childSessionId: source.childSessionId });
+    else if (source?.type === "peer_message" && typeof source.fromSessionId === "string" && typeof source.fromName === "string") sourceBySeq.set(row.consumed_seq, { type: "peer_message", fromSessionId: source.fromSessionId, fromName: source.fromName });
   }
   return { ok: true as const, bySeq, sourceBySeq };
 }

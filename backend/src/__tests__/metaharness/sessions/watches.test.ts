@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { deliverWatches, sweepWatches } from "../../../metaharness/sessions/watches";
+import { deliverWaiting, deliverWatches, sweepWatches } from "../../../metaharness/sessions/watches";
 import type { ControlDeps } from "../../../metaharness/sessions/types";
 import { fakeDb, fakeClient, type FakeDb } from "../../routines/fake-client";
 
@@ -33,6 +33,13 @@ function seed(overrides: { child?: Record<string, unknown>; events?: Array<Recor
           return { data: input };
         },
         fail_stuck_delegated_start: () => ({ data: 0 }),
+        create_session_input: (args) => {
+          const existing = db.tables.session_inputs!.find((r) => r.session_id === args.p_session_id && r.request_id === args.p_request_id);
+          if (existing) return { data: existing };
+          const row = { id: `in-${db.tables.session_inputs!.length}`, state: "queued", session_id: args.p_session_id, request_id: args.p_request_id, payload: args.p_payload };
+          db.tables.session_inputs!.push(row);
+          return { data: row };
+        },
       },
     },
   );
@@ -105,5 +112,51 @@ describe("sweepWatches", () => {
     await sweepWatches(deps);
     expect(db.rpcCalls.map((call) => call.name)).toContain("fail_stuck_delegated_start");
     expect(db.tables.session_watches![0]!.status).toBe("delivered");
+  });
+});
+
+const asked = (seq: number, requestId: string, payload: Record<string, unknown>) => ({ session_id: CHILD, seq, kind: "permission_request", payload: { requestId, ...payload } });
+const answered = (seq: number, requestId: string) => ({ session_id: CHILD, seq, kind: "permission_resolved", payload: { requestId } });
+const toWatcher = (db: FakeDb) => db.tables.session_inputs!.filter((row) => row.session_id === WATCHER);
+
+describe("deliverWaiting", () => {
+  it("tells the watcher once when the session stops for an approval, and keeps the watch active", async () => {
+    const { db, deps } = seed({ events: [asked(2, "req-1", { kind: "approval", name: "Bash", input: { command: "rm -rf build" } })] });
+    await deliverWaiting(deps, WS, CHILD);
+    await deliverWaiting(deps, WS, CHILD);
+    const notices = toWatcher(db);
+    expect(notices).toHaveLength(1);
+    const payload = notices[0]!.payload as { text: string; steer: boolean; source: unknown };
+    expect(payload.text).toContain('[Session "List TODOs" is waiting for a person — approval needed: Bash {"command":"rm -rf build"}]');
+    expect(payload.text).toContain("Open: https://app.test/sessions/child-1");
+    expect(payload).toMatchObject({ steer: false, source: { type: "watch_waiting", childSessionId: CHILD } });
+    expect(db.tables.session_watches![0]!.status).toBe("active");
+  });
+
+  it("says what a question asks, and tells again for a second request", async () => {
+    const { db, deps } = seed({ events: [asked(2, "q1", { kind: "question", questions: [{ question: "Which branch?" }, { question: "Force push?" }] })] });
+    await deliverWaiting(deps, WS, CHILD);
+    db.tables.session_events!.push(asked(3, "q2", { kind: "plan" }));
+    await deliverWaiting(deps, WS, CHILD);
+    const texts = toWatcher(db).map((row) => (row.payload as { text: string }).text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("question: Which branch? / Force push?");
+    expect(texts[1]).toContain("a plan needs a decision");
+  });
+
+  it("says nothing about a request that was answered, or when nobody watches", async () => {
+    const { db, deps } = seed({ events: [asked(2, "req-1", { kind: "approval", name: "Bash" }), answered(3, "req-1")] });
+    await deliverWaiting(deps, WS, CHILD);
+    expect(toWatcher(db)).toHaveLength(0);
+    const quiet = seed({ events: [asked(2, "req-1", { kind: "approval", name: "Bash" })] });
+    quiet.db.tables.session_watches![0]!.status = "cancelled";
+    await deliverWaiting(quiet.deps, WS, CHILD);
+    expect(toWatcher(quiet.db)).toHaveLength(0);
+  });
+
+  it("is part of the sweep, so a missed notice is sent later", async () => {
+    const { db, deps } = seed({ events: [asked(2, "req-1", { kind: "approval", name: "Bash" })] });
+    await sweepWatches(deps);
+    expect(toWatcher(db)).toHaveLength(1);
   });
 });

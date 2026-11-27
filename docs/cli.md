@@ -332,15 +332,16 @@ draft sessions read <session-id>
 ### Start and steer sessions
 
 ~~~bash
-draft sessions start "List the TODOs in this repo and group them by area" --repo https://github.com/acme/app --branch main
-draft sessions send <session-id> "Also check the docs folder" [--steer]
-draft sessions inspect <session-id>
-draft sessions interrupt <session-id> [--children]
+draft sessions start "List the TODOs in this repo and group them by area" --name todos --repo https://github.com/acme/app --branch main
+draft sessions send <session> "Also check the docs folder" [--steer] [--watch]
+draft sessions inspect <session>
+draft sessions interrupt <session> [--children]
+draft sessions watch <session>
 ~~~
 
-`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--title`, `--model`, `--network open` (default restricted) and `--request-id`. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. You can only start, message and stop your own sessions here.
+`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--name` (a short handle, unique among the sessions you start), `--title`, `--model`, `--network open` (default restricted) and `--request-id`. Start several named sessions and they work as a team: each is told who its teammates are and what they are doing, and can message them. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. `<session>` is a session id. Inside a Draft session it can also be a name, or `parent` for the session that started you. You can start, message and stop your own sessions, and message your lead and teammates; messages show who sent them.
 
-A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect` and `sessions.interrupt`; `sessions.watch` is MCP only and needs a Draft session.
+A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` and `sessions.watch`. `watch` and `send --watch` work only inside a Draft session, and a Draft session is told automatically when a session it started finishes a reply or stops for a person's approval or answer.
 
 ## Sources
 
