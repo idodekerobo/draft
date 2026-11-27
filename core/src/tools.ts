@@ -14,6 +14,11 @@ export const DRAFT_TOOLS = [
   { name: "sources.read", access: "read" },
   { name: "sessions.list", access: "read" },
   { name: "sessions.read", access: "read" },
+  { name: "sessions.start", access: "write" },
+  { name: "sessions.send", access: "write" },
+  { name: "sessions.inspect", access: "read" },
+  { name: "sessions.interrupt", access: "write" },
+  { name: "sessions.watch", access: "write" },
   { name: "skills.list", access: "read" },
   { name: "skills.read", access: "read" },
   { name: "skills.add", access: "write" },
@@ -70,6 +75,11 @@ export interface DraftToolLimits {
   "sources.read": Record<string, never>;
   "sessions.list": Record<string, never>;
   "sessions.read": Record<string, never>;
+  "sessions.start": Record<string, never>;
+  "sessions.send": Record<string, never>;
+  "sessions.inspect": Record<string, never>;
+  "sessions.interrupt": Record<string, never>;
+  "sessions.watch": Record<string, never>;
   "skills.list": Record<string, never>;
   "skills.read": Record<string, never>;
   "skills.add": Record<string, never>;

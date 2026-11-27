@@ -1,0 +1,89 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StartCloudSessionDeps } from "../../cloud-sessions/start";
+
+/** Who asks. An agent acts only on its owner's sessions; a person in the app keeps the team's rules. */
+export interface ControlCaller {
+  actor: "person" | "agent";
+  workspaceId: string;
+  userId: string;
+  /** The Draft run behind the call, as the edge proved it. */
+  requestingRun: { id: string; sessionId: string | null } | null;
+  /** The Draft session the call comes from, as the edge proved it. */
+  sessionId: string | null;
+}
+
+export type RefusalCode =
+  | "session_not_found"
+  | "not_session_owner"
+  | "not_supported"
+  | "too_deep"
+  | "too_many_children"
+  | "outside_limits"
+  | "watch_unavailable"
+  | "input_not_found"
+  | "session_ended"
+  | "routine_read_only"
+  | "queue_full"
+  | "claude_not_connected"
+  | "start_failed"
+  | "invalid_start";
+
+/** A call that ran and was answered no. The code is stable and the message is for the agent. */
+export class ControlRefusal extends Error {
+  constructor(readonly code: RefusalCode | string, message?: string) {
+    super(message ?? code);
+    this.name = "ControlRefusal";
+  }
+}
+
+export interface ControlDeps {
+  client: SupabaseClient;
+  /** Read when a cloud session starts or wakes, so a missing sandbox setting fails that call and not startup. */
+  startDeps: () => StartCloudSessionDeps;
+  appUrl: () => string;
+  newId?: () => string;
+  /** Wakes Home for a saved input. Defaults to the runtime's own. */
+  wakeHome?: (sessionId: string) => Promise<void>;
+}
+
+export interface StartResult {
+  session_id: string;
+  input_id: string;
+  watch_id: string | null;
+  status: string;
+  url: string;
+  last_reply_url: string | null;
+  existing: boolean;
+}
+
+export interface SendResult {
+  input_id: string;
+  state: string;
+  woke: "host" | "cloud_boot" | "home" | "offline" | "ended";
+}
+
+export interface InspectResult {
+  session_id: string;
+  title: string | null;
+  status: string;
+  harness: string;
+  turn: "running" | "idle";
+  open_approvals: number;
+  last_reply: string | null;
+  last_turn_outcome: "completed" | "interrupted" | "failed" | null;
+  children: Array<{ session_id: string; title: string | null; status: string }>;
+  parent: { id: string; title: string | null } | { started_by: "Draft" } | null;
+  url: string;
+  last_reply_url: string | null;
+}
+
+export interface InterruptResult {
+  stopped: string[];
+  skipped: Array<{ session_id: string; reason: string }>;
+  watches_cancelled: number;
+}
+
+export interface WatchResult {
+  watch_id: string;
+  target_input_id: string;
+}

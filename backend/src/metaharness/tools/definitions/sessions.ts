@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { defineTool, refuse } from "../tool-registry";
+import { requestingRunOf, type ToolCaller } from "draft-core/tools";
+import { ControlRefusal, type ControlCaller } from "../../sessions/types";
+import type { SessionControl } from "../../sessions/control";
+import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
 import { requireUser } from "./shared";
 
 const LIST_DEFAULT_LIMIT = 50;
@@ -32,7 +35,32 @@ function normalizeDate(value: string | undefined): string | null | false {
   return Number.isNaN(date.getTime()) ? false : date.toISOString();
 }
 
-export function createSessionTools(client: SupabaseClient) {
+const AUDIT_TEXT_CHARS = 200;
+
+/** The caller as session control sees it: always an agent acting for its owner, whatever surface it came through. */
+function controlCaller(caller: ToolCaller, tool: string): ControlCaller {
+  const user = requireUser(caller, tool);
+  return { actor: "agent", workspaceId: user.workspaceId, userId: user.userId, requestingRun: requestingRunOf(caller), sessionId: caller.sessionId ?? null };
+}
+
+async function controlled(run: () => Promise<unknown>, summary?: string): Promise<ToolHandlerResult> {
+  try {
+    return { status: "ok", output: await run(), ...(summary ? { summary } : {}) };
+  } catch (error) {
+    if (error instanceof ControlRefusal) return refuse(error.code, error.message);
+    throw error;
+  }
+}
+
+export function createSessionTools(client: SupabaseClient, control?: SessionControl) {
+  let shared = control;
+  // Loaded on first use: the deployment settings are read only by a call that needs them.
+  const sessionControl = async (): Promise<SessionControl> => {
+    if (shared) return shared;
+    const [{ productionStartDeps }, { appUrl }, { createSessionControl }] = await Promise.all([import("../../../cloud-sessions/deps"), import("../../../config"), import("../../sessions/control")]);
+    return (shared = createSessionControl({ client, startDeps: productionStartDeps, appUrl }));
+  };
+
   const list = defineTool({
     name: "sessions.list",
     mcp: true,
@@ -128,5 +156,79 @@ export function createSessionTools(client: SupabaseClient) {
     },
   });
 
-  return [list, read];
+  const start = defineTool({
+    name: "sessions.start",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Returns its url. If you are a Draft session, you are told automatically when its reply is done, so you do not need sessions.watch. The session is visible to your team.",
+    input: z.object({
+      task: z.string().min(1).max(10_000).describe("The full task. The new session sees nothing else."),
+      request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without starting twice."),
+      title: z.string().max(200).optional().describe("A short name for the session."),
+      model: z.string().optional().describe("A Claude model alias. Omit for the default."),
+      repo: z.string().optional().describe("A GitHub repository URL to start from. Needs branch."),
+      branch: z.string().optional().describe("The branch of repo to start from."),
+      network: z.enum(["restricted", "open"]).optional().describe("restricted (default) or open internet access."),
+      watch: z.boolean().optional().describe("Whether to be told when the reply is done. Defaults to yes for a Draft session."),
+    }),
+    auditArguments: (input) => ({ ...input, task: input.task.slice(0, AUDIT_TEXT_CHARS) }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).start(controlCaller(caller, "sessions.start"), {
+      task: input.task, requestId: input.request_id, title: input.title, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
+    })),
+  });
+
+  const send = defineTool({
+    name: "sessions.send",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Send a message to one of your owner's sessions. It is delivered after the current reply unless steer is true. Sleeping cloud sessions wake up.",
+    input: z.object({
+      session_id: z.string().uuid(),
+      text: z.string().min(1).max(10_000).describe("The message."),
+      request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without sending twice."),
+      steer: z.boolean().optional().describe("Put the message into the reply that is running instead of after it."),
+    }),
+    auditArguments: (input) => ({ ...input, text: input.text.slice(0, AUDIT_TEXT_CHARS) }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).send(controlCaller(caller, "sessions.send"), {
+      sessionId: input.session_id, text: input.text, requestId: input.request_id, steer: input.steer,
+    })),
+  });
+
+  const inspect = defineTool({
+    name: "sessions.inspect",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Check a session: running or idle, open approvals, its last reply, url and last_reply_url. Give a person last_reply_url to show them the answer.",
+    input: z.object({ session_id: z.string().uuid() }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).inspect(controlCaller(caller, "sessions.inspect"), { sessionId: input.session_id })),
+  });
+
+  const interrupt = defineTool({
+    name: "sessions.interrupt",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Stop a session's current work. This also stops telling you about it. Use children: true to stop the sessions it started too.",
+    input: z.object({
+      session_id: z.string().uuid(),
+      request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without stopping twice."),
+      children: z.boolean().optional().describe("Also stop the sessions this one started."),
+    }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).interrupt(controlCaller(caller, "sessions.interrupt"), {
+      sessionId: input.session_id, requestId: input.request_id, children: input.children,
+    })),
+  });
+
+  const watch = defineTool({
+    name: "sessions.watch",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Be told when a session's reply to a message is done. Only needed for sessions you did not start; sessions.start already watches. Only available to Draft sessions.",
+    input: z.object({
+      session_id: z.string().uuid(),
+      input_id: z.string().uuid().optional().describe("The message to wait for. Defaults to the latest one."),
+    }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).watch(controlCaller(caller, "sessions.watch"), { sessionId: input.session_id, inputId: input.input_id })),
+  });
+
+  return [list, read, start, send, inspect, interrupt, watch];
 }

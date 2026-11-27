@@ -1,4 +1,5 @@
 import { enqueueSessionMessage, type QueuedSessionMessage } from "../metaharness/sessions/features/inputs/enqueue";
+import { notifyWatches } from "../../sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
@@ -335,6 +336,7 @@ export const INPUT_STATE = withHostAuth<InputStateRequest>(async (req, caller) =
     if (known) return errorResponse(known, HOST_TRANSITION_ERRORS[known]);
     return knownDbError(error.message) ?? errorResponse("input_update_failed", 500, error, workspaceId, sessionId);
   }
+  if (data === true && (to === "failed" || to === "cancelled")) notifyWatches(workspaceId, sessionId);
   return Response.json({ ok: true, changed: data === true });
 });
 

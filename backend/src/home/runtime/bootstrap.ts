@@ -1,3 +1,4 @@
+import { notifyWatches } from "../../metaharness/sessions/production";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { Pool } from "pg";
@@ -79,6 +80,7 @@ export function startHome(): HomeHost | undefined {
     project: async (session) => {
       const settled: Array<{ requestId: string; outcome: string }> = [];
       await projectOutbox({ pool: pool!, client: serviceClient, adapterId: HOME_ADAPTER_ID, onSettled: (rows) => void settled.push(...rows) }, { id: session.id, workspaceId: session.workspaceId });
+      if (settled.length > 0) notifyWatches(session.workspaceId, session.id);
       return settled;
     },
     owner: `home:${hostname()}:${randomUUID()}`,

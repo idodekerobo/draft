@@ -50,6 +50,8 @@ export function printHelp(): void {
     ["sources read <source_item_id>", "Read a source or an available original representation"],
     ["sessions list",              "List Draft app conversations"],
     ["sessions read <id>",         "Read a Draft app session and its events"],
+    ["sessions start \"<task>\"",  "Start a Claude cloud session for you (visible to your team)"],
+    ["sessions send|inspect|interrupt <id>", "Message, check or stop one of your sessions"],
     ["connections list [--provider slack --available]", "Show each connection, and with --available every Slack channel"],
     ["connections connect --provider <provider>", "Connect github, slack, linear, fireflies, granola, or claude-code"],
     ["connections disconnect --provider <provider>", "Disconnect GitHub, Slack, Linear, Fireflies, or Granola"],

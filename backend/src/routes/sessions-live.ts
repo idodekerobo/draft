@@ -2,6 +2,7 @@ import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
 import { RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
 import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../../../cloud-sessions/login-failure";
+import { notifyWatches } from "../../sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
@@ -365,6 +366,7 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
     }
     ({ last_seq: lastSeq, inserted } = data as { last_seq: number; inserted: number });
     if (inserted > 0 && firstPrompt) await matchConsumedInputs(workspaceId, sessionId, owned.session.last_seq, lastSeq);
+    if (inserted > 0 && events.some((event) => event.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
   } else if (owned.session.host_id !== hostId) {
     return errorResponse("foreign_host", 403);
   }
@@ -463,6 +465,7 @@ export const END = withHostAuth<EndRequest>(async (req, caller) => {
     .neq("status", "ended");
   if (error) return errorResponse("session_end_failed", 500, error, workspaceId, sessionId);
   await failQueuedInputs(sessionId, reason === "cleared" ? "session_cleared" : "session_ended");
+  notifyWatches(workspaceId, sessionId);
   if (caller.kind === "cloud_host") {
     const closed = await closeCloudRun(caller.runId, reason);
     if (!closed.ok) return errorResponse("run_close_failed", 500, closed.error, workspaceId, sessionId);

@@ -1,3 +1,6 @@
+import { productionStartDeps } from "../cloud-sessions/deps";
+import { appUrl } from "../config";
+import { sweepWatches } from "../metaharness/sessions";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchScheduledTask } from "./dispatch";
 import { computeNextDueAt } from "./next-due-at";
@@ -26,6 +29,8 @@ export interface RunSchedulingTickOptions {
 }
 
 const TIMER_CLAIM_LIMIT = 100;
+const WATCH_SWEEP_INTERVAL_MS = 60_000;
+let lastWatchSweep = 0;
 // If a 5-minute lease expires after a crash, the system task runs again.
 const TIMER_LEASE_SECONDS = 5 * 60;
 
@@ -121,6 +126,14 @@ export async function runSchedulingTick(options: RunSchedulingTickOptions): Prom
     if (error) throw error;
   } catch (sweepError) {
     await recordTickStepError(options.client, "Stale live session sweep failed", sweepError);
+  }
+  try {
+    if (options.config && now.getTime() - lastWatchSweep >= WATCH_SWEEP_INTERVAL_MS) {
+      lastWatchSweep = now.getTime();
+      await sweepWatches({ client: options.client, startDeps: productionStartDeps, appUrl });
+    }
+  } catch (sweepError) {
+    await recordTickStepError(options.client, "Session watch sweep failed", sweepError);
   }
   try {
     await failStaleRoutineSessions(options.client, now);

@@ -66,7 +66,7 @@ export function createHomeTools(input: { tools: ReadonlyArray<RegisteredTool>; i
           context.assertOwner();
           const run = await context.currentRun();
           const call = tool.name === "people.notify" && typeof args === "object" && args !== null && !("idempotencyKey" in args) ? { ...(args as object), idempotencyKey: `home:${api.callId}` } : args;
-          const { text, isError } = resultText(await invokeTool(invoke, ownerRunCaller(run, "app", approvedBy), tool.name, call));
+          const { text, isError } = resultText(await invokeTool(invoke, { ...ownerRunCaller(run, "app", approvedBy), sessionId: context.sessionId }, tool.name, call));
           return { output: [{ type: "text", text }], ...(isError ? { isError: true } : {}) };
         },
       }) as ToolRegistration;

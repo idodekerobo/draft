@@ -15,6 +15,11 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "sources.read": "sources read",
   "sessions.list": "sessions list",
   "sessions.read": "sessions read",
+  "sessions.start": "sessions start",
+  "sessions.send": "sessions send",
+  "sessions.inspect": "sessions inspect",
+  "sessions.interrupt": "sessions interrupt",
+  "sessions.watch": null,
   "skills.list": "skills list",
   "skills.read": "skills read",
   "skills.add": "skills add",
@@ -55,4 +60,6 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
  * Where the MCP and the CLI disagree today. Each entry is a gap to close or a decision to make. The parity test
  * fails when a tool disagrees and is not listed here, and when a listed tool no longer disagrees.
  */
-export const PARITY_GAPS: Partial<Record<DraftToolName, string>> = {};
+export const PARITY_GAPS: Partial<Record<DraftToolName, string>> = {
+  "sessions.watch": "only a Draft session can be told a result; a terminal polls sessions inspect",
+};
