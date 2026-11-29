@@ -37,7 +37,7 @@ describe("the sandbox host bundle", () => {
 
   it("imports only runtime built-ins", () => {
     const imports = [...bundle.matchAll(/(?:from|import)\s*["']([^"']+)["']/g)].map((match) => match[1]!);
-    const builtins = new Set(["fs", "path", "os", "crypto", "zlib", "node:fs", "node:path", "node:os", "node:crypto", "node:zlib", "bun"]);
+    const builtins = new Set(["fs", "fs/promises", "path", "os", "crypto", "stream", "stream/promises", "zlib", "node:fs", "node:path", "node:os", "node:crypto", "node:zlib", "bun"]);
     expect(imports.filter((spec) => !builtins.has(spec) && !spec.startsWith("bun:") && !spec.startsWith("node:"))).toEqual([]);
   });
 });
