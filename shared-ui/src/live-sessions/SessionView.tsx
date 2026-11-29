@@ -11,6 +11,7 @@ import type { SessionEntry, TrackFn } from "../analytics/events";
 import { DataBoundary } from "../query";
 import { ColumnToggleButton } from "./SessionsLayout";
 import { SessionComposer } from "./SessionComposer";
+import { AttachmentLinksProvider } from "./attachment-links";
 import { useAttachments } from "./useAttachments";
 import { DisclosureState, revealPath, useSessionViewStates, viewStateKey } from "./view-state";
 import { AgentTranscripts } from "./agent-transcript";
@@ -263,6 +264,7 @@ function SessionContents({
   }, [session.session_type, session.status, session.mine, sessionId, track, entry]);
   const inputs = useSessionInputs(api, sessionId, waiting, refresh, track, stream.cacheKey);
   const attachments = useAttachments(api, sessionId);
+  const attachmentLinks = useMemo(() => (api.attachmentUrl ? (attachmentId: string) => api.attachmentUrl!(sessionId, attachmentId) : null), [api, sessionId]);
   const { scrollRef, contentRef, scrollToBottom, stopScroll, isAtBottom, state: scrollState } = useStickToBottom({
     initial: "instant",
     resize: prefersReducedMotion() ? "instant" : undefined,
@@ -637,6 +639,7 @@ function SessionContents({
   const running = !readOnly && (session.status === "live" || session.status === "starting");
   const banner = sessionBanner(session, devOnly);
   return (
+    <AttachmentLinksProvider value={attachmentLinks}>
     <div className="ui-session">
       <header className="ui-session__header">
         <Crumbs back={back}>
@@ -729,5 +732,6 @@ function SessionContents({
         </div>
       </div>
     </div>
+    </AttachmentLinksProvider>
   );
 }

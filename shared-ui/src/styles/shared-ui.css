@@ -953,6 +953,21 @@
 .ui-composer__author { color: var(--color-text-secondary); }
 .ui-composer__text { flex: 1 1 12rem; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ui-composer__actions { display: flex; gap: var(--space-3); }
+/* Files of a message in the conversation. Tokens only. */
+.ui-files { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ui-files__item { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; }
+.ui-files__image { display: block; overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-surface); }
+.ui-files__image img { display: block; max-width: min(240px, 100%); max-height: 180px; object-fit: cover; }
+.ui-files__image--waiting { width: 120px; height: 90px; }
+.ui-files__file { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; min-height: 28px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); color: var(--color-text-primary); font-size: var(--font-size-secondary); text-decoration: none; transition: background-color 120ms var(--motion-ease), transform 120ms var(--motion-ease); }
+.ui-files__file--waiting { color: var(--color-text-secondary); }
+.ui-files__file:active { transform: scale(0.98); }
+.ui-files__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-files__size { flex: 0 0 auto; }
+.ui-files__file:focus-visible, .ui-files__image:focus-visible, .ui-files__retry:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { a.ui-files__file:hover { background: var(--color-bg-hover); } .ui-files__image:hover { border-color: var(--color-border-strong); } }
+@media (prefers-reduced-motion: reduce) { .ui-files__file { transition: none; } .ui-files__file:active { transform: none; } }
+
 /* Files of the message being written. Tokens only; the row scrolls sideways inside itself and never widens the page. */
 .ui-attach { list-style: none; margin: 0; padding: var(--space-2) var(--space-3) 0; display: flex; gap: var(--space-2); overflow-x: auto; }
 .ui-attach__tile { display: flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); max-width: 16rem; padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); animation: ui-panel-enter 200ms var(--motion-ease) both; }

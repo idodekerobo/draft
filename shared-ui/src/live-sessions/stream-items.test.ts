@@ -244,3 +244,22 @@ describe("isMine", () => {
     });
   });
 });
+
+describe("files in a user turn", () => {
+  const files = [{ id: "f1", name: "shot.png", mime: "image/png", size_bytes: 10 }];
+
+  it("keeps the files of a message sent through Draft, and hides the host's path lines", () => {
+    const [item] = buildStreamItems([{ ...event("user_message", { text: "[Priya via Draft #abcd1234] look at this\n\n[Attached: /Users/me/.draft/host/attachments/s/f1/shot.png]" }), attachments: files }]);
+    expect(item).toMatchObject({ type: "user", author: "Priya", text: "look at this", attachments: files });
+  });
+
+  it("shows a message that is only files with no text", () => {
+    const [item] = buildStreamItems([{ ...event("user_message", { text: "[Priya via Draft #abcd1234]\n\n[Attached: /a/f1/shot.png]" }), attachments: files }]);
+    expect(item).toMatchObject({ type: "user", text: "", attachments: files });
+  });
+
+  it("has no files for a turn typed in the terminal, and does not touch its text", () => {
+    const [item] = buildStreamItems([event("user_message", { text: "see [Attached: x]" })]);
+    expect(item).toMatchObject({ type: "user", text: "see [Attached: x]", attachments: [] });
+  });
+});

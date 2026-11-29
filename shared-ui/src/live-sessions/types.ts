@@ -40,6 +40,8 @@ export interface LiveSessionsApi {
   sendMessage(sessionId: string, text: string, clientInputId?: string, attachmentIds?: string[]): Promise<LiveSessionInput | void>;
   /** Uploads one file for the next message of the session. A transport that cannot do it leaves this out, and the composer takes no files. */
   uploadAttachment?(sessionId: string, file: File): Promise<AttachmentInfo>;
+  /** A short-lived link to a file of the session, for showing or saving it. A transport that cannot make one leaves this out, and files show as names only. */
+  attachmentUrl?(sessionId: string, attachmentId: string): Promise<string>;
   actOnInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void>;
   decideApproval(sessionId: string, requestId: string, response: ApprovalResponse): Promise<ApprovalResult>;
   /** `withdrawn` holds the caller's own messages that Claude had not taken. Stop pulled them back. */

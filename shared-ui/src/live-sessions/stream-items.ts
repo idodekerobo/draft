@@ -1,9 +1,9 @@
 import type { HostWait } from "./input-status";
-import { splitAuthor } from "draft-core/live-sessions";
+import { splitAuthor, stripAttachedLines, type AttachmentInfo } from "draft-core/live-sessions";
 import type { AnswerValue, ApprovalKind, ComposerInput, LiveQuestion, LiveSessionEvent } from "./types";
 
 export type StreamItem =
-  | { type: "user"; seq: number; at: string; text: string; agentId: string | null; /** Set when someone sent it through Draft. */ author: string | null; authorUserId: string | null; /** The sender's current name. Wins over `author`, a name saved in the text at send time. */ authorName: string | null }
+  | { type: "user"; seq: number; at: string; text: string; /** The files sent with the message, in order. */ attachments: AttachmentInfo[]; agentId: string | null; /** Set when someone sent it through Draft. */ author: string | null; authorUserId: string | null; /** The sender's current name. Wins over `author`, a name saved in the text at send time. */ authorName: string | null }
   | { type: "assistant"; seq: number; at: string; text: string; agentId: string | null }
   | { type: "thinking"; seq: number; text: string; agentId: string | null }
   | { type: "note"; seq: number; text: string; interruptedBy?: { id: string; name: string } }
@@ -132,7 +132,11 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
     switch (event.kind) {
       case "user_message":
         previews.length = 0;
-        items.push({ type: "user", seq: event.seq, at: event.created_at, ...splitAuthor(payload.text ?? ""), authorUserId: event.author_user_id ?? null, authorName: event.author_name ?? null, agentId });
+        {
+          const sent = splitAuthor(payload.text ?? "");
+          // A message sent through Draft has the host's path lines after it. They mean nothing to a viewer, who sees the files.
+          items.push({ type: "user", seq: event.seq, at: event.created_at, ...sent, text: sent.author ? stripAttachedLines(sent.text) : sent.text, attachments: event.attachments ?? [], authorUserId: event.author_user_id ?? null, authorName: event.author_name ?? null, agentId });
+        }
         break;
       case "assistant_text": {
         if (payload.preview) previews.push(plain(payload.text ?? ""));

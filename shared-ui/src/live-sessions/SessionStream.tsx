@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from "react";
 import { AgentPanel } from "./agent-transcript";
 import { Disclosure } from "./view-state";
 import { cachedMarkdown } from "./markdown-cache";
+import { AttachmentChips } from "./AttachmentChips";
 import { LiveText } from "./LiveText";
 import { MessageActions } from "./MessageActions";
 import { messageDomId } from "./share-links";
@@ -35,7 +36,8 @@ function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, 
   return (
     <>
       {!mine && <span className="ui-stream__who">{item.author}</span>}
-      <p className="ui-stream__bubble">{input.text}</p>
+      {input.text && <p className="ui-stream__bubble">{input.text}</p>}
+      <AttachmentChips attachments={input.attachments} />
       {showNote && <span className="ui-muted ui-stream__pending-note" role="status">{inputStatusLine(input, item.ownerName, now, item.hostWait, harness)}</span>}
       {onSteer && input.mine && input.state === "queued" && input.reason === "composer_busy" && (
         <ActionLink onClick={() => onSteer(input.id)}>Send now</ActionLink>
@@ -70,7 +72,8 @@ function Item({ item, mine, ownerName, hostName, viewerId, linkFor, harness, onS
       return (
         <>
           {!mine && <span className="ui-stream__who">{item.authorName ?? item.author ?? ownerName}</span>}
-          <p className="ui-stream__bubble">{item.text}</p>
+          {item.text && <p className="ui-stream__bubble">{item.text}</p>}
+          <AttachmentChips attachments={item.attachments} />
           <MessageActions text={item.text} at={item.at} linkUrl={linkFor?.(item.seq)} />
         </>
       );
