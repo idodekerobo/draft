@@ -1,3 +1,5 @@
+"use client";
+
 import { useCallback, useSyncExternalStore } from "react";
 
 export const NEW_SESSION_DRAFT_KEY = "new-session";
