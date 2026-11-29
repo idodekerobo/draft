@@ -23,6 +23,20 @@ function jsonResponse(status: number, body: unknown, headers?: Record<string, st
 }
 
 describe("GithubClient JWT claims", () => {
+  it("mints connected-repository tokens with explicit permissions and no stale repository selector", async () => {
+    const bodies: unknown[] = [];
+    const { fn } = fakeFetch((_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return jsonResponse(200, { token: "short-lived", expires_at: new Date(Date.now() + 3600_000).toISOString() });
+    });
+    const client = new GithubClient({ appId: "999", privateKeyPem, fetch: fn });
+    await client.mintConnectedInstallationToken("123");
+    await client.mintConnectedInstallationToken("123");
+    expect(bodies).toEqual([
+      { permissions: { contents: "write", pull_requests: "write" } },
+      { permissions: { contents: "write", pull_requests: "write" } },
+    ]);
+  });
   it("signs a JWT with iss=appId, iat 60s in the past, exp <=10min after iat", async () => {
     let capturedAuth: string | undefined;
     const { fn } = fakeFetch((url, init) => {

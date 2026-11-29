@@ -96,11 +96,22 @@ export class GithubClient {
     if (!options.repositories.length || options.repositories.some((repo) => !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))) {
       throw new GithubClientError("scoped token requires valid repositories", "permission");
     }
+    return this.mintPermissionToken(installationId, options);
+  }
+
+  async mintConnectedInstallationToken(installationId: string): Promise<ScopedInstallationToken> {
+    return this.mintPermissionToken(installationId, { permissions: { contents: "write", pull_requests: "write" } });
+  }
+
+  private async mintPermissionToken(
+    installationId: string,
+    options: { repositories?: ReadonlyArray<string>; permissions: { contents: "read" | "write"; pull_requests?: "write" } },
+  ): Promise<ScopedInstallationToken> {
     const jwt = await this.signAppJwt();
     const res = await this.fetchFn(`https://api.github.com/app/installations/${installationId}/access_tokens`, {
       method: "POST",
       headers: { ...this.headers(`Bearer ${jwt}`), "Content-Type": "application/json" },
-      body: JSON.stringify({ repositories: [...options.repositories], permissions: options.permissions }),
+      body: JSON.stringify({ ...(options.repositories ? { repositories: [...options.repositories] } : {}), permissions: options.permissions }),
     });
     if (res.status === 401) throw new GithubClientError("scoped installation token authorization failed", "permission");
     if (res.status === 403 || res.status === 404) {
