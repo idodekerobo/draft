@@ -102,6 +102,7 @@ mock.module("../../cloud-sessions/deps", () => ({
 }));
 
 const routes = await import("../../routes/sessions-live-inputs");
+const { attachmentDeps } = await import("../../sessions/attachments/deps");
 
 const WS = "ws-1";
 const SESSION = "session-1";
@@ -350,6 +351,137 @@ describe("sending a message", () => {
     accessResult = Response.json({ error: "forbidden" }, { status: 403 });
     expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: "hi" }))).status).toBe(403);
     expect(rpcCalls).toEqual([]);
+  });
+});
+
+describe("messages with files", () => {
+  const A1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1";
+  const A2 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2";
+  const file = (id: string, extra: Row = {}): Row => ({ id, session_id: SESSION, workspace_id: WS, uploader_user_id: "user-2", input_id: null, name: `${id}.png`, mime: "image/png", size_bytes: 10, storage_path: `${WS}/${SESSION}/${id}/${id}.png`, status: "ready", created_at: id, ...extra });
+  const links: Array<{ key: string; ttl: number }> = [];
+
+  beforeEach(() => {
+    links.length = 0;
+    attachmentDeps.store = {
+      ...attachmentDeps.store,
+      downloadUrl: async (key, ttl) => (links.push({ key, ttl }), `https://storage.test/${key}`),
+    };
+  });
+
+  it("puts the file ids in the payload, in order, and returns the files on the input", async () => {
+    tables.session_attachments = [file(A1, { input_id: "input-new" }), file(A2, { input_id: "input-new" })];
+    const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "look", attachmentIds: [A1, A2] }));
+    expect(res.status).toBe(201);
+    expect(rpcCalls[0]!.args.p_payload).toEqual({ text: "look", attachment_ids: [A1, A2] });
+    const body = (await res.json()) as { input: { attachments: Array<{ id: string; name: string; mime: string; size_bytes: number }> } };
+    expect(body.input.attachments.map((f) => f.id)).toEqual([A1, A2]);
+    expect(body.input.attachments[0]).toEqual({ id: A1, name: `${A1}.png`, mime: "image/png", size_bytes: 10 });
+  });
+
+  it("accepts blank text when there are files, and still refuses blank text with none", async () => {
+    expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: " ", attachmentIds: [A1] }))).status).toBe(201);
+    expect(rpcCalls[0]!.args.p_payload).toEqual({ text: "", attachment_ids: [A1] });
+    expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: " ", attachmentIds: [] }))).status).toBe(400);
+  });
+
+  it("sends no attachment_ids when there are none, so a plain message is unchanged", async () => {
+    await routes.INPUTS_CREATE(request("POST", "/x", { text: "hi", attachmentIds: [] }));
+    expect(rpcCalls[0]!.args.p_payload).toEqual({ text: "hi" });
+  });
+
+  it("refuses more than five files before it stores anything", async () => {
+    const ids = Array.from({ length: 6 }, (_, i) => `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa${i}`);
+    const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: ids }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("too_many_attachments");
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("refuses ids that are not a list of ids", async () => {
+    for (const attachmentIds of ["a1", [42], ["not-an-id"], { 0: A1 }]) {
+      const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds }));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("invalid_body");
+    }
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("refuses files for a harness that cannot take them, including Codex until its driver delivers them", async () => {
+    for (const harness of ["pi", "codex"]) {
+      tables.sessions = [{ ...tables.sessions![0]!, harness }];
+      const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("attachments_unsupported");
+    }
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it("maps the database's refusals for a file that is missing, not ready, or one too many", async () => {
+    for (const [message, status] of [["attachment_not_found", 404], ["attachment_not_ready", 409], ["too_many_attachments", 400]] as const) {
+      rpcError = { message };
+      const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }));
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([status, message]);
+    }
+  });
+
+  it("still answers when the message's files cannot be read back, because the message is already stored", async () => {
+    Object.defineProperty(tables, "session_attachments", { get: () => { throw new Error("db down"); }, configurable: true });
+    const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }));
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { input: { attachments: unknown[] } }).input.attachments).toEqual([]);
+  });
+
+  it("gives viewers the files of waiting messages, without links", async () => {
+    tables.session_inputs = [{ id: "i1", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", author_name: "Dev", author_user_id: "u9", payload: { text: "see" }, created_at: "t", updated_at: "t" }];
+    tables.session_attachments = [file(A1, { input_id: "i1" }), file(A2, { input_id: "other" })];
+    const res = await routes.INPUTS_LIST(request("GET", "/x"));
+    const { inputs } = (await res.json()) as { inputs: Array<{ attachments: Array<Row> }> };
+    expect(inputs[0]!.attachments.map((f) => f.id)).toEqual([A1]);
+    expect(inputs[0]!.attachments[0]).not.toHaveProperty("url");
+  });
+
+  it("gives the host each file with a link that lasts an hour, and none to a message without files", async () => {
+    tables.session_inputs = [
+      { id: "i1", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", author_name: "Dev", author_user_id: "u9", payload: { text: "see", attachment_ids: [A1] }, created_at: "t", updated_at: "t" },
+      { id: "i2", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", author_name: "Dev", author_user_id: "u9", payload: { text: "plain" }, created_at: "t", updated_at: "t" },
+    ];
+    tables.session_attachments = [file(A1, { input_id: "i1" })];
+    const res = await routes.INPUTS_PENDING(request("GET", "/x?hostId=host-1"));
+    const { inputs } = (await res.json()) as { inputs: Array<{ id: string; attachments: Array<Row> }> };
+    expect(inputs.find((i) => i.id === "i1")!.attachments).toEqual([{ id: A1, name: `${A1}.png`, mime: "image/png", size_bytes: 10, url: `https://storage.test/${WS}/${SESSION}/${A1}/${A1}.png` }]);
+    expect(inputs.find((i) => i.id === "i2")!.attachments).toEqual([]);
+    expect(links).toEqual([{ key: `${WS}/${SESSION}/${A1}/${A1}.png`, ttl: 3600 }]);
+  });
+
+  it("fails the host's read, so it tries again, when a link cannot be made", async () => {
+    tables.session_inputs = [{ id: "i1", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", author_name: "Dev", author_user_id: "u9", payload: { text: "see", attachment_ids: [A1] }, created_at: "t", updated_at: "t" }];
+    tables.session_attachments = [file(A1, { input_id: "i1" })];
+    attachmentDeps.store = { ...attachmentDeps.store, downloadUrl: async () => { throw new Error("sign failed"); } };
+    expect((await routes.INPUTS_PENDING(request("GET", "/x?hostId=host-1"))).status).toBe(500);
+  });
+
+  describe("resend", () => {
+    const failed = { id: "i1", session_id: SESSION, workspace_id: WS, kind: "message", state: "uncertain", author_user_id: "user-2", author_name: "Priya", payload: { text: "", attachment_ids: [A1, A2] }, created_at: "t", updated_at: "t" };
+    const resend = () => routes.INPUT_ACTION(request("POST", "/x", { action: "resend" }, { id: WS, sessionId: SESSION, inputId: "i1" }));
+
+    it("frees the old message's files and sends them again, in the order they were added", async () => {
+      tables.session_inputs = [failed];
+      tables.session_attachments = [file(A2, { input_id: "i1", created_at: "2" }), file(A1, { input_id: "i1", created_at: "1" })];
+      const res = await resend();
+      expect(res.status).toBe(201);
+      expect(updates.find((u) => u.table === "session_attachments")!.payload).toEqual({ input_id: null });
+      expect(rpcCalls[0]!.args.p_payload).toEqual({ text: "", attachment_ids: [A1, A2] });
+    });
+
+    it("puts the files back on the old message, and un-dismisses it, when the new one cannot be created", async () => {
+      tables.session_inputs = [failed];
+      tables.session_attachments = [file(A1, { input_id: "i1" })];
+      rpcError = { message: "queue_full" };
+      expect((await resend()).status).toBe(429);
+      const restore = updates.filter((u) => u.table === "session_attachments").at(-1)!;
+      expect(restore.payload).toEqual({ input_id: "i1" });
+      expect(updates.some((u) => u.table === "session_inputs" && u.payload.dismissed_at === null)).toBe(true);
+    });
   });
 });
 

@@ -404,7 +404,7 @@ describe("live session routes", () => {
         { session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "Fix the login bug" }, created_at: "t1", author_user_id: "user-9", author_name: "Priya Shah" },
         { session_id: SESSION, workspace_id: WS, seq: 2, kind: "assistant_text", payload: { text: "On it" }, created_at: "t2" },
       ],
-      inputs: [{ id: "w", author_user_id: "user-1", author_name: "Maya", kind: "message", text: "hi", state: "queued", reason: null, created_at: "t3", updated_at: "t3", mine: true }],
+      inputs: [{ id: "w", author_user_id: "user-1", author_name: "Maya", kind: "message", text: "hi", attachments: [], state: "queued", reason: null, created_at: "t3", updated_at: "t3", mine: true }],
     });
   });
 
