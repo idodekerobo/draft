@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import { MAX_ATTACHMENT_BYTES } from "draft-core/live-sessions";
+import { MAX_ATTACHMENT_BYTES, MAX_SESSION_ATTACHMENTS, MAX_SESSION_ATTACHMENT_BYTES } from "draft-core/live-sessions";
 
 const caller = { userId: "user-2", accessToken: "token-2" };
 let accessResult: Response | null = null;
@@ -189,6 +189,51 @@ describe("asking to upload a file", () => {
   });
 });
 
+describe("files that are not images", () => {
+  it("takes the name of a PDF or a text file and issues a link", async () => {
+    for (const name of ["report.pdf", "data.csv", "notes.md", "main.ts"]) expect((await routes.ATTACHMENT_CREATE(request("POST", { name, size: 1000 }))).status).toBe(201);
+  });
+
+  it("refuses a name with an extension that is not allowed, such as a page a browser could run", async () => {
+    for (const name of ["page.html", "logo.svg", "bundle.zip", "README"]) {
+      const res = await routes.ATTACHMENT_CREATE(request("POST", { name, size: 10 }));
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([400, "unsupported_type"]);
+    }
+  });
+});
+
+describe("a session's own limit", () => {
+  const held = (n: number, size = 10): Row[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}`, session_id: SESSION, workspace_id: WS, size_bytes: size, status: i % 2 ? "ready" : "pending" }));
+
+  it("takes a file while the session is under both limits", async () => {
+    tables.session_attachments = held(MAX_SESSION_ATTACHMENTS - 1);
+    expect((await routes.ATTACHMENT_CREATE(request("POST", { name: "a.png", size: 10 }))).status).toBe(201);
+  });
+
+  it("refuses a file once the session holds the most files, counting uploads that were never sent", async () => {
+    tables.session_attachments = held(MAX_SESSION_ATTACHMENTS);
+    const res = await routes.ATTACHMENT_CREATE(request("POST", { name: "a.png", size: 10 }));
+    expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([409, "session_attachment_limit"]);
+    expect(inserts).toEqual([]);
+  });
+
+  it("refuses a file that would take the session past the most bytes, and accepts one that fits exactly", async () => {
+    tables.session_attachments = held(1, MAX_SESSION_ATTACHMENT_BYTES - 100);
+    expect((await routes.ATTACHMENT_CREATE(request("POST", { name: "a.png", size: 101 }))).status).toBe(409);
+    expect((await routes.ATTACHMENT_CREATE(request("POST", { name: "a.png", size: 100 }))).status).toBe(201);
+  });
+
+  it("counts only this session's files", async () => {
+    tables.session_attachments = held(MAX_SESSION_ATTACHMENTS).map((row) => ({ ...row, session_id: "other-session" }));
+    expect((await routes.ATTACHMENT_CREATE(request("POST", { name: "a.png", size: 10 }))).status).toBe(201);
+  });
+
+  it("is checked after the cheaper refusals, so a wrong type is reported as that", async () => {
+    tables.session_attachments = held(MAX_SESSION_ATTACHMENTS);
+    expect(((await (await routes.ATTACHMENT_CREATE(request("POST", { name: "run.exe", size: 10 }))).json()) as { error: string }).error).toBe("unsupported_type");
+  });
+});
+
 describe("finishing an upload", () => {
   const path = `${WS}/${SESSION}/${ID}/shot.png`;
 
@@ -200,6 +245,36 @@ describe("finishing an upload", () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { attachment: Row }).attachment).toEqual({ id: ID, name: "shot.png", mime: "image/png", size_bytes: 70 });
     expect(tables.session_attachments[0]).toMatchObject({ status: "ready", mime: "image/png", size_bytes: 70 });
+  });
+
+  const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n");
+  const finishing = async (name: string, head: Uint8Array) => {
+    const key = `${WS}/${SESSION}/${ID}/${name}`;
+    tables.session_attachments = [pending({ name, storage_path: key })];
+    store.sizes[key] = head.length;
+    store.heads[key] = head;
+    return routes.ATTACHMENT_COMPLETE(request("POST", undefined, withId));
+  };
+
+  it("marks a PDF ready as a PDF, and a CSV ready as text", async () => {
+    expect(((await (await finishing("report.pdf", PDF)).json()) as { attachment: { mime: string } }).attachment.mime).toBe("application/pdf");
+    expect(((await (await finishing("data.csv", new TextEncoder().encode("a,b\n1,2\n"))).json()) as { attachment: { mime: string } }).attachment.mime).toBe("text/plain");
+    expect(tables.session_attachments[0]).toMatchObject({ status: "ready", mime: "text/plain" });
+  });
+
+  it("deletes a PDF named as a CSV, and a PNG named as a PDF, because the name must match the bytes", async () => {
+    for (const [name, head] of [["report.csv", PDF], ["report.pdf", PNG]] as const) {
+      store.removed = [];
+      const res = await finishing(name, head);
+      expect([res.status, ((await res.json()) as { error: string }).error]).toEqual([400, "unsupported_type"]);
+      expect(store.removed).toHaveLength(1);
+      expect(tables.session_attachments).toEqual([]);
+    }
+  });
+
+  it("deletes a binary file that has a text extension", async () => {
+    expect((await finishing("data.csv", new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]))).status).toBe(400);
+    expect(tables.session_attachments).toEqual([]);
   });
 
   it("deletes the object and the row when the bytes are not an allowed type, whatever the name says", async () => {

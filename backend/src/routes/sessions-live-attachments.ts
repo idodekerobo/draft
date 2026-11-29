@@ -2,7 +2,7 @@ import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { interactiveAdapterFor } from "draft-core/harnesses";
-import { MAX_ATTACHMENT_BYTES, attachmentKind } from "draft-core/live-sessions";
+import { MAX_ATTACHMENT_BYTES, MAX_SESSION_ATTACHMENTS, MAX_SESSION_ATTACHMENT_BYTES, attachmentKind, attachmentKindOfName } from "draft-core/live-sessions";
 import { attachmentDeps } from "../sessions/attachments/deps";
 import { ATTACHMENT_COLUMNS, attachmentInfo } from "../sessions/attachments/load";
 import { ATTACHMENT_VIEW_TTL_SECONDS } from "../sessions/attachments/store";
@@ -21,7 +21,7 @@ interface SessionRef {
 }
 
 /** Why a session cannot take a file, or null when it can. */
-async function refusalFor(workspaceId: string, sessionId: string): Promise<Response | null> {
+async function refusalFor(workspaceId: string, sessionId: string, name: string, size: number): Promise<Response | null> {
   const { data, error } = await serviceClient
     .from("sessions")
     .select("harness, status, session_type")
@@ -33,7 +33,14 @@ async function refusalFor(workspaceId: string, sessionId: string): Promise<Respo
   if (!data) return errorResponse("session_not_found", 404);
   if (data.session_type === "routine") return errorResponse("routine_read_only", 409);
   if (data.status === "ended") return errorResponse("session_ended", 409);
-  if (!interactiveAdapterFor(data.harness ?? "claude")?.capabilities.attachments.images) return errorResponse("attachments_unsupported", 400);
+  const takes = interactiveAdapterFor(data.harness ?? "claude")?.capabilities.attachments;
+  if (!(attachmentKindOfName(name) === "image" ? takes?.images : takes?.files)) return errorResponse("attachments_unsupported", 400);
+
+  // Files that were never sent count too, until the cleanup removes them. The limit is soft: two uploads at once can both pass.
+  const { data: held, error: heldError } = await serviceClient.from("session_attachments").select("size_bytes").eq("session_id", sessionId).eq("workspace_id", workspaceId);
+  if (heldError) return errorResponse("attachment_create_failed", 500, heldError, workspaceId, sessionId);
+  const rows = (held ?? []) as Array<{ size_bytes: number }>;
+  if (rows.length >= MAX_SESSION_ATTACHMENTS || rows.reduce((sum, row) => sum + row.size_bytes, 0) + size > MAX_SESSION_ATTACHMENT_BYTES) return errorResponse("session_attachment_limit", 409);
   return null;
 }
 
@@ -60,7 +67,7 @@ export const ATTACHMENT_CREATE = withAuth<AttachmentsRequest>(async (req, caller
   const name = cleanName(rawName);
   if (!extensionAllowed(name)) return errorResponse("unsupported_type", 400);
 
-  const refused = await refusalFor(workspaceId, sessionId);
+  const refused = await refusalFor(workspaceId, sessionId, name, size);
   if (refused) return refused;
 
   const id = crypto.randomUUID();
@@ -116,7 +123,7 @@ export const ATTACHMENT_COMPLETE = withAuth<AttachmentRequest>(async (req, calle
     return errorResponse("attachment_update_failed", 500, failure, workspaceId, sessionId);
   }
 
-  const mime = await sniffType(head);
+  const mime = await sniffType(head, data.name);
   if (!mime) {
     await discard(data);
     return errorResponse("unsupported_type", 400);
