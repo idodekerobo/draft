@@ -391,6 +391,8 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
     }
     ({ last_seq: lastSeq, inserted } = data as { last_seq: number; inserted: number });
     if (inserted > 0 && firstPrompt) await matchConsumedInputs(workspaceId, sessionId, owned.session.last_seq, lastSeq);
+    // A reply can arrive after the end of its turn was recorded, so a held-back result is delivered once it does.
+    if (inserted > 0 && events.some((event) => event.kind === "assistant_text")) notifyWatches(workspaceId, sessionId);
     if (inserted > 0 && events.some((event) => event.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
   } else if (owned.session.host_id !== hostId) {
     return errorResponse("foreign_host", 403);

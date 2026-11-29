@@ -6,7 +6,7 @@ import { readAgentDefaults } from "../../agent-defaults";
 import { switchClaudeAgent } from "./agent-switch";
 import { ControlActions, type ControlInput, type ModeChange } from "../../controls";
 import { findHarnessBin } from "../../find-bin";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, statSync } from "fs";
 import { TranscriptForwarder, findTranscript, type ForwardedLine } from "../../forwarder";
 import { LaunchError, type DriverHost, type HarnessDriver, type HarnessLauncher, type HarnessRegistration, type HostInput } from "../harness-driver";
 import { DeltaTail } from "../../delta-tail";
@@ -32,6 +32,9 @@ const IDLE_POLL_MS = 2_000;
 const QUEUED_POLL_MS = 250;
 const FLUSH_ATTEMPTS = 20;
 const FLUSH_RETRY_MS = 250;
+const SETTLE_QUIET_MS = 1_000;
+const SETTLE_MAX_MS = 8_000;
+const SETTLE_POLL_MS = 200;
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -184,6 +187,27 @@ export class ClaudeDriver implements HarnessDriver {
     return false;
   }
 
+  /**
+   * Claude's Stop hook can fire before the last line of the turn is written to the transcript, so the closing message would
+   * reach the server after the turn was reported as done. Waits until the transcript has stopped growing for a moment.
+   */
+  private async waitForTranscriptToSettle(): Promise<void> {
+    const path = this.forwarder.files()[0]?.path;
+    if (!path) return;
+    const size = () => { try { return statSync(path).size; } catch { return -1; } };
+    const started = Date.now();
+    let last = size();
+    let quietSince = Date.now();
+    while (Date.now() - started < SETTLE_MAX_MS && Date.now() - quietSince < SETTLE_QUIET_MS) {
+      await sleep(SETTLE_POLL_MS);
+      const now = size();
+      if (now !== last) {
+        last = now;
+        quietSince = Date.now();
+      }
+    }
+  }
+
   /** Saves the turn that just ended, so it is reported even if this host restarts before the server hears of it. */
   private recordSettledTurn(): void {
     const state = this.host.state();
@@ -199,6 +223,7 @@ export class ClaudeDriver implements HarnessDriver {
     if (!pending || this.reportingTurn || this.halted) return;
     this.reportingTurn = true;
     try {
+      await this.waitForTranscriptToSettle();
       if (!(await this.flushNow())) return;
       await this.host.postHostEvents([{ sourceId: `turn:${pending.turnKey}`, kind: "turn_settled", payload: { turnKey: pending.turnKey, outcome: pending.outcome } }]);
       this.host.persist({ pendingTurn: undefined });

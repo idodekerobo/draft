@@ -18,7 +18,10 @@ interface WatchRow {
   target_input_id: string;
 }
 
-type Settled = { status: "completed" | "interrupted" | "failed" | "ended" | "failed to start"; replyFromSeq: number | null; replyToSeq: number | null };
+type Settled = { status: "completed" | "interrupted" | "failed" | "ended" | "failed to start"; replyFromSeq: number | null; settledAt: string | null };
+
+/** A turn that just ended may still be waiting for its last line to arrive. Within this time an empty reply is held back. */
+const LATE_REPLY_GRACE_MS = 8_000;
 
 async function activeWatches(client: SupabaseClient, targetSessionId: string): Promise<WatchRow[]> {
   const { data, error } = await client
@@ -34,30 +37,37 @@ async function activeWatches(client: SupabaseClient, targetSessionId: string): P
 async function settledFor(client: SupabaseClient, watch: WatchRow): Promise<Settled | null> {
   const [input, settledEvent, target] = await Promise.all([
     client.from("session_inputs").select("state, consumed_seq").eq("id", watch.target_input_id).maybeSingle(),
-    client.from("session_events").select("seq, payload").eq("session_id", watch.target_session_id).eq("kind", "turn_settled").contains("payload", { inputIds: [watch.target_input_id] }).order("seq", { ascending: true }).limit(1).maybeSingle(),
+    client.from("session_events").select("seq, payload, created_at").eq("session_id", watch.target_session_id).eq("kind", "turn_settled").contains("payload", { inputIds: [watch.target_input_id] }).order("seq", { ascending: true }).limit(1).maybeSingle(),
     client.from("sessions").select("status, end_reason").eq("id", watch.target_session_id).maybeSingle(),
   ]);
   for (const result of [input, settledEvent, target]) if (result.error) throw result.error;
   const inputRow = input.data as { state: string; consumed_seq: number | null } | null;
-  const event = settledEvent.data as { seq: number; payload: { outcome?: "completed" | "interrupted" | "failed" } } | null;
+  const event = settledEvent.data as { seq: number; payload: { outcome?: "completed" | "interrupted" | "failed" }; created_at?: string } | null;
   const session = target.data as { status: string; end_reason: string | null } | null;
-  if (event) return { status: event.payload.outcome ?? "completed", replyFromSeq: inputRow?.consumed_seq ?? null, replyToSeq: event.seq };
-  if (inputRow?.state === "failed") return { status: "failed", replyFromSeq: null, replyToSeq: null };
-  if (inputRow?.state === "cancelled") return { status: "interrupted", replyFromSeq: null, replyToSeq: null };
+  if (event) return { status: event.payload.outcome ?? "completed", replyFromSeq: inputRow?.consumed_seq ?? null, settledAt: event.created_at ?? null };
+  if (inputRow?.state === "failed") return { status: "failed", replyFromSeq: null, settledAt: null };
+  if (inputRow?.state === "cancelled") return { status: "interrupted", replyFromSeq: null, settledAt: null };
   if (session?.status === "ended") {
-    if (session.end_reason === "start_failed" && inputRow?.consumed_seq == null) return { status: "failed to start", replyFromSeq: null, replyToSeq: null };
-    return { status: "ended", replyFromSeq: inputRow?.consumed_seq ?? null, replyToSeq: null };
+    if (session.end_reason === "start_failed" && inputRow?.consumed_seq == null) return { status: "failed to start", replyFromSeq: null, settledAt: null };
+    return { status: "ended", replyFromSeq: inputRow?.consumed_seq ?? null, settledAt: null };
   }
   return null;
 }
 
-async function lastReply(client: SupabaseClient, sessionId: string, fromSeq: number | null, toSeq: number | null): Promise<string> {
+/**
+ * The last thing the session said in answer to the watched message: its last assistant text before the next message
+ * someone sends it. The turn's end can be recorded just before its last line arrives, so the turn's own seq is no bound.
+ */
+async function lastReply(client: SupabaseClient, sessionId: string, fromSeq: number | null): Promise<string> {
   if (fromSeq === null) return "";
-  let query = client.from("session_events").select("payload").eq("session_id", sessionId).eq("kind", "assistant_text").gt("seq", fromSeq).order("seq", { ascending: false }).limit(1);
-  if (toSeq !== null) query = query.lt("seq", toSeq);
-  const { data, error } = await query.maybeSingle();
+  const { data, error } = await client.from("session_events").select("seq, kind, payload").eq("session_id", sessionId).in("kind", ["assistant_text", "user_message"]).gt("seq", fromSeq).order("seq", { ascending: true }).limit(200);
   if (error) throw error;
-  return ((data as { payload: { text?: string } } | null)?.payload.text ?? "").slice(0, REPLY_CHARS);
+  let text = "";
+  for (const row of (data ?? []) as Array<{ kind: string; payload: { text?: string; agent_id?: string } }>) {
+    if (row.kind === "user_message") break;
+    if (row.kind === "assistant_text" && !row.payload.agent_id && row.payload.text) text = row.payload.text;
+  }
+  return text.slice(0, REPLY_CHARS);
 }
 
 async function cancel(client: SupabaseClient, watchId: string, reason: string): Promise<void> {
@@ -87,10 +97,12 @@ export async function deliverWatches(deps: ControlDeps, workspaceId: string, tar
         await cancel(client, watch.id, "access_lost");
         continue;
       }
-      const reply = await lastReply(client, target.id, done.replyFromSeq, done.replyToSeq);
+      const reply = await lastReply(client, target.id, done.replyFromSeq);
+      // The reply's last line may still be on its way. It triggers delivery when it arrives, and the sweep delivers after the grace.
+      if (!reply && done.status === "completed" && done.settledAt && Date.now() - Date.parse(done.settledAt) < LATE_REPLY_GRACE_MS) continue;
       const url = sessionUrl(deps.appUrl(), target.id);
-      const title = target.title ?? "Untitled";
-      const text = `[Result from session "${title}" — ${done.status}] ${reply || "(no reply)"}\nOpen: ${url}`;
+      const label = target.agent_name ?? (target.title || "Untitled");
+      const text = `[Result from session "${label}" (id ${target.id}) — ${done.status}] ${reply || "(no reply)"}\nOpen: ${url}`;
       const { data, error } = await client.rpc("deliver_watch_result", {
         p_watch_id: watch.id,
         p_result: { status: done.status, reply, url, childSessionId: target.id },

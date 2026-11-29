@@ -64,8 +64,33 @@ describe("deliverWatches", () => {
     await deliverWatches(deps, WS, CHILD);
     const delivered = db.tables.session_inputs!.filter((row) => row.session_id === WATCHER);
     expect(delivered).toHaveLength(1);
-    expect((delivered[0]!.payload as { text: string }).text).toBe('[Result from session "List TODOs" — completed] Found 4 TODOs.\nOpen: https://app.test/sessions/child-1');
+    expect((delivered[0]!.payload as { text: string }).text).toBe('[Result from session "List TODOs" (id child-1) — completed] Found 4 TODOs.\nOpen: https://app.test/sessions/child-1');
     expect(db.tables.session_watches![0]).toMatchObject({ status: "delivered" });
+  });
+
+  it("finds the reply even when its last line was stored after the turn was recorded as done", async () => {
+    const { db, deps } = seed({ events: [turn(2, "completed", [INPUT]), reply(3, "Found 4 TODOs.")] });
+    await deliverWatches(deps, WS, CHILD);
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("Found 4 TODOs.");
+  });
+
+  it("stops the reply at the next message someone sends, so a later turn's text is not this one's", async () => {
+    const userMessage = { session_id: CHILD, seq: 3, kind: "user_message", payload: { text: "another question" } };
+    const { db, deps } = seed({ events: [reply(2, "First answer."), turn(2.5, "completed", [INPUT]), userMessage, reply(4, "Second answer.")] });
+    await deliverWatches(deps, WS, CHILD);
+    const text = (db.tables.session_inputs!.at(-1)!.payload as { text: string }).text;
+    expect(text).toContain("First answer.");
+    expect(text).not.toContain("Second answer.");
+  });
+
+  it("holds back a result with no reply for a moment when the turn has just ended, and delivers it once the reply is there", async () => {
+    const { db, deps } = seed({ events: [{ ...turn(2, "completed", [INPUT]), created_at: new Date().toISOString() }] });
+    await deliverWatches(deps, WS, CHILD);
+    expect(db.tables.session_watches![0]!.status).toBe("active");
+    db.tables.session_events!.push(reply(3, "Late reply."));
+    await deliverWatches(deps, WS, CHILD);
+    expect(db.tables.session_watches![0]!.status).toBe("delivered");
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("Late reply.");
   });
 
   it("ignores a turn that answered a different message", async () => {
