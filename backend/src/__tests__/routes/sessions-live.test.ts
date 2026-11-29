@@ -251,6 +251,14 @@ describe("live session routes", () => {
     expect(updates.map((u) => u.payload)).toEqual([{ title: "hello there" }]);
   });
 
+  it("leaves the host's path lines out of the title, and sets none for a message that is only files", async () => {
+    await routes.LINES(post("/x", { hostId: "host-1", lines: [userLine("u1", "[Maya via Draft #abcd1234] hello there\n\n[Attached: /Users/me/.draft/host/attachments/s/a/shot.png]")] }));
+    expect(updates.map((u) => u.payload)).toEqual([{ title: "hello there" }]);
+    updates.length = 0;
+    await routes.LINES(post("/x", { hostId: "host-1", lines: [userLine("u2", "[Maya via Draft #abcd1234]\n\n[Attached: /Users/me/.draft/host/attachments/s/a/shot.png]")] }));
+    expect(updates.map((u) => u.payload)).toEqual([]);
+  });
+
   it("parses lines, appends the events and sets the title from the first prompt", async () => {
     const res = await routes.LINES(
       post("/x", { hostId: "host-1", nativeSessionId: "native-1", lines: [userLine("u1", "Fix the login bug\nsecond line"), { stream: "root.jsonl", position: 5, raw: '{"type":"attachment"}' }] }),
@@ -405,6 +413,47 @@ describe("live session routes", () => {
         { session_id: SESSION, workspace_id: WS, seq: 2, kind: "assistant_text", payload: { text: "On it" }, created_at: "t2" },
       ],
       inputs: [{ id: "w", author_user_id: "user-1", author_name: "Maya", kind: "message", text: "hi", attachments: [], state: "queued", reason: null, created_at: "t3", updated_at: "t3", mine: true }],
+    });
+  });
+
+  describe("files of a turn", () => {
+    const file = (id: string, input: string, created: string, extra: Row = {}): Row => ({ id, session_id: SESSION, workspace_id: WS, input_id: input, status: "ready", name: `${id}.png`, mime: "image/png", size_bytes: 10, storage_path: `p/${id}`, created_at: created, ...extra });
+    const events = () => (async () => {
+      const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
+      return ((await (await routes.EVENTS(req)).json()) as { events: Array<Row> }).events;
+    })();
+
+    it("gives a turn the files of the messages Claude took as that turn, in the order they were added, and no field to other turns", async () => {
+      tables.session_events = [
+        { session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "[Priya via Draft #aaaaaaaa] one\n\n[Attached: /p/a1.png]" }, created_at: "t1" },
+        { session_id: SESSION, workspace_id: WS, seq: 2, kind: "assistant_text", payload: { text: "ok" }, created_at: "t2" },
+        { session_id: SESSION, workspace_id: WS, seq: 3, kind: "user_message", payload: { text: "typed in the terminal" }, created_at: "t3" },
+      ];
+      tables.session_inputs = [
+        { id: "in-a", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 1, author_user_id: "user-1", payload: {}, created_at: "t0", updated_at: "t0" },
+        { id: "in-b", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 1, author_user_id: "user-1", payload: {}, created_at: "t0", updated_at: "t0" },
+      ];
+      tables.session_attachments = [file("a2", "in-b", "2"), file("a1", "in-a", "1"), file("a3", "in-a", "3")];
+      const [first, second, third] = await events();
+      expect((first!.attachments as Row[]).map((f) => f.id)).toEqual(["a1", "a2", "a3"]);
+      expect((first!.attachments as Row[])[0]).toEqual({ id: "a1", name: "a1.png", mime: "image/png", size_bytes: 10 });
+      expect(second).not.toHaveProperty("attachments");
+      expect(third).not.toHaveProperty("attachments");
+    });
+
+    it("does not show a file that is not ready, or one that belongs to a message another turn took", async () => {
+      tables.session_events = [{ session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "x" }, created_at: "t1" }];
+      tables.session_inputs = [{ id: "in-a", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 1, author_user_id: "user-1", payload: {}, created_at: "t0", updated_at: "t0" }];
+      tables.session_attachments = [file("a1", "in-a", "1", { status: "pending" }), file("a2", "other-input", "2")];
+      expect((await events())[0]).not.toHaveProperty("attachments");
+    });
+
+    it("fails the read when the files cannot be loaded, instead of showing a turn without them", async () => {
+      tables.session_events = [{ session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "x" }, created_at: "t1" }];
+      tables.session_inputs = [{ id: "in-a", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 1, author_user_id: "user-1", payload: {}, created_at: "t0", updated_at: "t0" }];
+      Object.defineProperty(tables, "session_attachments", { get: () => { throw new Error("db down"); }, configurable: true });
+      const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
+      expect((await routes.EVENTS(req)).status).toBe(500);
     });
   });
 
@@ -713,6 +762,22 @@ describe("session view route", () => {
     expect(await response.json()).toEqual({page});
     expect(rpcCalls[0]).toMatchObject({fn:"read_session_view",args:{p_session_id:SESSION,p_workspace_id:WS,p_after:10,p_state:false}});
     expect(queriedTables).toEqual([]);
+  });
+
+  it("gives the files of a turn to events and to the earlier turns they depend on", async () => {
+    const turn = (seq: number) => ({ seq, source_id: `s${seq}`, kind: "user_message", payload: { text: `turn ${seq}` }, created_at: "t" });
+    rpcResult = { data: { page: { agentId: null, events: [turn(4)], dependencies: [turn(2), { seq: 3, source_id: "s3", kind: "assistant_text", payload: { text: "ok" }, created_at: "t" }], before: null, after: null, hasOlder: false, hasNewer: false, through: 4, readThrough: 4 } }, error: null };
+    tables.session_inputs = [
+      { id: "in-4", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 4, author_user_id: "user-1", payload: {}, created_at: "t", updated_at: "t" },
+      { id: "in-2", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 2, author_user_id: "user-1", payload: {}, created_at: "t", updated_at: "t" },
+    ];
+    const file = (id: string, input: string) => ({ id, session_id: SESSION, workspace_id: WS, input_id: input, status: "ready", name: `${id}.png`, mime: "image/png", size_bytes: 10, storage_path: `p/${id}`, created_at: id });
+    tables.session_attachments = [file("f4", "in-4"), file("f2", "in-2")];
+    const request = Object.assign(new Request("https://test/view?after=1&state=false"), { params: { id: WS, sessionId: SESSION } });
+    const { page } = (await (await viewRoutes.VIEW(request as never)).json()) as { page: { events: Array<Row>; dependencies: Array<Row> } };
+    expect((page.events[0]!.attachments as Row[]).map((f) => f.id)).toEqual(["f4"]);
+    expect((page.dependencies[0]!.attachments as Row[]).map((f) => f.id)).toEqual(["f2"]);
+    expect(page.dependencies[1]).not.toHaveProperty("attachments");
   });
 });
 

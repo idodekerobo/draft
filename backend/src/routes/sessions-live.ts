@@ -11,7 +11,8 @@ import { SLEEPABLE_STATUSES, sleepCloudSession } from "../cloud-sessions/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../cloud-sessions/snapshot-seed";
 import { wakeCloudSession } from "../cloud-sessions/wake";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
-import { EVENTS_PAGE_SIZE, splitAuthor } from "draft-core/live-sessions";
+import { EVENTS_PAGE_SIZE, splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
+import { loadTurnAttachments } from "../sessions/attachments/load";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { isIncomingLine, type IncomingLine } from "draft-core/harnesses/claude/live-lines";
 import { eventsForAdapter } from "../ingestion/harness-lines";
@@ -225,13 +226,15 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   if (!viewerInputs.ok) return errorResponse("inputs_lookup_failed", 500, viewerInputs.error, workspaceId, sessionId);
 
   const rows = (events ?? []) as Partial<SessionEventRow>[];
-  const [links, authors, recent] = await Promise.all([
+  const [links, authors, recent, files] = await Promise.all([
     loadSessionLinks(workspaceId, session),
     loadTurnAuthors(workspaceId, sessionId, rows),
     loadRecentAuthors(workspaceId, sessionId),
+    loadTurnAttachments(workspaceId, sessionId, rows),
   ]);
   if (links instanceof Response) return links;
   if (!authors.ok) return errorResponse("inputs_lookup_failed", 500, authors.error, workspaceId, sessionId);
+  if (!files.ok) return errorResponse("inputs_lookup_failed", 500, files.error, workspaceId, sessionId);
   if (!recent.ok) return errorResponse("inputs_lookup_failed", 500, recent.error, workspaceId, sessionId);
 
   const authorIds = [
@@ -248,7 +251,8 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   const withAuthors = rows.map((e) => {
     if (e.kind !== "user_message") return e;
     const authorId = authors.bySeq.get(e.seq as number) ?? null;
-    return { ...e, author_user_id: authorId, author_name: authorId ? (names.users.get(authorId) ?? null) : null };
+    const attachments = files.bySeq.get(e.seq as number);
+    return { ...e, author_user_id: authorId, author_name: authorId ? (names.users.get(authorId) ?? null) : null, ...(attachments ? { attachments } : {}) };
   });
   // The name saved with a waiting message is from send time. The current one wins.
   const inputs = viewerInputs.inputs.map((i) => ({ ...i, author_name: names.users.get(i.author_user_id) ?? i.author_name }));
@@ -365,7 +369,7 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
   if (nativeTitle) {
     if (nativeTitle !== owned.session.title) await serviceClient.from("sessions").update({ title: nativeTitle }).eq("id", sessionId);
   } else if (owned.session.title === null && firstPrompt) {
-    const title = firstLine(splitAuthor((firstPrompt.payload as { text: string }).text).text);
+    const title = firstLine(stripAttachedLines(splitAuthor((firstPrompt.payload as { text: string }).text).text));
     if (title) await serviceClient.from("sessions").update({ title }).eq("id", sessionId).is("title", null);
   }
   if (owned.session.native_session_id === null && nativeSessionId) {

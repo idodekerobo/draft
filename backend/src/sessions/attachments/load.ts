@@ -50,3 +50,31 @@ export async function restoreAttachments(inputId: string, ids: string[]): Promis
   if (ids.length === 0) return;
   await serviceClient.from("session_attachments").update({ input_id: inputId }).in("id", ids);
 }
+
+/**
+ * The files of each user turn that came through Draft, by event seq. Several messages can be taken as one turn, and then
+ * the turn holds all their files in the order they were added. A turn typed in the terminal has no entry.
+ */
+export async function loadTurnAttachments(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[]): Promise<{ ok: true; bySeq: Map<number, AttachmentInfo[]> } | { ok: false; error: unknown }> {
+  const bySeq = new Map<number, AttachmentInfo[]>();
+  const seqs = events.filter((e) => e.kind === "user_message").map((e) => e.seq as number);
+  if (seqs.length === 0) return { ok: true, bySeq };
+  try {
+    const { data, error } = await serviceClient
+      .from("session_inputs")
+      .select("id, consumed_seq")
+      .eq("session_id", sessionId)
+      .eq("workspace_id", workspaceId)
+      .eq("kind", "message")
+      .in("consumed_seq", seqs);
+    if (error) throw error;
+    const inputs = (data ?? []) as Array<{ id: string; consumed_seq: number }>;
+    const files = await loadAttachmentsByInput(workspaceId, sessionId, inputs.map((input) => input.id));
+    const found: Array<{ seq: number; row: SessionAttachmentRow }> = [];
+    for (const input of inputs) for (const row of files.get(input.id) ?? []) found.push({ seq: input.consumed_seq, row });
+    for (const { seq, row } of found.sort((a, b) => a.row.created_at.localeCompare(b.row.created_at))) bySeq.set(seq, [...(bySeq.get(seq) ?? []), attachmentInfo(row)]);
+    return { ok: true, bySeq };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
