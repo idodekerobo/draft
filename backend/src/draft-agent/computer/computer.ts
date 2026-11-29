@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { CURRENT_CREDENTIAL_KEY_VERSION, decryptCredentialPayload, encryptCredentialPayload } from "../../credentials/crypto";
-import { OwnershipLostError } from "../../draft-agent/harnesses/pi/pg-storage";
-import type { SandboxProvider, SandboxRef } from "../../metaharness/sandbox/providers";
+import { OwnershipLostError } from "../harnesses/pi/pg-storage";
+import type { SandboxProvider, SandboxRef } from "../../metaharness/sandbox/providers/index";
 import { createComputerClient, type ComputerClient } from "./client";
 
 export const COMPUTER_PORT = 8080;

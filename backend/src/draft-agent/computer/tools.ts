@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defineExtension, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
-import type { EmbeddedAgentContext } from "../../draft-agent/adapter";
+import type { EmbeddedAgentContext } from "../adapter";
 import { ComputerError } from "./client";
 import type { HomeComputer } from "./computer";
 

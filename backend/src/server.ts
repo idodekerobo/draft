@@ -4,7 +4,7 @@ import { startScheduler } from "./scheduling/bootstrap";
 import { registerWorkflows } from "./routines/register-workflows";
 import { registerRunResultEvents } from "./events/run-result";
 import { routes } from "./routes";
-import { startHome, stopHome } from "./home/runtime/bootstrap";
+import { startHome, stopHome } from "./draft-agent/runtime/bootstrap";
 import { recordError } from "./errors/record-error";
 
 const config = loadConfig();

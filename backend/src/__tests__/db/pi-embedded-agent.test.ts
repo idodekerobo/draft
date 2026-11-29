@@ -4,8 +4,8 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type Fa
 import { callerRun } from "draft-core/tools";
 import { z } from "zod";
 import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
-import { createHomeTools } from "../../home/tools";
-import { buildHomeRunSpec } from "../../home/runtime/spec";
+import { createHomeTools } from "../../draft-agent/tools";
+import { buildHomeRunSpec } from "../../draft-agent/runtime/spec";
 import { ToolRegistry, type RegisteredTool } from "../../metaharness/tools/tool-registry";
 import { collect, describeEmbeddedAgentContract, kinds, setCollectTimeout, settledFor } from "../draft-agent/testing/contract";
 import { embeddedAgentDb, homeContext } from "./embedded-agent-fixture";

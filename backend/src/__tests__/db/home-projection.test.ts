@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EmbeddedEventBody } from "../../draft-agent/adapter";
-import { projectOutbox } from "../../home/runtime/project";
+import { projectOutbox } from "../../draft-agent/runtime/project";
 import { embeddedAgentDb, withFixtureStorage, type Fixture } from "./embedded-agent-fixture";
 
 // The projector against real Postgres: outbox rows become transcript events in one transaction with their projected mark.

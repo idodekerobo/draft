@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
-import { HomeComputer, type BindingStore, type ComputerBinding } from "../../home/computer/computer";
-import { createComputerTools } from "../../home/computer/tools";
-import { LocalProvider } from "../home/local-provider";
+import { HomeComputer, type BindingStore, type ComputerBinding } from "../../draft-agent/computer/computer";
+import { createComputerTools } from "../../draft-agent/computer/tools";
+import { LocalProvider } from "../draft-agent/computer/local-provider";
 import { collect, setCollectTimeout, settledFor } from "../draft-agent/testing/contract";
 import { embeddedAgentDb, homeContext } from "./embedded-agent-fixture";
 

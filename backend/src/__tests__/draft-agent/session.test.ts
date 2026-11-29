@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ensureHomeSession, WELCOME_TEXT } from "../../home/session";
+import { ensureHomeSession, WELCOME_TEXT } from "../../draft-agent/session";
 import { fakeClient, fakeDb } from "../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";

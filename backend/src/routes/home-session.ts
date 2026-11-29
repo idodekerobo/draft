@@ -4,8 +4,8 @@ import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-cred
 import { credentialStatus } from "../credentials/harness-credential";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
-import { homeModelCatalog } from "../home/models";
-import { ensureHomeSession } from "../home/session";
+import { homeModelCatalog } from "../draft-agent/models";
+import { ensureHomeSession } from "../draft-agent/session";
 
 type SessionRequest = Bun.BunRequest<"/workspaces/:id/home/session">;
 type ModelsRequest = Bun.BunRequest<"/workspaces/:id/home/models">;

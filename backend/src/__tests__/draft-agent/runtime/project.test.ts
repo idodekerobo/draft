@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { DRAFT_AGENT_LABEL, projectRow, questionsFor, type OutboxRow } from "../../home/runtime/project";
-import type { EmbeddedEventBody } from "../../draft-agent/adapter";
+import { DRAFT_AGENT_LABEL, projectRow, questionsFor, type OutboxRow } from "../../../draft-agent/runtime/project";
+import type { EmbeddedEventBody } from "../../../draft-agent/adapter";
 
 const row = (key: string, body: EmbeddedEventBody): OutboxRow => ({ key, seq: 1, event: { at: "2026-11-26T10:00:00Z", body } });
 const context = { adapterId: "pi-durable-sdk", answeredBy: async (id: string) => (id === "call-1" ? "Uzo" : null) };

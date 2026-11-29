@@ -1,4 +1,4 @@
-import type { SandboxEndpoint } from "../../metaharness/sandbox/providers";
+import type { SandboxEndpoint } from "../../metaharness/sandbox/providers/index";
 
 /** The computer answered with a refusal or a failure. `code` is its own stable word. */
 export class ComputerError extends Error {

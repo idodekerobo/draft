@@ -4,13 +4,13 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type Fa
 import { z } from "zod";
 import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
 import { serviceClient } from "../../db/client";
-import { HomeHost } from "../../home/runtime/host";
-import { projectOutbox } from "../../home/runtime/project";
-import { openHomeRun, settleHomeRun } from "../../home/runtime/runs";
-import { createHostStore } from "../../home/runtime/store";
-import { HOME_ADAPTER_ID } from "../../home/runtime/spec";
-import type { WakeBus } from "../../home/runtime/ports";
-import { createHomeTools } from "../../home/tools";
+import { HomeHost } from "../../draft-agent/runtime/host";
+import { projectOutbox } from "../../draft-agent/runtime/project";
+import { openHomeRun, settleHomeRun } from "../../draft-agent/runtime/runs";
+import { createHostStore } from "../../draft-agent/runtime/store";
+import { HOME_ADAPTER_ID } from "../../draft-agent/runtime/spec";
+import type { WakeBus } from "../../draft-agent/runtime/ports";
+import { createHomeTools } from "../../draft-agent/tools";
 import { ToolRegistry, type RegisteredTool } from "../../metaharness/tools/tool-registry";
 import { embeddedAgentDb, withFixtureStorage, type Fixture } from "./embedded-agent-fixture";
 

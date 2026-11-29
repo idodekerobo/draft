@@ -1,8 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { OwnershipLostError } from "../../draft-agent/harnesses/pi/pg-storage";
-import { HomeComputer, type BindingStore, type ComputerBinding } from "../../home/computer/computer";
-import { sweepComputers } from "../../home/computer/lifecycle";
+import { OwnershipLostError } from "../../../draft-agent/harnesses/pi/pg-storage";
+import { HomeComputer, type BindingStore, type ComputerBinding } from "../../../draft-agent/computer/computer";
+import { sweepComputers } from "../../../draft-agent/computer/lifecycle";
 import { LocalProvider } from "./local-provider";
 
 beforeAll(() => {

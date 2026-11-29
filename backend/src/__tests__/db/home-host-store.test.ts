@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createHostStore } from "../../home/runtime/store";
+import { createHostStore } from "../../draft-agent/runtime/store";
 import { embeddedAgentDb, withFixtureStorage } from "./embedded-agent-fixture";
 
 // The host's real queries on staging Postgres: claims, saved inputs, and the recovery search.

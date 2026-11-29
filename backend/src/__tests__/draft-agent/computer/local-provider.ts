@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createComputerServer } from "../../sandbox/computer/server";
-import type { SandboxEndpoint, SandboxProvider, SandboxRef, SandboxSpec } from "../../metaharness/sandbox/providers";
+import { createComputerServer } from "../../../sandbox/computer/server";
+import type { SandboxEndpoint, SandboxProvider, SandboxRef, SandboxSpec } from "../../../metaharness/sandbox/providers/index";
 
 interface Machine {
   id: string;

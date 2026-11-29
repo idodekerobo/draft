@@ -596,7 +596,11 @@ mock.module("../../ingestion/slack/bootstrap", () => ({
 
 const routeModule = await import("../../routes/connections");
 
+// beforeEach replaces fetch for every test. Put the real one back, so a test file that runs after this one still gets it.
+const realFetch = globalThis.fetch;
+
 afterAll(() => {
+  globalThis.fetch = realFetch;
   mock.module("../../credentials/resolve-provider-credential", () => ({
     resolveProviderCredential: realResolveProviderCredential,
     resolveProviderCredentialById: realResolveProviderCredentialById,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { setHomeWaker, wakingHome } from "../../home/runtime/wake";
+import { setHomeWaker, wakingHome } from "../../../draft-agent/runtime/wake";
 
 afterEach(() => setHomeWaker(undefined));
 const request = (sessionId: string) => ({ params: { sessionId } }) as never;

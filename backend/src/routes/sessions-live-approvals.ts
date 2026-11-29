@@ -4,7 +4,7 @@ import { MAX_DECISION_MESSAGE_CHARS } from "draft-core/live-sessions";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
-import { isHomeModel } from "../home/models";
+import { isHomeModel } from "../draft-agent/models";
 import type { SessionInputRow } from "../types/tables";
 import { authorName, authorize, authorizeHostSession, denyForeignHome, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 

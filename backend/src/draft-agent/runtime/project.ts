@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { EmbeddedEventBody } from "../../draft-agent/adapter";
+import type { EmbeddedEventBody } from "../adapter";
 
 /** The label Draft shows for everything an embedded agent says. It is a display label, not a person. */
 export const DRAFT_AGENT_LABEL = "Draft agent";

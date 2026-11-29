@@ -40,7 +40,7 @@ import * as synthesisRuns from "./synthesis-runs";
 import * as runDetail from "./run-detail";
 import * as whoami from "./whoami";
 import * as homeSession from "./home-session";
-import { wakingHome } from "../home/runtime/wake";
+import { wakingHome } from "../draft-agent/runtime/wake";
 import * as workspaceModelProvider from "./workspace-model-provider";
 import * as waitlist from "./waitlist";
 import * as workspaceContextExport from "./workspace-context-export";

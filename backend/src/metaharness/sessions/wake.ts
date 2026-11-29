@@ -1,6 +1,6 @@
 import { wakeCloudSession } from "./cloud/wake";
 import { recordError } from "../../errors/record-error";
-import { wakeHomeSession } from "../../home/runtime/wake";
+import { wakeHomeSession } from "../../draft-agent/runtime/wake";
 import { loadSession } from "./access";
 import type { ControlDeps } from "./types";
 

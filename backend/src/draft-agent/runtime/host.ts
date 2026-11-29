@@ -1,6 +1,6 @@
 import type { AgentRunSpec } from "draft-core/run-spec";
-import type { EmbeddedAgentAdapter, EmbeddedAgentContext, EmbeddedAgentFactory } from "../../draft-agent/adapter";
-import { OwnershipLostError } from "../../draft-agent/harnesses/pi/pg-storage";
+import type { EmbeddedAgentAdapter, EmbeddedAgentContext, EmbeddedAgentFactory } from "../adapter";
+import { OwnershipLostError } from "../harnesses/pi/pg-storage";
 import type { HostStore, PendingInput, RunPort, WakeBus } from "./ports";
 import type { HomeSessionRef } from "./runs";
 
