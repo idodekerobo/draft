@@ -5,6 +5,10 @@ export interface SessionStartOperation {
   request: StartRequest;
   snapshot?: { sessionId: string; storageKey: string; folderName: string };
   sessionId?: string;
+  /** The session was asked to start without its first message, which is sent after the files upload. A retry must still send it. */
+  deferred?: boolean;
+  /** The id the first message goes under, kept so a retry cannot send it twice. */
+  firstInputId?: string;
 }
 
 const memory = new Map<string, SessionStartOperation>();
