@@ -14,8 +14,8 @@ export function startFingerprint(intent: Record<string, unknown>, text: string):
   return createHash("sha256").update(JSON.stringify(canonical({ ...intent, text }))).digest("hex");
 }
 
-export async function createSessionAndQueueFirstMessage(client: SupabaseClient, fields: Record<string, unknown>, text: string, fingerprint: string): Promise<{ session: SessionRow; created: boolean }> {
-  const checked = validateSessionMessage(text);
+export async function createSessionAndQueueFirstMessage(client: SupabaseClient, fields: Record<string, unknown>, text: string | null, fingerprint: string): Promise<{ session: SessionRow; created: boolean }> {
+  const checked = text === null ? { ok: true as const, text: null } : validateSessionMessage(text);
   if (!checked.ok) throw new Error(checked.error);
   const { data, error } = await client.rpc("create_interactive_session", {
     p_session: fields, p_first_message: checked.text, p_fingerprint: fingerprint,

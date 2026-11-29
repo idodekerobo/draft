@@ -385,8 +385,8 @@ export type AppRPCType = {
        */
       startLiveSession: {
         params:
-          | { firstMessage?: string; startRequestId?: string; runtime?: "local"; harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string }
-          | { firstMessage?: string; startRequestId?: string; runtime: "cloud"; model: string | null; effort: string | null; permissionMode?: string; network: "restricted" | "open"; seed: CloudSessionSeed };
+          | { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime?: "local"; harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string }
+          | { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime: "cloud"; model: string | null; effort: string | null; permissionMode?: string; network: "restricted" | "open"; seed: CloudSessionSeed };
         response: { ok: true; sessionId: string } | { ok: false; error: string; sessionId?: string };
       };
 

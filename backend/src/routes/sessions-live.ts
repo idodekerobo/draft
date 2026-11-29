@@ -166,7 +166,7 @@ export const CREATE = withAuth<WorkspaceRequest>(async (req, caller) => {
     if (!isStartId(body.startRequestId)) return errorResponse("invalid_start_request", 400);
     const fingerprint = startFingerprint({ ...fields, native_session_id: undefined, harness_version: undefined, folderIdentity: body.folderIdentity ?? null }, checked.text);
     try {
-      const created = await createSessionAndQueueFirstMessage(serviceClient, { ...fields, id: body.startRequestId }, checked.text, fingerprint);
+      const created = await createSessionAndQueueFirstMessage(serviceClient, { ...fields, id: body.startRequestId }, body.deferFirstMessage === true ? null : checked.text, fingerprint);
       return Response.json({ ok: true, ...created }, { status: created.created ? 201 : 200 });
     } catch (error) {
       const code = error instanceof Error ? error.message : "session_create_failed";

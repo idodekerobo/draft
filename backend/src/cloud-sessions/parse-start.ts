@@ -18,7 +18,7 @@ export type CloudSeed =
   | { kind: "empty" };
 
 export interface CloudStartInput {
-  firstMessage?: string;
+  firstMessage?: string; deferFirstMessage?: boolean;
   startRequestId?: string;
   workspaceId: string;
   ownerUserId: string;
@@ -66,7 +66,7 @@ export function parseCloudStart(body: Record<string, unknown>, owner: { workspac
   if (!seed.ok) return seed;
   return {
     ok: true,
-    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), network, seed: seed.seed },
+    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, deferFirstMessage: body.deferFirstMessage === true, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), network, seed: seed.seed },
   };
 }
 
