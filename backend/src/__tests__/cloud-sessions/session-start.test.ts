@@ -17,6 +17,13 @@ function setup(created = true) {
 }
 
 describe("transactional session admission", () => {
+  it("can reserve a session without queuing text while its first files upload", async () => {
+    const t = setup();
+    await createSessionAndQueueFirstMessage(t.client, t.fields, null, t.fingerprint);
+    expect(t.db.rpcCalls).toEqual([{ name: "create_interactive_session", args: {
+      p_session: t.fields, p_first_message: null, p_fingerprint: t.fingerprint,
+    } }]);
+  });
   it("validates/normalizes in TypeScript and admits session plus message with one RPC", async () => {
     const t = setup();
     const result = await t.start(" plan\r\nnext\u0000 ");

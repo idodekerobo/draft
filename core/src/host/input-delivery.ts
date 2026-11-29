@@ -1,4 +1,4 @@
-import { normalizeInputText, type InputBlockReason, type InputFailReason } from "../live-sessions";
+import { normalizeInputText, type InputBlockReason, type InputFailReason, type PendingAttachment } from "../live-sessions";
 import { classifyPane, type PaneState } from "./pane-state";
 
 /*
@@ -19,6 +19,8 @@ export interface PendingInput {
   kind: "message";
   state: "queued" | "delivering";
   delivered_text: string;
+  /** The files of the message, each with a link to fetch it. */
+  attachments?: PendingAttachment[];
   /** Set when the sender asked to join the turn that is running. */
   payload?: { steer?: boolean };
 }
@@ -30,6 +32,8 @@ export interface DeliveryDeps {
   paste(text: string): Promise<void>;
   pressEnter(): Promise<void>;
   sleep(ms: number): Promise<void>;
+  /** The exact text to paste, when a message carries files that must be written first. Throws if a file cannot be. */
+  render?(input: PendingInput): Promise<string>;
 }
 
 const BLOCK_REASONS: Record<Exclude<PaneState, "ready">, InputBlockReason> = {
@@ -99,8 +103,16 @@ export class InputDelivery {
   /** Returns true when the text left the composer. */
   private async deliver(input: PendingInput): Promise<boolean> {
     let pasted = false;
+    let text: string;
     try {
-      await this.deps.paste(safePasteText(input.delivered_text));
+      text = this.deps.render ? await this.deps.render(input) : safePasteText(input.delivered_text);
+    } catch (error) {
+      console.error("[live-session] attachment download failed", input.id, error);
+      await this.deps.setState(input.id, ["delivering"], "failed", "attachment_failed").catch(() => {});
+      return false;
+    }
+    try {
+      await this.deps.paste(text);
       pasted = true;
       await this.deps.pressEnter();
       if (await this.submitted(Math.max(SUBMIT_POLLS, Math.min(300, Math.ceil(input.delivered_text.length / 1000))))) return true;

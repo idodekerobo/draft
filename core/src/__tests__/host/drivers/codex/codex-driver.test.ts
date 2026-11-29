@@ -115,6 +115,21 @@ describe("CodexDriver approval changes", () => {
     expect(request).toHaveBeenLastCalledWith("turn/start", expect.objectContaining({ approvalPolicy: "never", approvalsReviewer: "user", sandboxPolicy: { type: "dangerFullAccess" } }));
   });
 
+  it("fails a message whose attachment cannot be materialized before starting a turn", async () => {
+    const { driver, connection, request, inputStates } = setup();
+    await driver.deliver(connection, [{ id: "i1", kind: "message", state: "queued", delivered_text: "look", attachments: [{ id: "../unsafe", name: "a.png", mime: "image/png", size_bytes: 1, url: "https://invalid.example/a" }] }]);
+    expect(request).not.toHaveBeenCalled();
+    expect(inputStates.at(-1)).toEqual(["i1", ["delivering"], "failed", "attachment_failed"]);
+  });
+
+  it("fails an invalid steered attachment without returning it to the queue", async () => {
+    const { driver, connection, request, inputStates } = setup();
+    Object.assign(connection, { busy: true, turnId: "running" });
+    await driver.deliver(connection, [{ id: "i2", kind: "message", state: "queued", payload: { steer: true }, delivered_text: "look", attachments: [{ id: "../unsafe", name: "a.png", mime: "image/png", size_bytes: 1, url: "https://invalid.example/a" }] }]);
+    expect(request).not.toHaveBeenCalled();
+    expect(inputStates.at(-1)).toEqual(["i2", ["delivering"], "failed", "attachment_failed"]);
+  });
+
   it("applies Plan before the first turn and sends Plan with that turn", async () => {
     const { driver, connection, request } = setup();
     expect(await driver.setMode(connection, { permissionMode: "plan" })).toBeNull();

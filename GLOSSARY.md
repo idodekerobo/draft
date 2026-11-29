@@ -101,6 +101,9 @@ When you add a concept, add it here first.
 - **Event**: one item in a session's feed (`session_events`). Not a workspace event (`workspace_events`) or an
   inbox event that can start a routine (`agent_event_inbox`).
 - **Approval**: a person allowing or denying a tool call the agent asked for. Not the Codex approval *mode* setting.
+- **Attachment**: a file a person adds to a message in a session or in Home. It is stored in the `session-attachments`
+  bucket with a row in `session_attachments`, and the host writes a local copy for the harness. Not a Slack attachment
+  (`slack-attachments`).
 
 - **Root conversation**: session events without a subagent identity, shown in the main session timeline.
 - **Subagent**: an agent transcript identified by `payload.agent_id` within one session; its display name is not its identity.

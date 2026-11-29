@@ -32,8 +32,10 @@ begin
     end if;
     return jsonb_build_object('session', to_jsonb(v_session), 'created', false);
   end if;
-  perform create_session_input_with_id(v_id, v_workspace, v_owner, null, 'message',
-    jsonb_build_object('text', p_first_message), v_first_input_id);
+  if p_first_message is not null then
+    perform create_session_input_with_id(v_id, v_workspace, v_owner, null, 'message',
+      jsonb_build_object('text', p_first_message), v_first_input_id);
+  end if;
   return jsonb_build_object('session', to_jsonb(v_session), 'created', true);
 end;
 $$;

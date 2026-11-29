@@ -1034,3 +1034,52 @@ it("restores a saved failure with Retry and preserves an unsent draft", async ()
   act(() => signal("events"));
   expect((await screen.findByRole("textbox") as HTMLTextAreaElement).value).toBe("keep this draft");
 });
+
+describe("files in a conversation", () => {
+  const files = [{ id: "f1", name: "shot.png", mime: "image/png", size_bytes: 10 }, { id: "f2", name: "notes.pdf", mime: "application/pdf", size_bytes: 20 }];
+  const withFiles = (extra: Partial<LiveSessionsApi> = {}): LiveSessionsApi => ({
+    ...api,
+    fetchEvents: async () => ({
+      viewer, session,
+      events: [
+        { seq: 1, source_id: "a", kind: "user_message", payload: { text: "[Priya via Draft #abcd1234] see these\n\n[Attached: /Users/priya/.draft/host/attachments/s1/f1/shot.png]\n[Attached: /Users/priya/.draft/host/attachments/s1/f2/notes.pdf]" }, created_at: "", author_user_id: "u2", author_name: "Priya", attachments: files },
+      ],
+      inputs: [],
+    }),
+    attachmentUrl: async (_session, id) => `https://storage.test/read/${id}`,
+    ...extra,
+  });
+
+  it("shows a teammate's files in the conversation, and never the path on the owner's computer", async () => {
+    const { container } = render(<SessionView api={withFiles()} sessionId="s1" />);
+    expect(await screen.findByRole("img", { name: "shot.png" })).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "Download notes.pdf" }) as HTMLAnchorElement).href).toBe("https://storage.test/read/f2");
+    expect(container.querySelector(".ui-stream__item--human .ui-stream__bubble")?.textContent).toBe("see these");
+    expect(container.textContent).not.toContain("/Users/priya");
+    expect(container.textContent).not.toContain("[Attached:");
+  });
+
+  it("asks the app for each link with the session's id", async () => {
+    const attachmentUrl = mock(async (_session: string, id: string) => `https://storage.test/read/${id}`);
+    render(<SessionView api={withFiles({ attachmentUrl })} sessionId="s1" />);
+    await screen.findByRole("img", { name: "shot.png" });
+    expect(attachmentUrl.mock.calls.map((call) => call.slice(0, 2))).toContainEqual(["s1", "f1"]);
+  });
+
+  it("still lists the files when the app cannot make links", async () => {
+    const { container } = render(<SessionView api={withFiles({ attachmentUrl: undefined })} sessionId="s1" />);
+    await screen.findByText("see these");
+    expect(container.textContent).toContain("shot.png");
+    expect(container.textContent).toContain("notes.pdf");
+    expect(screen.queryByRole("link", { name: /Download|Open/ })).toBeNull();
+  });
+
+  it("shows a message that is only files without an empty message bubble", async () => {
+    const onlyFiles = withFiles({
+      fetchEvents: async () => ({ viewer, session, events: [{ seq: 1, source_id: "a", kind: "user_message", payload: { text: "[Priya via Draft #abcd1234]\n\n[Attached: /a/f1/shot.png]" }, created_at: "", author_user_id: "u2", author_name: "Priya", attachments: [files[0]!] }], inputs: [] }),
+    });
+    const { container } = render(<SessionView api={onlyFiles} sessionId="s1" />);
+    await screen.findByRole("img", { name: "shot.png" });
+    expect(container.querySelector(".ui-stream__item--human .ui-stream__bubble")).toBeNull();
+  });
+});

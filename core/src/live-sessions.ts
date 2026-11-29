@@ -15,12 +15,70 @@ export type SessionEventKind =
 export const MAX_INPUT_CHARS = (1 << 20) - 83;
 export const messageLength = (text: string): number => Array.from(text).length;
 
-export function validateSessionMessage(value: unknown, limit = MAX_INPUT_CHARS): { ok: true; text: string } | { ok: false; error: "empty_message" | "message_too_long" } {
+/** A message needs text, unless it carries files: then `allowEmpty` lets the text be blank. */
+export function validateSessionMessage(value: unknown, limit = MAX_INPUT_CHARS, allowEmpty = false): { ok: true; text: string } | { ok: false; error: "empty_message" | "message_too_long" } {
   const text = typeof value === "string" ? normalizeInputText(value).trim() : "";
-  if (!text) return { ok: false, error: "empty_message" };
+  if (!text && !allowEmpty) return { ok: false, error: "empty_message" };
   if (messageLength(text) > limit) return { ok: false, error: "message_too_long" };
   return { ok: true, text };
 }
+
+/** The same number as the `session-attachments` bucket's `file_size_limit`. */
+export const MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+
+/** The most files, and the most bytes, one session may hold. A message may carry five of the 30 MB files, so the byte limit is larger. */
+export const MAX_SESSION_ATTACHMENTS = 25;
+export const MAX_SESSION_ATTACHMENT_BYTES = 500 * 1024 * 1024;
+
+/** The types a person may attach. Images and PDFs are told apart by the file's own bytes, never by its name. */
+export const ATTACHMENT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export const ATTACHMENT_PDF_TYPE = "application/pdf";
+/** Words have no signature in their bytes, so their extension and their content (no binary bytes, valid UTF-8) decide. All are stored as this type. */
+export const ATTACHMENT_TEXT_TYPE = "text/plain";
+export type AttachmentKind = "image" | "file";
+
+export const ATTACHMENT_IMAGE_EXTENSIONS: readonly string[] = ["png", "jpg", "jpeg", "gif", "webp"];
+// No html or svg: a page a browser could run is not something to send around a team.
+export const ATTACHMENT_TEXT_EXTENSIONS: readonly string[] = [
+  "txt", "md", "csv", "tsv", "json", "jsonl", "log", "yaml", "yml", "toml", "ini", "xml", "sql", "sh",
+  "py", "js", "jsx", "ts", "tsx", "css", "go", "rs", "java", "kt", "swift", "rb", "php", "c", "h", "cpp", "hpp",
+];
+/** The file extensions of every allowed type, for a quick check before any bytes are sent. */
+export const ATTACHMENT_EXTENSIONS: readonly string[] = [...ATTACHMENT_IMAGE_EXTENSIONS, "pdf", ...ATTACHMENT_TEXT_EXTENSIONS];
+
+/** The lowercase extension of a file name, or null for a name with none (a leading dot alone is not an extension). */
+export function attachmentExtension(name: string): string | null {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : null;
+}
+export function attachmentExtensionAllowed(name: string): boolean {
+  const extension = attachmentExtension(name);
+  return extension !== null && ATTACHMENT_EXTENSIONS.includes(extension);
+}
+/** Whether a name says image, before its bytes are seen. */
+export const attachmentKindOfName = (name: string): AttachmentKind => (ATTACHMENT_IMAGE_EXTENSIONS.includes(attachmentExtension(name) ?? "") ? "image" : "file");
+/** Whether the name's extension belongs to the type the bytes showed. A PDF named .csv is refused. */
+export function attachmentTypeMatchesName(mime: string, name: string): boolean {
+  const extension = attachmentExtension(name) ?? "";
+  if ((ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(mime)) return ATTACHMENT_IMAGE_EXTENSIONS.includes(extension);
+  if (mime === ATTACHMENT_PDF_TYPE) return extension === "pdf";
+  return mime === ATTACHMENT_TEXT_TYPE && ATTACHMENT_TEXT_EXTENSIONS.includes(extension);
+}
+
+/** A file added to a message. `url` is a short-lived download link, set only for the host. */
+export interface AttachmentInfo {
+  id: string;
+  name: string;
+  mime: string;
+  size_bytes: number;
+}
+
+export interface PendingAttachment extends AttachmentInfo {
+  url: string;
+}
+
+export const attachmentKind = (mime: string): AttachmentKind => ((ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(mime) ? "image" : "file");
 
 /** Events in one page of `/events`. A full page means more may follow. */
 export const EVENTS_PAGE_SIZE = 500;
@@ -42,7 +100,14 @@ export type LiveSessionErrorCode =
   | "start_request_conflict"
   | "message_too_long"
   | "empty_message"
-  | "body_too_large";
+  | "body_too_large"
+  | "too_many_attachments"
+  | "attachment_too_large"
+  | "attachment_not_found"
+  | "attachment_not_ready"
+  | "attachments_unsupported"
+  | "session_attachment_limit"
+  | "unsupported_type";
 
 /** Errors after which a host must stop forwarding the session, because a retry cannot help. */
 export const HOST_FATAL_CODES: ReadonlySet<string> = new Set<LiveSessionErrorCode>([
@@ -76,7 +141,8 @@ export type InputFailReason =
   | "not_submitted"
   | "host_restarted"
   | "request_not_open"
-  | "mode_failed";
+  | "mode_failed"
+  | "attachment_failed";
 
 export type InputReason = InputBlockReason | InputFailReason;
 
@@ -121,6 +187,18 @@ export function deliveredText(authorName: string, text: string, inputId?: string
 export function splitAuthor(text: string): { text: string; author: string | null; inputRef: string | null } {
   const match = AUTHOR_PREFIX.exec(text);
   return match ? { text: text.slice(match[0].length), author: match[1]!, inputRef: match[2] ?? null } : { text, author: null, inputRef: null };
+}
+
+const ATTACHED_LINE = /^\[Attached: [^\n]*\]$/;
+
+/**
+ * Removes the `[Attached: <path>]` lines the host adds after a message so Claude can open its files. The path is on the
+ * owner's computer and means nothing to a viewer, who sees the files themselves. Only whole lines are removed.
+ */
+export function stripAttachedLines(text: string): string {
+  const lines = text.split("\n");
+  const kept = lines.filter((line) => !ATTACHED_LINE.test(line.trim()));
+  return kept.length === lines.length ? text : kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** What a person tracks on the presence channel `session:<id>`. The presence key is their user id. */
@@ -305,6 +383,8 @@ export interface LiveSessionEvent {
   kind: LiveSessionEventKind;
   payload: LiveSessionEventPayload;
   created_at: string;
+  /** On a user_message sent through Draft with files: the files, in the order they were added. */
+  attachments?: AttachmentInfo[];
   /** On a user_message sent through Draft: who sent it. Null when it is unknown or typed in the terminal. */
   author_user_id?: string | null;
   /** The sender's current display name, when author_user_id is known. */
@@ -336,6 +416,8 @@ export interface LiveSessionInput {
   author_user_id: string;
   author_name: string;
   text: string;
+  /** The files added to the message, in the order they were added. */
+  attachments?: AttachmentInfo[];
   state: LiveSessionInputState;
   /** Why it waits (queued) or why it failed. */
   reason: string | null;

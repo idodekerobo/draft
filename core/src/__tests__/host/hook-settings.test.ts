@@ -17,6 +17,11 @@ describe("hook settings", () => {
     expect(settings.hooks.MessageDisplay[0]!.hooks[0]).toMatchObject({ command: "'/h/hook.sh' 's-1' message", timeout: 5 });
   });
 
+  it("lets Claude read the folder of attachments without asking, and nothing else when no folder is given", () => {
+    expect(hookSettings("/h/hook.sh", "s-1", "/Users/me/.draft/host/attachments").permissions).toEqual({ allow: ["Read(//Users/me/.draft/host/attachments/**)"] });
+    expect(hookSettings("/h/hook.sh", "s-1")).not.toHaveProperty("permissions");
+  });
+
   it("quotes a path with a quote or a space", () => {
     const settings = hookSettings("/Users/o'neil/my host/hook.sh", "s-1");
     expect(settings.hooks.Stop[0]!.hooks[0]!.command).toBe(`'/Users/o'\\''neil/my host/hook.sh' 's-1' stop`);

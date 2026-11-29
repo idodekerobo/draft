@@ -1,5 +1,5 @@
 import type { HostWait } from "./input-status";
-import { splitAuthor } from "draft-core/live-sessions";
+import { splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
 import type { StreamItem } from "./stream-items";
 import type { ComposerInput, LiveSessionEvent } from "./types";
 
@@ -18,7 +18,7 @@ export function pendingItems(
     .filter((event) => event.kind === "user_message" && !event.payload.agent_id && typeof event.payload.text === "string")
     .map((event) => {
       const { text, inputRef } = splitAuthor(event.payload.text as string);
-      return { text: text.trim(), inputRef, at: Date.parse(event.created_at) };
+      return { text: stripAttachedLines(text).trim(), inputRef, at: Date.parse(event.created_at) };
     });
   const taken = new Set<number>();
 

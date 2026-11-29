@@ -1,4 +1,6 @@
 import { codexSessionMcpConfig } from "../../session-mcp";
+import { materializeAttachments } from "../../attachments";
+import { codexAttachmentInput } from "./attachment-input";
 import { liveTextTopic, LIVE_TEXT_EVENT, type LiveTextChunk } from "../../../live-sessions";
 import { ApprovalBroker } from "../../approvals";
 import type { ControlInput } from "../../controls";
@@ -24,8 +26,6 @@ interface ThreadStartResult {
   thread: { id: string };
   model?: string;
 }
-
-const textInput = (input: PendingInput) => [{ type: "text", text: input.delivered_text, text_elements: [] }];
 
 interface ResumedTurn {
   id: string;
@@ -534,10 +534,18 @@ export class CodexDriver implements HarnessDriver {
     }
     const next = queued[0]!;
     if (!(await this.host.setInputState(next.id, ["queued"], "delivering"))) return;
+    let input;
+    try {
+      input = codexAttachmentInput(next, next.attachments?.length ? await materializeAttachments(this.host.state().sessionId, next.attachments) : []);
+    } catch (error) {
+      console.error("[live-session] attachment download failed", next.id, error);
+      await this.host.setInputState(next.id, ["delivering"], "failed", "attachment_failed").catch(() => {});
+      return;
+    }
     try {
       const started = await connection.rpc.request<TurnStartResult>("turn/start", {
         threadId: connection.threadId,
-        input: textInput(next),
+        input,
         ...(connection.effort ? { effort: connection.effort } : {}),
         ...(connection.modelChosen && connection.model ? { model: connection.model } : {}),
         ...(connection.approvalChosen ? approvalOverrides(connection.approval) : {}),
@@ -555,8 +563,16 @@ export class CodexDriver implements HarnessDriver {
   /** Adds a message to the turn that runs. If that turn ended meanwhile, the message goes back to waiting for the next one. */
   private async steer(connection: CodexConnection, input: PendingInput): Promise<void> {
     if (!(await this.host.setInputState(input.id, ["queued"], "delivering"))) return;
+    let items;
     try {
-      await connection.rpc.request("turn/steer", { threadId: connection.threadId, expectedTurnId: connection.turnId, input: textInput(input) });
+      items = codexAttachmentInput(input, input.attachments?.length ? await materializeAttachments(this.host.state().sessionId, input.attachments) : []);
+    } catch (error) {
+      console.error("[live-session] attachment download failed", input.id, error);
+      await this.host.setInputState(input.id, ["delivering"], "failed", "attachment_failed").catch(() => {});
+      return;
+    }
+    try {
+      await connection.rpc.request("turn/steer", { threadId: connection.threadId, expectedTurnId: connection.turnId, input: items });
     } catch (error) {
       console.error("[live-session] codex turn/steer failed", input.id, error);
       this.steerFailed.add(input.id);

@@ -30,10 +30,12 @@
     "cron-parser": "^5.7.0",
     "draft-core": "workspace:*",
     "fflate": "^0.8.3",
+    "file-type": "^22.3.0",
     "jose": "^6.2.9",
     "js-yaml": "^4.1.0",
     "kysely": "^0.29.5",
     "pg": "^8.23.0",
+    "sanitize-filename": "^1.6.5",
     "zod": "^4.6.1"
   },
   "devDependencies": {

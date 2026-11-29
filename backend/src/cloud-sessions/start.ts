@@ -134,7 +134,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     };
   if (input.firstMessage !== undefined) {
     try {
-      const admitted = await createSessionAndQueueFirstMessage(client, sessionFields, input.firstMessage, fingerprint);
+      const admitted = await createSessionAndQueueFirstMessage(client, sessionFields, input.deferFirstMessage ? null : input.firstMessage, fingerprint);
       if (!admitted.created && admitted.session.status !== "starting") return { ok: true, sessionId, launch: Promise.resolve({ ok: true, sessionId }) };
     } catch (error) {
       const code = error instanceof Error ? error.message : "";

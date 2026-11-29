@@ -2,6 +2,8 @@ import { chmodSync, mkdirSync, writeFileSync } from "fs";
 import { shellQuote } from "./launch";
 
 export const HOST_DIR = `${process.env.HOME}/.draft/host`;
+/** Where a host keeps the files of its sessions' messages. */
+export const attachmentsDir = (hostDir = HOST_DIR): string => `${hostDir}/attachments`;
 const PERMISSION_TIMEOUT_SECONDS = 3600;
 const STOP_TIMEOUT_SECONDS = 30;
 const SESSION_START_TIMEOUT_SECONDS = 30;
@@ -23,11 +25,13 @@ exec curl -sS --fail --max-time "$wait" -X POST -H "x-draft-token: $token" --dat
 `;
 }
 
-export function hookSettings(scriptPath: string, sessionId: string) {
+export function hookSettings(scriptPath: string, sessionId: string, readDir?: string) {
   const command = (event: string, timeout: number) => ({
     hooks: [{ type: "command", command: `${shellQuote(scriptPath)} ${shellQuote(sessionId)} ${event}`, timeout }],
   });
   return {
+    // A path outside the project asks for approval, and nobody is there to answer. The rule's leading slash marks an absolute path.
+    ...(readDir ? { permissions: { allow: [`Read(/${readDir}/**)`] } } : {}),
     hooks: {
       PermissionRequest: [command("permission", PERMISSION_TIMEOUT_SECONDS)],
       Stop: [command("stop", STOP_TIMEOUT_SECONDS)],
@@ -44,6 +48,6 @@ export function writeSessionSettings(sessionId: string, dir = HOST_DIR): string 
   writeFileSync(scriptPath, hookScript());
   chmodSync(scriptPath, 0o755);
   const settingsPath = `${dir}/settings/${sessionId}.json`;
-  writeFileSync(settingsPath, JSON.stringify(hookSettings(scriptPath, sessionId)));
+  writeFileSync(settingsPath, JSON.stringify(hookSettings(scriptPath, sessionId, attachmentsDir(dir))));
   return settingsPath;
 }

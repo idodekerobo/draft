@@ -6,9 +6,10 @@ import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../cloud-sessions/deps";
 import { beginCloudSessionWake } from "../cloud-sessions/wake";
 import { interactiveAdapterFor } from "draft-core/harnesses";
-import { validateSessionMessage, deliveredText, splitAuthor } from "draft-core/live-sessions";
+import { MAX_ATTACHMENTS_PER_MESSAGE, validateSessionMessage, deliveredText, splitAuthor, type AttachmentInfo } from "draft-core/live-sessions";
 import { sameText } from "draft-core/harnesses/claude/live-input-text";
-import type { SessionEventRow, SessionInputRow, SessionInputState } from "../types/tables";
+import { attachmentInfo, loadAttachmentsByInput, pendingAttachment, releaseAttachments, restoreAttachments } from "../sessions/attachments/load";
+import type { SessionAttachmentRow, SessionEventRow, SessionInputRow, SessionInputState } from "../types/tables";
 import { authorize, authorizeHostMember, authorizeHostSession, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 
 type InputsRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs">;
@@ -28,6 +29,7 @@ type PublicInput = {
   author_name: string;
   kind: SessionInputRow["kind"];
   text: string;
+  attachments: AttachmentInfo[];
   state: SessionInputState;
   reason: string | null;
   created_at: string;
@@ -35,19 +37,34 @@ type PublicInput = {
 };
 
 const textOf = (row: Pick<SessionInputRow, "payload">) => (typeof row.payload.text === "string" ? row.payload.text : "");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function publicInput(row: SessionInputRow): PublicInput {
+function publicInput(row: SessionInputRow, files: SessionAttachmentRow[] = []): PublicInput {
   return {
     id: row.id,
     author_user_id: row.author_user_id,
     author_name: row.author_name,
     kind: row.kind,
     text: textOf(row),
+    attachments: files.map(attachmentInfo),
     state: row.state,
     reason: row.reason,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
+}
+
+/** The ids a request names, or null when it names something that is not a list of ids. */
+function parseAttachmentIds(value: unknown): string[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string" && UUID.test(id))) return null;
+  return value as string[];
+}
+
+/** Whether the session's harness can take files. */
+async function sessionTakesAttachments(workspaceId: string, sessionId: string): Promise<boolean> {
+  const { data } = await serviceClient.from("sessions").select("harness").eq("id", sessionId).eq("workspace_id", workspaceId).is("deleted_at", null).maybeSingle<{ harness: string | null }>();
+  return interactiveAdapterFor(data?.harness ?? "claude")?.capabilities.attachments.images === true;
 }
 
 /**
@@ -66,15 +83,22 @@ async function wakeIfSleeping(workspaceId: string, sessionId: string, input: Que
   return "failed";
 }
 
-async function createInput(workspaceId: string, sessionId: string, userId: string, text: string, clientInputId?: string): Promise<Response> {
+async function createInput(workspaceId: string, sessionId: string, userId: string, text: string, clientInputId?: string, attachmentIds: string[] = []): Promise<Response> {
   let stored: QueuedSessionMessage;
-  try { stored = await enqueueSessionMessage(serviceClient, workspaceId, sessionId, userId, text, clientInputId); }
+  try { stored = await enqueueSessionMessage(serviceClient, workspaceId, sessionId, userId, text, clientInputId, attachmentIds); }
   catch (error) {
     const code = error instanceof Error ? error.message : "input_create_failed";
     return knownDbError(code) ?? errorResponse("input_create_failed", 500, error, workspaceId, sessionId);
   }
   const wake = await wakeIfSleeping(workspaceId, sessionId, stored);
-  return Response.json({ ok: true, input: publicInput(stored), wake }, { status: 201 });
+  let files: SessionAttachmentRow[] = [];
+  try {
+    files = (await loadAttachmentsByInput(workspaceId, sessionId, attachmentIds.length > 0 ? [stored.id] : [])).get(stored.id) ?? [];
+  } catch (failure) {
+    // The message is already stored, so a failed read of its files only leaves them out of this response.
+    await recordError({ workspaceId, sessionId, operation: "session", code: "attachment_lookup_failed", message: "Reading a new message's files failed", error: failure });
+  }
+  return Response.json({ ok: true, input: publicInput(stored, files), wake }, { status: 201 });
 }
 
 export type ViewerInputs = { ok: true; inputs: Array<ReturnType<typeof publicInput> & { mine: boolean }> } | { ok: false; error: unknown };
@@ -92,7 +116,13 @@ export async function loadViewerInputs(workspaceId: string, sessionId: string, u
     .order("created_at", { ascending: true })
     .limit(VIEWER_LIMIT);
   if (error) return { ok: false, error };
-  return { ok: true, inputs: ((data ?? []) as SessionInputRow[]).map((row) => ({ ...publicInput(row), mine: row.author_user_id === userId })) };
+  const rows = (data ?? []) as SessionInputRow[];
+  try {
+    const files = await loadAttachmentsByInput(workspaceId, sessionId, rows.map((row) => row.id));
+    return { ok: true, inputs: rows.map((row) => ({ ...publicInput(row, files.get(row.id)), mine: row.author_user_id === userId })) };
+  } catch (failure) {
+    return { ok: false, error: failure };
+  }
 }
 
 export const INPUTS_LIST = withAuth<InputsRequest>(async (req, caller) => {
@@ -113,11 +143,15 @@ export const INPUTS_CREATE = withAuth<InputsRequest>(async (req, caller) => {
   const parsed = await readBody(req);
   if (!parsed.ok) return parsed.response;
 
-  const checked = validateSessionMessage(parsed.body.text);
+  const attachmentIds = parseAttachmentIds(parsed.body.attachmentIds);
+  if (!attachmentIds) return errorResponse("invalid_body", 400);
+  if (attachmentIds.length > MAX_ATTACHMENTS_PER_MESSAGE) return errorResponse("too_many_attachments", 400);
+  const checked = validateSessionMessage(parsed.body.text, undefined, attachmentIds.length > 0);
   if (!checked.ok) return errorResponse(checked.error, 400);
   const inputId = parsed.body.clientInputId;
   if (inputId !== undefined && (typeof inputId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inputId))) return errorResponse("invalid_input_id", 400);
-  return createInput(workspaceId, sessionId, caller.userId, checked.text, inputId as string | undefined);
+  if (attachmentIds.length > 0 && !(await sessionTakesAttachments(workspaceId, sessionId))) return errorResponse("attachments_unsupported", 400);
+  return createInput(workspaceId, sessionId, caller.userId, checked.text, inputId as string | undefined, attachmentIds);
 });
 
 /** Asks the host to put a waiting message into the turn that is running, instead of after it. */
@@ -205,9 +239,17 @@ export const INPUT_ACTION = withAuth<InputRequest>(async (req, caller) => {
   if (!old) return errorResponse("input_not_actionable", 409);
   if (action === "dismiss") return Response.json({ ok: true });
 
-  const created = await createInput(workspaceId, sessionId, caller.userId, textOf(old));
+  let released: string[];
+  try {
+    released = await releaseAttachments(old.id);
+  } catch (failure) {
+    await serviceClient.from("session_inputs").update({ dismissed_at: null }).eq("id", inputId);
+    return errorResponse("input_update_failed", 500, failure, workspaceId, sessionId);
+  }
+  const created = await createInput(workspaceId, sessionId, caller.userId, textOf(old), undefined, released);
   if (!created.ok) {
     await serviceClient.from("session_inputs").update({ dismissed_at: null }).eq("id", inputId);
+    await restoreAttachments(old.id, released);
   }
   return created;
 });
@@ -233,11 +275,22 @@ export const INPUTS_PENDING = withHostAuth<PendingRequest>(async (req, caller) =
   if (target.hostId !== owned.session.host_id) return errorResponse("foreign_host", 403);
   if (error) return errorResponse("inputs_lookup_failed", 500, error, workspaceId, sessionId);
 
-  const inputs = ((data ?? []) as SessionInputRow[]).map((row) => ({
-    ...publicInput(row),
-    payload: row.payload,
-    ...(row.kind === "message" ? { delivered_text: deliveredText(row.author_name, textOf(row), row.id) } : {}),
-  }));
+  const rows = (data ?? []) as SessionInputRow[];
+  let inputs;
+  try {
+    const files = await loadAttachmentsByInput(workspaceId, sessionId, rows.filter((row) => row.kind === "message").map((row) => row.id));
+    inputs = await Promise.all(
+      rows.map(async (row) => ({
+        ...publicInput(row),
+        payload: row.payload,
+        ...(row.kind === "message"
+          ? { delivered_text: deliveredText(row.author_name, textOf(row), row.id), attachments: await Promise.all((files.get(row.id) ?? []).map(pendingAttachment)) }
+          : {}),
+      })),
+    );
+  } catch (failure) {
+    return errorResponse("inputs_lookup_failed", 500, failure, workspaceId, sessionId);
+  }
   return Response.json({ inputs });
 });
 

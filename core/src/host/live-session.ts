@@ -499,7 +499,7 @@ class SessionHost {
   }
 }
 
-export interface StartSessionInput { harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string; firstMessage?: string; startRequestId?: string }
+export interface StartSessionInput { harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string; firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string }
 
 export function startLiveSession(input: StartSessionInput): Promise<StartLiveSessionResult> {
   return serializeSession(input.startRequestId ?? crypto.randomUUID(), () => startSession(input));
@@ -543,7 +543,7 @@ async function startSession(input: StartSessionInput): Promise<StartLiveSessionR
       method: "POST",
       body: JSON.stringify({
         hostId,
-        ...(input.firstMessage !== undefined ? { firstMessage: input.firstMessage, startRequestId: input.startRequestId, folderIdentity: createHash("sha256").update(folderPath).digest("hex") } : {}),
+        ...(input.firstMessage !== undefined ? { firstMessage: input.firstMessage, deferFirstMessage: input.deferFirstMessage, startRequestId: input.startRequestId, folderIdentity: createHash("sha256").update(folderPath).digest("hex") } : {}),
         permissionMode: input.permissionMode,
         approvalMode: input.approvalMode,
         hostName: hostname(),

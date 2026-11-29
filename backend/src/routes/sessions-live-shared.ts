@@ -36,6 +36,9 @@ const DB_ERROR_STATUS: Partial<Record<LiveSessionErrorCode, number>> = {
   start_request_conflict: 409,
   foreign_host: 403,
   routine_read_only: 409,
+  too_many_attachments: 400,
+  attachment_not_found: 404,
+  attachment_not_ready: 409,
 };
 
 export function knownDbError(message: string): Response | null {

@@ -4,10 +4,11 @@ import { beginStartOperation, readStartOperation, saveStartOperation, type Sessi
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isTestedVersion } from "draft-core/harnesses";
-import { SessionStartScreen, prefillSessionStart, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
+import { SessionStartScreen, prefillSessionStart, prependToDraft, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
 import { CodexSetupPanel } from "../connections/CodexSetupPanel";
 import { liveSessionsApi } from "../../liveSessionsApi";
+import { sendFirstMessageWithFiles } from "../../send-first-message";
 import { useWebAppUrl } from "../../hooks/useWebAppUrl";
 import { useWorkspaceKey } from "../../DesktopQueryProvider";
 import { useConnectedApps } from "../../hooks/useConnectedApps";
@@ -163,8 +164,8 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
   }
 
   /** A repository is sent as it is. A folder is packed and uploaded first, and the start names the upload it made. */
-  async function startCloud(request: CloudStartRequest | CloudSnapshotStartRequest, operation: SessionStartOperation, progress?: (step: string) => void): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; detail?: string }> {
-    const common = { firstMessage: request.text, startRequestId: operation.id, runtime: "cloud" as const, model: request.model, effort: request.effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), network: request.network };
+  async function startCloud(request: CloudStartRequest | CloudSnapshotStartRequest, operation: SessionStartOperation, progress?: (step: string) => void, deferFirstMessage = false): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; detail?: string }> {
+    const common = { firstMessage: request.text, ...(deferFirstMessage ? { deferFirstMessage: true } : {}), startRequestId: operation.id, runtime: "cloud" as const, model: request.model, effort: request.effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), network: request.network };
     if (request.source === "repo") {
       if (!request.gitRemote) return rpc.request.startLiveSession({ ...common, seed: { kind: "empty" as const } });
       return rpc.request.startLiveSession({ ...common, seed: { kind: "repo" as const, gitRemote: request.gitRemote, branch: request.branch } });
@@ -183,7 +184,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
     });
   }
 
-  async function performStart(request: StartRequest, progress?: (step: string) => void): Promise<StartResult> {
+  async function performStart(request: StartRequest, progress?: (step: string) => void, files: File[] = []): Promise<StartResult> {
     if (!startOptions) return { ok: false, error: "Session settings are still loading. Try again shortly." };
     const valid = validateSessionMessage(request.text);
     if (!valid.ok) return { ok: false, error: valid.error };
@@ -191,11 +192,16 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
     try { operation = beginStartOperation(startScope, request, window.sessionStorage); }
     catch (error) { return { ok: false, error: error instanceof Error ? error.message : "Could not start.", retryRequest: readStartOperation(startScope, window.sessionStorage)?.request }; }
     const { harness, model, effort } = request;
+    if (files.length > 0 && !operation.deferred) {
+      operation.deferred = true;
+      operation.firstInputId = crypto.randomUUID();
+      saveStartOperation(startScope, operation, window.sessionStorage);
+    }
     let result: Awaited<ReturnType<typeof startCloud>> | Awaited<ReturnType<typeof rpc.request.startLiveSession>>;
     try {
       result = request.runtime === "cloud"
-      ? await startCloud(request, operation, progress)
-      : await rpc.request.startLiveSession({ firstMessage: request.text, startRequestId: operation.id, harness, folderPath: request.folderPath, model, effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), ...(request.approvalMode ? { approvalMode: request.approvalMode } : {}) });
+      ? await startCloud(request, operation, progress, operation.deferred === true)
+      : await rpc.request.startLiveSession({ firstMessage: request.text, ...(operation.deferred ? { deferFirstMessage: true } : {}), startRequestId: operation.id, harness, folderPath: request.folderPath, model, effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), ...(request.approvalMode ? { approvalMode: request.approvalMode } : {}) });
     } catch {
       return { ok: false, error: "Could not confirm whether the session started. Retry with the same message and settings.", retryRequest: operation.request };
     }
@@ -214,6 +220,19 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
     saveStartOperation(`${startScope}:${result.sessionId}`, operation, window.sessionStorage);
     saveStartOperation(startScope, null, window.sessionStorage);
 
+    if (operation.deferred) {
+      // The session was made without its first message, because files can only be uploaded to a session that exists.
+      // A retry has no files left, so it sends the text alone.
+      const sent = await sendFirstMessageWithFiles(result.sessionId, request.text, files, {
+        upload: (id, file) => liveSessionsApi.uploadAttachment!(id, file),
+        send: (id, text, clientInputId, attachmentIds) => liveSessionsApi.sendMessage(id, text, clientInputId, attachmentIds),
+      }, () => operation.firstInputId ?? crypto.randomUUID());
+      if (!sent.ok) {
+        prependToDraft(result.sessionId, [request.text]);
+        setNotice("The session started, but your files could not be sent. Add them in the message box and send again.");
+      }
+    }
+
     track("session_started", { live_session_id: result.sessionId, harness, model: model ?? "default", effort: effort ?? "default", runtime: request.runtime ?? "local" });
     if (request.runtime !== "cloud") setRecentFolders(rememberFolder(window.localStorage, request.folderPath));
     await refetch();
@@ -224,10 +243,10 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
 
   const startMutation = useMutation({
     mutationKey: ["ws", workspaceKey, "session-start"],
-    mutationFn: ({ request, progress }: { request: StartRequest; progress?: (step: string) => void }) => performStart(request, progress),
+    mutationFn: ({ request, progress, files }: { request: StartRequest; progress?: (step: string) => void; files?: File[] }) => performStart(request, progress, files),
     retry: false,
   });
-  const start = (request: StartRequest, progress?: (step: string) => void) => startMutation.mutateAsync({ request, progress });
+  const start = (request: StartRequest, progress?: (step: string) => void, files?: File[]) => startMutation.mutateAsync({ request, progress, files });
   const startAgain = (session: LiveSession, text: string) => {
     const saved = readStartOperation(`${startScope}:${session.id}`, window.sessionStorage);
     if (saved) prefillSessionStart({ ...saved.request, text: text || saved.request.text });
@@ -252,7 +271,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
       onDeleted={onDeleted}
       resizable
     >
-      {selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
+      {selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
     </SessionsLayout>
   );
 }

@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SessionComposer } from "./SessionComposer";
 import type { LiveSessionInput } from "./types";
+import type { AttachmentItem, AttachmentsState } from "./useAttachments";
+import type { AttachmentInfo } from "draft-core/live-sessions";
 
 afterEach(cleanup);
 
@@ -131,4 +133,145 @@ describe("SessionComposer", () => {
   fireEvent.click(screen.getByRole("button", { name: "Resume" }));
   await screen.findByRole("alert");
   expect(screen.getByRole("alert").textContent).toBe("startup failed");
+});
+
+
+describe("SessionComposer files", () => {
+  const info = (n: number): AttachmentInfo => ({ id: `a${n}`, name: `${n}.png`, mime: "image/png", size_bytes: 10 });
+  const item = (n: number, patch: Partial<AttachmentItem> = {}): AttachmentItem => ({
+    key: `k${n}`, file: new File(["x"], `${n}.png`, { type: "image/png" }), name: `${n}.png`, kind: "image", previewUrl: null, status: "ready", message: null, retryable: true, attachment: info(n), ...patch,
+  });
+  function state(items: AttachmentItem[] = []): AttachmentsState & { add: ReturnType<typeof mock>; remove: ReturnType<typeof mock>; retry: ReturnType<typeof mock>; clear: ReturnType<typeof mock> } {
+    return {
+      items,
+      ready: items.flatMap((i) => (i.status === "ready" && i.attachment ? [i.attachment] : [])),
+      held: [],
+      busy: items.some((i) => i.status === "uploading"),
+      failed: items.some((i) => i.status === "error"),
+      full: items.length >= 5,
+      add: mock(() => {}), remove: mock(() => {}), retry: mock(() => {}), clear: mock(() => {}),
+    };
+  }
+  const withFiles = (attachments: AttachmentsState, props: Partial<Parameters<typeof SessionComposer>[0]> = {}) => {
+    const send = mock(async (_text: string, _files?: AttachmentInfo[]) => {});
+    render(<SessionComposer sessionId="s1" inputs={[]} send={send} act={mock(async () => {})} ownerName="Maya" ended={false} attachments={attachments} {...props} />);
+    return send;
+  };
+
+  it("takes pasted files for the message and leaves the paste of plain text alone", () => {
+    const attachments = state();
+    withFiles(attachments);
+    const box = screen.getByRole("textbox");
+    const file = new File(["x"], "shot.png", { type: "image/png" });
+    expect(fireEvent.paste(box, { clipboardData: { files: [file] } })).toBe(false);
+    expect(attachments.add).toHaveBeenCalledWith([file]);
+    attachments.add.mockClear();
+    expect(fireEvent.paste(box, { clipboardData: { files: [], getData: () => "words" } })).toBe(true);
+    expect(attachments.add).not.toHaveBeenCalled();
+  });
+
+  it("adds files from the picker and a drop", () => {
+    const attachments = state();
+    withFiles(attachments);
+    const file = new File(["hello"], "notes.txt");
+    const button = screen.getByRole("button", { name: "Attach files" });
+    const form = button.closest("form")!;
+    const picker = form.querySelector('input[type="file"]')!;
+    fireEvent.change(picker, { target: { files: [file] } });
+    expect(attachments.add).toHaveBeenCalledWith([file]);
+    fireEvent.drop(form, { dataTransfer: { files: [file] } });
+    expect(attachments.add).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not take pasted files when the session cannot", () => {
+    const send = mock(async () => {});
+    render(<SessionComposer sessionId="s1" inputs={[]} send={send} act={mock(async () => {})} ownerName="Maya" ended={false} />);
+    expect(fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [new File(["x"], "a.png")] } })).toBe(true);
+  });
+
+  it("sends files with blank text, in order, and clears them once the send works", async () => {
+    const attachments = state([item(1), item(2)]);
+    const send = withFiles(attachments);
+    const button = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(send).toHaveBeenCalledWith("", [info(1), info(2)]));
+    await waitFor(() => expect(attachments.clear).toHaveBeenCalledTimes(1));
+  });
+
+  it("sends the text with the files", async () => {
+    const attachments = state([item(1)]);
+    const send = withFiles(attachments);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "look at this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("look at this", [info(1)]));
+  });
+
+  it("keeps the files, and puts the text back, when the send fails", async () => {
+    const attachments = state([item(1)]);
+    const send = withFiles(attachments);
+    send.mockImplementationOnce(async () => { throw new Error("queue_full"); });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "try me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await screen.findByText("Too many messages are waiting. Try again soon.");
+    expect(attachments.clear).not.toHaveBeenCalled();
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("try me");
+  });
+
+  it("cannot send the same files twice while the first send is still going", async () => {
+    const attachments = state([item(1)]);
+    let finish: () => void = () => {};
+    const send = withFiles(attachments);
+    send.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const button = screen.getByRole("button", { name: "Send" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(send).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect(attachments.clear).toHaveBeenCalled());
+  });
+
+  it("holds the send while a file uploads, and when a file could not be attached, and says why", () => {
+    withFiles(state([item(1, { status: "uploading", attachment: null })]));
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    withFiles(state([item(1), item(2, { status: "error", attachment: null, retryable: false, message: "2.png is 41.0 MB. The limit is 30 MB." })]), { sessionId: "s2" });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("2.png is 41.0 MB. The limit is 30 MB.")).toBeTruthy();
+    expect(screen.getByText("Remove the file that could not be attached to send.")).toBeTruthy();
+  });
+
+  it("shows each file with a remove button named for it, and a retry only where it can help", () => {
+    const attachments = state([item(1), item(2, { status: "error", attachment: null, retryable: true, message: "Could not upload 2.png." }), item(3, { status: "error", attachment: null, retryable: false, message: "No." })]);
+    withFiles(attachments);
+    expect(screen.getByRole("button", { name: "Remove 1.png" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove 3.png" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Retry upload of/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Retry upload of 2.png" }));
+    expect(attachments.retry).toHaveBeenCalledWith("k2");
+    fireEvent.click(screen.getByRole("button", { name: "Remove 1.png" }));
+    expect(attachments.remove).toHaveBeenCalledWith("k1");
+  });
+
+  it("moves focus to the message box when the last file is removed", () => {
+    const attachments = state([item(1)]);
+    const { rerender } = render(<SessionComposer sessionId="s1" inputs={[]} send={mock(async () => {})} act={mock(async () => {})} ownerName="Maya" ended={false} attachments={attachments} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove 1.png" }));
+    rerender(<SessionComposer sessionId="s1" inputs={[]} send={mock(async () => {})} act={mock(async () => {})} ownerName="Maya" ended={false} attachments={state([])} />);
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  });
+
+  it("moves focus to the next file's remove button when one of several is removed", () => {
+    const first = state([item(1), item(2)]);
+    const { rerender } = render(<SessionComposer sessionId="s1" inputs={[]} send={mock(async () => {})} act={mock(async () => {})} ownerName="Maya" ended={false} attachments={first} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove 1.png" }));
+    rerender(<SessionComposer sessionId="s1" inputs={[]} send={mock(async () => {})} act={mock(async () => {})} ownerName="Maya" ended={false} attachments={state([item(2)])} />);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove 2.png" }));
+  });
+
+  it("tells a waiting message's readers how many files it carries", () => {
+    renderComposer({ inputs: [input({ attachments: [info(1), info(2)] }), input({ id: "i2", attachments: [info(3)] })] });
+    expect(screen.getByText("2 files attached")).toBeTruthy();
+    expect(screen.getByText("1 file attached")).toBeTruthy();
+  });
 });

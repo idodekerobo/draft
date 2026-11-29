@@ -54,3 +54,11 @@ create trigger session_inputs_signal_update
   after update on session_inputs
   referencing new table as new_rows
   for each statement execute function signal_session_inputs();
+
+-- A message that names files in payload.attachment_ids links them to itself on insert
+-- (see db/functions/link_session_input_attachments.sql).
+create trigger session_inputs_link_attachments
+  after insert on session_inputs
+  for each row
+  when (new.kind = 'message' and new.payload ? 'attachment_ids')
+  execute function link_session_input_attachments();

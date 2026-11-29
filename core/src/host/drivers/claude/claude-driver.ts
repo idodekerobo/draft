@@ -10,6 +10,8 @@ import { existsSync, readFileSync } from "fs";
 import { TranscriptForwarder, findTranscript, type ForwardedLine } from "../../forwarder";
 import { LaunchError, type DriverHost, type HarnessDriver, type HarnessLauncher, type HarnessRegistration, type HostInput } from "../harness-driver";
 import { DeltaTail } from "../../delta-tail";
+import { materializeAttachments } from "../../attachments";
+import { claudeInputText } from "./attachment-text";
 import { writeSessionSettings } from "../../hook-settings";
 import { deltasPath, ensureHooksServer, registerSessionHooks } from "../../hooks-server";
 import { InputDelivery, type PendingInput } from "../../input-delivery";
@@ -70,6 +72,7 @@ export class ClaudeDriver implements HarnessDriver {
       paste: (text) => pasteIntoPane(this.tmux, text),
       pressEnter: () => pressEnter(this.tmux),
       sleep,
+      render: async (input) => claudeInputText(input, input.attachments?.length ? await materializeAttachments(host.state().sessionId, input.attachments) : []),
     });
     this.leadIn = new LeadInRelay((events) => host.postHostEvents(events));
     this.relay = new LiveTextRelay({
