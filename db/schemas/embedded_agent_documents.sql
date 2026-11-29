@@ -1,7 +1,7 @@
 -- pi-durable's documents and their revisions, for an embedded agent (Home). Crash-resume state only: not a transcript, no secrets.
 -- row_kind 'document': one row per document, seq 0. row_kind 'revision': one row per revision of document_id, with its seq
 -- (rising), kind 'base' or 'delta', version and content in `record`. For a document row, kind is the document's kind.
--- Service role only; RLS is on with no policy. Allowed values live in the code (backend/src/embedded-agent/pi).
+-- Service role only; RLS is on with no policy. Allowed values live in the code (backend/src/draft-agent/harnesses/pi).
 create table embedded_agent_documents (
   session_id     uuid not null references sessions(id) on delete cascade,
   document_id    bigint not null,

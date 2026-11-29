@@ -1,6 +1,6 @@
 import type { AdapterDefinition } from "../adapter-types";
 
-/** Home's adapter. Draft's backend launches it in process (`backend/src/home/runtime/host.ts`); no other launcher takes a backend target. */
+/** Home's adapter. Draft's backend launches it in process (`backend/src/draft-agent/runtime/host.ts`); no other launcher takes a backend target. */
 export const piAdapters = [
   {
     id: "pi-durable-sdk",

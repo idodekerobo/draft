@@ -2,7 +2,7 @@
 -- One ID space per session, shared with embedded_agent_documents (ids come from the counter in embedded_agent_state).
 -- record is json, not jsonb: pi stores exact JSON text, and jsonb refuses NUL and lone surrogates.
 -- This is never a transcript and the UI never reads it: the transcript is session_events. No secrets are stored here.
--- Service role only; RLS is on with no policy. Allowed values live in the code (backend/src/embedded-agent/pi).
+-- Service role only; RLS is on with no policy. Allowed values live in the code (backend/src/draft-agent/harnesses/pi).
 -- record_type: conversation, entry, task, submission. status is a task's or a submission's. head is set on an entry that
 -- ends a branch. commit_seq orders entries. The columns beside `record` exist for pi's indexed reads; `record` is pi's own row.
 create table embedded_agent_records (
