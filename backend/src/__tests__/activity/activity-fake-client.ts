@@ -28,15 +28,23 @@ function splitClauses(expression: string): string[] {
   return clauses;
 }
 
-/** Whether a row meets one `column.eq.value`, `column.lt.value` or `and(...)` clause. Other filters throw. */
+/** A column, or a JSON path such as `execution->target->>type`. A missing value is null. */
+function valueAt(row: Row, path: string): unknown {
+  return path.split(/->>?/).reduce<unknown>((value, key) => (value && typeof value === "object" ? (value as Row)[key] : undefined), row) ?? null;
+}
+
+/** Whether a row meets one `column.eq.value`, `column.neq.value`, `column.lt.value` or `and(...)` clause. Other filters throw. */
 function clauseMatches(clause: string, row: Row): boolean {
   const group = /^and\((.*)\)$/.exec(clause);
   if (group) return splitClauses(group[1]!).every((inner) => clauseMatches(inner, row));
-  const match = /^(\w+)\.(eq|lt)\.(.*)$/.exec(clause);
+  const match = /^([\w>-]+)\.(eq|neq|lt)\.(.*)$/.exec(clause);
   if (!match) throw new Error(`Unsupported filter in the activity fake: ${clause}`);
   const value = match[3]!.replace(/^"(.*)"$/, "$1");
-  const actual = row[match[1]!];
-  return match[2] === "eq" ? String(actual) === value : typeof actual === "string" && actual < value;
+  const actual = valueAt(row, match[1]!);
+  if (match[2] === "eq") return String(actual) === value;
+  // Like SQL, a comparison with null is never true.
+  if (match[2] === "neq") return actual !== null && String(actual) !== value;
+  return typeof actual === "string" && actual < value;
 }
 
 const orMatches = (expression: string, row: Row) => splitClauses(expression).some((clause) => clauseMatches(clause, row));
