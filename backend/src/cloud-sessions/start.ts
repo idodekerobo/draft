@@ -1,3 +1,5 @@
+import { validateSessionMessage } from "draft-core/live-sessions";
+import { createSessionAndQueueFirstMessage, existingSessionStart, startFingerprint } from "./session-start";
 import { randomUUID } from "node:crypto";
 import { requireInteractiveAdapter } from "draft-core/harnesses";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
@@ -58,8 +60,28 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   const { workspaceId, ownerUserId, seed } = input;
   const snapshots = snapshotStoreOf(deps);
   // A snapshot's session id is its object key's, so the upload sits under the session that starts from it.
-  const sessionId = seed.kind === "snapshot" ? seed.sessionId : newId();
+  const sessionId = seed.kind === "snapshot" ? seed.sessionId : input.startRequestId ?? newId();
   const runId = newId();
+  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
+  if (input.firstMessage !== undefined) {
+    if (input.startRequestId !== sessionId) return { ok: false, status: 409, error: "start_request_conflict" };
+    try {
+      const existing = await existingSessionStart(client, sessionId, workspaceId, ownerUserId, fingerprint);
+      if (existing) {
+        if (existing.status !== "starting") return { ok: true, sessionId, launch: Promise.resolve({ ok: true, sessionId }) };
+        const { data: run, error } = await client.from("agent_runs").select("id").eq("session_id", sessionId).limit(1).maybeSingle();
+        if (error) throw new Error("start_outcome_unknown");
+        if (run) return { ok: true, sessionId, launch: Promise.resolve({ ok: true, sessionId }) };
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === "start_request_conflict") return { ok: false, status: 409, error: error.message };
+      await recordError({ client, workspaceId, sessionId, operation: "session", code: "start_retry_failed", message: "Restoring an interrupted session start failed", error });
+      return { ok: false, status: 502, error: "start_outcome_unknown" };
+    }
+    const valid = validateSessionMessage(input.firstMessage);
+    if (!valid.ok) return { ok: false, status: 409, error: valid.error };
+  }
+
 
   // Checked before any row exists, so a snapshot that never finished uploading leaves nothing behind.
   if (seed.kind === "snapshot") {
@@ -91,9 +113,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     return { ok: false, status: 502, error: START_FAILED };
   }
 
-  const { error: insertError } = await client
-    .from("sessions")
-    .insert({
+  const sessionFields = {
       id: sessionId,
       workspace_id: workspaceId,
       owner_user_id: ownerUserId,
@@ -111,12 +131,23 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       execution_target: "sandbox",
       adapter_id: requireInteractiveAdapter(input.harness).id,
       status: "starting",
-    })
-    .select("id")
-    .single();
-  if (insertError) {
-    await recordError({ client, workspaceId, operation: "session", code: "session_create_failed", message: "Creating a cloud session failed", error: insertError });
-    return { ok: false, status: 500, error: "session_create_failed" };
+    };
+  if (input.firstMessage !== undefined) {
+    try {
+      const admitted = await createSessionAndQueueFirstMessage(client, sessionFields, input.firstMessage, fingerprint);
+      if (!admitted.created && admitted.session.status !== "starting") return { ok: true, sessionId, launch: Promise.resolve({ ok: true, sessionId }) };
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      if (["start_request_conflict", "input_request_conflict", "message_too_long", "queue_too_large", "queue_full", "empty_message"].includes(code)) return { ok: false, status: 409, error: code };
+      await recordError({ client, workspaceId, sessionId, operation: "session", code: "session_create_failed", message: "Creating a session and its first message failed", error });
+      return { ok: false, status: 502, error: "start_outcome_unknown" };
+    }
+  } else {
+    const { error: insertError } = await client.from("sessions").insert(sessionFields).select("id").single();
+    if (insertError) {
+      await recordError({ client, workspaceId, operation: "session", code: "session_create_failed", message: "Creating a cloud session failed", error: insertError });
+      return { ok: false, status: 500, error: "session_create_failed" };
+    }
   }
 
   let runCreated = false;
@@ -169,8 +200,18 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     await createAgentRun(client, { spec, idempotencyKey: `cloud-session:${sessionId}`, status: "preparing", sessionId });
     runCreated = true;
   } catch (cause) {
+    if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "23505") {
+      const { data: winner, error } = await client.from("agent_runs").select("id").eq("workspace_id", workspaceId).eq("idempotency_key", `cloud-session:${sessionId}`).eq("session_id", sessionId).maybeSingle();
+      if (!error && winner) return { ok: true, sessionId, launch: Promise.resolve({ ok: true, sessionId }) };
+    }
     return abandon({ status: 502, response: START_FAILED, code: "run_create_failed", operation: "session", message: "Creating the run of a cloud session failed", cause });
   }
+
+  const stillStarting = async () => {
+    const { data, error } = await client.from("sessions").select("status, deleted_at").eq("id", sessionId).maybeSingle();
+    if (error) throw error;
+    return data && data.status !== "ended" && !data.deleted_at;
+  };
 
   const launchSandbox = async (): Promise<StartCloudSessionOutcome> => {
     let hostSeed: SeedSpec;
@@ -188,6 +229,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       return abandon({ status: 502, response: START_FAILED, code: "sandbox_create_failed", operation: "execution", message: "Creating the sandbox of a cloud session failed", cause });
     }
     sandbox = created;
+    if (!await stillStarting()) return abandon({ status: 409, response: "session_ended", code: "session_ended", operation: "session", message: "The session ended during launch", refusal: true });
 
     // Saved before the start, so a crash between create and start still leaves the machine findable.
     try {
@@ -205,6 +247,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       return abandon({ status: 502, response: START_FAILED, code: "sandbox_start_failed", operation: "execution", message: "Starting the sandbox of a cloud session failed", cause });
     }
 
+    if (!await stillStarting()) return abandon({ status: 409, response: "session_ended", code: "session_ended", operation: "session", message: "The session ended during launch", refusal: true });
     const { error: runningError } = await client
       .from("agent_runs")
       .update({ status: "running", started_at: new Date(now()).toISOString() })
@@ -213,6 +256,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     if (runningError) {
       return abandon({ status: 502, response: START_FAILED, code: "run_start_failed", operation: "session", message: "Marking the run of a cloud session as running failed", cause: runningError });
     }
+    if (!await stillStarting()) return abandon({ status: 409, response: "session_ended", code: "session_ended", operation: "session", message: "The session ended during launch", refusal: true });
     return { ok: true, sessionId };
   };
   const launch = launchSandbox().catch((cause) =>
