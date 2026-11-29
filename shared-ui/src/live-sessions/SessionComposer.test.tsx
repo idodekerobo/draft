@@ -145,6 +145,7 @@ describe("SessionComposer files", () => {
     return {
       items,
       ready: items.flatMap((i) => (i.status === "ready" && i.attachment ? [i.attachment] : [])),
+      held: [],
       busy: items.some((i) => i.status === "uploading"),
       failed: items.some((i) => i.status === "error"),
       full: items.length >= 5,

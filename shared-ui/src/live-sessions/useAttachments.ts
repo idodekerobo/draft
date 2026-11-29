@@ -16,7 +16,8 @@ export interface AttachmentItem {
   kind: AttachmentKind;
   /** A local link to show an image before it is sent. Null for other files. */
   previewUrl: string | null;
-  status: "uploading" | "ready" | "error";
+  /** held: checked and kept on this device for a session that does not exist yet. */
+  status: "uploading" | "ready" | "error" | "held";
   /** Why the file is not attached, when it is not. */
   message: string | null;
   /** Whether trying again can help. A file that is too large or the wrong type will not get better. */
@@ -28,6 +29,8 @@ export interface AttachmentsState {
   items: AttachmentItem[];
   /** The uploaded files, in order. They go with the message. */
   ready: AttachmentInfo[];
+  /** The files kept for a session that does not exist yet, in order. The app uploads them once it does. */
+  held: File[];
   /** A file is still uploading. */
   busy: boolean;
   /** A file is not attached, so the message must wait until the person removes it. */
@@ -56,21 +59,22 @@ function failureMessage(name: string, code: string): string {
 }
 const RETRYABLE = (code: string) => !["attachment_too_large", "unsupported_type", "attachments_unsupported", "session_attachment_limit", "session_ended", "session_not_found", "routine_read_only"].includes(code);
 
-function makeItem(file: File): AttachmentItem {
+function makeItem(file: File, hold: boolean): AttachmentItem {
   const base = { key: crypto.randomUUID(), file, name: file.name || "file", previewUrl: null, attachment: null };
   if (file.size > MAX_ATTACHMENT_BYTES) return { ...base, kind: "file", status: "error", retryable: false, message: `${base.name} is ${megabytes(file.size)}. The limit is ${limitText}.` };
   if (!attachmentExtensionAllowed(base.name)) return { ...base, kind: "file", status: "error", retryable: false, message: failureMessage(base.name, "unsupported_type") };
   const kind = attachmentKindOfName(base.name);
   // Only an image has a picture to show. Another file shows an icon and its name.
   const previewUrl = kind === "image" && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
-  return { ...base, kind, previewUrl, status: "uploading", retryable: true, message: null };
+  return { ...base, kind, previewUrl, status: hold ? "held" : "uploading", retryable: true, message: null };
 }
 
 /**
  * The files of the message being written. Each uploads on its own as soon as it is added, one at a time and in order.
  * More than the limit are dropped with a short notice. A file that cannot be attached stays as an error until it is removed.
+ * With no session id yet, as on the new-session screen, files are checked and kept for the app to upload once the session exists.
  */
-export function useAttachments(api: LiveSessionsApi, sessionId: string): AttachmentsState {
+export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | null, sessionId: string | null): AttachmentsState {
   const [items, setItems] = useState<AttachmentItem[]>([]);
   const latest = useRef<AttachmentItem[]>([]);
   const uploading = useRef<string | null>(null);
@@ -81,7 +85,7 @@ export function useAttachments(api: LiveSessionsApi, sessionId: string): Attachm
   }, []);
 
   useEffect(() => {
-    if (uploading.current || !api.uploadAttachment) return;
+    if (uploading.current || sessionId === null || !api?.uploadAttachment) return;
     const next = items.find((item) => item.status === "uploading");
     if (!next) return;
     uploading.current = next.key;
@@ -104,10 +108,10 @@ export function useAttachments(api: LiveSessionsApi, sessionId: string): Attachm
   const add = useCallback((files: Iterable<File>) => {
     const list = [...files];
     const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - latest.current.length);
-    if (list.length === 0 || !api.uploadAttachment) return;
+    if (list.length === 0 || (sessionId !== null && !api?.uploadAttachment)) return;
     if (list.length > room) toast.message(ATTACHMENT_LIMIT_NOTICE, { id: LIMIT_TOAST_ID });
-    if (room > 0) commit([...latest.current, ...list.slice(0, room).map(makeItem)]);
-  }, [api, commit]);
+    if (room > 0) commit([...latest.current, ...list.slice(0, room).map((file) => makeItem(file, sessionId === null))]);
+  }, [api, sessionId, commit]);
 
   const remove = useCallback((key: string) => {
     const gone = latest.current.find((item) => item.key === key);
@@ -125,9 +129,11 @@ export function useAttachments(api: LiveSessionsApi, sessionId: string): Attachm
   }, [commit]);
 
   const ready = items.flatMap((item) => (item.status === "ready" && item.attachment ? [item.attachment] : []));
+  const held = items.filter((item) => item.status === "held").map((item) => item.file);
   return {
     items,
     ready,
+    held,
     busy: items.some((item) => item.status === "uploading"),
     failed: items.some((item) => item.status === "error"),
     full: items.length >= MAX_ATTACHMENTS_PER_MESSAGE,

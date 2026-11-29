@@ -180,3 +180,41 @@ describe("useAttachments", () => {
     expect(hook.result.current.busy).toBe(false);
   });
 });
+
+describe("useAttachments before a session exists", () => {
+  const holding = () => renderHook(() => useAttachments(null, null));
+
+  it("checks and keeps files, uploads nothing, and is never busy", () => {
+    const { result } = holding();
+    act(() => result.current.add([png("a.png"), new File(["x"], "notes.txt")]));
+    expect(result.current.items.map((i) => [i.name, i.status])).toEqual([["a.png", "held"], ["notes.txt", "held"]]);
+    expect(result.current.held.map((f) => f.name)).toEqual(["a.png", "notes.txt"]);
+    expect(result.current.ready).toEqual([]);
+    expect(result.current.busy).toBe(false);
+    expect(result.current.failed).toBe(false);
+  });
+
+  it("still refuses a file that is too large or the wrong type, and keeps only the good ones as held", () => {
+    const { result } = holding();
+    act(() => result.current.add([png("big.png", 41 * 1024 * 1024), new File(["x"], "run.exe"), png("ok.png")]));
+    expect(result.current.failed).toBe(true);
+    expect(result.current.held.map((f) => f.name)).toEqual(["ok.png"]);
+    expect(result.current.items.find((i) => i.name === "big.png")!.message).toBe("big.png is 41.0 MB. The limit is 30 MB.");
+  });
+
+  it("keeps the first five and shows the one notice, as with a session", () => {
+    const { result } = holding();
+    act(() => result.current.add([1, 2, 3, 4, 5, 6, 7].map((n) => png(`${n}.png`))));
+    expect(result.current.held).toHaveLength(5);
+    expect(toastMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a held file when it is removed, and all of them on clear", () => {
+    const { result } = holding();
+    act(() => result.current.add([png("a.png"), png("b.png")]));
+    act(() => result.current.remove(result.current.items[0]!.key));
+    expect(result.current.held.map((f) => f.name)).toEqual(["b.png"]);
+    act(() => result.current.clear());
+    expect(result.current.held).toEqual([]);
+  });
+});
