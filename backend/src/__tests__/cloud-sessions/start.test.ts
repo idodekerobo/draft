@@ -155,7 +155,7 @@ describe("startCloudSession", () => {
     expect(fly.calls).toEqual(["create", "start"]);
   });
 
-  it("gives the run the cloud toolset and the session permissions, with GitHub scoped to the seed repository", async () => {
+  it("gives the run the cloud toolset and the session permissions, with GitHub using the current connection", async () => {
     await startCloudSession(input, deps({ provider: fakeProvider().provider }));
 
     const permissions = run().permissions as Array<{ tool: string; limits?: unknown }>;
@@ -164,7 +164,7 @@ describe("startCloudSession", () => {
       expect(names).toContain(tool);
     }
     expect(names).not.toContain("people.notify");
-    expect(permissions.find((p) => p.tool === "github.credential")).toEqual({ tool: "github.credential", limits: { repos: ["acme/app"], access: "write" } });
+    expect(permissions.find((p) => p.tool === "github.credential")).toEqual({ tool: "github.credential", limits: { repos: "connected", access: "write" } });
 
     const toolset = run().toolset as { nativeTools: Array<{ tool: string }> };
     expect(toolset.nativeTools.map((tool) => tool.tool)).toEqual(expect.arrayContaining(["Read", "Glob"]));
@@ -242,13 +242,13 @@ describe("startCloudSession", () => {
     expect(JSON.stringify(db.tables.errors)).not.toContain(CLAUDE_TOKEN);
   });
 
-  it("starts an empty project in an empty folder, with no repository and no GitHub access", async () => {
+  it("starts an empty project in an empty folder, with no seed repository and connected GitHub access", async () => {
     const fly = fakeProvider();
     const outcome = await startCloudSession({ ...input, seed: { kind: "empty" } }, deps({ provider: fly.provider }));
     expect(outcome.ok).toBe(true);
     expect(fly.created[0]!.env.DRAFT_SEED).toBe(JSON.stringify({ kind: "routine_run" }));
     expect(session()).toMatchObject({ git_remote: null, folder_name: null, seed: { kind: "empty" } });
-    expect(JSON.stringify(run()?.permissions ?? [])).not.toContain("github.credential");
+    expect(JSON.stringify(run()?.permissions ?? [])).toContain("github.credential");
   });
 
   it("answers with the session before the sandbox has booted, and finishes the launch behind it", async () => {
@@ -406,12 +406,12 @@ describe("startCloudSession from a folder snapshot", () => {
     expect(run()).toMatchObject({ id: RUN, status: "running", sandbox_machine_id: "machine-1" });
   });
 
-  it("gives the run no GitHub credential, since a snapshot has no repository", async () => {
+  it("gives snapshot sessions access through the current GitHub connection", async () => {
     await startCloudSession(snapshotInput, deps({ provider: fakeProvider().provider, snapshots: fakeSnapshots().store, newId: sequence(RUN, NONCE) }));
 
     const names = (run().permissions as Array<{ tool: string }>).map((p) => p.tool);
     expect(names).toContain("context.read");
-    expect(names).not.toContain("github.credential");
+    expect(names).toContain("github.credential");
   });
 
   it("refuses a snapshot that is not uploaded, before any row, run or sandbox exists", async () => {

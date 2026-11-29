@@ -466,10 +466,10 @@ describe("wakeCloudSession from a folder snapshot", () => {
     expect(links.signed).toEqual([]);
   });
 
-  it("runs the new run with no GitHub credential", async () => {
+  it("gives the woken snapshot run current GitHub connection access", async () => {
     await wakeCloudSession(INPUT, depsFor(fakeProvider({ status: "stopped" }).provider, { snapshots: linkStore().store }));
     const names = (runById(NEW_RUN)!.permissions as Array<{ tool: string }>).map((p) => p.tool);
-    expect(names).not.toContain("github.credential");
+    expect(names).toContain("github.credential");
   });
 
   it("fails the wake, and sleeps the session again, when the download link cannot be made", async () => {

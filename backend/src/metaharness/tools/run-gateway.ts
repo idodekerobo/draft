@@ -11,6 +11,7 @@ import { remoteToolsForRun } from "./remote-mcp";
 import { AgentRunTokenError, verifyAgentRunToken } from "../runs/run-token";
 import { describeTools, type RegisteredTool, type ToolRegistry } from "./tool-registry";
 import { userInvokeDeps } from "./user-gateway";
+import { withCloudGithubAccess } from "../../cloud-sessions/github-access";
 
 export interface RunGatewayDeps {
   client: SupabaseClient;
@@ -64,7 +65,7 @@ export function createRunGateway(deps: RunGatewayDeps) {
       if (claims.scope === "host") return { ok: false, response: Response.json({ ok: false, error: "token_scope" }, { status: 403 }) };
       const run = await loadActiveAgentRunSpec(deps.client, runId);
       if (!run || run.workspaceId !== claims.workspaceId) return unauthorized();
-      return { ok: true, run };
+      return { ok: true, run: withCloudGithubAccess(run) };
     } catch (error) {
       if (error instanceof AgentRunTokenError) return unauthorized();
       throw error;
