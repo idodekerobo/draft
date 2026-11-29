@@ -52,7 +52,7 @@ _draft_completion() {
       activity:list) flags="--cursor --json" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
       sessions:read) flags="--after-seq --limit --json" ;;
-      sessions:start) flags="--name --title --repo --branch --model --network --request-id --json --help" ;;
+      sessions:start) flags="--name --harness --title --repo --branch --model --network --request-id --json --help" ;;
       sessions:send) flags="--steer --watch --request-id --json --help" ;;
       sessions:inspect|sessions:watch) flags="--json --help" ;;
       sessions:answer) flags="--question --decline --json --help" ;;

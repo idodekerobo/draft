@@ -16,6 +16,7 @@ export type RefusalCode =
   | "session_not_found"
   | "not_session_owner"
   | "not_supported"
+  | "unknown_harness"
   | "too_deep"
   | "too_many_children"
   | "outside_limits"

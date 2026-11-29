@@ -7,6 +7,11 @@ describe("draft sessions argument parsing", () => {
     expect(parsed).toEqual({ positionals: ["Review the memo"], values: { "--name": "reviewer", "--repo": "https://github.com/a/b", "--branch": "main" }, booleans: new Set(["--json"]) });
   });
 
+  it("reads --harness on start", () => {
+    expect(parseControlArgs("start", ["task", "--harness", "codex"])).toMatchObject({ values: { "--harness": "codex" } });
+    expect(parseControlArgs("send", ["x", "y", "--harness", "claude"])).toBe("unknown option --harness");
+  });
+
   it("reads send with a name, steer and watch, and watch with a session", () => {
     const send = parseControlArgs("send", ["writer", "send the outline", "--watch", "--steer"]);
     expect(send).toMatchObject({ positionals: ["writer", "send the outline"] });

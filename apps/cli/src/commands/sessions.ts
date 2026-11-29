@@ -252,7 +252,7 @@ function printSessionsHelp(): void {
   const cmds: [string, string][] = [
     ["list [--provider <harness>] [--since <ISO>] [--until <ISO>] [--limit <n>] [--cursor <opaque>] [--json]", "List Draft app sessions"],
     ["read <id> [--after-seq <n>] [--limit <n>] [--json]", "Read a Draft app session and its events"],
-    ["start \"<task>\" [--name <n>] [--repo <url> --branch <b>] [--json]", "Start a Claude cloud session for you"],
+    ["start \"<task>\" [--name <n>] [--harness claude] [--repo <url> --branch <b>] [--json]", "Start a Claude cloud session for you"],
     ["send <session> \"<text>\" [--steer] [--watch] [--json]", "Message a session you started, your lead or a teammate"],
     ["inspect <session> [--json]", "Check a session: running or idle, last reply, children, teammates"],
     ["interrupt <session> [--children] [--json]", "Stop a session's current work"],

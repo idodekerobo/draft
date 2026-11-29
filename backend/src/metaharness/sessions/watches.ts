@@ -130,7 +130,16 @@ export interface OpenRequest {
 const flat = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
 
 /** What the person is being asked, in a line: the tool to allow, the questions, or that a plan needs a decision. */
-function describeRequest(payload: { requestId?: string; kind?: string; name?: string; input?: unknown; questions?: Array<{ question?: string }>; plan?: string }): string {
+interface RequestPayload {
+  requestId?: string;
+  kind?: string;
+  name?: string;
+  input?: unknown;
+  questions?: Array<{ key?: string; question?: string; options?: Array<{ label?: string } | string> }>;
+  plan?: string;
+}
+
+function describeRequest(payload: RequestPayload): string {
   if (payload.kind === "question") return `question: ${flat((payload.questions ?? []).map((q) => q.question ?? "").join(" / "), REQUEST_SUMMARY_CHARS) || "an answer is needed"}`;
   if (payload.kind === "plan") return "a plan needs a decision";
   const input = typeof payload.input === "string" ? payload.input : JSON.stringify(payload.input ?? "");
@@ -156,7 +165,7 @@ export async function openRequests(client: SupabaseClient, sessionId: string): P
   if (asked.error) throw asked.error;
   if (answered.error) throw answered.error;
   const closed = new Set(((answered.data ?? []) as Array<{ payload: { requestId?: string } }>).map((row) => row.payload.requestId));
-  return ((asked.data ?? []) as Array<{ payload: Parameters<typeof describeRequest>[0] & { questions?: Array<{ key?: string; question?: string; options?: Array<{ label?: string } | string> }> } }>)
+  return ((asked.data ?? []) as Array<{ payload: RequestPayload }>)
     .filter((row) => row.payload.requestId && !closed.has(row.payload.requestId))
     .map((row) => ({
       requestId: row.payload.requestId!,

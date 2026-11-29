@@ -166,7 +166,8 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
       request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without starting twice."),
       name: z.string().max(40).optional().describe("A short handle such as researcher or reviewer: lowercase letters, digits, - and _. Unique among the sessions you start. Defaults to agent-1, agent-2 and so on."),
       title: z.string().max(200).optional().describe("A longer title shown in lists."),
-      model: z.string().optional().describe("A Claude model alias. Omit for the default."),
+      harness: z.enum(["claude", "codex", "pi"]).optional().describe("The coding agent to run. Only claude can run as a started session today; the others are refused with a clear error, so this shape will not change when more are added. Defaults to claude."),
+      model: z.string().optional().describe("A model alias of the harness. Omit for the default."),
       repo: z.string().optional().describe("A GitHub repository URL to start from. Needs branch."),
       branch: z.string().optional().describe("The branch of repo to start from."),
       network: z.enum(["restricted", "open"]).optional().describe("restricted (default) or open internet access."),
@@ -174,7 +175,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     }),
     auditArguments: (input) => ({ ...input, task: input.task.slice(0, AUDIT_TEXT_CHARS) }),
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).start(controlCaller(caller, "sessions.start"), {
-      task: input.task, requestId: input.request_id, name: input.name, title: input.title, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
+      task: input.task, requestId: input.request_id, name: input.name, title: input.title, harness: input.harness, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
     })),
   });
 
