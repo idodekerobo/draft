@@ -64,9 +64,9 @@ export async function sleepCloudSession(input: SleepCloudSessionInput, deps: Sle
   if (!data) return "session_changed";
 
   try {
-    return (await wakeIfUndelivered(client, session, wake)) ? "inputs_pending" : "sleeping";
+    await wakeIfUndelivered(client, session, wake);
   } catch (error) {
     await recordError({ client, workspaceId, sessionId, agentRunId: runId, operation: "session", code: "session_sleep_failed", message: "Waking a cloud session for an input that arrived during its sleep failed", error });
-    return "failed";
   }
+  return "sleeping";
 }

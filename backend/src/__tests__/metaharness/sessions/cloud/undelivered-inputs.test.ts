@@ -58,4 +58,9 @@ describe("wakeIfUndelivered", () => {
     });
     await expect(wakeIfUndelivered(fakeClient(dbWith([input("queued")])), REF, wake)).rejects.toThrow("start down");
   });
+
+  it("does not treat a failed wake outcome as a successful wake", async () => {
+    const wake = mock(async () => ({ status: "failed" }));
+    await expect(wakeIfUndelivered(fakeClient(dbWith([input("queued")])), REF, wake)).rejects.toThrow("Cloud session wake failed");
+  });
 });

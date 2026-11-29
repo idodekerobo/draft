@@ -77,7 +77,7 @@ describe("sleepCloudSession", () => {
 
     const outcome = await sleepCloudSession(INPUT, { client: landingInputAfterCheck(d), wake, now: () => NOW });
 
-    expect(outcome).toBe("inputs_pending");
+    expect(outcome).toBe("sleeping");
     expect(wake).toHaveBeenCalledTimes(1);
     expect(wake).toHaveBeenCalledWith({ workspaceId: WS, sessionId: SESSION });
     expect(sessionRow(d)).toMatchObject({ status: "sleeping" });
@@ -128,7 +128,7 @@ describe("sleepCloudSession", () => {
 
     const outcome = await sleepCloudSession(INPUT, { client: landingInputAfterCheck(d), wake, now: () => NOW });
 
-    expect(outcome).toBe("failed");
+    expect(outcome).toBe("sleeping");
     expect(sessionRow(d)).toMatchObject({ status: "sleeping" });
     expect(errorCodes(d)).toEqual(["session_sleep_failed"]);
   });
