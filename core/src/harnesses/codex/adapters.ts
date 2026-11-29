@@ -9,7 +9,7 @@ export const codexAdapters = [
     harness: "codex",
     kind: "interactive",
     targets: ["host"],
-    capabilities: { terminal: true, approvals: true, steer: true, rawUpload: false, attachments: { images: false, files: false } },
+    capabilities: { terminal: true, approvals: true, steer: true, rawUpload: false, attachments: { images: true, files: true } },
     eventPath: "lines",
     launchable: true,
     nativeTools: CODEX_NATIVE_TOOLS,

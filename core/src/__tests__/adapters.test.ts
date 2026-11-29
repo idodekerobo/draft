@@ -45,8 +45,8 @@ describe("adapter registry", () => {
     expect(ADAPTERS.filter((adapter) => adapter.capabilities.rawUpload).map((adapter) => adapter.id)).toEqual(["claude-terminal"]);
   });
 
-  it("takes attachments in Claude live sessions only, until a harness's driver can deliver them", () => {
-    expect(ADAPTERS.filter((adapter) => adapter.capabilities.attachments.images).map((adapter) => adapter.id)).toEqual(["claude-terminal"]);
+  it("takes attachments in the live sessions of the harnesses whose drivers deliver them", () => {
+    expect(ADAPTERS.filter((adapter) => adapter.capabilities.attachments.images).map((adapter) => adapter.id)).toEqual(["claude-terminal", "codex-app-server"]);
     expect(ADAPTERS.every((adapter) => adapter.capabilities.attachments.images === adapter.capabilities.attachments.files)).toBe(true);
   });
 

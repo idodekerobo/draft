@@ -160,8 +160,13 @@ describe("asking to upload a file", () => {
     expect(await attempt({ session_type: "routine" })).toEqual([409, "routine_read_only"]);
     expect(await attempt(null)).toEqual([404, "session_not_found"]);
     expect(await attempt({ harness: "pi" })).toEqual([400, "attachments_unsupported"]);
-    expect(await attempt({ harness: "codex" })).toEqual([400, "attachments_unsupported"]);
+
     expect(inserts).toEqual([]);
+  });
+
+  it("takes an upload for a Codex session", async () => {
+    tables.sessions = [{ id: SESSION, workspace_id: WS, harness: "codex", status: "live", session_type: "interactive" }];
+    expect((await routes.ATTACHMENT_CREATE(request("POST", { name: "a.png", size: 10 }))).status).toBe(201);
   });
 
   it("treats a session with no recorded harness as Claude", async () => {

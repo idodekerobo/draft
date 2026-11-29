@@ -406,14 +406,18 @@ describe("messages with files", () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it("refuses files for a harness that cannot take them, including Codex until its driver delivers them", async () => {
-    for (const harness of ["pi", "codex"]) {
-      tables.sessions = [{ ...tables.sessions![0]!, harness }];
-      const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }));
-      expect(res.status).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toBe("attachments_unsupported");
-    }
+  it("refuses files for a harness that cannot take them", async () => {
+    tables.sessions = [{ ...tables.sessions![0]!, harness: "pi" }];
+    const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }));
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("attachments_unsupported");
     expect(rpcCalls).toEqual([]);
+  });
+
+  it("takes files for a Codex session, whose driver delivers them", async () => {
+    tables.sessions = [{ ...tables.sessions![0]!, harness: "codex" }];
+    expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }))).status).toBe(201);
+    expect(rpcCalls[0]!.args.p_payload).toEqual({ text: "x", attachment_ids: [A1] });
   });
 
   it("maps the database's refusals for a file that is missing, not ready, or one too many", async () => {
