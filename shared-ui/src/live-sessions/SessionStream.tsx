@@ -22,7 +22,7 @@ function describeSource(source: NonNullable<Extract<StreamItem, { type: "user" }
     case "watch_waiting":
       return { who: "a session it started is waiting for a person", body: withoutOpen.replace(/^\[Session "[^\n]*?" is waiting for a person — (.*?)\] /s, "$1. ") };
     default:
-      return { who: "result from a session it started", body: withoutOpen.replace(/^\[Result from session "[^\n]*?" — (.*?)\]\s*/s, "") || withoutOpen };
+      return { who: "result from a session it started", body: withoutOpen.replace(/^\[Result from session "[^\n]*?"(?: \(id [^)]*\))? — (.*?)\]\s*/s, "") || withoutOpen };
   }
 }
 
@@ -102,7 +102,7 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, mine, ownerN
         return (
           <>
             <span className="ui-stream__who"><span className="ui-stream__chip">Draft</span> {who}{open && <> · <a className="ui-link" href={open} target="_blank" rel="noreferrer">Open</a></>}</span>
-            <p className="ui-stream__bubble">{body}</p>
+            <div className="ui-prose" dangerouslySetInnerHTML={{ __html: cachedMarkdown(body) }} />
             <MessageActions text={item.text} at={item.at} linkUrl={linkFor?.(item.seq)} />
           </>
         );
@@ -285,13 +285,15 @@ const StreamList = memo(function StreamList({
   return (
     <ol className="ui-stream">
       {items.map((item) => {
-        const human = item.type === "user" || item.type === "pending";
+        // A message Draft wrote for the session (a result, a teammate, a notice) reads as the agent's, not as something a person typed.
+        const fromDraft = item.type === "user" && item.source !== null;
+        const human = (item.type === "user" || item.type === "pending") && !fromDraft;
         const mine = human ? isMine(item, { id: viewerId, name: viewerName, isOwner: viewerIsOwner }) : true;
         return (
           <li
             key={keyOf(item)}
             id={item.type === "pending" || item.type === "live" ? undefined : item.type === "tool" && item.agent?.hostSeq === null ? `agent-${encodeURIComponent(item.agent.key)}` : messageDomId(item.seq)}
-            className={`ui-stream__item ui-stream__item--${item.type === "pending" ? "user" : item.type === "live" ? "assistant" : item.type}${item.type === "tool" && (item.children || item.agent) ? " ui-stream__item--agent" : ""}${item.type === "user" || item.type === "pending" ? ` ui-stream__item--human${mine ? "" : " ui-stream__item--theirs"}` : ""}${item.type !== "pending" && item.type !== "live" && item.seq === highlightSeq ? " ui-stream__item--highlight" : ""}`}
+            className={`ui-stream__item ui-stream__item--${item.type === "pending" ? "user" : item.type === "live" || fromDraft ? "assistant" : item.type}${item.type === "tool" && (item.children || item.agent) ? " ui-stream__item--agent" : ""}${human ? ` ui-stream__item--human${mine ? "" : " ui-stream__item--theirs"}` : ""}${item.type !== "pending" && item.type !== "live" && item.seq === highlightSeq ? " ui-stream__item--highlight" : ""}`}
           >
             <Item item={item} allItems={all} waitingSessions={waitingSessions} mine={mine} ownerName={ownerName} hostName={hostName} viewerId={viewerId} linkFor={linkFor} harness={harness} onSteer={onSteer} onCancel={onCancel} onShowRequest={onShowRequest} onSkipQuestions={onSkipQuestions} onDismissPrompt={onDismissPrompt} />
           </li>

@@ -209,7 +209,12 @@ export function SessionView(props: SessionViewProps) {
     <DataBoundary
       key={props.sessionId}
       fallback={<SessionPlaceholder back={props.back} />}
-      errorMessage="Could not load this session."
+      errorFallback={(retry) => (
+        <div className="ui-session-error" role="alert">
+          <p className="ui-session-error__text">Could not load this session.</p>
+          <button type="button" className="ui-btn" onClick={retry}>Try again</button>
+        </div>
+      )}
       renderError={(error) => (error instanceof SessionNotFoundError ? <SessionNoAccess back={props.back} note={props.noAccessNote} /> : null)}
     >
       <LoadedSession {...props} />

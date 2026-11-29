@@ -76,7 +76,7 @@ function delegatedFrom(name: string, result: { text: string; isError: boolean },
 
 export type DelegatedStatus = "running" | "waiting" | "finished" | "failed";
 
-const RESULT_STATUS = /^\[Result from session ".*" — (completed|interrupted|failed to start|failed|ended)\]/s;
+const RESULT_STATUS = /^\[Result from session ".*?"(?: \(id [^)]*\))? — (completed|interrupted|failed to start|failed|ended)\]/s;
 
 /** Running until a result message for the session shows up in the thread, then finished or failed. Waiting is for an open approval. */
 export function delegatedStatus(items: StreamItem[], sessionId: string, waiting: ReadonlySet<string> = new Set()): DelegatedStatus {
@@ -212,7 +212,8 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
           tool: payload.name ?? "Tool",
           summary: payload.kind === "question" ? (payload.questions?.[0]?.question ?? "") : toolSummary(payload.input),
           input: payload.input,
-          questions: payload.questions ?? [],
+          // A question saved without keys or choices still gets a card that works: the person can type an answer.
+          questions: (payload.questions ?? []).map((q, index) => ({ ...q, key: q.key ?? `q${index}`, options: q.options ?? [], multiSelect: q.multiSelect === true, isOther: q.isOther ?? (q.options ?? []).length === 0, isSecret: q.isSecret === true })),
           plan: payload.plan ?? null,
           allowSession: payload.allowSession === true,
           permissionMode: payload.permissionMode ?? null,

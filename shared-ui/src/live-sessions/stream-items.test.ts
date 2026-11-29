@@ -270,7 +270,7 @@ describe("a session an agent started", () => {
     event("tool_result", { tool_use_id: "d1", content: JSON.stringify({ session_id: "child-1", url: "https://app.test/sessions/child-1", status: "starting" }), is_error: false }),
   ];
   const result = (outcome: string, extra: Partial<LiveSessionEvent> = {}): LiveSessionEvent => ({
-    ...event("user_message", { text: `[Result from session "List the TODOs" — ${outcome}] Found 4.\nOpen: https://app.test/sessions/child-1` }),
+    ...event("user_message", { text: `[Result from session "List the TODOs" (id child-1) — ${outcome}] Found 4.\nOpen: https://app.test/sessions/child-1` }),
     source: { type: "watch_result", childSessionId: "child-1" },
     ...extra,
   });
@@ -294,6 +294,11 @@ describe("a session an agent started", () => {
     expect(delegatedStatus(buildStreamItems([...start(), result("interrupted")]), "child-1")).toBe("failed");
   });
 
+  it("reads a result written before the id was part of the header", () => {
+    const old: LiveSessionEvent = { ...event("user_message", { text: '[Result from session "List the TODOs" — completed] Found 4.' }), source: { type: "watch_result", childSessionId: "child-1" } };
+    expect(delegatedStatus(buildStreamItems([...start(), old]), "child-1")).toBe("finished");
+  });
+
   it("says waiting for a running session that has an open approval", () => {
     expect(delegatedStatus(buildStreamItems(start()), "child-1", new Set(["child-1"]))).toBe("waiting");
   });
@@ -301,5 +306,21 @@ describe("a session an agent started", () => {
   it("keeps where a Draft-written message came from", () => {
     const [item] = buildStreamItems([result("completed")]);
     expect(item).toMatchObject({ type: "user", source: { type: "watch_result", childSessionId: "child-1" } });
+  });
+});
+
+describe("a question saved without keys or choices", () => {
+  it("still gets a card that can be answered: a key, no choices and a place to type", () => {
+    const [item] = buildStreamItems([
+      event("permission_request", { requestId: "q1", kind: "question", name: "home_ask", questions: [{ question: "Which repo?" } as never] }),
+    ]);
+    expect(item).toMatchObject({ type: "approval", kind: "question", questions: [{ key: "q0", question: "Which repo?", options: [], multiSelect: false, isOther: true, isSecret: false }] });
+  });
+
+  it("keeps the choices and the single-answer setting of a full question", () => {
+    const [item] = buildStreamItems([
+      event("permission_request", { requestId: "q2", kind: "question", name: "AskUserQuestion", questions: [{ key: "k", question: "Go?", options: [{ label: "Yes" }], multiSelect: true, isOther: false, isSecret: true }] }),
+    ]);
+    expect(item).toMatchObject({ questions: [{ key: "k", options: [{ label: "Yes" }], multiSelect: true, isOther: false, isSecret: true }] });
   });
 });

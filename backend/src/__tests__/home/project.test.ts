@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { DRAFT_AGENT_LABEL, projectRow, type OutboxRow } from "../../home/runtime/project";
+import { DRAFT_AGENT_LABEL, projectRow, questionsFor, type OutboxRow } from "../../home/runtime/project";
 import type { EmbeddedEventBody } from "../../embedded-agent/adapter";
 
 const row = (key: string, body: EmbeddedEventBody): OutboxRow => ({ key, seq: 1, event: { at: "2026-11-26T10:00:00Z", body } });
@@ -48,5 +48,15 @@ describe("projecting an outbox row into the transcript", () => {
     expect(failed.settled).toEqual([{ requestId: "r2", outcome: "failed", reason: "model unavailable" }]);
     const stopped = await projectRow(row("settled:r3", { kind: "turn_settled", requestId: "r3", outcome: "interrupted" }), context);
     expect(stopped.events[0]).toMatchObject({ payload: { text: "Stopped." } });
+  });
+});
+
+describe("a question Home asks", () => {
+  it("is saved as a full question: a key, its choices and a place to type, so its card can show", () => {
+    expect(questionsFor([{ question: "Which repo?" }, { question: "Which branch?", options: ["main", "dev"] }])).toEqual([
+      { key: "q0", question: "Which repo?", options: [], multiSelect: false, isOther: true, isSecret: false },
+      { key: "q1", question: "Which branch?", options: [{ label: "main" }, { label: "dev" }], multiSelect: false, isOther: true, isSecret: false },
+    ]);
+    expect(questionsFor(undefined)).toEqual([]);
   });
 });

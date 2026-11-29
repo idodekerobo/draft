@@ -42,6 +42,21 @@ const meta = (adapterId: string, model: { provider: string; model: string } | nu
   ...(model ? { provider: model.provider, model: model.model } : {}),
 });
 
+/**
+ * The card shows each question with a key, choices and a place to type. A question from Home's own ask tool is only the
+ * words and perhaps some choices, so the rest is filled in: a person may always answer in their own words.
+ */
+export function questionsFor(asked: ReadonlyArray<{ question: string; options?: ReadonlyArray<string> }> | undefined) {
+  return (asked ?? []).map((item, index) => ({
+    key: `q${index}`,
+    question: item.question,
+    options: (item.options ?? []).map((label) => ({ label })),
+    multiSelect: false,
+    isOther: true,
+    isSecret: false,
+  }));
+}
+
 /** Maps one outbox row to the session events the session view already renders. Pure apart from `answeredBy`. */
 export async function projectRow(row: OutboxRow, context: ProjectionContext): Promise<Projection> {
   const { body } = row.event;
@@ -64,7 +79,7 @@ export async function projectRow(row: OutboxRow, context: ProjectionContext): Pr
         events: [{
           source_id: `perm:${body.toolCallId}`,
           kind: "permission_request",
-          payload: { requestId: body.toolCallId, kind: body.requestKind, name: body.name, input: body.input, questions: body.questions ?? [], ...meta(context.adapterId, null) },
+          payload: { requestId: body.toolCallId, kind: body.requestKind, name: body.name, input: body.input, questions: questionsFor(body.questions), ...meta(context.adapterId, null) },
         }],
       };
     case "permission_resolved": {
