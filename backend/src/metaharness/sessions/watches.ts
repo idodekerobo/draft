@@ -19,7 +19,12 @@ interface WatchRow {
   target_input_id: string;
 }
 
-type Settled = { status: "completed" | "interrupted" | "failed" | "ended" | "failed to start"; replyFromSeq: number | null };
+type Settled = { status: "completed" | "interrupted" | "failed" | "ended" | "failed to start" | "uncertain" | "unknown"; replyFromSeq: number | null };
+
+/** A message Draft is unsure reached the session may still be confirmed from the transcript, so it is given this long first. */
+const UNCERTAIN_GRACE_MS = 60_000;
+/** A session that went to sleep may still have a turn to report from before, so it is given this long before the outcome is called unknown. */
+const UNKNOWN_GRACE_MS = 2 * 60_000;
 
 async function activeWatches(client: SupabaseClient, targetSessionId: string): Promise<WatchRow[]> {
   const { data, error } = await client
@@ -34,20 +39,25 @@ async function activeWatches(client: SupabaseClient, targetSessionId: string): P
 /** The way a watched message's reply ended, or null while it is still going. */
 async function settledFor(client: SupabaseClient, watch: WatchRow): Promise<Settled | null> {
   const [input, settledEvent, target] = await Promise.all([
-    client.from("session_inputs").select("state, consumed_seq").eq("id", watch.target_input_id).maybeSingle(),
+    client.from("session_inputs").select("state, consumed_seq, updated_at").eq("id", watch.target_input_id).maybeSingle(),
     client.from("session_events").select("seq, payload").eq("session_id", watch.target_session_id).eq("kind", "turn_settled").contains("payload", { inputIds: [watch.target_input_id] }).order("seq", { ascending: true }).limit(1).maybeSingle(),
-    client.from("sessions").select("status, end_reason").eq("id", watch.target_session_id).maybeSingle(),
+    client.from("sessions").select("status, end_reason, last_seen").eq("id", watch.target_session_id).maybeSingle(),
   ]);
   for (const result of [input, settledEvent, target]) if (result.error) throw result.error;
-  const inputRow = input.data as { state: string; consumed_seq: number | null } | null;
+  const inputRow = input.data as { state: string; consumed_seq: number | null; updated_at?: string } | null;
   const event = settledEvent.data as { seq: number; payload: { outcome?: "completed" | "interrupted" | "failed" } } | null;
-  const session = target.data as { status: string; end_reason: string | null } | null;
+  const session = target.data as { status: string; end_reason: string | null; last_seen?: string } | null;
   if (event) return { status: event.payload.outcome ?? "completed", replyFromSeq: inputRow?.consumed_seq ?? null };
   // A session that never started fails its waiting message too, but the person should hear that it did not start.
   if (session?.status === "ended" && session.end_reason === "start_failed" && inputRow?.consumed_seq == null) return { status: "failed to start", replyFromSeq: null };
   if (inputRow?.state === "failed") return { status: "failed", replyFromSeq: null };
   if (inputRow?.state === "cancelled") return { status: "interrupted", replyFromSeq: null };
   if (session?.status === "ended") return { status: "ended", replyFromSeq: inputRow?.consumed_seq ?? null };
+  const age = (iso?: string) => (iso ? Date.now() - Date.parse(iso) : 0);
+  // A host that restarted cannot say whether it took the message. It is not marked failed and not resent: the watcher is told once.
+  if (inputRow?.state === "uncertain" && age(inputRow.updated_at) >= UNCERTAIN_GRACE_MS) return { status: "uncertain", replyFromSeq: null };
+  // A session asleep with the watched message taken and no end of turn on record: nothing will say how it ended.
+  if (session?.status === "sleeping" && inputRow?.consumed_seq != null && age(session.last_seen) >= UNKNOWN_GRACE_MS) return { status: "unknown", replyFromSeq: inputRow.consumed_seq };
   return null;
 }
 
@@ -66,6 +76,13 @@ async function lastReply(client: SupabaseClient, sessionId: string, fromSeq: num
     if (row.kind === "assistant_text" && !row.payload.agent_id && row.payload.text) text = row.payload.text;
   }
   return text.slice(0, REPLY_CHARS);
+}
+
+/** What the result says. An outcome that is not known says so, and never reads as a finished reply. */
+function resultBody(status: Settled["status"], reply: string): string {
+  if (status === "uncertain") return "Draft cannot tell whether this session received your message, because its host restarted. It did not resend it. Open the session to check, and send it again if it is missing.";
+  if (status === "unknown") return `The session stopped before Draft recorded how its reply ended, so it may be unfinished.${reply ? ` Its last message was: ${reply}` : " It had written nothing yet."} Open the session to check.`;
+  return reply || "(no reply)";
 }
 
 async function cancel(client: SupabaseClient, watchId: string, reason: string): Promise<void> {
@@ -98,11 +115,12 @@ export async function deliverWatches(deps: ControlDeps, workspaceId: string, tar
       const reply = await lastReply(client, target.id, done.replyFromSeq);
       const url = sessionUrl(deps.appUrl(), target.id);
       const label = target.agent_name ?? (target.title || "Untitled");
-      const text = `[Result from session "${label}" (id ${target.id}) — ${done.status}] ${reply || "(no reply)"}\nOpen: ${url}`;
+      const text = `[Result from session "${label}" (id ${target.id}) — ${done.status}] ${resultBody(done.status, reply)}\nOpen: ${url}`;
       const { data, error } = await client.rpc("deliver_watch_result", {
         p_watch_id: watch.id,
         p_result: { status: done.status, reply, url, childSessionId: target.id },
         p_text: text,
+        p_expect: done.status === "uncertain" || done.status === "unknown" ? done.status : null,
       });
       if (error) throw error;
       if (data) await wakeSession(deps, workspaceId, watch.watcher_session_id);

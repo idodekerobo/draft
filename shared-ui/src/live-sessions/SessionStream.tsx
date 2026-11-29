@@ -11,7 +11,7 @@ import { inputStatusLine, isBlocked } from "./input-status";
 import { approvalOutcome, delegatedStatus, isMine, oneLine, type DelegatedSession, type DelegatedStatus, type StreamItem } from "./stream-items";
 
 const NO_SESSIONS: ReadonlySet<string> = new Set();
-const STATUS_LABELS: Record<DelegatedStatus, string> = { running: "Running", waiting: "Waiting for you", finished: "Finished", failed: "Failed" };
+const STATUS_LABELS: Record<DelegatedStatus, string> = { running: "Running", waiting: "Waiting for you", finished: "Finished", failed: "Failed", unclear: "Check it" };
 
 /** The label and body of a message Draft wrote for the session, without the bracketed lead-in the agent reads. */
 function describeSource(source: NonNullable<Extract<StreamItem, { type: "user" }>["source"]>, text: string): { who: string; body: string } {

@@ -952,6 +952,7 @@
 .ui-delegated__status { font-size: var(--font-size-small); color: var(--color-text-secondary); }
 .ui-delegated__status--finished { color: var(--color-status-green, var(--color-text-secondary)); }
 .ui-delegated__status--failed { color: var(--color-status-red); }
+.ui-delegated__status--unclear { color: var(--color-text-primary); font-weight: 600; }
 .ui-delegated__status--waiting { color: var(--color-text-primary); font-weight: 600; }
 
 .ui-composer { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--color-border); }

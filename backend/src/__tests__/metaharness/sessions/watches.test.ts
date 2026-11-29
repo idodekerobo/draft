@@ -203,3 +203,63 @@ describe("sweepWatches covers every active watch", () => {
     expect(db.tables.session_watches!.find((w) => w.id === "z-last")!.status).toBe("delivered");
   });
 });
+
+describe("outcomes that are not known", () => {
+  const old = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const texts = (db: FakeDb) => db.tables.session_inputs!.filter((row) => row.session_id === WATCHER).map((row) => (row.payload as { text: string }).text);
+  const deliveries = (db: FakeDb) => db.rpcCalls.filter((call) => call.name === "deliver_watch_result");
+
+  it("tells the watcher once, plainly, that a message may not have arrived, and does not resend it", async () => {
+    const { db, deps } = seed({ input: { state: "uncertain", consumed_seq: null, updated_at: old(5 * 60_000) } });
+    await deliverWatches(deps, WS, CHILD);
+    expect(texts(db)).toHaveLength(1);
+    expect(texts(db)[0]).toContain("— uncertain]");
+    expect(texts(db)[0]).toContain("did not resend it");
+    expect(deliveries(db)[0]!.args.p_expect).toBe("uncertain");
+    expect(db.tables.session_inputs!.find((row) => row.id === INPUT)).toMatchObject({ state: "uncertain" });
+  });
+
+  it("gives a message that may still be confirmed from the transcript a minute first", async () => {
+    const { db, deps } = seed({ input: { state: "uncertain", consumed_seq: null, updated_at: old(5_000) } });
+    await deliverWatches(deps, WS, CHILD);
+    expect(texts(db)).toEqual([]);
+    expect(db.tables.session_watches![0]!.status).toBe("active");
+  });
+
+  it("does not tell the watcher again when the transcript later shows the message was taken and its turn ended", async () => {
+    const { db, deps } = seed({ input: { state: "uncertain", consumed_seq: null, updated_at: old(5 * 60_000) } });
+    await deliverWatches(deps, WS, CHILD);
+    Object.assign(db.tables.session_inputs!.find((row) => row.id === INPUT)!, { state: "consumed", consumed_seq: 1 });
+    db.tables.session_events!.push(reply(2, "Late answer."), turn(3, "completed", [INPUT]));
+    await deliverWatches(deps, WS, CHILD);
+    expect(texts(db)).toHaveLength(1);
+    expect(db.tables.session_watches![0]!.status).toBe("delivered");
+  });
+
+  it("leaves the watch open when the database says the result is stale, so a turn that settled meanwhile is reported instead", async () => {
+    const { db, deps } = seed({ input: { state: "uncertain", consumed_seq: null, updated_at: old(5 * 60_000) } });
+    db.rpcs.deliver_watch_result = () => ({ data: null });
+    await deliverWatches(deps, WS, CHILD);
+    expect(texts(db)).toEqual([]);
+    expect(db.tables.session_watches![0]!.status).toBe("active");
+  });
+
+  it("says the outcome is unknown when the session went to sleep after taking the message and nothing recorded how its turn ended", async () => {
+    const { db, deps } = seed({ child: { status: "sleeping", last_seen: old(10 * 60_000) }, events: [reply(2, "Half an answer")] });
+    await deliverWatches(deps, WS, CHILD);
+    expect(texts(db)[0]).toContain("— unknown]");
+    expect(texts(db)[0]).toContain("Its last message was: Half an answer");
+    expect(texts(db)[0]).not.toContain("completed");
+    expect(deliveries(db)[0]!.args.p_expect).toBe("unknown");
+  });
+
+  it("does not call a session unknown that only just went to sleep, or one whose turn was recorded", async () => {
+    const recent = seed({ child: { status: "sleeping", last_seen: old(10_000) } });
+    await deliverWatches(recent.deps, WS, CHILD);
+    expect(texts(recent.db)).toEqual([]);
+
+    const settledTurn = seed({ child: { status: "sleeping", last_seen: old(10 * 60_000) }, events: [reply(2, "Done."), turn(3, "completed", [INPUT])] });
+    await deliverWatches(settledTurn.deps, WS, CHILD);
+    expect(texts(settledTurn.db)[0]).toContain("— completed]");
+  });
+});

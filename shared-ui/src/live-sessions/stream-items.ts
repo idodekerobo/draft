@@ -74,16 +74,16 @@ function delegatedFrom(name: string, result: { text: string; isError: boolean },
   }
 }
 
-export type DelegatedStatus = "running" | "waiting" | "finished" | "failed";
+export type DelegatedStatus = "running" | "waiting" | "finished" | "failed" | "unclear";
 
-const RESULT_STATUS = /^\[Result from session ".*?"(?: \(id [^)]*\))? — (completed|interrupted|failed to start|failed|ended)\]/s;
+const RESULT_STATUS = /^\[Result from session ".*?"(?: \(id [^)]*\))? — (completed|interrupted|failed to start|failed|ended|uncertain|unknown)\]/s;
 
 /** Running until a result message for the session shows up in the thread, then finished or failed. Waiting is for an open approval. */
 export function delegatedStatus(items: StreamItem[], sessionId: string, waiting: ReadonlySet<string> = new Set()): DelegatedStatus {
   for (const item of items) {
     if (item.type !== "user" || item.source?.type !== "watch_result" || item.source.childSessionId !== sessionId) continue;
     const outcome = RESULT_STATUS.exec(item.text)?.[1];
-    return outcome === "completed" || outcome === "ended" ? "finished" : "failed";
+    return outcome === "completed" || outcome === "ended" ? "finished" : outcome === "uncertain" || outcome === "unknown" ? "unclear" : "failed";
   }
   return waiting.has(sessionId) ? "waiting" : "running";
 }
