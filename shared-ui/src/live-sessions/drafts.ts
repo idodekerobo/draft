@@ -17,6 +17,8 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+export const getDraft = (key: string) => drafts.get(key) ?? "";
+
 export const hasDraft = (key: string) => drafts.has(key);
 
 export function clearDraft(key: string) {

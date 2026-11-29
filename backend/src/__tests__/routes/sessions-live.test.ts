@@ -174,6 +174,18 @@ describe("live session routes", () => {
     expect(inserted[0].workspace_id).toBe(WS);
   });
 
+  it("admits a local session and first message with one RPC using server-owned fields", async () => {
+    const startId = "12345678-1234-4234-8234-123456789abc";
+    rpcResult = { data: { session: { id: startId, native_session_id: "native-1" }, created: true }, error: null };
+    const res = await routes.CREATE(post("/x", { runtime: "local", hostId: "host-1", firstMessage: " plan\r\nnext ", startRequestId: startId, nativeSessionId: "native-1", owner_user_id: "attacker" }, { id: WS }));
+    expect(res.status).toBe(201);
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0]).toMatchObject({ fn: "create_interactive_session", args: {
+      p_first_message: "plan\nnext", p_session: { id: startId, owner_user_id: caller.userId, workspace_id: WS, native_session_id: "native-1", execution_target: "host" },
+    } });
+    expect(inserted).toHaveLength(0);
+  });
+
   it("requires a host machine id to create a session", async () => {
     const res = await routes.CREATE(post("/x", { folderName: "app" }, { id: WS }));
     expect(res.status).toBe(400);
@@ -291,7 +303,7 @@ describe("live session routes", () => {
   it("rejects a malformed body, bad lines and an oversized body", async () => {
     expect((await routes.LINES(post("/x", "not json"))).status).toBe(400);
     expect((await routes.LINES(post("/x", { hostId: "host-1", lines: [{ raw: 1 }] }))).status).toBe(400);
-    const big = post("/x", { hostId: "host-1", lines: [userLine("u1", "x".repeat(5 * 1024 * 1024))] });
+    const big = post("/x", { hostId: "host-1", lines: [userLine("u1", "x".repeat(8 * 1024 * 1024))] });
     expect((await routes.LINES(big)).status).toBe(413);
   });
 

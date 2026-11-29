@@ -109,10 +109,10 @@ describe("InputDelivery", () => {
     expect(t.log).toEqual(["a:delivering", 'paste:"[Dev via Draft] a"', "a:uncertain(delivery_interrupted)"]);
   });
 
-  it("text that never leaves the composer is uncertain after one more Enter", async () => {
+  it("does not press Enter twice when submission remains uncertain", async () => {
     const t = setup({ pane: [READY, TYPING], pending: [input("a")] });
     await t.tick();
-    expect(t.log.filter((l) => l === "enter").length).toBe(2);
+    expect(t.log.filter((l) => l === "enter").length).toBe(1);
     expect(t.states.get("a")).toBe("uncertain");
   });
 
@@ -146,6 +146,14 @@ describe("InputDelivery", () => {
 });
 
 describe("safePasteText", () => {
+  it("keeps the full end of an accepted 200k plan", async () => {
+    const plan = "a".repeat(199_984) + "END_OF_PLAN";
+    expect(safePasteText(plan)).toBe(plan);
+    const t = setup({ pane: [READY, READY], pending: [input("long", plan)] });
+    await t.tick();
+    expect(t.log).toContain(`paste:${JSON.stringify(`[Dev via Draft] ${plan}`)}`);
+    expect(t.log.filter((entry) => entry === "enter")).toHaveLength(1);
+  });
   it("removes escape sequences that could end a bracketed paste", () => {
     expect(safePasteText("a\u001b[201~ ls\u0000\r\nb")).toBe("a[201~ ls\nb");
   });

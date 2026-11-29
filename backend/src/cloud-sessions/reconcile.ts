@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { recordError } from "../errors/record-error";
 import type { SandboxProvider } from "../metaharness/sandbox/providers";
+import { endCloudSession } from "./launch";
 import { latestMachineId, parseVolumeRef } from "./session-sandbox";
 import { type CloudSessionRef, wakeIfUndelivered } from "./undelivered-inputs";
 import { storageSnapshotStore, type SnapshotStore } from "./snapshot-seed";
@@ -148,7 +149,17 @@ async function reconcileStuckHost(deps: ReconcileCloudSessionsDeps, session: Stu
     return "failed";
   }
   const run = runData as LatestRunRow | null;
-  if (!run || !ACTIVE_STATUSES.includes(run.status)) return "skipped";
+  if (!run) {
+    const { data, error } = await client.rpc("fail_interrupted_session_start", { p_session_id: session.id, p_workspace_id: session.workspace_id, p_before: new Date(now.getTime() - RECONCILE_AFTER_MS).toISOString() });
+    if (error) { await recordError({ client, ...ref, operation: "session", code: "start_reconcile_failed", message: "Ending an interrupted session start failed", error }); return "failed"; }
+    return data === true ? "lost" : "skipped";
+  }
+  if (!ACTIVE_STATUSES.includes(run.status)) {
+    const { data, error } = await client.rpc("recover_cloud_session_wake", { p_session_id: session.id, p_workspace_id: session.workspace_id, p_before: new Date(now.getTime() - RECONCILE_AFTER_MS).toISOString() });
+    if (error) return "failed";
+    if (data === true) { await wakeIfUndelivered(client, ref, wake); return "lost"; }
+    return "skipped";
+  }
   // The sweep marks a host offline before its first heartbeat, so a young run may still be booting.
   if (Date.parse(run.created_at) > now.getTime() - RECONCILE_AFTER_MS) return "skipped";
 
@@ -179,6 +190,11 @@ async function reconcileStuckHost(deps: ReconcileCloudSessionsDeps, session: Stu
   }
   if (!failedRun) return "skipped";
   await recordError({ client, ...ref, agentRunId: run.id, operation: "session", code: HOST_LOST, message: "The host of a cloud session was lost, so its run was failed", detail: { machine_state: state } });
+
+  if (!volume) {
+    await endCloudSession(client, { ...ref, reason: "start_failed", now: () => now.getTime() });
+    return "lost";
+  }
 
   const { data: slept, error: sleepError } = await client
     .from("sessions")

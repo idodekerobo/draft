@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useMutationState } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { TrackFn } from "../analytics/events";
 import { useQueryClient } from "../query";
 import { syncSessionIntoLists } from "./sessions-list";
@@ -15,15 +15,19 @@ export interface SessionInputsState {
 }
 
 interface SendVariables {
+  sessionId: string;
+  wakeIntent: boolean;
   localId: string;
   text: string;
   sentAt: number;
 }
 
+const DEFINITE_SEND_FAILURES = new Set(["message_too_long", "empty_message", "queue_full", "queue_too_large", "session_ended", "routine_read_only", "input_request_conflict", "not_allowed", "session_not_found", "signed_out"]);
+
 const sendKey = (sessionId: string) => ["live-session-send", sessionId] as const;
 // Server and device clocks differ; a server copy counts as this send if it is not older than this.
 const CLOCK_SLACK_MS = 60_000;
-let localSeq = 0;
+
 
 const isCopyOf = (input: LiveSessionInput, send: SendVariables) =>
   input.mine && input.text === send.text && Date.parse(input.created_at) >= send.sentAt - CLOCK_SLACK_MS;
@@ -37,11 +41,15 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
   const client = useQueryClient();
   const mutation = useMutation({
     mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)],
-    mutationFn: async ({ text }: SendVariables) => {
-      const input = await api.sendMessage(sessionId, text);
+    mutationFn: async ({ text, localId }: SendVariables) => {
+      const input = await api.sendMessage(sessionId, text, localId);
       const session = client.getQueryData<SessionStreamData>(cacheKey)?.session;
       if (session) track?.("session_message_sent", { live_session_id: sessionId, is_owner: session.mine === true });
       if (input) {
+        if (input.wake === "claimed") {
+          client.setQueryData<SessionStreamData>(cacheKey, (data) => data && data.session.status === "sleeping" ? { ...data, session: { ...data.session, status: "starting", waking: true } } : data);
+          if (session && session.status === "sleeping") syncSessionIntoLists(client, { ...session, status: "starting", waking: true, last_event_at: new Date().toISOString() });
+        }
         client.setQueryData<SessionStreamData>(cacheKey, (data) => (data && !data.inputs.some((i) => i.id === input.id) ? { ...data, inputs: [...data.inputs, input], ...(api.fetchView ? { inputRevision: (data.inputRevision ?? 0) + 1 } : {}) } : data));
         void refresh().catch(() => {});
       } else {
@@ -54,15 +62,25 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
       syncSessionIntoLists(client, { ...session, last_event_at: new Date().toISOString() });
       return { session };
     },
-    onError: (_error, _variables, context) => {
-      if (context) syncSessionIntoLists(client, context.session, true);
+    retry: false,
+    onSuccess: (_data, variables) => {
+      for (const previous of client.getMutationCache().findAll({ mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)], status: "error" })) {
+        if ((previous.state.variables as SendVariables).localId === variables.localId) client.getMutationCache().remove(previous);
+      }
     },
+    onError: () => { void refresh().catch(() => {}); },
   });
 
   const sending = useMutationState({
     filters: { mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)], status: "pending" },
     select: (mutation) => mutation.state.variables as SendVariables,
   });
+
+  useEffect(() => {
+    for (const previous of client.getMutationCache().findAll({ mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)], status: "error" })) {
+      if (inputs.some((input) => input.id === (previous.state.variables as SendVariables).localId)) client.getMutationCache().remove(previous);
+    }
+  }, [client, sessionId, cacheKey, inputs]);
 
   // Server input id -> the local id it replaced, so the bubble keeps one key for its whole life.
   const keys = useRef(new Map<string, string>());
@@ -93,7 +111,11 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
   }, [inputs, sending]);
 
   const { mutateAsync } = mutation;
-  const send = useCallback((text: string) => mutateAsync({ localId: `local-${++localSeq}`, text, sentAt: Date.now() }), [mutateAsync]);
+  const send = useCallback((text: string) => {
+    const session = client.getQueryData<SessionStreamData>(cacheKey)?.session;
+    const failed = client.getMutationCache().findAll({ mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)], status: "error" }).filter((m) => !(m.state.error instanceof Error) || !DEFINITE_SEND_FAILURES.has(m.state.error.message)).map((m) => m.state.variables as SendVariables).findLast((v) => v.text === text && !inputs.some((input) => input.id === v.localId));
+    return mutateAsync({ localId: failed?.localId ?? crypto.randomUUID(), sessionId, wakeIntent: session?.execution_target === "sandbox" && session.status === "sleeping", text, sentAt: Date.now() });
+  }, [mutateAsync, client, sessionId, cacheKey, inputs]);
 
   const act = useCallback(
     async (inputId: string, action: "resend" | "dismiss" | "steer" | "cancel") => {

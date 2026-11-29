@@ -1,3 +1,4 @@
+import { MAX_INPUT_CHARS } from "draft-core/live-sessions";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SessionComposer } from "./SessionComposer";
@@ -18,6 +19,21 @@ function renderComposer(props: Partial<Parameters<typeof SessionComposer>[0]> = 
 }
 
 describe("SessionComposer", () => {
+  it("accepts a long plan within the shared limit and keeps an oversized paste visible", async () => {
+    const { send } = renderComposer();
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    const plan = "a".repeat(100_000) + "END_OF_PLAN";
+    fireEvent.change(box, { target: { value: plan } });
+    expect(box.value).toBe(plan);
+    expect(box.hasAttribute("maxlength")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(plan));
+    const tooLong = "a".repeat(MAX_INPUT_CHARS + 1);
+    fireEvent.change(box, { target: { value: tooLong } });
+    expect(box.value).toBe(tooLong);
+    expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain("1 characters over");
+  });
   it("sends the message on Enter and clears the box", async () => {
     const { send } = renderComposer();
     const box = screen.getByRole("textbox") as HTMLTextAreaElement;

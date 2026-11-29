@@ -12,6 +12,7 @@ type Row = Record<string, unknown>;
 let tables: Record<string, Row[]> = {};
 let rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 let rpcError: { message: string } | null = null;
+const queriedTables: string[] = [];
 let updates: Array<{ table: string; payload: Row; eqs: [string, unknown][] }> = [];
 
 function queryBuilder(table: string) {
@@ -67,13 +68,15 @@ mock.module("../../auth/withAuth", () => ({
 mock.module("../../auth/workspace-access", () => ({ assertWorkspaceAccess: async () => accessResult }));
 mock.module("../../db/client", () => ({
   serviceClient: {
-    from: (table: string) => queryBuilder(table),
+    from: (table: string) => (queriedTables.push(table), queryBuilder(table)),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
       if (rpcError) return { data: null, error: rpcError };
-      if (fn === "create_session_input") {
+      if (fn === "create_session_input" || fn === "create_session_input_with_id") {
+        const session = tables.sessions!.find((row) => row.id === args.p_session_id);
+        const existing = tables.session_inputs!.find((row) => row.id === args.p_client_input_id);
         const author = tables.users!.find((u) => u.id === args.p_author_user_id);
-        return { data: { id: "input-new", author_user_id: args.p_author_user_id, author_name: args.p_author_name ?? author?.display_name ?? author?.email ?? "A teammate", kind: "message", payload: args.p_payload, state: "queued", reason: null, created_at: "t", updated_at: "t" }, error: null };
+        return { data: { id: args.p_client_input_id ?? "input-new", session_status: session?.status ?? "live", execution_target: session?.execution_target ?? "host", author_user_id: args.p_author_user_id, author_name: args.p_author_name ?? author?.display_name ?? author?.email ?? "A teammate", kind: "message", payload: args.p_payload, state: existing?.state ?? "queued", reason: null, created_at: "t", updated_at: "t" }, error: null };
       }
       if (fn === "host_transition_session_input") {
         const session = tables.sessions!.find((r) => r.id === args.p_session_id && r.workspace_id === args.p_workspace_id);
@@ -109,6 +112,7 @@ function request(method: string, path: string, body?: unknown, params: Record<st
 }
 
 beforeEach(() => {
+  queriedTables.length = 0;
   accessResult = null;
   rpcCalls = [];
   rpcError = null;
@@ -182,6 +186,7 @@ describe("a message to a sleeping cloud session", () => {
       const row = db.tables.sessions!.find((s) => s.id === args.p_session_id && s.status === "sleeping");
       if (!row) return { data: false };
       row.status = "starting";
+    row.wake_run_id = args.p_run_id;
       return { data: true };
     };
     return db;
@@ -232,6 +237,7 @@ describe("a message to a sleeping cloud session", () => {
     expect(await res.json()).toMatchObject({ ok: true, input: { text: "pick up the tests" } });
     expect(wake.rpcCalls.map((call) => call.name)).toContain("claim_cloud_session_wake");
     expect(wake.tables.sessions![0]).toMatchObject({ status: "starting" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(wake.tables.agent_runs!.filter((row) => row.status === "running")).toHaveLength(1);
   });
 
@@ -241,18 +247,20 @@ describe("a message to a sleeping cloud session", () => {
 
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ ok: true, input: { text: "hello" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(wake.tables.sessions![0]).toMatchObject({ status: "sleeping" });
     expect(wake.tables.errors!.map((row) => (row.detail_json as { code?: string }).code)).toEqual(["sandbox_start_failed"]);
   });
 
-  it("returns the message as the wake left it, so a session that ends shows the message failed", async () => {
+  it("returns stored input before wake finishes and refresh observes a terminal failure", async () => {
     wake.tables.agent_runs = [1, 2, 3].map((n) => ({ id: `run-${n}`, workspace_id: WAKE_WS, session_id: WAKE_SESSION, status: "failed", created_at: `2026-11-18T0${n}:00:00.000Z` }));
     tables.session_inputs = [
       { id: "input-new", session_id: WAKE_SESSION, workspace_id: WAKE_WS, author_user_id: "user-2", author_name: "Priya", kind: "message", payload: { text: "hello" }, state: "failed", reason: "session_ended", created_at: "t", updated_at: "t" },
     ];
     const res = await routes.INPUTS_CREATE(wakeRequest({ text: "hello" }));
 
-    expect(((await res.json()) as { input: { state: string } }).input.state).toBe("failed");
+    expect(await res.json()).toMatchObject({ input: { state: "queued" }, wake: "claimed" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(wake.tables.sessions![0]).toMatchObject({ status: "ended", end_reason: "start_failed" });
   });
 
@@ -271,6 +279,16 @@ describe("a message to a sleeping cloud session", () => {
     expect(JSON.stringify(logged)).toContain("wake_failed");
   });
 
+  it("does not wake for a retry of an already consumed message", async () => {
+    const inputId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    tables.session_inputs = [{ id: inputId, state: "consumed" }];
+    const res = await routes.INPUTS_CREATE(wakeRequest({ text: "hello", clientInputId: inputId }));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ wake: "not_claimed", input: { state: "consumed" } });
+    expect(wake.rpcCalls).toEqual([]);
+    expect(queriedTables).not.toContain("sessions");
+  });
+
   it("does not wake a session that is live", async () => {
     tables.sessions = [{ ...tables.sessions![0]!, status: "live" }];
     const res = await routes.INPUTS_CREATE(wakeRequest({ text: "hello" }));
@@ -285,11 +303,12 @@ describe("sending a message", () => {
     const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "please add tests", author_user_id: "attacker", authorName: "Dev" }));
     expect(res.status).toBe(201);
     const call = rpcCalls[0]!;
-    expect(call.fn).toBe("create_session_input");
+    expect(call.fn).toBe("create_session_input_with_id");
     expect(call.args.p_author_user_id).toBe("user-2");
     expect(call.args.p_author_name).toBeNull();
     expect(((await res.json()) as { input: { author_name: string } }).input.author_name).toBe("Priya");
     expect(call.args.p_payload).toEqual({ text: "please add tests" });
+    expect(queriedTables).not.toContain("sessions");
   });
 
   it("strips control characters that could end a paste early", async () => {
@@ -297,9 +316,18 @@ describe("sending a message", () => {
     expect((rpcCalls[0]!.args.p_payload as { text: string }).text).toBe("hi[201~ rm -rf there\nline two");
   });
 
+  it("forwards a stable input id to the distinct idempotent SQL path", async () => {
+    const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const result = await routes.INPUTS_CREATE(request("POST", "/x", { text: "plan", clientInputId: id }));
+    expect(result.status).toBe(201);
+    expect(rpcCalls[0]).toMatchObject({ fn: "create_session_input_with_id", args: { p_client_input_id: id } });
+    expect(await result.json()).toMatchObject({ input: { id } });
+    expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: "plan", clientInputId: "-".repeat(36) }))).status).toBe(400);
+  });
+
   it("rejects an empty or too long message", async () => {
     expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: " \n\u0007 " }))).status).toBe(400);
-    expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: "a".repeat(10_001) }))).status).toBe(400);
+    expect((await routes.INPUTS_CREATE(request("POST", "/x", { text: "a".repeat((1 << 20) + 1) }))).status).toBe(400);
     expect(rpcCalls).toEqual([]);
   });
 

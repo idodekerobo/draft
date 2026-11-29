@@ -41,6 +41,40 @@ function setup(sendMessage: LiveSessionsApi["sendMessage"], initial: LiveSession
 }
 
 describe("useSessionInputs", () => {
+  it("uses a fresh id after a definite rejection of the same text", async () => {
+    const sendMessage = mock(async (_session: string, _text: string, _id?: string) => { throw new Error("queue_full"); });
+    const t = setup(sendMessage);
+    await act(async () => { await t.send("yes").catch(() => {}); });
+    await act(async () => { await t.send("yes").catch(() => {}); });
+    expect(sendMessage.mock.calls[0]![2]).not.toBe(sendMessage.mock.calls[1]![2]);
+  });
+
+  for (const networkError of ["send_failed", "network", "input_create_failed"]) it(`reuses an uncertain ${networkError} id, then clears it after success`, async () => {
+    const ids: string[] = [];
+    let succeeds = false;
+    const t = setup(async (_session, _text, id) => {
+      ids.push(id!);
+      if (!succeeds) throw new Error(networkError);
+    });
+    await act(async () => { await t.send("yes").catch(() => {}); });
+    succeeds = true;
+    await act(async () => { await t.send("yes"); });
+    expect(ids[1]).toBe(ids[0]);
+    await act(async () => { await t.send("yes"); });
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it("reuses an uncertain network send only until its server copy arrives", async () => {
+    const ids: string[] = [];
+    const t = setup(async (_session, _text, id) => { ids.push(id!); throw new TypeError("Failed to fetch"); });
+    await act(async () => { await t.send("yes").catch(() => {}); });
+    await act(async () => { await t.send("yes").catch(() => {}); });
+    expect(ids[1]).toBe(ids[0]);
+    act(() => t.setServer([serverInput({ id: ids[0], text: "yes" })]));
+    await act(async () => { await t.send("yes").catch(() => {}); });
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
   it("shows a send as Sending… at once and drops it when the send finishes", async () => {
     let finish = () => {};
     const t = setup(() => new Promise<void>((resolve) => { finish = resolve; }));
@@ -101,10 +135,10 @@ describe("useSessionInputs", () => {
     expect(finished).toBe(false);
   });
 
-  it("rolls the sidebar back when the send fails", async () => {
+  it("refreshes authoritative state after failure without overwriting a newer row", async () => {
     const t = setup(async () => { throw new Error("queue_full"); }, [], undefined, true);
     await act(async () => { await t.send("hello").catch(() => {}); });
-    expect(t.refresh).not.toHaveBeenCalled();
+    expect(t.refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("states").textContent).toBe("");
   });
 });

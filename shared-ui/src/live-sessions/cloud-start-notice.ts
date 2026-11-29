@@ -2,7 +2,7 @@ import type { HostWait } from "./input-status";
 import { isSandboxSession } from "./place";
 import type { LiveSession } from "./types";
 
-type NoticeSession = Pick<LiveSession, "status" | "started_at" | "folder_name"> & Partial<Pick<LiveSession, "execution_target" | "last_seq" | "end_reason">>;
+type NoticeSession = Pick<LiveSession, "status" | "started_at" | "folder_name"> & Partial<Pick<LiveSession, "execution_target" | "last_seq" | "end_reason" | "waking">>;
 
 export interface CloudStartNotice {
   tone: "progress" | "error";
@@ -19,7 +19,7 @@ const START_FAILURES: Record<string, string> = {
 };
 
 /** A cloud session has woken from sleep when it starts with events already counted. */
-const isWaking = (session: NoticeSession) => (session.last_seq ?? 0) > 0;
+const isWaking = (session: NoticeSession) => session.waking === true || (session.last_seq ?? 0) > 0;
 
 /** Why messages wait for the host right now, if they do. */
 export function hostWaitOf(session: NoticeSession): HostWait {

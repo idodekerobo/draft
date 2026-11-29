@@ -51,6 +51,7 @@ import {
   getLiveSessionEvents,
   getLiveSessionView,
   listLiveSessions,
+  getSessionStartOptions,
   listLiveSessionEnvFiles, liveSessionSnapshotSize,
   sendLiveSessionMessage,
   setLiveSessionMode,
@@ -929,11 +930,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       pollLiveSessionPresence: ({ sessionId, viewerId, viewerName }) => ({ names: presenceHub.poll(sessionId, { id: viewerId, name: viewerName }) }),
 
       listLiveSessions: () => listLiveSessions(),
+      getSessionStartOptions: () => getSessionStartOptions(),
 
       getLiveSessionView: ({ sessionId, query }) => getLiveSessionView(sessionId, query),
       getLiveSessionEvents: ({ sessionId, after }) => getLiveSessionEvents(sessionId, after),
 
-      sendLiveSessionMessage: ({ sessionId, text }) => sendLiveSessionMessage(sessionId, text),
+      sendLiveSessionMessage: ({ sessionId, text, clientInputId }) => sendLiveSessionMessage(sessionId, text, clientInputId),
 
       actOnLiveSessionInput: ({ sessionId, inputId, action }) => actOnLiveSessionInput(sessionId, inputId, action),
 

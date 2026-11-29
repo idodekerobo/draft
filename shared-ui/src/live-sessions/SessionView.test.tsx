@@ -344,7 +344,7 @@ describe("SessionView", () => {
       await screen.findByRole("group", { name: "Question from Claude" });
       fireEvent.change(screen.getByPlaceholderText(/Message/), { target: { value: "do this instead" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
-      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "do this instead"));
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "do this instead", expect.any(String)));
       expect(decideApproval).toHaveBeenCalledWith("s1", "q1", { decision: "deny", message: "The user skipped this." });
     });
 
@@ -404,7 +404,7 @@ describe("SessionView", () => {
     const box = screen.getByRole("textbox");
     fireEvent.change(box, { target: { value: "next" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "next"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "next", expect.any(String)));
     await waitFor(() => expect(fetches).toBeGreaterThan(before));
   });
 
@@ -695,7 +695,7 @@ describe("SessionView model and effort picker", () => {
     await act(async () => {});
     expect(sendMessage).not.toHaveBeenCalled();
     await act(async () => finish());
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "continue with this model"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "continue with this model", expect.any(String)));
   });
 
   it("names what Default means on this computer when the app says", async () => {
@@ -775,7 +775,7 @@ describe("SessionView view event", () => {
     it("shows no mode until the host reports one", async () => {
       setup({ permission_mode: null });
       await screen.findByPlaceholderText(/Message/);
-      expect(screen.queryByRole("button", { name: /Mode/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Mode:/ })).toBeNull();
     });
 
     it("cycles to the next mode on Shift+Tab in the message box", async () => {

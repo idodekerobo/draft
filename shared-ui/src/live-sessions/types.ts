@@ -36,7 +36,7 @@ export interface LiveSessionsApi {
   fetchView?(sessionId: string, query: import("draft-core/live-sessions").SessionViewQuery): Promise<import("draft-core/live-sessions").SessionViewResponse>;
   fetchEvents(sessionId: string, after: number): Promise<LiveSessionEventsPage>;
   /** Returns the created input when the transport gives it back; otherwise the caller refetches. */
-  sendMessage(sessionId: string, text: string): Promise<LiveSessionInput | void>;
+  sendMessage(sessionId: string, text: string, clientInputId?: string): Promise<LiveSessionInput | void>;
   actOnInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void>;
   decideApproval(sessionId: string, requestId: string, response: ApprovalResponse): Promise<ApprovalResult>;
   /** `withdrawn` holds the caller's own messages that Claude had not taken. Stop pulled them back. */

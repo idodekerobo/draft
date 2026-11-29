@@ -51,6 +51,19 @@ beforeEach(() => {
       unique: { sessions: [["id"]], agent_runs: [["workspace_id", "idempotency_key"]] },
     },
   );
+  db.rpcs.create_interactive_session = (args) => {
+    const fields = args.p_session as Record<string, unknown>;
+    const existing = db.tables.sessions!.find((row) => row.id === fields.id);
+    if (existing) {
+      if ((existing.start_request as { fingerprint: string }).fingerprint !== args.p_fingerprint) return { error: { message: "start_request_conflict" } };
+      return { data: { session: existing, created: false } };
+    }
+    const firstInputId = crypto.randomUUID();
+    const session = { ...fields, start_request: { fingerprint: args.p_fingerprint, first_input_id: firstInputId } };
+    db.tables.sessions!.push(session);
+    (db.tables.session_inputs ??= []).push({ id: firstInputId, session_id: fields.id, workspace_id: fields.workspace_id, author_user_id: fields.owner_user_id, kind: "message", payload: { text: args.p_first_message } });
+    return { data: { session, created: true } };
+  };
 });
 
 /** A provider that records its calls. Each failure is an error the matching step throws. */
@@ -101,6 +114,46 @@ const run = () => db.tables.agent_runs![0]!;
 const errorCodes = () => db.tables.errors!.map((row) => (row.detail_json as { code?: string }).code);
 
 describe("startCloudSession", () => {
+  it("admits the session and first message in one RPC before creating a sandbox", async () => {
+    const fly = fakeProvider();
+    const create = fly.provider.create;
+    fly.provider.create = async (spec) => {
+      expect(db.tables.session_inputs![0]!.payload).toEqual({ text: "long plan" });
+      return create(spec);
+    };
+    const outcome = await startCloudSession({ ...input, startRequestId: SESSION, firstMessage: "long plan" }, deps({ provider: fly.provider }));
+    expect(outcome.ok).toBe(true);
+    expect(db.rpcCalls.filter((call) => call.name === "create_interactive_session")).toHaveLength(1);
+    expect(db.rpcCalls.some((call) => call.name === "create_session_input_with_id")).toBe(false);
+  });
+
+  it("launches once when identical first-message requests race", async () => {
+    const fly = fakeProvider();
+    const request = { ...input, startRequestId: SESSION, firstMessage: "plan" };
+    const results = await Promise.all([startCloudSession(request, deps({ provider: fly.provider })), startCloudSession(request, deps({ provider: fly.provider }))]);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(fly.calls.filter((call) => call === "create")).toHaveLength(1);
+    expect(db.tables.sessions).toHaveLength(1);
+    expect(db.tables.session_inputs).toHaveLength(1);
+    expect(session().status).toBe("starting");
+  });
+
+  it("never launches or leaves a session when atomic admission is refused", async () => {
+    db.rpcs.create_interactive_session = () => ({ error: { message: "queue_too_large" } });
+    const fly = fakeProvider();
+    expect((await startCloudSession({ ...input, startRequestId: SESSION, firstMessage: "plan" }, deps({ provider: fly.provider }))).ok).toBe(false);
+    expect(fly.calls).toEqual([]);
+    expect(db.tables.sessions).toHaveLength(0);
+    expect(db.tables.agent_runs).toHaveLength(0);
+  });
+
+  it("keeps an ambiguous RPC failure retryable without launching", async () => {
+    db.rpcs.create_interactive_session = () => ({ error: { message: "connection lost" } });
+    const fly = fakeProvider();
+    expect(await startCloudSession({ ...input, startRequestId: SESSION, firstMessage: "plan" }, deps({ provider: fly.provider }))).toMatchObject({ ok: false, error: "start_outcome_unknown" });
+    expect(fly.calls).toEqual([]);
+  });
+
   let logs: unknown[][];
   let spies: Array<{ mockRestore(): void }>;
   beforeEach(() => {
