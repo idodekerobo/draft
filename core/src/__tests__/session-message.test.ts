@@ -25,3 +25,14 @@ test("an attachment's extension is checked the same way by every caller", async 
   expect(attachmentExtensionAllowed("png")).toBe(false);
   expect(attachmentExtensionAllowed(".png")).toBe(false);
 });
+
+test("the host's path lines are removed from a message, and nothing else is", async () => {
+  const { stripAttachedLines } = await import("../live-sessions");
+  expect(stripAttachedLines("look at this\n\n[Attached: /Users/me/.draft/host/attachments/s/a/shot.png]")).toBe("look at this");
+  expect(stripAttachedLines("[Attached: /a/1.png]\n[Attached: /a/2.png]")).toBe("");
+  expect(stripAttachedLines("first\n\n[Attached: /a/1.png]\nsecond\n\n[Attached: /a/2.png]")).toBe("first\n\nsecond");
+  expect(stripAttachedLines("a path with spaces\n\n[Attached: /a/My Shot (1).png]")).toBe("a path with spaces");
+  expect(stripAttachedLines("plain text")).toBe("plain text");
+  expect(stripAttachedLines("see [Attached: x] inside a sentence")).toBe("see [Attached: x] inside a sentence");
+  expect(stripAttachedLines("line one\nline two")).toBe("line one\nline two");
+});

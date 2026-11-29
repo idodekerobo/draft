@@ -159,6 +159,18 @@ export function splitAuthor(text: string): { text: string; author: string | null
   return match ? { text: text.slice(match[0].length), author: match[1]!, inputRef: match[2] ?? null } : { text, author: null, inputRef: null };
 }
 
+const ATTACHED_LINE = /^\[Attached: [^\n]*\]$/;
+
+/**
+ * Removes the `[Attached: <path>]` lines the host adds after a message so Claude can open its files. The path is on the
+ * owner's computer and means nothing to a viewer, who sees the files themselves. Only whole lines are removed.
+ */
+export function stripAttachedLines(text: string): string {
+  const lines = text.split("\n");
+  const kept = lines.filter((line) => !ATTACHED_LINE.test(line.trim()));
+  return kept.length === lines.length ? text : kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /** What a person tracks on the presence channel `session:<id>`. The presence key is their user id. */
 export interface PresenceMeta {
   name?: string;
@@ -341,6 +353,8 @@ export interface LiveSessionEvent {
   kind: LiveSessionEventKind;
   payload: LiveSessionEventPayload;
   created_at: string;
+  /** On a user_message sent through Draft with files: the files, in the order they were added. */
+  attachments?: AttachmentInfo[];
   /** On a user_message sent through Draft: who sent it. Null when it is unknown or typed in the terminal. */
   author_user_id?: string | null;
   /** The sender's current display name, when author_user_id is known. */
