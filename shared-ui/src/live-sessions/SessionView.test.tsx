@@ -672,14 +672,30 @@ describe("SessionView model and effort picker", () => {
     await waitFor(() => expect(setMode).toHaveBeenCalledWith("s1", { model: "gpt-6-luna", reasoningEffort: "medium" }));
   });
 
-  it("shows nothing to a teammate, and nothing once the session has ended", async () => {
+  it("shows the picker to a teammate, and hides it once the session has ended", async () => {
     const { unmount } = render(<SessionView api={apiFor({ ...mine, mine: false })} sessionId="s1" />);
     await screen.findByRole("heading", { name: "fix login" });
-    expect(screen.queryByRole("button", { name: "Model and reasoning effort" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Model and reasoning effort" })).toBeTruthy();
     unmount();
     render(<SessionView api={apiFor({ ...mine, status: "ended" })} sessionId="s1" />);
     await screen.findByRole("heading", { name: "fix login" });
     expect(screen.queryByRole("button", { name: "Model and reasoning effort" })).toBeNull();
+  });
+
+  it("waits for a teammate's sleeping-session model choice before sending the wake message", async () => {
+    let finish!: () => void;
+    const setMode = mock(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const sendMessage = mock(async () => {});
+    render(<SessionView api={{ ...apiFor({ ...mine, mine: false, status: "sleeping", execution_target: "sandbox" }, setMode), sendMessage }} sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Model and reasoning effort" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Extra high" }));
+    await waitFor(() => expect(setMode).toHaveBeenCalledWith("s1", { model: "gpt-6-sol", reasoningEffort: "xhigh" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "continue with this model" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(async () => {});
+    expect(sendMessage).not.toHaveBeenCalled();
+    await act(async () => finish());
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "continue with this model"));
   });
 
   it("names what Default means on this computer when the app says", async () => {
@@ -954,12 +970,12 @@ describe("SessionView while a cloud session sleeps", () => {
     expect(screen.queryByText(/not responding/)).toBeNull();
   });
 
-  it("hides Stop, the mode menu and the model picker", async () => {
+  it("hides Stop and the mode menu, but keeps the model picker", async () => {
     render(<SessionView api={sleepingApi()} sessionId="s1" />);
     await screen.findByText(/Sleeping/);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Mode:/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Model and reasoning effort" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Model and reasoning effort" })).toBeTruthy();
   });
 
   it("disables the approve buttons and says it is waking the session to ask again", async () => {

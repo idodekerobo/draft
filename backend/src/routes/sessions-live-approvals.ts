@@ -206,13 +206,10 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
   if (!session) return errorResponse("session_not_found", 404);
   if (session.session_type === "routine") return errorResponse("routine_read_only", 409);
   if (session.status === "ended") return errorResponse("session_ended", 409);
-  if (session.execution_target === "sandbox" && session.status === "sleeping") return errorResponse("session_sleeping", 409);
 
   const modes = harnessModes(session.harness, model === undefined ? session.model : typeof model === "string" ? model : null);
   const payload: Record<string, string | null> = {};
   if (model !== undefined || reasoningEffort !== undefined) {
-    // The model and effort run on the owner's subscription, so only the owner changes them.
-    if (session.owner_user_id !== caller.userId) return errorResponse("not_owner", 403);
     if (model !== undefined && model !== null && (typeof model !== "string" || !isKnownModel(session.harness, model))) return errorResponse("unknown_model", 400);
     if (reasoningEffort !== undefined && reasoningEffort !== null && typeof reasoningEffort !== "string") return errorResponse("unknown_reasoning_effort", 400);
     const nextModel = model !== undefined ? model : session.model;
@@ -226,6 +223,22 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
     if (asked === undefined) continue;
     if (typeof asked !== "string" || !options.some((m) => m.value === asked)) return errorResponse("invalid_mode", 400);
     payload[field] = asked;
+  }
+
+  if (session.execution_target === "sandbox" && session.status === "sleeping") {
+    if (permissionMode !== undefined || approvalMode !== undefined) return errorResponse("session_sleeping", 409);
+    const { data: updated, error } = await serviceClient
+      .from("sessions")
+      .update({ model: payload.model, reasoning_effort: payload.reasoningEffort })
+      .eq("id", sessionId)
+      .eq("workspace_id", workspaceId)
+      .eq("status", "sleeping")
+      .is("deleted_at", null)
+      .select("id")
+      .maybeSingle();
+    if (error) return errorResponse("mode_failed", 500, error, workspaceId, sessionId);
+    if (!updated) return errorResponse("session_changed", 409);
+    return Response.json({ ok: true }, { status: 201 });
   }
 
   const { error } = await serviceClient.rpc("create_session_input", {
