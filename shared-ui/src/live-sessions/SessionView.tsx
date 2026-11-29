@@ -738,6 +738,7 @@ function SessionContents({
               onDismissPrompt={blockedByPrompt ? dismissPrompt : undefined}
               onSkipQuestions={awake && openQuestions.length > 0 ? () => void skipQuestions() : undefined}
               linkFor={shareBaseUrl ? linkFor : undefined}
+              onOpenSession={onOpenSession}
               highlightSeq={highlightSeq}
             />
           </DisclosureState.Provider>

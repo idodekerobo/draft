@@ -52,11 +52,13 @@ type Loaded = { id: string; model: string | null; canReply: boolean };
  * Draft's thread on Home: the person's own agent session, shown by the same view as any session. It starts the session on
  * first use, offers a few prompts to someone who has not spoken, and says plainly when Draft cannot reply.
  */
-export function HomeThread({ api, thread, workspaceId, onOpenConnections, onSession, onSeq }: {
+export function HomeThread({ api, thread, workspaceId, onOpenConnections, onOpenSession, onSession, onSeq }: {
   api: LiveSessionsApi;
   thread: HomeThreadApi;
   workspaceId: string;
   onOpenConnections: () => void;
+  /** Opens a session in the app, so a session Draft started opens in the Sessions page and not on the website. */
+  onOpenSession?: (sessionId: string) => void;
   /** Tells the page which session is Home, so an approval row can point at the thread. */
   onSession?: (sessionId: string) => void;
   onSeq?: (seq: number) => void;
@@ -121,7 +123,7 @@ export function HomeThread({ api, thread, workspaceId, onOpenConnections, onSess
   }
   return (
     <section className="ui-home-thread" aria-label="Draft">
-      <SessionView api={api} sessionId={loaded.id} home={home} />
+      <SessionView api={api} sessionId={loaded.id} home={home} onOpenSession={onOpenSession} />
     </section>
   );
 }
