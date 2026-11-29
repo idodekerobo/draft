@@ -6,7 +6,7 @@ const READY = `${RULE}\n❯ \u001b[2mTry "fix"\u001b[0m\n${RULE}\n  ⏸ manual 
 const TYPING = `${RULE}\n❯ half a thought\n${RULE}\n  ⏸ manual mode on\n`;
 const PERMISSION = " Do you want to create a.txt?\n ❯ 1. Yes\n   3. No\n Esc to cancel · Tab to amend\n";
 
-function setup(options: { pane?: string[]; pending?: PendingInput[] } = {}) {
+function setup(options: { pane?: string[]; pending?: PendingInput[]; render?: DeliveryDeps["render"] } = {}) {
   const log: string[] = [];
   const screens = [...(options.pane ?? [READY])];
   let pending = options.pending ?? [];
@@ -30,6 +30,7 @@ function setup(options: { pane?: string[]; pending?: PendingInput[] } = {}) {
       log.push("enter");
     },
     sleep: async () => {},
+    ...(options.render ? { render: options.render } : {}),
   };
   const delivery = new InputDelivery(deps);
   const current = () => pending.filter((p) => ["queued", "delivering"].includes(states.get(p.id)!)).map((p) => ({ ...p, state: states.get(p.id) as "queued" | "delivering" }));
@@ -156,5 +157,28 @@ describe("safePasteText", () => {
   });
   it("removes escape sequences that could end a bracketed paste", () => {
     expect(safePasteText("a\u001b[201~ ls\u0000\r\nb")).toBe("a[201~ ls\nb");
+  });
+});
+
+describe("messages with files", () => {
+  const withFiles = (id: string): PendingInput => ({ ...input(id), attachments: [{ id: "a1", name: "n.png", mime: "image/png", size_bytes: 1, url: "https://x.test/a1" }] });
+
+  it("pastes the text the render step builds, not the delivered text", async () => {
+    const s = setup({ pending: [withFiles("i1")], render: async (i) => `${i.delivered_text}\n\n[Attached: /h/n.png]` });
+    await s.tick();
+    expect(s.log).toEqual(["i1:delivering", `paste:${JSON.stringify("[Dev via Draft] i1\n\n[Attached: /h/n.png]")}`, "enter"]);
+  });
+
+  it("fails the message as attachment_failed, and pastes nothing, when a file cannot be written", async () => {
+    const s = setup({ pending: [withFiles("i1")], render: async () => { throw new Error("attachment_download_failed_403"); } });
+    await s.tick();
+    expect(s.log).toEqual(["i1:delivering", "i1:failed(attachment_failed)"]);
+    expect(s.states.get("i1")).toBe("failed");
+  });
+
+  it("pastes the delivered text as before when there is no render step", async () => {
+    const s = setup({ pending: [input("i1")] });
+    await s.tick();
+    expect(s.log).toContain(`paste:${JSON.stringify("[Dev via Draft] i1")}`);
   });
 });
