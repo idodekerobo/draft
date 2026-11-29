@@ -152,10 +152,20 @@ describe("deliverWaiting", () => {
     const notices = toWatcher(db);
     expect(notices).toHaveLength(1);
     const payload = notices[0]!.payload as { text: string; steer: boolean; source: unknown };
-    expect(payload.text).toContain('[Session "List TODOs" is waiting for a person — approval needed: Bash {"command":"rm -rf build"}]');
+    expect(payload.text).toContain('[Session "List TODOs" (id child-1) is waiting for a person — approval needed: Bash {"command":"rm -rf build"}]');
     expect(payload.text).toContain("Open: https://app.test/sessions/child-1");
     expect(payload).toMatchObject({ steer: false, source: { type: "watch_waiting", childSessionId: CHILD } });
     expect(db.tables.session_watches![0]!.status).toBe("active");
+  });
+
+  it("tells the watcher it may answer a question with sessions.answer, with the keys and choices, and that an approval is a person's", async () => {
+    const { db, deps } = seed({ events: [asked(2, "q1", { kind: "question", questions: [{ key: "branch", question: "Which branch?", options: [{ label: "main" }, { label: "dev" }] }] }), asked(3, "a1", { kind: "approval", name: "Bash" })] });
+    await deliverWaiting(deps, WS, CHILD);
+    const [question, approval] = toWatcher(db).map((row) => (row.payload as { text: string }).text);
+    expect(question).toContain("sessions.answer (request q1; branch: Which branch? (main | dev))");
+    expect(question).toContain("Do not guess");
+    expect(approval).toContain("Only a person can approve this");
+    expect(approval).not.toContain("sessions.answer");
   });
 
   it("says what a question asks, and tells again for a second request", async () => {

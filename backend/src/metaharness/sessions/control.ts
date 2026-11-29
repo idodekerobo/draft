@@ -7,9 +7,9 @@ import { parseCloudStart } from "../../cloud-sessions/parse-start";
 import { recordError } from "../../errors/record-error";
 import { assertCanControl, assertCanRead, assertOwnSession, canReadParent, loadSession, type SessionAccessRow } from "./access";
 import { messageUrl, sessionUrl } from "./links";
-import { ControlRefusal, type ControlCaller, type ControlDeps, type InspectResult, type InterruptResult, type SendResult, type StartResult, type WatchResult } from "./types";
+import { ControlRefusal, type ControlCaller, type ControlDeps, type AnswerResult, type InspectResult, type InterruptResult, type SendResult, type StartResult, type WatchResult } from "./types";
 import { NAME_PATTERN, UUID_PATTERN, peerLabel, peerText, taskSummary, teamBrief, teammateJoined, type TeamMember } from "./team";
-import { deliverWatches } from "./watches";
+import { deliverWatches, openRequests } from "./watches";
 import { wakeSession } from "./wake";
 
 const LAST_REPLY_BYTES = 2_048;
@@ -48,6 +48,18 @@ export interface InterruptInput {
   children?: boolean;
 }
 
+export interface AnswerInput {
+  sessionId: string;
+  /** The request to answer. Optional when the session has exactly one open. */
+  requestId?: string;
+  /** For a request with one question: the answer in words. */
+  answer?: string;
+  /** For any question request: answers by the question's key. */
+  answers?: Record<string, string | string[]>;
+  /** Skip the question without answering it. */
+  decline?: boolean;
+}
+
 export interface WatchInput {
   sessionId: string;
   inputId?: string;
@@ -59,6 +71,7 @@ export interface SessionControl {
   inspect(caller: ControlCaller, input: { sessionId: string }): Promise<InspectResult>;
   interrupt(caller: ControlCaller, input: InterruptInput): Promise<InterruptResult>;
   watch(caller: ControlCaller, input: WatchInput): Promise<WatchResult>;
+  answer(caller: ControlCaller, input: AnswerInput): Promise<AnswerResult>;
 }
 
 const oneLine = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
@@ -404,7 +417,48 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     return watchId;
   }
 
-  return { start, send, inspect, interrupt, watch };
+  /**
+   * Answers a question one of the owner's sessions asked a person, for the agent that was told what to say. Approving a tool
+   * or a plan stays with a person.
+   */
+  async function answer(caller: ControlCaller, input: AnswerInput): Promise<AnswerResult> {
+    const session = assertOwnSession(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
+    const open = await openRequests(client, session.id);
+    const request = input.requestId ? open.find((r) => r.requestId === input.requestId) : open.length === 1 ? open[0] : undefined;
+    if (!request) {
+      if (!input.requestId && open.length > 1) throw new ControlRefusal("request_ambiguous", `That session has ${open.length} open requests (${open.map((r) => r.requestId).join(", ")}). Give request_id.`);
+      throw new ControlRefusal("no_open_request", input.requestId ? "That request is not open any more." : "That session is not waiting for an answer.");
+    }
+    if (request.kind !== "question") throw new ControlRefusal("needs_person", "Only a person can approve a tool or a plan. Ask the person you work for, or tell them to open the session.");
+    let answers: Record<string, string | string[]> | null = null;
+    if (!input.decline) {
+      if (input.answers && Object.keys(input.answers).length > 0) answers = input.answers;
+      else if (input.answer?.trim() && request.questions.length === 1) answers = { [request.questions[0]!.key]: input.answer.trim() };
+      else throw new ControlRefusal("invalid_answer", request.questions.length === 1 ? "Give the answer." : `Give answers by key: ${request.questions.map((q) => q.key).join(", ")}.`);
+      const missing = request.questions.filter((q) => answers![q.key] === undefined);
+      if (missing.length > 0) throw new ControlRefusal("invalid_answer", `No answer for ${missing.map((q) => q.key).join(", ")}.`);
+    }
+    const { data, error } = await client.rpc("create_permission_decision", {
+      p_session_id: session.id,
+      p_workspace_id: caller.workspaceId,
+      p_author_user_id: caller.userId,
+      p_author_name: "Draft",
+      p_request_id: request.requestId,
+      p_decision: input.decline ? "deny" : "allow",
+      p_answers: answers,
+      p_message: null,
+      p_scope: null,
+      p_permission_mode: null,
+    });
+    if (error) throw mapDbError(error);
+    const outcome = (data as { outcome?: string } | null)?.outcome;
+    if (outcome === "already_decided") throw new ControlRefusal("already_answered", "A person already answered it.");
+    if (outcome !== "created") throw new ControlRefusal("request_closed", "That request closed before the answer arrived.");
+    await wakeSession(deps, caller.workspaceId, session.id);
+    return { answered: true, request_id: request.requestId, answers };
+  }
+
+  return { start, send, inspect, interrupt, watch, answer };
 }
 
 const ADMISSION_MESSAGES: Record<string, string> = {

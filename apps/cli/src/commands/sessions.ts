@@ -257,6 +257,7 @@ function printSessionsHelp(): void {
     ["inspect <session> [--json]", "Check a session: running or idle, last reply, children, teammates"],
     ["interrupt <session> [--children] [--json]", "Stop a session's current work"],
     ["watch <session> [--json]", "Be told when a reply is done (Draft sessions only)"],
+    ["answer <session> \"<answer>\" [--question <id>] [--decline] [--json]", "Answer a question a session asked a person"],
   ];
   for (const [cmd, desc] of cmds) {
     console.log(`  ${cyan(cmd.padEnd(56))}${desc}`);
@@ -912,12 +913,12 @@ export async function runSessions(args: string[]): Promise<number> {
     case "ingest": return runSessionsIngest();
     case "list": return runSessionsList(rest);
     case "read": return runSessionsRead(rest);
-    case "start": case "send": case "inspect": case "interrupt": case "watch": return runSessionsControl(sub, rest);
+    case "start": case "send": case "inspect": case "interrupt": case "watch": case "answer": return runSessionsControl(sub, rest);
     case "search":
       console.error(red("Captured coding sessions are source evidence. Use `draft sources search <query> --type coding_session`."));
       return EXIT_USAGE_ERROR;
     default:
-      console.error(red(`draft sessions: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, start, send, inspect, interrupt or watch.`));
+      console.error(red(`draft sessions: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, start, send, inspect, interrupt, watch or answer.`));
       return EXIT_USAGE_ERROR;
   }
 }

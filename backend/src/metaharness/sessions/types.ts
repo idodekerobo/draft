@@ -31,7 +31,13 @@ export type RefusalCode =
   | "name_taken"
   | "name_ambiguous"
   | "name_unavailable"
-  | "rate_limited";
+  | "rate_limited"
+  | "no_open_request"
+  | "request_ambiguous"
+  | "needs_person"
+  | "invalid_answer"
+  | "already_answered"
+  | "request_closed";
 
 /** A call that ran and was answered no. The code is stable and the message is for the agent. */
 export class ControlRefusal extends Error {
@@ -96,4 +102,10 @@ export interface InterruptResult {
 export interface WatchResult {
   watch_id: string;
   target_input_id: string;
+}
+
+export interface AnswerResult {
+  answered: true;
+  request_id: string;
+  answers: Record<string, string | string[]> | null;
 }

@@ -51,7 +51,7 @@ export function printHelp(): void {
     ["sessions list",              "List Draft app conversations"],
     ["sessions read <id>",         "Read a Draft app session and its events"],
     ["sessions start \"<task>\" [--name <n>]",  "Start a named Claude cloud session for you (visible to your team)"],
-    ["sessions send|inspect|interrupt|watch <session>", "Message, check, stop or watch a session you started or a teammate"],
+    ["sessions send|inspect|interrupt|watch|answer <session>", "Message, check, stop, watch or answer a session you started or a teammate"],
     ["connections list [--provider slack --available]", "Show each connection, and with --available every Slack channel"],
     ["connections connect --provider <provider>", "Connect github, slack, linear, fireflies, granola, or claude-code"],
     ["connections disconnect --provider <provider>", "Disconnect GitHub, Slack, Linear, Fireflies, or Granola"],

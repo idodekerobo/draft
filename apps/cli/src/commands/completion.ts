@@ -55,6 +55,7 @@ _draft_completion() {
       sessions:start) flags="--name --title --repo --branch --model --network --request-id --json --help" ;;
       sessions:send) flags="--steer --watch --request-id --json --help" ;;
       sessions:inspect|sessions:watch) flags="--json --help" ;;
+      sessions:answer) flags="--question --decline --json --help" ;;
       sessions:interrupt) flags="--children --request-id --json --help" ;;
       sources:list) flags="--provider --type --since --until --limit --cursor --json" ;;
       routines:*) flags="--on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
@@ -98,7 +99,7 @@ _draft_completion() {
       return 0
       ;;
     sessions)
-      COMPREPLY=( $(compgen -W "enable disable status list read search start send inspect interrupt watch" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "enable disable status list read search start send inspect interrupt watch answer" -- "\$cur") )
       return 0
       ;;
     skills)
@@ -235,7 +236,7 @@ _draft() {
           _describe 'subcommand' subcmds
           ;;
         sessions)
-          local subcmds=('enable:Enable session capture' 'disable:Disable session capture' 'status:Show capture status' 'list:List sessions' 'read:Read a session' 'search:Search sessions' 'start:Start a Claude cloud session' 'send:Message one of your sessions' 'inspect:Check a session' 'interrupt:Stop a session' 'watch:Be told when a reply is done')
+          local subcmds=('enable:Enable session capture' 'disable:Disable session capture' 'status:Show capture status' 'list:List sessions' 'read:Read a session' 'search:Search sessions' 'start:Start a Claude cloud session' 'send:Message one of your sessions' 'inspect:Check a session' 'interrupt:Stop a session' 'watch:Be told when a reply is done' 'answer:Answer a question a session asked')
           _describe 'subcommand' subcmds
           ;;
         skills)

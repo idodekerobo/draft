@@ -149,7 +149,7 @@ evidence; the calling agent owns investigation, comparison, and answer generatio
 - `draft sessions list [--provider <harness>] [--since <ISO>]` — list interactive conversations created in the Draft app.
 - `draft sessions read <id>` — read a Draft app conversation and its events.
 - `draft sessions start "<task>" [--name <n>] [--repo <url> --branch <b>]` — start a named Claude cloud session for you; visible to your team. Start several to make a team: each is told who its teammates are and what they are doing.
-- `draft sessions send <session> "<text>" [--steer] [--watch]`, `draft sessions inspect <session>`, `draft sessions interrupt <session> [--children]`, `draft sessions watch <session>` — message, check, stop or watch a session you started, your lead or a teammate, by id or (inside a Draft session) by name. A Draft session is told automatically when a session it started finishes a reply or stops for a person.
+- `draft sessions send <session> "<text>" [--steer] [--watch]`, `draft sessions inspect <session>`, `draft sessions interrupt <session> [--children]`, `draft sessions watch <session>` — message, check, stop or watch a session you started, your lead or a teammate, by id or (inside a Draft session) by name. A Draft session is told automatically when a session it started finishes a reply or stops for a person; answer a question it asked with `draft sessions answer <session> "<answer>"` only when the person has told you what to say (approvals and plans stay with a person).
 Captured coding sessions are source items with type `coding_session`; use `draft sources list` to browse them.
 
 ### Hosted connections

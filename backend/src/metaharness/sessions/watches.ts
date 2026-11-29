@@ -119,9 +119,12 @@ export async function deliverWatches(deps: ControlDeps, workspaceId: string, tar
 const WAITING_REQUESTS = 3;
 const REQUEST_SUMMARY_CHARS = 200;
 
-interface OpenRequest {
+export interface OpenRequest {
   requestId: string;
+  kind: string;
   summary: string;
+  /** The questions a question card asks, by the key an answer goes under. */
+  questions: Array<{ key: string; question: string; options: string[] }>;
 }
 
 const flat = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
@@ -134,8 +137,18 @@ function describeRequest(payload: { requestId?: string; kind?: string; name?: st
   return `approval needed: ${payload.name ?? "a tool"} ${flat(input, REQUEST_SUMMARY_CHARS)}`.trim();
 }
 
+/**
+ * What the watcher may do about a request. A question can be answered with sessions.answer when the person has said what to
+ * say. A tool approval or a plan is a person's decision: the watcher asks the person or points them at the session.
+ */
+function answerGuide(request: OpenRequest): string {
+  if (request.kind !== "question") return " Only a person can approve this: ask the person you work for, or tell them to open it.";
+  const keys = request.questions.map((q) => `${q.key}: ${flat(q.question, 80)}${q.options.length ? ` (${q.options.join(" | ")})` : ""}`).join("; ");
+  return ` If the person you work for has told you the answer, give it with sessions.answer (request ${request.requestId}; ${keys}). Otherwise ask them, or tell them to open it. Do not guess.`;
+}
+
 /** Requests the session has posted that nobody has answered yet, oldest first. */
-async function openRequests(client: SupabaseClient, sessionId: string): Promise<OpenRequest[]> {
+export async function openRequests(client: SupabaseClient, sessionId: string): Promise<OpenRequest[]> {
   const [asked, answered] = await Promise.all([
     client.from("session_events").select("payload").eq("session_id", sessionId).eq("kind", "permission_request").order("seq", { ascending: false }).limit(20),
     client.from("session_events").select("payload").eq("session_id", sessionId).eq("kind", "permission_resolved").order("seq", { ascending: false }).limit(50),
@@ -143,9 +156,18 @@ async function openRequests(client: SupabaseClient, sessionId: string): Promise<
   if (asked.error) throw asked.error;
   if (answered.error) throw answered.error;
   const closed = new Set(((answered.data ?? []) as Array<{ payload: { requestId?: string } }>).map((row) => row.payload.requestId));
-  return ((asked.data ?? []) as Array<{ payload: Parameters<typeof describeRequest>[0] }>)
+  return ((asked.data ?? []) as Array<{ payload: Parameters<typeof describeRequest>[0] & { questions?: Array<{ key?: string; question?: string; options?: Array<{ label?: string } | string> }> } }>)
     .filter((row) => row.payload.requestId && !closed.has(row.payload.requestId))
-    .map((row) => ({ requestId: row.payload.requestId!, summary: describeRequest(row.payload) }))
+    .map((row) => ({
+      requestId: row.payload.requestId!,
+      kind: row.payload.kind ?? "approval",
+      summary: describeRequest(row.payload),
+      questions: (row.payload.questions ?? []).map((q, index) => ({
+        key: q.key ?? `q${index}`,
+        question: q.question ?? "",
+        options: (q.options ?? []).map((option) => (typeof option === "string" ? option : option.label ?? "")).filter(Boolean),
+      })),
+    }))
     .reverse()
     .slice(0, WAITING_REQUESTS);
 }
@@ -166,7 +188,7 @@ export async function deliverWaiting(deps: ControlDeps, workspaceId: string, tar
       const watcher = await loadSession(client, workspaceId, watch.watcher_session_id);
       if (!watcher || watcher.status === "ended" || (target.is_home && target.owner_user_id !== watcher.owner_user_id)) continue;
       for (const request of requests) {
-        const text = `[Session "${peerLabel(target)}" is waiting for a person — ${request.summary}] It cannot continue until someone answers in the session, and you cannot answer for them. Ask the person you work for, or tell them to open it.\nOpen: ${url}`;
+        const text = `[Session "${peerLabel(target)}" (id ${target.id}) is waiting for a person — ${request.summary}] It cannot continue until someone answers.${answerGuide(request)}\nOpen: ${url}`;
         const { data, error } = await client.rpc("create_session_input", {
           p_session_id: watcher.id,
           p_workspace_id: workspaceId,

@@ -160,7 +160,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.start",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. If you start several, they work as a team: each is told who its teammates are and what they are doing, and can message them with sessions.send. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer, so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
+    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. If you start several, they work as a team: each is told who its teammates are and what they are doing, and can message them with sessions.send. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer (give a question's answer with sessions.answer once the person has told you what to say), so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
     input: z.object({
       task: z.string().min(1).max(10_000).describe("The full task. The new session sees nothing else."),
       request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without starting twice."),
@@ -232,5 +232,23 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).watch(controlCaller(caller, "sessions.watch"), { sessionId: input.session_id, inputId: input.input_id })),
   });
 
-  return [list, read, start, send, inspect, interrupt, watch];
+  const answer = defineTool({
+    name: "sessions.answer",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Answer a question that one of your owner's sessions asked a person, when the person you work for has told you what to say. Only for questions: approving a tool or a plan is a person's decision, so ask the person or give them the session's url. Give the session by name or id, and request_id when it has more than one open request. Never guess an answer.",
+    input: z.object({
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
+      request_id: z.string().max(100).optional().describe("The open request to answer. Optional when the session has only one."),
+      answer: z.string().min(1).max(2_000).optional().describe("The answer in words, for a request with one question."),
+      answers: z.record(z.string(), z.union([z.string().max(2_000), z.array(z.string().max(2_000)).max(20)])).optional().describe("Answers by question key, for a request with several questions or choices."),
+      decline: z.boolean().optional().describe("Skip the question without answering it."),
+    }),
+    auditArguments: (input) => ({ ...input, answer: input.answer?.slice(0, AUDIT_TEXT_CHARS), answers: input.answers ? "[redacted]" : undefined }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).answer(controlCaller(caller, "sessions.answer"), {
+      sessionId: input.session_id, requestId: input.request_id, answer: input.answer, answers: input.answers, decline: input.decline,
+    })),
+  });
+
+  return [list, read, start, send, inspect, interrupt, watch, answer];
 }

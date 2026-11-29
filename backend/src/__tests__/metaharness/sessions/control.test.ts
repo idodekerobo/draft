@@ -23,6 +23,7 @@ function setup(extraSessions: Array<Record<string, unknown>> = []) {
       ],
       session_inputs: [{ id: "m1", session_id: MINE, kind: "message", state: "consumed", created_at: "2026-01-01" }],
       session_watches: [],
+      session_events: [],
     },
     {
       defaults: { session_watches: { status: "active" } },
@@ -35,6 +36,7 @@ function setup(extraSessions: Array<Record<string, unknown>> = []) {
           return { data: row };
         },
         transition_session_input: () => ({ data: true }),
+        create_permission_decision: () => ({ data: { outcome: "created" } }),
       },
     },
   );
@@ -270,5 +272,61 @@ describe("start", () => {
     await control.start(agent(null), { task: "Just this", requestId: "r", name: "solo" });
     expect(call.p_task).toBe("Just this");
     expect(call.p_name).toBe("solo");
+  });
+});
+
+describe("answer", () => {
+  const ask = (db: FakeDb, seq: number, requestId: string, payload: Record<string, unknown>) => db.tables.session_events!.push({ session_id: MINE, seq, kind: "permission_request", payload: { requestId, ...payload } });
+  const decision = (db: FakeDb) => db.rpcCalls.filter((call) => call.name === "create_permission_decision").at(-1)?.args;
+
+  it("answers a question with one question in words, as Draft, for the owner", async () => {
+    const { control, db } = setup();
+    ask(db, 1, "r1", { kind: "question", questions: [{ key: "k1", question: "Which branch?" }] });
+    const done = await control.answer(agent(HOME), { sessionId: MINE, answer: "  main  " });
+    expect(done).toEqual({ answered: true, request_id: "r1", answers: { k1: "main" } });
+    expect(decision(db)).toMatchObject({ p_session_id: MINE, p_author_user_id: ME, p_author_name: "Draft", p_request_id: "r1", p_decision: "allow", p_answers: { k1: "main" } });
+  });
+
+  it("takes answers by key for several questions, and refuses a missing one", async () => {
+    const { control, db } = setup();
+    ask(db, 1, "r1", { kind: "question", questions: [{ key: "a", question: "A?" }, { key: "b", question: "B?" }] });
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, answer: "x" }))).toBe("invalid_answer");
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, answers: { a: "1" } }))).toBe("invalid_answer");
+    await control.answer(agent(HOME), { sessionId: MINE, answers: { a: "1", b: ["2", "3"] } });
+    expect(decision(db)).toMatchObject({ p_answers: { a: "1", b: ["2", "3"] } });
+  });
+
+  it("skips a question when asked to decline", async () => {
+    const { control, db } = setup();
+    ask(db, 1, "r1", { kind: "question", questions: [{ key: "k", question: "Q?" }] });
+    await control.answer(agent(HOME), { sessionId: MINE, decline: true });
+    expect(decision(db)).toMatchObject({ p_decision: "deny", p_answers: null });
+  });
+
+  it("leaves a tool approval and a plan to a person", async () => {
+    const { control, db } = setup();
+    ask(db, 1, "r1", { kind: "approval", name: "Bash" });
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, answer: "yes" }))).toBe("needs_person");
+    expect(db.rpcCalls.some((call) => call.name === "create_permission_decision")).toBe(false);
+  });
+
+  it("needs the request named when there are several, and refuses when nothing is open or the request is closed", async () => {
+    const { control, db } = setup();
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, answer: "x" }))).toBe("no_open_request");
+    ask(db, 1, "r1", { kind: "question", questions: [{ key: "k", question: "Q?" }] });
+    ask(db, 2, "r2", { kind: "question", questions: [{ key: "k", question: "Q2?" }] });
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, answer: "x" }))).toBe("request_ambiguous");
+    db.tables.session_events!.push({ session_id: MINE, seq: 3, kind: "permission_resolved", payload: { requestId: "r1" } });
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, requestId: "r1", answer: "x" }))).toBe("no_open_request");
+    await control.answer(agent(HOME), { sessionId: MINE, answer: "x" });
+    expect(decision(db)).toMatchObject({ p_request_id: "r2" });
+  });
+
+  it("says when a person answered first, and refuses a session that is not the owner's", async () => {
+    const { control, db } = setup();
+    ask(db, 1, "r1", { kind: "question", questions: [{ key: "k", question: "Q?" }] });
+    db.rpcs.create_permission_decision = () => ({ data: { outcome: "already_decided" } });
+    expect(await refusal(control.answer(agent(HOME), { sessionId: MINE, answer: "x" }))).toBe("already_answered");
+    expect(await refusal(control.answer(agent(HOME), { sessionId: TEAM, answer: "x" }))).toBe("not_session_owner");
   });
 });

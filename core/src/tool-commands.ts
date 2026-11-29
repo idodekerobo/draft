@@ -20,6 +20,7 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "sessions.inspect": "sessions inspect",
   "sessions.interrupt": "sessions interrupt",
   "sessions.watch": "sessions watch",
+  "sessions.answer": "sessions answer",
   "skills.list": "skills list",
   "skills.read": "skills read",
   "skills.add": "skills add",

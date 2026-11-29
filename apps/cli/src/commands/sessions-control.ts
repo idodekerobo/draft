@@ -13,6 +13,7 @@ usage: draft sessions start "<task>" [--name <name>] [--repo <github-url> --bran
        draft sessions inspect <session> [--json]
        draft sessions interrupt <session> [--children] [--request-id <id>] [--json]
        draft sessions watch <session> [--json]
+       draft sessions answer <session> "<answer>" [--question <request-id>] [--decline] [--json]
 
   start      Start a Claude cloud session for you. Give the full task: it sees nothing else. Visible to your team.
              --name gives it a short handle (a-z, 0-9, - and _), unique among the sessions you start. Start several
@@ -22,6 +23,9 @@ usage: draft sessions start "<task>" [--name <name>] [--repo <github-url> --bran
   inspect    Running or idle, open approvals, the last reply, children, teammates and links. Poll this to see when work is done.
   interrupt  Stop a session's current work. --children stops the sessions it started too.
   watch      Be told when a session's reply to its latest message is done.
+  answer     Answer a question a session asked a person, when the person has told you what to say. --question names
+             the request when there is more than one. --decline skips it. Approving a tool or a plan is a person's
+             decision: ask them or give them the session's link.
 
 <session> is a session id. Inside a Draft session it can also be a name (a session you started or a teammate),
 or "parent" for the session that started you. From a terminal, use ids.
@@ -37,6 +41,7 @@ const SPECS: Record<string, Spec> = {
   inspect: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
   interrupt: { value: ["--request-id"], flags: [], booleans: ["--children", "--json"], positionals: 1 },
   watch: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
+  answer: { value: ["--question"], flags: [], booleans: ["--decline", "--json"], positionals: 1 },
 };
 
 type Parsed = { positionals: string[]; values: Record<string, string>; booleans: Set<string> };
@@ -59,7 +64,8 @@ export function parseControlArgs(sub: string, args: string[]): Parsed | string {
       parsed.positionals.push(arg);
     }
   }
-  if (parsed.positionals.length !== spec.positionals) return sub === "start" ? "give the task as one quoted argument" : `expected ${spec.positionals} argument${spec.positionals === 1 ? "" : "s"}`;
+  const allowed = sub === "answer" ? [1, 2] : [spec.positionals];
+  if (!allowed.includes(parsed.positionals.length)) return sub === "start" ? "give the task as one quoted argument" : `expected ${spec.positionals} argument${spec.positionals === 1 ? "" : "s"}`;
   return parsed;
 }
 
@@ -72,6 +78,8 @@ function fail(command: string, json: boolean, code: string, message: string, exi
 function describe(sub: string, output: Record<string, unknown>): string {
   const str = (key: string) => (typeof output[key] === "string" ? (output[key] as string) : "");
   switch (sub) {
+    case "answer":
+      return "Answered.";
     case "watch":
       return "Watching. You will be told when its reply is done.";
     case "start":
@@ -95,7 +103,7 @@ function describe(sub: string, output: Record<string, unknown>): string {
   }
 }
 
-export async function runSessionsControl(sub: "start" | "send" | "inspect" | "interrupt" | "watch", args: string[]): Promise<number> {
+export async function runSessionsControl(sub: "start" | "send" | "inspect" | "interrupt" | "watch" | "answer", args: string[]): Promise<number> {
   const command = `draft sessions ${sub}`;
   const json = args.includes("--json");
   if (args.includes("--help") || args.includes("-h")) {
@@ -114,6 +122,7 @@ export async function runSessionsControl(sub: "start" | "send" | "inspect" | "in
     : sub === "send" ? { session_id: first, text: second, request_id: requestId, ...(parsed.booleans.has("--steer") ? { steer: true } : {}), ...(parsed.booleans.has("--watch") ? { watch: true } : {}) }
     : sub === "interrupt" ? { session_id: first, request_id: requestId, ...(parsed.booleans.has("--children") ? { children: true } : {}) }
     : sub === "watch" ? { session_id: first }
+    : sub === "answer" ? { session_id: first, request_id: parsed.values["--question"], ...(parsed.booleans.has("--decline") ? { decline: true } : {}), ...(second !== undefined ? { answer: second } : {}) }
     : { session_id: first };
 
   const result = await callPersonTool(`sessions.${sub}`, input);
