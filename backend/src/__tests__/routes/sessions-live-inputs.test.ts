@@ -287,7 +287,8 @@ describe("a message to a sleeping cloud session", () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ wake: "not_claimed", input: { state: "consumed" } });
     expect(wake.rpcCalls).toEqual([]);
-    expect(queriedTables).not.toContain("sessions");
+    // The one read of the session is the check that keeps a Home session its owner's alone.
+    expect(queriedTables.filter((table) => table === "sessions")).toHaveLength(1);
   });
 
   it("does not wake a session that is live", async () => {
@@ -309,7 +310,8 @@ describe("sending a message", () => {
     expect(call.args.p_author_name).toBeNull();
     expect(((await res.json()) as { input: { author_name: string } }).input.author_name).toBe("Priya");
     expect(call.args.p_payload).toEqual({ text: "please add tests" });
-    expect(queriedTables).not.toContain("sessions");
+    // The one read of the session is the check that keeps a Home session its owner's alone.
+    expect(queriedTables.filter((table) => table === "sessions")).toHaveLength(1);
   });
 
   it("strips control characters that could end a paste early", async () => {
