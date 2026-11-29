@@ -14,7 +14,7 @@ mock.module("../../auth/workspace-access", () => ({ assertWorkspaceAccess: async
 const at = (minute: number) => `2026-11-10T10:${String(minute).padStart(2, "0")}:00.000Z`;
 const tables = {
   agent_runs: [{
-    id: "run-1", workspace_id: WS, kind: "interactive", session_id: "session-1", scheduled_task_id: null,
+    id: "run-1", workspace_id: WS, kind: "interactive", execution: { target: { type: "backend" } }, session_id: "session-1", scheduled_task_id: null,
     status: "succeeded", outcome: null, trigger: null, summary: null, started_at: null, completed_at: null, created_at: at(1),
   }],
   scheduled_tasks: [

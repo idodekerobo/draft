@@ -13,14 +13,18 @@ function queryBuilder(table: string) {
   const eqs: [string, unknown][] = [];
   const ins: [string, unknown[]][] = [];
   const matches = () => (tables[table] ?? []).filter((row) => eqs.every(([c, v]) => row[c] === v) && ins.every(([c, vs]) => vs.includes(row[c])));
+  let patch: Row | null = null;
   const builder = {
+    update: (value: Row) => (patch = value, builder),
     select: () => builder,
     eq: (col: string, value: unknown) => (eqs.push([col, value]), builder),
     in: (col: string, values: unknown[]) => (ins.push([col, values]), builder),
     is: () => builder,
     order: () => builder,
     async maybeSingle() {
-      return { data: matches()[0] ?? null, error: null };
+      const rows = matches();
+      if (patch) rows.forEach((row) => Object.assign(row, patch));
+      return { data: rows[0] ?? null, error: null };
     },
     then(resolve: (value: unknown) => unknown) {
       return resolve({ data: matches(), error: null });
@@ -223,7 +227,7 @@ describe("switching the mode", () => {
     expect(rpcCalls).toHaveLength(1);
   });
 
-  it("queues a model and effort change from the owner only, and checks the effort against the model", async () => {
+  it("queues a model and effort change from any member, and checks the effort against the model", async () => {
     setHarness("codex", { owner_user_id: "user-2", model: "gpt-6-sol", reasoning_effort: "ultra" });
     rpcResult = { data: { id: "i1" }, error: null };
     expect((await mode({ model: "gpt-6-luna" })).status).toBe(201);
@@ -237,7 +241,7 @@ describe("switching the mode", () => {
     expect(((await (await mode({ model: "gpt-9" })).json()) as { error: string }).error).toBe("unknown_model");
 
     setHarness("codex", { owner_user_id: "user-9" });
-    expect(((await (await mode({ model: "gpt-6-sol" })).json()) as { error: string }).error).toBe("not_owner");
+    expect((await mode({ model: "gpt-6-sol" })).status).toBe(201);
   });
 
   it("keeps the old effort when the new model accepts it", async () => {
@@ -254,6 +258,17 @@ describe("switching the mode", () => {
     setHarness("claude", { session_type: "routine" });
     expect((await mode({ permissionMode: "plan" })).status).toBe(409);
     expect(rpcCalls).toEqual([]);
+  });
+
+  it("saves a sleeping session's model for the next wake, including for a teammate", async () => {
+    setHarness("codex", { owner_user_id: "user-9", execution_target: "sandbox", status: "sleeping", model: "gpt-6-sol", reasoning_effort: "ultra" });
+    expect((await mode({ model: "gpt-6-luna", reasoningEffort: "high" })).status).toBe(201);
+    expect(tables.sessions![0]).toMatchObject({ status: "sleeping", model: "gpt-6-luna", reasoning_effort: "high" });
+    expect(rpcCalls).toEqual([]);
+    expect((await mode({ model: "gpt-6-luna", reasoningEffort: "ultra" })).status).toBe(400);
+    expect(tables.sessions![0]!.reasoning_effort).toBe("high");
+    expect((await mode({ model: null, reasoningEffort: null })).status).toBe(201);
+    expect(tables.sessions![0]).toMatchObject({ model: null, reasoning_effort: null });
   });
 
   it("refuses a cloud session that is sleeping, since no run is there to switch", async () => {

@@ -24,6 +24,7 @@ const at = (minute: number) => `2026-11-10T10:${String(minute).padStart(2, "0")}
 function run(id: string, minute: number, overrides: Row = {}): Row {
   return {
     id, workspace_id: WS, kind: "interactive", session_id: `session-${id}`, scheduled_task_id: null,
+    execution: { target: { type: "backend" } },
     status: "succeeded", outcome: null, trigger: null, summary: null,
     started_at: null, completed_at: null, created_at: at(minute), ...overrides,
   };
@@ -49,6 +50,33 @@ function onceRoutine(id: string, runAt: string, overrides: Row = {}): Row {
 const minute = (index: number) => String(index).padStart(2, "0");
 
 describe("listActivity", () => {
+  it("hides interactive runs on a sandbox and keeps other runs", async () => {
+    const sandbox = { target: { type: "sandbox" } };
+    const tables = {
+      agent_runs: [
+        run("cloud-wake", 1, { execution: sandbox }),
+        run("home", 2),
+        run("routine", 3, { kind: "routine", execution: sandbox }),
+        run("synthesis", 4, { kind: "synthesis", session_id: null, execution: sandbox }),
+      ],
+    };
+
+    const { runs } = await listActivity(activityClient(tables), WS, null, ME);
+
+    expect(runs.map((run) => run.id)).toEqual(["synthesis", "routine", "home"]);
+  });
+
+  it("keeps pages full when cloud session runs sort between older runs", async () => {
+    const sandbox = { target: { type: "sandbox" } };
+    const cloud = Array.from({ length: 60 }, (_, index) => run(`cloud-${index}`, index, { execution: sandbox }));
+    const tables = { agent_runs: [run("old-routine", 0, { kind: "routine" }), ...cloud.slice(1)] };
+
+    const { runs, nextCursor } = await listActivity(activityClient(tables), WS, null, ME);
+
+    expect(runs.map((run) => run.id)).toEqual(["old-routine"]);
+    expect(nextCursor).toBeNull();
+  });
+
   it("lists each run with its routine's title and kind", async () => {
     const tables = {
       agent_runs: [

@@ -307,7 +307,7 @@ function SessionContents({
   const hasTerminal = harnessId === "claude";
   const hostWait = hostWaitOf(session);
   const hostName = displayHostName(session);
-  // A sleeping session has no run to take a decision, a mode or a model, so those controls wait for the next message.
+  // A sleeping session saves model changes for its next run; live controls wait for a message.
   const sleeping = session.status === "sleeping";
   const viewerName = viewer.name;
   const items = useMemo<StreamItem[]>(
@@ -479,8 +479,10 @@ function SessionContents({
   const canAnswer = session.status !== "ended" && session.session_type !== "routine";
   // A new message replaces an open question, as typing over a prompt does in the terminal.
   const skipQuestions = useCallback(async () => void (await Promise.all(openQuestions.map((q) => skipRequest(q.requestId).catch(() => {})))), [openQuestions, skipRequest]);
+  const agentChange = useRef<Promise<void> | null>(null);
   const sendMessage = useCallback(
     async (text: string) => {
+      await agentChange.current;
       if (canAnswer && !sleeping) await skipQuestions();
       return inputs.send(text);
     },
@@ -524,15 +526,20 @@ function SessionContents({
     (next: { model: string | null; effort: string | null }) => {
       setModeError(null);
       setPendingAgent(next);
-      void api.setMode(sessionId, { model: next.model, reasoningEffort: next.effort }).catch(() => {
-        setPendingAgent(null);
-        setModeError("Could not change the model. Try again.");
+      const change = (agentChange.current ?? Promise.resolve()).catch(() => {}).then(() => api.setMode(sessionId, { model: next.model, reasoningEffort: next.effort }));
+      agentChange.current = change;
+      void change.catch(() => {
+        if (agentChange.current === change) {
+          setPendingAgent(null);
+          setModeError("Could not change the model. Try again.");
+        }
+      }).finally(() => {
+        if (agentChange.current === change) agentChange.current = null;
       });
     },
     [api, sessionId],
   );
-  // Only the owner's subscription pays for it, so only the owner changes the model and effort.
-  const agentControl = canAnswer && !sleeping && session.mine === true && getHarness(harnessId) ? (
+  const agentControl = canAnswer && getHarness(harnessId) ? (
     <SectionedPicker
       label="Model and reasoning effort"
       align="start"

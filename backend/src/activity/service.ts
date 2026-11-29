@@ -197,7 +197,8 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
     .select("id, kind, session_id, scheduled_task_id, status, outcome, trigger, summary, started_at, completed_at, created_at")
     .eq("workspace_id", workspaceId)
     // One row for each run of a routine. Its step runs are in its details, not in the list.
-    .is("parent_run_id", null);
+    .is("parent_run_id", null)
+    .or("kind.neq.interactive,execution->target->>type.neq.sandbox");
   if (before) query = query.or(olderThan("created_at", before));
   const { data, error } = await query
     .order("created_at", { ascending: false })
