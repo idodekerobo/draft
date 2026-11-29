@@ -3,7 +3,10 @@
 import { getDraft, prependToDraft } from "./drafts";
 import { MAX_INPUT_CHARS, normalizeInputText, messageLength, validateSessionMessage } from "draft-core/live-sessions";
 
-import { DEFAULT_HARNESS_ID, HARNESSES, getHarness, harnessModes, type HarnessId } from "draft-core/harnesses";
+import { DEFAULT_HARNESS_ID, HARNESSES, getHarness, harnessModes, interactiveAdapterFor, type HarnessId } from "draft-core/harnesses";
+import { AttachmentTiles } from "./AttachmentTiles";
+import { useAttachInputs } from "./attach-inputs";
+import { useAttachments } from "./useAttachments";
 import { ModeMenu } from "./ModeMenu";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction, type Dispatch } from "react";
 import { SectionedPicker } from "../controls/SectionedPicker";
@@ -199,7 +202,10 @@ export function SessionStartScreen({
   agentDefaults,
   renderSetup,
   cloud,
+  canAttach = false,
 }: {
+  /** Whether the app can upload a file once the session exists, so the box takes files. Only the desktop app can for now. */
+  canAttach?: boolean;
   /** What is wrong with a harness on this computer, by harness id. A harness with no entry is ready. */
   availability?: Partial<Record<string, HarnessProblem>>;
   /** Show untested-version notices in development builds only. */
@@ -226,7 +232,8 @@ export function SessionStartScreen({
   onBrowse: () => Promise<string | null>;
   /** `progress` names the step a slow start is on, such as copying a folder. */
   onDiscardStart?: () => void;
-  onStart: (request: StartRequest, progress?: (step: string) => void) => Promise<StartResult>;
+  /** `files` are the ones to send with the first message. They are held here and uploaded by the app once the session exists. */
+  onStart: (request: StartRequest, progress?: (step: string) => void, files?: File[]) => Promise<StartResult>;
 }) {
   const [retryRequest, setRetryRequest] = useState<StartRequest | null>(null);
   const [chosen, setChosen] = useStartValue<string | null>("chosen", null);
@@ -266,6 +273,9 @@ export function SessionStartScreen({
   const snapshotOn = cloudOn && source === "snapshot";
   // Cloud sessions run Claude Code wherever the computer's own setup is, so the local harness picks no longer apply.
   const activeHarness: HarnessId = cloudOn ? "claude" : harness;
+  const attachments = useAttachments(null, null);
+  const takesFiles = canAttach && interactiveAdapterFor(activeHarness)?.capabilities.attachments.images === true;
+  const attach = useAttachInputs(takesFiles ? attachments : undefined);
   const modes = harnessModes(activeHarness, model);
   const choices = modeChoices[activeHarness];
   const selectedModes = {
@@ -405,6 +415,8 @@ export function SessionStartScreen({
     event?.preventDefault();
     const message = text.trim();
     if (!message || starting) return;
+    if (takesFiles && attachments.failed) return;
+    const files = takesFiles ? attachments.held : [];
     const checked = validateSessionMessage(message, inputLimit);
     if (!checked.ok) { setFailure({ field: "general", message: "The message exceeds Draft’s message limit." }); return; }
     if (cloudOn ? !cloudStartable : !folder) return;
@@ -426,9 +438,10 @@ export function SessionStartScreen({
     setFailure(null);
     if (snapshotOn) setCopyStartedAt(new Date().toISOString());
     try {
-      const result = snapshotOn ? await onStart(request, setStep) : await onStart(request);
+      const result = files.length > 0 ? await onStart(request, snapshotOn ? setStep : undefined, files) : snapshotOn ? await onStart(request, setStep) : await onStart(request);
       if (result.ok) {
         clearDraft(NEW_SESSION_DRAFT_KEY);
+        attachments.clear();
         if (request.runtime === "cloud" && request.source === "repo" && request.gitRemote) setRecentRepos(rememberRepo(request.gitRemote));
       } else { setFailure(failureOf(result)); setRetryRequest(result.retryRequest ?? null); }
     } finally {
@@ -467,6 +480,7 @@ export function SessionStartScreen({
           </div>
           <div className="ui-start__queued">
             <p className="ui-start__queued-text">{text}</p>
+            {takesFiles && attachments.held.length > 0 && <p className="ui-muted">{attachments.held.length === 1 ? "1 file" : `${attachments.held.length} files`} will be sent with it</p>}
             <p className="ui-muted">Queued, waiting for the copy</p>
           </div>
         </div>
@@ -507,7 +521,7 @@ export function SessionStartScreen({
             {failure?.field === "network" && <p className="ui-error" role="alert">{failure.message}</p>}
           </details>
         )}
-        <form className="ui-composer__box ui-start__box" onSubmit={submit}>
+        <form className="ui-composer__box ui-start__box" onSubmit={submit} {...attach.formProps}>
           {(!cloudOn || snapshotOn) && <div className="ui-composer__folder ui-start__folder" ref={rootRef}>
             <button ref={triggerRef} type="button" className="ui-start__folder-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
               <FolderIcon />
@@ -606,6 +620,8 @@ export function SessionStartScreen({
               </fieldset>
             </div>
           )}
+          {takesFiles && <AttachmentTiles items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} onEmpty={() => inputRef.current?.focus()} />}
+          {takesFiles && attachments.failed && <p className="ui-muted ui-attach__hint">Remove the file that could not be attached to start.</p>}
           <div className="ui-composer__row">
             <label className="ui-visually-hidden" htmlFor="start-message">First message</label>
             <textarea
@@ -617,6 +633,7 @@ export function SessionStartScreen({
               placeholder="Describe a task to start a new session…"
               value={text}
               onChange={(event) => setText(event.target.value)}
+              onPaste={attach.onPaste}
               onKeyDown={submitOnEnter(() => void submit())}
             />
             <div className="ui-composer__footer">
@@ -651,10 +668,11 @@ export function SessionStartScreen({
                 value={selectedModes.approvalMode ?? "harness-default"}
                 onSelect={(value) => chooseMode({ approvalMode: value === "harness-default" ? undefined : value })}
               />}
+              {attach.picker}
               <button
                 type="submit"
                 className="ui-btn ui-btn--primary"
-                disabled={starting || !text.trim() || inputLength > inputLimit || (cloudOn ? !cloudStartable : !folder || blocks(localProblem))}
+                disabled={starting || !text.trim() || inputLength > inputLimit || (takesFiles && attachments.failed) || (cloudOn ? !cloudStartable : !folder || blocks(localProblem))}
               >
                 {starting ? (step ?? "Starting…") : "Start"}
               </button>
