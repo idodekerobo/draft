@@ -19,11 +19,36 @@ test("a message with files may have blank text, and still has the length limit",
 });
 
 test("an attachment's extension is checked the same way by every caller", async () => {
-  const { attachmentExtensionAllowed } = await import("../live-sessions");
-  expect(attachmentExtensionAllowed("shot.PNG")).toBe(true);
-  expect(attachmentExtensionAllowed("run.exe")).toBe(false);
-  expect(attachmentExtensionAllowed("png")).toBe(false);
-  expect(attachmentExtensionAllowed(".png")).toBe(false);
+  const { attachmentExtension, attachmentExtensionAllowed } = await import("../live-sessions");
+  for (const name of ["shot.PNG", "photo.jpeg", "report.pdf", "notes.md", "data.csv", "main.ts", "run.SH", "a.b.json"]) expect(attachmentExtensionAllowed(name)).toBe(true);
+  for (const name of ["run.exe", "page.html", "logo.svg", "bundle.zip", "doc.docx", "png", ".png", "trailing.", "no extension"]) expect(attachmentExtensionAllowed(name)).toBe(false);
+  expect(attachmentExtension("A.b.PDF")).toBe("pdf");
+  expect(attachmentExtension(".gitignore")).toBeNull();
+  expect(attachmentExtension("x.")).toBeNull();
+});
+
+test("a name says image or file before the bytes are seen", async () => {
+  const { attachmentKindOfName, attachmentKind } = await import("../live-sessions");
+  expect(attachmentKindOfName("shot.png")).toBe("image");
+  expect(attachmentKindOfName("report.pdf")).toBe("file");
+  expect(attachmentKindOfName("notes.txt")).toBe("file");
+  expect(attachmentKind("image/webp")).toBe("image");
+  expect(attachmentKind("application/pdf")).toBe("file");
+  expect(attachmentKind("text/plain")).toBe("file");
+});
+
+test("the extension must belong to the type the bytes showed", async () => {
+  const { attachmentTypeMatchesName } = await import("../live-sessions");
+  expect(attachmentTypeMatchesName("image/png", "a.png")).toBe(true);
+  expect(attachmentTypeMatchesName("image/png", "a.jpg")).toBe(true);
+  expect(attachmentTypeMatchesName("application/pdf", "a.pdf")).toBe(true);
+  expect(attachmentTypeMatchesName("text/plain", "a.csv")).toBe(true);
+  expect(attachmentTypeMatchesName("application/pdf", "a.csv")).toBe(false);
+  expect(attachmentTypeMatchesName("image/png", "a.pdf")).toBe(false);
+  expect(attachmentTypeMatchesName("image/png", "a.txt")).toBe(false);
+  expect(attachmentTypeMatchesName("text/plain", "a.png")).toBe(false);
+  expect(attachmentTypeMatchesName("text/plain", "noextension")).toBe(false);
+  expect(attachmentTypeMatchesName("application/zip", "a.zip")).toBe(false);
 });
 
 test("the host's path lines are removed from a message, and nothing else is", async () => {
