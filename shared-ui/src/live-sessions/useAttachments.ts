@@ -1,0 +1,136 @@
+"use client";
+
+import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES, attachmentExtensionAllowed, attachmentKind, type AttachmentInfo, type AttachmentKind } from "draft-core/live-sessions";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "../toast";
+import type { LiveSessionsApi } from "./types";
+
+export const ATTACHMENT_LIMIT_NOTICE = `You can attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files per message.`;
+const LIMIT_TOAST_ID = "attachment-limit";
+const MEGABYTE = 1024 * 1024;
+
+export interface AttachmentItem {
+  key: string;
+  file: File;
+  name: string;
+  kind: AttachmentKind;
+  /** A local link to show an image before it is sent. Null for other files. */
+  previewUrl: string | null;
+  status: "uploading" | "ready" | "error";
+  /** Why the file is not attached, when it is not. */
+  message: string | null;
+  /** Whether trying again can help. A file that is too large or the wrong type will not get better. */
+  retryable: boolean;
+  attachment: AttachmentInfo | null;
+}
+
+export interface AttachmentsState {
+  items: AttachmentItem[];
+  /** The uploaded files, in order. They go with the message. */
+  ready: AttachmentInfo[];
+  /** A file is still uploading. */
+  busy: boolean;
+  /** A file is not attached, so the message must wait until the person removes it. */
+  failed: boolean;
+  /** No room for another file. */
+  full: boolean;
+  add(files: Iterable<File>): void;
+  remove(key: string): void;
+  retry(key: string): void;
+  clear(): void;
+}
+
+const megabytes = (bytes: number) => `${(bytes / MEGABYTE).toFixed(bytes >= 100 * MEGABYTE ? 0 : 1)} MB`;
+const limitText = megabytes(MAX_ATTACHMENT_BYTES).replace(".0", "");
+
+/** Words for a failure. The server's code is used when the upload got that far. */
+function failureMessage(name: string, code: string): string {
+  switch (code) {
+    case "attachment_too_large": return `${name} is too large. The limit is ${limitText}.`;
+    case "unsupported_type": return `Draft can't send ${name}. Try a PNG, JPEG, GIF or WebP image.`;
+    case "attachments_unsupported": return "This session can't take files.";
+    case "session_ended": return "This session has ended.";
+    default: return `Could not upload ${name}.`;
+  }
+}
+const RETRYABLE = (code: string) => !["attachment_too_large", "unsupported_type", "attachments_unsupported", "session_ended", "session_not_found", "routine_read_only"].includes(code);
+
+function makeItem(file: File): AttachmentItem {
+  const base = { key: crypto.randomUUID(), file, name: file.name || "file", previewUrl: null, attachment: null };
+  if (file.size > MAX_ATTACHMENT_BYTES) return { ...base, kind: "file", status: "error", retryable: false, message: `${base.name} is ${megabytes(file.size)}. The limit is ${limitText}.` };
+  if (!attachmentExtensionAllowed(base.name)) return { ...base, kind: "file", status: "error", retryable: false, message: failureMessage(base.name, "unsupported_type") };
+  const previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+  return { ...base, kind: "image", previewUrl, status: "uploading", retryable: true, message: null };
+}
+
+/**
+ * The files of the message being written. Each uploads on its own as soon as it is added, one at a time and in order.
+ * More than the limit are dropped with a short notice. A file that cannot be attached stays as an error until it is removed.
+ */
+export function useAttachments(api: LiveSessionsApi, sessionId: string): AttachmentsState {
+  const [items, setItems] = useState<AttachmentItem[]>([]);
+  const latest = useRef<AttachmentItem[]>([]);
+  const uploading = useRef<string | null>(null);
+
+  const commit = useCallback((next: AttachmentItem[]) => {
+    latest.current = next;
+    setItems(next);
+  }, []);
+
+  useEffect(() => {
+    if (uploading.current || !api.uploadAttachment) return;
+    const next = items.find((item) => item.status === "uploading");
+    if (!next) return;
+    uploading.current = next.key;
+    const settle = (patch: Partial<AttachmentItem>) => {
+      uploading.current = null;
+      // The person may have removed the file while it uploaded, and then there is nothing to update.
+      commit(latest.current.map((item) => (item.key === next.key ? { ...item, ...patch } : item)));
+    };
+    api.uploadAttachment(sessionId, next.file).then(
+      (attachment) => settle({ status: "ready", attachment, message: null }),
+      (failure) => {
+        const code = failure instanceof Error ? failure.message : "";
+        settle({ status: "error", message: failureMessage(next.name, code), retryable: RETRYABLE(code) });
+      },
+    );
+  }, [items, api, sessionId, commit]);
+
+  useEffect(() => () => latest.current.forEach((item) => item.previewUrl && URL.revokeObjectURL?.(item.previewUrl)), []);
+
+  const add = useCallback((files: Iterable<File>) => {
+    const list = [...files];
+    const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - latest.current.length);
+    if (list.length === 0 || !api.uploadAttachment) return;
+    if (list.length > room) toast.message(ATTACHMENT_LIMIT_NOTICE, { id: LIMIT_TOAST_ID });
+    if (room > 0) commit([...latest.current, ...list.slice(0, room).map(makeItem)]);
+  }, [api, commit]);
+
+  const remove = useCallback((key: string) => {
+    const gone = latest.current.find((item) => item.key === key);
+    if (gone?.previewUrl) URL.revokeObjectURL?.(gone.previewUrl);
+    commit(latest.current.filter((item) => item.key !== key));
+  }, [commit]);
+
+  const retry = useCallback((key: string) => {
+    commit(latest.current.map((item) => (item.key === key && item.status === "error" && item.retryable ? { ...item, status: "uploading", message: null } : item)));
+  }, [commit]);
+
+  const clear = useCallback(() => {
+    latest.current.forEach((item) => item.previewUrl && URL.revokeObjectURL?.(item.previewUrl));
+    commit([]);
+  }, [commit]);
+
+  const ready = items.flatMap((item) => (item.status === "ready" && item.attachment ? [item.attachment] : []));
+  return {
+    items,
+    ready,
+    busy: items.some((item) => item.status === "uploading"),
+    failed: items.some((item) => item.status === "error"),
+    full: items.length >= MAX_ATTACHMENTS_PER_MESSAGE,
+    add,
+    remove,
+    retry,
+    clear,
+  };
+}

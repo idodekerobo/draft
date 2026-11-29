@@ -6,11 +6,12 @@ import type { TrackFn } from "../analytics/events";
 import { useQueryClient } from "../query";
 import { syncSessionIntoLists } from "./sessions-list";
 import { sessionStreamKey, type SessionStreamData } from "./useSessionStream";
+import type { AttachmentInfo } from "draft-core/live-sessions";
 import type { ComposerInput, LiveSessionInput, LiveSessionsApi } from "./types";
 
 export interface SessionInputsState {
   inputs: ComposerInput[];
-  send(text: string): Promise<void>;
+  send(text: string, attachments?: AttachmentInfo[]): Promise<void>;
   act(inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void>;
 }
 
@@ -19,6 +20,7 @@ interface SendVariables {
   wakeIntent: boolean;
   localId: string;
   text: string;
+  attachments?: AttachmentInfo[];
   sentAt: number;
 }
 
@@ -29,8 +31,11 @@ const sendKey = (sessionId: string) => ["live-session-send", sessionId] as const
 const CLOCK_SLACK_MS = 60_000;
 
 
+const sameFiles = (a?: AttachmentInfo[], b?: AttachmentInfo[]) => (a ?? []).map((f) => f.id).join() === (b ?? []).map((f) => f.id).join();
+
+// The server keeps the id the device chose, so that match is exact. Text and time are the fallback.
 const isCopyOf = (input: LiveSessionInput, send: SendVariables) =>
-  input.mine && input.text === send.text && Date.parse(input.created_at) >= send.sentAt - CLOCK_SLACK_MS;
+  input.id === send.localId || (input.mine && input.text === send.text && Date.parse(input.created_at) >= send.sentAt - CLOCK_SLACK_MS);
 
 /**
  * Sends and resends messages. The list of waiting messages comes with the stream poll.
@@ -41,8 +46,8 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
   const client = useQueryClient();
   const mutation = useMutation({
     mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)],
-    mutationFn: async ({ text, localId }: SendVariables) => {
-      const input = await api.sendMessage(sessionId, text, localId);
+    mutationFn: async ({ text, localId, attachments }: SendVariables) => {
+      const input = attachments?.length ? await api.sendMessage(sessionId, text, localId, attachments.map((file) => file.id)) : await api.sendMessage(sessionId, text, localId);
       const session = client.getQueryData<SessionStreamData>(cacheKey)?.session;
       if (session) track?.("session_message_sent", { live_session_id: sessionId, is_owner: session.mine === true });
       if (input) {
@@ -100,6 +105,7 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
         author_user_id: "",
         author_name: "You",
         text: send.text,
+        ...(send.attachments?.length ? { attachments: send.attachments } : {}),
         state: "sending",
         reason: null,
         created_at: new Date(send.sentAt).toISOString(),
@@ -111,10 +117,10 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
   }, [inputs, sending]);
 
   const { mutateAsync } = mutation;
-  const send = useCallback((text: string) => {
+  const send = useCallback((text: string, attachments?: AttachmentInfo[]) => {
     const session = client.getQueryData<SessionStreamData>(cacheKey)?.session;
-    const failed = client.getMutationCache().findAll({ mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)], status: "error" }).filter((m) => !(m.state.error instanceof Error) || !DEFINITE_SEND_FAILURES.has(m.state.error.message)).map((m) => m.state.variables as SendVariables).findLast((v) => v.text === text && !inputs.some((input) => input.id === v.localId));
-    return mutateAsync({ localId: failed?.localId ?? crypto.randomUUID(), sessionId, wakeIntent: session?.execution_target === "sandbox" && session.status === "sleeping", text, sentAt: Date.now() });
+    const failed = client.getMutationCache().findAll({ mutationKey: [...sendKey(sessionId), ...cacheKey.slice(1, -1)], status: "error" }).filter((m) => !(m.state.error instanceof Error) || !DEFINITE_SEND_FAILURES.has(m.state.error.message)).map((m) => m.state.variables as SendVariables).findLast((v) => v.text === text && sameFiles(v.attachments, attachments) && !inputs.some((input) => input.id === v.localId));
+    return mutateAsync({ localId: failed?.localId ?? crypto.randomUUID(), sessionId, wakeIntent: session?.execution_target === "sandbox" && session.status === "sleeping", text, ...(attachments?.length ? { attachments } : {}), sentAt: Date.now() });
   }, [mutateAsync, client, sessionId, cacheKey, inputs]);
 
   const act = useCallback(

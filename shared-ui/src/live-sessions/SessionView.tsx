@@ -11,6 +11,7 @@ import type { SessionEntry, TrackFn } from "../analytics/events";
 import { DataBoundary } from "../query";
 import { ColumnToggleButton } from "./SessionsLayout";
 import { SessionComposer } from "./SessionComposer";
+import { useAttachments } from "./useAttachments";
 import { DisclosureState, revealPath, useSessionViewStates, viewStateKey } from "./view-state";
 import { AgentTranscripts } from "./agent-transcript";
 import { SessionStream } from "./SessionStream";
@@ -20,7 +21,7 @@ import { getHarness, harnessModes, interactiveAdapterFor, type HarnessId } from 
 import { SectionedPicker } from "../controls/SectionedPicker";
 import { agentPickerSections, agentSummary } from "../controls/agent-picker";
 import { useAgentDefaults, type AgentDefaultsLoader } from "./useAgentDefaults";
-import { isPromptBlock } from "draft-core/live-sessions";
+import { isPromptBlock, type AttachmentInfo } from "draft-core/live-sessions";
 import { agentLabel } from "../routines/agent-label";
 import { CheckIcon, LinkIcon } from "./MessageActions";
 import { sessionBanner } from "./session-banner";
@@ -261,6 +262,7 @@ function SessionContents({
     track?.("session_viewed", { live_session_id: sessionId, is_owner: session.mine === true, entry });
   }, [session.session_type, session.status, session.mine, sessionId, track, entry]);
   const inputs = useSessionInputs(api, sessionId, waiting, refresh, track, stream.cacheKey);
+  const attachments = useAttachments(api, sessionId);
   const { scrollRef, contentRef, scrollToBottom, stopScroll, isAtBottom, state: scrollState } = useStickToBottom({
     initial: "instant",
     resize: prefersReducedMotion() ? "instant" : undefined,
@@ -302,6 +304,7 @@ function SessionContents({
   const team = useMemo(() => stream.agents ? agentStripMembers(stream.agents) : teamRoster(events), [events, stream.agents]);
   const ownerName = session.owner_name ?? "the owner";
   const harnessId = session.harness ?? "claude";
+  const takesFiles = Boolean(api.uploadAttachment) && interactiveAdapterFor(harnessId)?.capabilities.attachments.images === true;
   const agentName = shortName(harnessId);
   // Only Claude runs in a pane the owner can open, and only its hook reads a reason for a denial.
   const hasTerminal = harnessId === "claude";
@@ -481,10 +484,10 @@ function SessionContents({
   const skipQuestions = useCallback(async () => void (await Promise.all(openQuestions.map((q) => skipRequest(q.requestId).catch(() => {})))), [openQuestions, skipRequest]);
   const agentChange = useRef<Promise<void> | null>(null);
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, files?: AttachmentInfo[]) => {
       await agentChange.current;
       if (canAnswer && !sleeping) await skipQuestions();
-      return inputs.send(text);
+      return files?.length ? inputs.send(text, files) : inputs.send(text);
     },
     [canAnswer, sleeping, skipQuestions, inputs],
   );
@@ -720,7 +723,7 @@ function SessionContents({
                   <ApprovalPanel key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} explainsDenial={hasTerminal} sleeping={sleeping} onDecide={(requestId, response) => api.decideApproval(sessionId, requestId, response)} />
                 ),
               )}
-            <SessionComposer {...inputs} send={sendMessage} modeControl={modeControl} onCycleMode={modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={agentControl} onResume={canResume || resuming || (resumeError && session.mine && !isDraftCloudSession(session)) ? resume : undefined} />
+            <SessionComposer {...inputs} send={sendMessage} attachments={takesFiles ? attachments : undefined} modeControl={modeControl} onCycleMode={modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={agentControl} onResume={canResume || resuming || (resumeError && session.mine && !isDraftCloudSession(session)) ? resume : undefined} />
             </>
           )}
         </div>

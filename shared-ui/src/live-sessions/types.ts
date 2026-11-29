@@ -1,8 +1,9 @@
-import type { ApprovalResponse, LiveSession, LiveSessionEventsPage, LiveSessionInput, LiveSessionInputState, LiveSessionViewer, LiveTextChunk } from "draft-core/live-sessions";
+import type { ApprovalResponse, AttachmentInfo, LiveSession, LiveSessionEventsPage, LiveSessionInput, LiveSessionInputState, LiveSessionViewer, LiveTextChunk } from "draft-core/live-sessions";
 
 export type {
   AnswerValue,
   ApprovalKind,
+  AttachmentInfo,
   ApprovalResponse,
   LiveQuestion,
   LiveQuestionOption,
@@ -36,7 +37,9 @@ export interface LiveSessionsApi {
   fetchView?(sessionId: string, query: import("draft-core/live-sessions").SessionViewQuery): Promise<import("draft-core/live-sessions").SessionViewResponse>;
   fetchEvents(sessionId: string, after: number): Promise<LiveSessionEventsPage>;
   /** Returns the created input when the transport gives it back; otherwise the caller refetches. */
-  sendMessage(sessionId: string, text: string, clientInputId?: string): Promise<LiveSessionInput | void>;
+  sendMessage(sessionId: string, text: string, clientInputId?: string, attachmentIds?: string[]): Promise<LiveSessionInput | void>;
+  /** Uploads one file for the next message of the session. A transport that cannot do it leaves this out, and the composer takes no files. */
+  uploadAttachment?(sessionId: string, file: File): Promise<AttachmentInfo>;
   actOnInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void>;
   decideApproval(sessionId: string, requestId: string, response: ApprovalResponse): Promise<ApprovalResult>;
   /** `withdrawn` holds the caller's own messages that Claude had not taken. Stop pulled them back. */
