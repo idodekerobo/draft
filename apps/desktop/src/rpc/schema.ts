@@ -385,9 +385,9 @@ export type AppRPCType = {
        */
       startLiveSession: {
         params:
-          | { firstMessage?: string; startRequestId?: string; runtime?: "local"; harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string }
-          | { firstMessage?: string; startRequestId?: string; runtime: "cloud"; model: string | null; effort: string | null; permissionMode?: string; network: "restricted" | "open"; seed: CloudSessionSeed };
-        response: { ok: true; sessionId: string } | { ok: false; error: string; sessionId?: string };
+          | { runtime?: "local"; harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string }
+          | { runtime: "cloud"; model: string | null; effort: string | null; permissionMode?: string; network: "restricted" | "open"; seed: CloudSessionSeed };
+        response: { ok: true; sessionId: string } | { ok: false; error: string };
       };
 
       /** The `.env*` files in a folder, nested ones included, for the snapshot checklist. All start unticked by the caller. */
@@ -414,7 +414,6 @@ export type AppRPCType = {
       pollLiveSessionPresence: { params: { sessionId: string; viewerId: string; viewerName: string }; response: { names: string[] } };
 
       /** Live sessions of the workspace; `enabled` is false when the workspace has the feature off. */
-      getSessionStartOptions: { params: void; response: { userId: string } };
       listLiveSessions: { params: void; response: LiveSession[] };
 
       /** Events of one live session above `after`. */
@@ -422,7 +421,7 @@ export type AppRPCType = {
       getLiveSessionEvents: { params: { sessionId: string; after: number }; response: LiveSessionEventsPage };
 
       /** Queue a message for a live session; the error is the server's error code. */
-      sendLiveSessionMessage: { params: { sessionId: string; text: string; clientInputId?: string }; response: { ok: true; input?: LiveSessionInput; wake?: LiveSessionInput["wake"] } | { ok: false; error: string } };
+      sendLiveSessionMessage: { params: { sessionId: string; text: string }; response: { ok: true; input?: LiveSessionInput } | { ok: false; error: string } };
 
       /** Resend or dismiss a message that may not have arrived. */
       actOnLiveSessionInput: { params: { sessionId: string; inputId: string; action: "resend" | "dismiss" | "steer" | "cancel" }; response: void };

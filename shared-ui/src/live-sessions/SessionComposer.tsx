@@ -1,8 +1,8 @@
 "use client";
 
-import { MAX_INPUT_CHARS, normalizeInputText, messageLength, validateSessionMessage, type LiveSessionErrorCode } from "draft-core/live-sessions";
+import { MAX_INPUT_CHARS, type LiveSessionErrorCode } from "draft-core/live-sessions";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { clearDraft, hasDraft, prependToDraft, useDraft } from "./drafts";
+import { clearDraft, hasDraft, useDraft } from "./drafts";
 import { inputStatusLine, type HostWait } from "./input-status";
 import { submitOnEnter, useAutoGrow } from "./message-box";
 import type { SessionInputsState } from "./useSessionInputs";
@@ -13,9 +13,7 @@ const STATUS_TICK_MS = 30_000;
 const SEND_ERRORS: Partial<Record<LiveSessionErrorCode, string>> = {
   session_ended: "This session has ended.",
   queue_full: "Too many messages are waiting. Try again soon.",
-  message_too_long: "This message exceeds Draft’s message limit. Shorten it and try again.",
-  queue_too_large: "Too much text is waiting. Try again after the queued messages are delivered.",
-  body_too_large: "This message is too large to send. Shorten it and try again.",
+  message_too_long: "This message is too long.",
 };
 
 /** "This session has ended", with Resume where the owner can continue it. */
@@ -73,9 +71,7 @@ export function SessionComposer({
   onCycleMode,
   sleeping = false,
 }: SessionInputsState & { sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; onCycleMode?: () => void }) {
-  const inputLimit = MAX_INPUT_CHARS;
   const [text, setText] = useDraft(sessionId);
-  const inputLength = messageLength(normalizeInputText(text).trim());
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -95,15 +91,12 @@ export function SessionComposer({
     event?.preventDefault();
     const message = text.trim();
     if (!message) return;
-    const checked = validateSessionMessage(message, inputLimit);
-    if (!checked.ok) { setError("This message exceeds this session’s limit."); return; }
     setError(null);
     setText("");
     try {
-      await send(checked.text);
+      await send(message);
     } catch (failure) {
       if (!hasDraft(sessionId)) setText(message);
-      else prependToDraft(sessionId, [message]);
       const code = failure instanceof Error ? failure.message : "";
       setError(SEND_ERRORS[code as LiveSessionErrorCode] ?? "Could not send. Try again.");
     }
@@ -141,6 +134,7 @@ export function SessionComposer({
             className="ui-composer__input"
             rows={2}
             autoFocus={autoFocus}
+            maxLength={MAX_INPUT_CHARS}
             placeholder={sleeping ? "Send a message to wake this session." : `Message ${ownerName}'s session`}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -154,13 +148,12 @@ export function SessionComposer({
           />
           <div className="ui-composer__footer">
             {agentControl}
-            <button type="submit" className="ui-btn ui-btn--primary" disabled={!text.trim() || inputLength > inputLimit}>
+            <button type="submit" className="ui-btn ui-btn--primary" disabled={!text.trim()}>
               Send
             </button>
           </div>
           </div>
         </form>
-        {inputLength > inputLimit && <p className="ui-error" role="alert">Message is {(inputLength - inputLimit).toLocaleString()} characters over this session’s {inputLimit.toLocaleString()}-character limit.</p>}
         {modeControl && <div className="ui-composer__modes">{modeControl}</div>}
         </>
       )}

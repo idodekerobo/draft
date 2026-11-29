@@ -20,10 +20,10 @@ export const liveSessionsApi: LiveSessionsApi = {
   listSessions: () => rpc.request.listLiveSessions(),
   fetchView: (sessionId, query) => rpc.request.getLiveSessionView({ sessionId, query }),
   fetchEvents: (sessionId, after) => rpc.request.getLiveSessionEvents({ sessionId, after }),
-  sendMessage: async (sessionId, text, clientInputId) => {
-    const result = await rpc.request.sendLiveSessionMessage({ sessionId, text, clientInputId });
+  sendMessage: async (sessionId, text) => {
+    const result = await rpc.request.sendLiveSessionMessage({ sessionId, text });
     if (!result.ok) throw new Error(result.error);
-    return result.input ? { ...result.input, mine: true, wake: result.wake } : undefined;
+    return result.input ? { ...result.input, mine: true } : undefined;
   },
   actOnInput: (sessionId, inputId, action) => rpc.request.actOnLiveSessionInput({ sessionId, inputId, action }),
   decideApproval: async (sessionId, requestId, response) => {

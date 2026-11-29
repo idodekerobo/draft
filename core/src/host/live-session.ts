@@ -1,12 +1,10 @@
 import { reportSessionFailure, flushSessionFailures } from "./failures";
 import { SESSION_FAILURES, type SessionFailureCode } from "../session-failure";
-import { createHash } from "node:crypto";
-import { paneIsAlive, tmuxSessionName } from "./launch";
 import { existsSync, statSync } from "fs";
 import { basename, resolve } from "path";
 import { hostname } from "os";
 import { DEFAULT_HARNESS_ID, harnessModes, getAdapter, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel, requireInteractiveAdapter, type AdapterDefinition } from "../harnesses";
-import { SIGNAL_EVENTS, validateSessionMessage, type LiveSession, type LiveSessionEventsPage } from "../live-sessions";
+import { SIGNAL_EVENTS, type LiveSession, type LiveSessionEventsPage } from "../live-sessions";
 import { hostServices, ServerError } from "./services";
 import type { HostEvent } from "./approvals";
 import { deleteState, loadStates, saveState, saveRetiredState, loadRetiredStates, deleteRetiredState, type HostSessionState } from "./cursor-store";
@@ -20,7 +18,7 @@ import { LaunchError, type HarnessDriver, type HostInput } from "./drivers/harne
 
 const PANE_WATCH_MS = 2_000;
 
-export type StartLiveSessionResult = { ok: true; sessionId: string } | { ok: false; error: string; sessionId?: string };
+export type StartLiveSessionResult = { ok: true; sessionId: string } | { ok: false; error: string };
 
 /** A session this machine runs for a server row that already exists (a cloud session). */
 export interface AttachedSession {
@@ -381,7 +379,7 @@ class SessionHost {
     const { folderPath, hostId, workspaceId, model = null, reasoningEffort = null, harnessVersion = null } = this.state;
     const adapter = adapterOfState(this.state);
     const harness = adapter.harness;
-    const created = await hostServices().fetchServerJSON<{ created?: boolean; session: { id: string; status?: string; native_session_id?: string } }>(`workspaces/${workspaceId}/live-sessions`, {
+    const created = await hostServices().fetchServerJSON<{ session: { id: string } }>(`workspaces/${workspaceId}/live-sessions`, {
       method: "POST",
       body: JSON.stringify({
         hostId,
@@ -499,17 +497,7 @@ class SessionHost {
   }
 }
 
-export interface StartSessionInput { harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string; firstMessage?: string; startRequestId?: string }
-
-export function startLiveSession(input: StartSessionInput): Promise<StartLiveSessionResult> {
-  return serializeSession(input.startRequestId ?? crypto.randomUUID(), () => startSession(input));
-}
-
-async function startSession(input: StartSessionInput): Promise<StartLiveSessionResult> {
-  if (input.firstMessage !== undefined) {
-    const checked = validateSessionMessage(input.firstMessage);
-    if (!checked.ok) return { ok: false, error: checked.error };
-  }
+export async function startLiveSession(input: { harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string }): Promise<StartLiveSessionResult> {
   const workspaceId = hostServices().workspaceId();
   if (!workspaceId) return { ok: false, error: "Sign in to Draft Cloud first." };
 
@@ -532,20 +520,17 @@ async function startSession(input: StartSessionInput): Promise<StartLiveSessionR
   if (input.approvalMode !== undefined && !modes.approval.some((mode) => mode.value === input.approvalMode)) return { ok: false, error: "Choose an approval mode from the list." };
 
   const hostId = hostServices().hostId();
-  let nativeSessionId = launcher.newNativeSessionId();
+  const nativeSessionId = launcher.newNativeSessionId();
   const model = input.model ?? null;
   const effort = input.effort ?? null;
   const harnessVersion = checked.version;
 
   let sessionId: string;
   try {
-    const created = await hostServices().fetchServerJSON<{ created?: boolean; session: { id: string; status?: string; native_session_id?: string } }>(`workspaces/${workspaceId}/live-sessions`, {
+    const created = await hostServices().fetchServerJSON<{ session: { id: string } }>(`workspaces/${workspaceId}/live-sessions`, {
       method: "POST",
       body: JSON.stringify({
         hostId,
-        ...(input.firstMessage !== undefined ? { firstMessage: input.firstMessage, startRequestId: input.startRequestId, folderIdentity: createHash("sha256").update(folderPath).digest("hex") } : {}),
-        permissionMode: input.permissionMode,
-        approvalMode: input.approvalMode,
         hostName: hostname(),
         folderName: basename(folderPath),
         gitRemote: await remote,
@@ -558,16 +543,8 @@ async function startSession(input: StartSessionInput): Promise<StartLiveSessionR
       }),
     });
     sessionId = created.session.id;
-    nativeSessionId = created.session.native_session_id ?? nativeSessionId;
-    if (created.session.status === "ended") return { ok: false, error: "This session could not start. Start again with a new request.", sessionId };
-    if (running.has(sessionId)) return { ok: true, sessionId };
-    const saved = loadStates().find((state) => state.sessionId === sessionId && !state.ended);
-    if (created.created === false && saved && !saved.launchPending) {
-      const restored = await attachSession(saved, "resume");
-      return restored.ok ? { ok: true, sessionId } : { ...restored, sessionId };
-    }
-  } catch (error) {
-    return { ok: false, error: error instanceof ServerError ? error.code : "Could not confirm whether the session started. Retry with the same request." };
+  } catch {
+    return { ok: false, error: "Could not create the session." };
   }
 
   let state: HostSessionState = {
@@ -586,20 +563,7 @@ async function startSession(input: StartSessionInput): Promise<StartLiveSessionR
     harnessVersion,
   };
 
-  if (harness === "claude" && await paneIsAlive(tmuxSessionName(sessionId))) {
-    state.tmuxSession = tmuxSessionName(sessionId);
-    saveState(state);
-    new SessionHost(state).start();
-    return { ok: true, sessionId };
-  }
-  saveState({ ...state, launchPending: true });
   try {
-    const assertActive = async () => {
-      if (input.firstMessage === undefined) return;
-      const view = await hostServices().fetchServerJSON<LiveSessionEventsPage>(`${sessionBase(sessionId)}/events?after=0&limit=1`);
-      if (view.session.status === "ended") throw new Error("The session ended while starting.");
-    };
-    await assertActive();
     const mcp = await hostServices().prepareMcp?.(sessionId, workspaceId, hostId);
     state = { ...state, ...(await launcher.launch({ mcp, sessionId, workspace: { path: folderPath }, model, effort, nativeSessionId, options: { bin: checked.bin, permissionMode: input.permissionMode, approvalMode: input.approvalMode } })) };
   } catch (error) {
@@ -609,26 +573,11 @@ async function startSession(input: StartSessionInput): Promise<StartLiveSessionR
       body: JSON.stringify({ hostId, reason: "launch_failed" }),
     }).catch(() => {});
     reportSessionFailure({ sessionId, workspaceId, hostId, harness, code: "launch_failed", phase: "launch", terminal: true, error });
-    saveState({ ...state, ended: true });
-    return { ok: false, error: error instanceof LaunchError ? error.message : launcher.launchFailedMessage, sessionId };
+    return { ok: false, error: error instanceof LaunchError ? error.message : launcher.launchFailedMessage };
   }
 
-  state.launchPending = false;
   saveState(state);
-  const host = new SessionHost(state);
-  if (input.firstMessage !== undefined) {
-    try {
-      const view = await hostServices().fetchServerJSON<LiveSessionEventsPage>(`${sessionBase(sessionId)}/events?after=0&limit=1`);
-      if (view.session.status === "ended") {
-        await host.endByOwner();
-        saveState({ ...state, ended: true });
-        return { ok: false, error: "The session ended while starting.", sessionId };
-      }
-    } catch {
-      // The host heartbeat checks ownership again before it can deliver an input.
-    }
-  }
-  host.start();
+  new SessionHost(state).start();
   return { ok: true, sessionId };
 }
 

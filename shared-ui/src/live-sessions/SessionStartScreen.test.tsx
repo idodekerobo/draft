@@ -1,4 +1,3 @@
-import { MAX_INPUT_CHARS } from "draft-core/live-sessions";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SessionStartScreen, clearSessionStartValues, type StartRequest, type StartResult } from "./SessionStartScreen";
@@ -14,16 +13,6 @@ function setup(recent: string[] = ["/work/marigold", "/work/other"]) {
 }
 
 describe("SessionStartScreen", () => {
-  it("does not create a session for an oversized first message and retains the full plan", () => {
-    const { onStart } = setup();
-    const box = screen.getByRole("textbox", { name: /message/i }) as HTMLTextAreaElement;
-    const plan = "x".repeat(MAX_INPUT_CHARS + 1);
-    fireEvent.change(box, { target: { value: plan } });
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(box.value).toBe(plan);
-    expect(onStart).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Start" }).hasAttribute("disabled")).toBe(true);
-  });
   it("restores the selected mode after leaving and returning", () => {
     const props = { recentFolders: ["/work/marigold"], onBrowse: async () => null, onStart: async () => ({ ok: true } as const) };
     const view = render(<SessionStartScreen {...props} />);

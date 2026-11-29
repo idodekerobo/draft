@@ -24,8 +24,8 @@ export function tmuxSessionName(sessionId: string): string {
   return `draft-${sessionId.slice(0, 8)}`;
 }
 
-async function runTmux(args: string[], input?: string): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  const proc = Bun.spawn([tmuxPath(), "-L", TMUX_SOCKET, ...args], { stdin: input === undefined ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe", env: { ...process.env, PATH: GUI_PATH } });
+async function runTmux(args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  const proc = Bun.spawn([tmuxPath(), "-L", TMUX_SOCKET, ...args], { stdout: "pipe", stderr: "pipe", env: { ...process.env, PATH: GUI_PATH } });
   const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { ok: (await proc.exited) === 0, stdout, stderr };
 }
@@ -68,17 +68,14 @@ export async function capturePane(tmuxSession: string): Promise<string> {
   return result.stdout;
 }
 
-/** Bracketed paste keeps line breaks in the composer. Stdin avoids per-argument size limits. */
-export async function pasteIntoPane(tmuxSession: string, text: string, execute: typeof runTmux = runTmux): Promise<void> {
-  const buffer = `draft-input-${crypto.randomUUID()}`;
-  try {
-    const loaded = await execute(["load-buffer", "-b", buffer, "-"], text);
-    if (!loaded.ok) throw new Error("tmux_load_failed");
-    const pasted = await execute(["paste-buffer", "-b", buffer, "-p", "-d", "-t", tmuxSession]);
-    if (!pasted.ok) throw new Error("tmux_paste_failed");
-  } finally {
-    await execute(["delete-buffer", "-b", buffer]).catch(() => {});
-  }
+const PASTE_BUFFER = "draft-input";
+
+/** Pastes as a bracketed paste, so line breaks stay in the composer and nothing runs as a key press. */
+export async function pasteIntoPane(tmuxSession: string, text: string): Promise<void> {
+  const set = await runTmux(["set-buffer", "-b", PASTE_BUFFER, "--", text]);
+  if (!set.ok) throw new Error(`tmux_paste_failed: ${set.stderr.trim()}`);
+  const paste = await runTmux(["paste-buffer", "-b", PASTE_BUFFER, "-p", "-d", "-t", tmuxSession]);
+  if (!paste.ok) throw new Error(`tmux_paste_failed: ${paste.stderr.trim()}`);
 }
 
 export async function pressEnter(tmuxSession: string): Promise<void> {

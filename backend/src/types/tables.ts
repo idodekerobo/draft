@@ -287,10 +287,6 @@ export type { SessionEventKind } from "draft-core/live-sessions";
 import type { SessionEventKind } from "draft-core/live-sessions";
 
 export interface SessionRow {
-  deleted_at?: string | null;
-  start_request?: { fingerprint: string; first_input_id: string } | null;
-  waking?: boolean;
-  wake_run_id?: string | null;
   resume_request_id?: string | null;
   last_failure?: import("draft-core/session-failure").SessionFailure | null;
   id: string;

@@ -1,5 +1,3 @@
-import { validateSessionMessage } from "draft-core/live-sessions";
-import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../cloud-sessions/session-start";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
@@ -76,7 +74,7 @@ export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
 
   const named = await withOwnerNames(req.params.id, (data ?? []) as SessionRow[], caller.userId);
   if (named instanceof Response) return named;
-  return Response.json({ sessions: named.sessions, startOptions: { userId: caller.userId } });
+  return Response.json({ sessions: named.sessions });
 });
 
 /** A cloud session starts its first run in a sandbox now. A failure ends the session, and the response says why. */
@@ -137,18 +135,14 @@ export const CREATE = withAuth<WorkspaceRequest>(async (req, caller) => {
     if (previous.session.host_id !== hostId) return errorResponse("foreign_host", 403);
   }
 
-  const permissionMode = body.permissionMode;
-  const approvalMode = body.approvalMode;
-  if (permissionMode !== undefined && (typeof permissionMode !== "string" || ![...harnessModeValues(harness, "permission"), ...(harness === "claude" ? CLAUDE_LAUNCH_ONLY_MODES : [])].includes(permissionMode))) return errorResponse("invalid_mode", 400);
-  if (approvalMode !== undefined && (typeof approvalMode !== "string" || !harnessModeValues(harness, "approval").includes(approvalMode))) return errorResponse("invalid_mode", 400);
-  const fields = {
+  const { data, error } = await serviceClient
+    .from("sessions")
+    .insert({
       workspace_id: req.params.id,
       owner_user_id: caller.userId,
       host_id: hostId,
       harness,
       harness_version: optionalString(body.harnessVersion, 100),
-      ...(typeof permissionMode === "string" ? { permission_mode: permissionMode } : {}),
-      ...(typeof approvalMode === "string" ? { approval_mode: approvalMode } : {}),
       previous_session_id: previousSessionId,
       host_name: optionalString(body.hostName, 200),
       folder_name: optionalString(body.folderName, 200),
@@ -158,21 +152,9 @@ export const CREATE = withAuth<WorkspaceRequest>(async (req, caller) => {
       native_session_id: optionalString(body.nativeSessionId, 200),
       execution_target: "host",
       adapter_id: adapter.id,
-    };
-  if (body.firstMessage !== undefined) {
-    const checked = validateSessionMessage(body.firstMessage);
-    if (!checked.ok) return errorResponse(checked.error, 400);
-    if (!isStartId(body.startRequestId)) return errorResponse("invalid_start_request", 400);
-    const fingerprint = startFingerprint({ ...fields, native_session_id: undefined, harness_version: undefined, folderIdentity: body.folderIdentity ?? null }, checked.text);
-    try {
-      const created = await createSessionAndQueueFirstMessage(serviceClient, { ...fields, id: body.startRequestId }, checked.text, fingerprint);
-      return Response.json({ ok: true, ...created }, { status: created.created ? 201 : 200 });
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "session_create_failed";
-      return knownDbError(code) ?? errorResponse("start_outcome_unknown", 502, error, req.params.id);
-    }
-  }
-  const { data, error } = await serviceClient.from("sessions").insert(fields).select(SESSION_COLUMNS).single<SessionRow>();
+    })
+    .select(SESSION_COLUMNS)
+    .single<SessionRow>();
   if (error || !data) return errorResponse("session_create_failed", 500, error, req.params.id);
 
   return Response.json({ ok: true, session: data }, { status: 201 });

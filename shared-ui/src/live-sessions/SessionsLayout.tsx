@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { COLUMN_DEFAULT_PX, clampColumnWidth, readColumnState, writeColumnState } from "./column-state";
 import { relativeTime } from "../relative-time";
-import { useWakingSession } from "./useWakingSession";
 import { displayStatus } from "./display-status";
 import { displayHostName } from "./host-name";
 import { groupSessionsByDay, lastActivityAt } from "./session-groups";
@@ -44,7 +43,7 @@ export function ColumnToggleButton({ where }: { where: "column" | "main" }) {
 }
 
 function SessionRow({ session, selected, now, onSelect, menuItems, onMenuSelect }: { session: LiveSession; selected: boolean; now: number; onSelect: (id: string) => void; menuItems: SessionMenuItem[]; onMenuSelect: (item: SessionMenuItem) => void }) {
-  const status = displayStatus(useWakingSession(session), now);
+  const status = displayStatus(session, now);
   const host = displayHostName(session);
   return (
     <li data-session-id={session.id}>

@@ -37,29 +37,21 @@ interface WakeFailure {
  * Starts a new run of a sleeping cloud session. Only the claim winner starts one. A machine still on the volume is
  * replaced, since a machine keeps the environment, and so the run token, it was created with.
  */
-export type BegunCloudWake = { status: "claimed"; launch: Promise<WakeCloudSessionOutcome> } | { status: "failed" | "not_claimed" };
-
-export async function beginCloudSessionWake(input: WakeCloudSessionInput, deps: CloudSessionDeps): Promise<BegunCloudWake> {
-  const runId = (deps.newId ?? randomUUID)();
-  const { data: claimed, error } = await deps.client.rpc("claim_cloud_session_wake", { p_session_id: input.sessionId, p_workspace_id: input.workspaceId, p_run_id: runId });
-  if (error) {
-    await recordError({ client: deps.client, workspaceId: input.workspaceId, sessionId: input.sessionId, operation: "session", code: "wake_claim_failed", message: "Claiming a sleeping session failed", error });
-    return { status: "failed" };
-  }
-  if (claimed !== true) return { status: "not_claimed" };
-  return { status: "claimed", launch: launchClaimedCloudSession(input, deps, runId) };
-}
-
 export async function wakeCloudSession(input: WakeCloudSessionInput, deps: CloudSessionDeps): Promise<WakeCloudSessionOutcome> {
-  const begun = await beginCloudSessionWake(input, deps);
-  return begun.status === "claimed" ? begun.launch : begun;
-}
-
-async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: CloudSessionDeps, runId: string): Promise<WakeCloudSessionOutcome> {
   const { client, provider } = deps;
   const { workspaceId, sessionId } = input;
   const now = deps.now ?? Date.now;
+  const newId = deps.newId ?? randomUUID;
   const resolveCredential = deps.resolveCredential ?? resolveHarnessCredential;
+
+  const { data: claimed, error: claimError } = await client.rpc("claim_cloud_session_wake", { p_session_id: sessionId, p_workspace_id: workspaceId });
+  if (claimError) {
+    await recordError({ client, workspaceId, sessionId, operation: "session", code: "wake_claim_failed", message: "Claiming a sleeping cloud session for a wake failed", error: claimError });
+    return { status: "failed" };
+  }
+  if (claimed !== true) return { status: "not_claimed" };
+
+  const runId = newId();
   let runCreated = false;
   let created: SandboxRef | null = null;
 
@@ -77,19 +69,12 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
       }
     }
     if (runCreated) await failRun(client, { workspaceId, sessionId, runId, code: failure.code, message: failure.message, now });
-    const { error } = await client.from("sessions").update({ status: "sleeping" }).eq("id", sessionId).eq("status", "starting").eq("wake_run_id", runId);
+    const { error } = await client.from("sessions").update({ status: "sleeping" }).eq("id", sessionId).eq("status", "starting");
     if (error) {
       await recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "session_sleep_restore_failed", message: "Returning a cloud session to sleeping after a failed wake failed", error });
     }
     return { status: "failed" };
   };
-
-  const ownsWake = async () => {
-    const { data, error } = await client.from("sessions").select("status, deleted_at, wake_run_id").eq("id", sessionId).maybeSingle();
-    if (error) throw error;
-    return data && !data.deleted_at && ["starting", "live"].includes(data.status) && data.wake_run_id === runId;
-  };
-  const staleWake = () => abandon({ operation: "session", code: "stale_wake", message: "The wake attempt is no longer active", refusal: true });
 
   const { data: session, error: sessionError } = await client.from("sessions").select("*").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle<SessionRow>();
   if (sessionError || !session) {
@@ -171,7 +156,6 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "snapshot_link_failed", message: "Creating the download link of the folder snapshot failed", cause });
   }
 
-  if (!await ownsWake()) return staleWake();
   const volume = volumeOf(session.sandbox_volume);
   if (!volume) return abandon({ operation: "session", code: "sandbox_volume_missing", message: "The sleeping session has no sandbox volume to wake on" });
 
@@ -204,14 +188,12 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "sandbox_record_failed", message: "Saving the machine of a woken cloud session failed", cause });
   }
 
-  if (!await ownsWake()) return staleWake();
   try {
     await provider.start(machine);
   } catch (cause) {
     return abandon({ operation: "execution", code: "sandbox_start_failed", message: "Starting the machine of a woken cloud session failed", cause });
   }
 
-  if (!await ownsWake()) return staleWake();
   const { error: runningError } = await client
     .from("agent_runs")
     .update({ status: "running", started_at: new Date(now()).toISOString() })
@@ -220,7 +202,6 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
   if (runningError) {
     return abandon({ operation: "session", code: "run_start_failed", message: "Marking the run of a woken cloud session as running failed", cause: runningError });
   }
-  if (!await ownsWake()) return staleWake();
   return { status: "woken", runId };
 }
 

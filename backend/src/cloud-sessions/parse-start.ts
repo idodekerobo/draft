@@ -1,7 +1,5 @@
 import { DEFAULT_HARNESS_ID, harnessModes, adapterSupportsTarget, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel, type HarnessId } from "draft-core/harnesses";
 import { sessionIdOfSnapshotKey } from "./snapshot-seed";
-import { validateSessionMessage } from "draft-core/live-sessions";
-import { isStartId } from "./session-start";
 
 const MAX_REMOTE_CHARS = 500;
 const FOLDER_NAME_MAX_CHARS = 200;
@@ -18,8 +16,6 @@ export type CloudSeed =
   | { kind: "empty" };
 
 export interface CloudStartInput {
-  firstMessage?: string;
-  startRequestId?: string;
   workspaceId: string;
   ownerUserId: string;
   harness: HarnessId;
@@ -39,10 +35,6 @@ const refuse = (error: string): CloudStartParse => ({ ok: false, error });
  * and the session id is the key's session segment. A body sessionId is only a check that it matches.
  */
 export function parseCloudStart(body: Record<string, unknown>, owner: { workspaceId: string; ownerUserId: string }): CloudStartParse {
-  const first = body.firstMessage === undefined ? undefined : validateSessionMessage(body.firstMessage);
-  if (first && !first.ok) return refuse(first.error);
-  if (body.startRequestId !== undefined && !isStartId(body.startRequestId)) return refuse("invalid_start_request");
-  if (first && !isStartId(body.startRequestId)) return refuse("invalid_start_request");
   const harness = body.harness ?? DEFAULT_HARNESS_ID;
   if (!isHarnessId(harness)) return refuse("harness_not_supported");
   const adapter = interactiveAdapterFor(harness);
@@ -66,7 +58,7 @@ export function parseCloudStart(body: Record<string, unknown>, owner: { workspac
   if (!seed.ok) return seed;
   return {
     ok: true,
-    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), network, seed: seed.seed },
+    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(typeof permissionMode === "string" ? { permissionMode } : {}), network, seed: seed.seed },
   };
 }
 

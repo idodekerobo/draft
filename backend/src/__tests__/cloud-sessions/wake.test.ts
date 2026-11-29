@@ -113,7 +113,6 @@ function newDb(tables: Record<string, Row[]> = {}): FakeDb {
     );
     if (!row) return { data: false };
     row.status = "starting";
-    row.wake_run_id = args.p_run_id;
     return { data: true };
   };
   return db;
@@ -183,20 +182,6 @@ const runById = (id: string) => db.tables.agent_runs!.find((row) => row.id === i
 const errorCodes = () => db.tables.errors!.map((row) => (row.detail_json as { code?: string }).code);
 
 describe("wakeCloudSession", () => {
-  it("abandons its machine without changing a newer wake claim", async () => {
-    const fly = fakeProvider();
-    const create = fly.provider.create;
-    fly.provider.create = async (spec) => {
-      const machine = await create(spec);
-      session().wake_run_id = RUN_ACTIVE;
-      return machine;
-    };
-    expect(await wakeCloudSession(INPUT, depsFor(fly.provider))).toEqual({ status: "failed" });
-    expect(fly.calls).not.toContain(`start ${NEW_MACHINE}`);
-    expect(fly.removed.some((ref) => ref.machine === NEW_MACHINE)).toBe(true);
-    expect(session()).toMatchObject({ status: "starting", wake_run_id: RUN_ACTIVE });
-  });
-
   it("replaces a stopped machine with a new one on the same volume, under a fresh run token", async () => {
     const fly = fakeProvider({ status: "stopped" });
     const outcome = await wakeCloudSession(INPUT, depsFor(fly.provider));

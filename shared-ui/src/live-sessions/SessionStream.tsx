@@ -261,7 +261,7 @@ export function SessionStream({ liveItems, separateLive = false, ...props }: Par
   const { onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt, ...history } = props;
   const hasHistory = history.items.some((item) => item.type !== "approval" || item.resolved !== null);
   return <div className="ui-stream-group">
-    <StreamList {...history} showEmpty={props.showEmpty !== false && (hasHistory || liveItems.length === 0)} />
+    <StreamList {...history} showEmpty={hasHistory || liveItems.length === 0} />
     {separateLive && liveItems.length > 0 && <p className="ui-muted">Latest activity</p>}
     {liveItems.length > 0 && <StreamList {...props} items={liveItems} />}
   </div>;

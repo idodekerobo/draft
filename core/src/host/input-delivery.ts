@@ -42,10 +42,11 @@ const BLOCK_REASONS: Record<Exclude<PaneState, "ready">, InputBlockReason> = {
 const SUBMIT_POLL_MS = 100;
 const SUBMIT_POLLS = 24;
 const MAX_PER_PASS = 5;
+const MAX_PASTE_CHARS = 12_000;
 
 /** The backend already cleans text; this keeps the pane safe if it ever does not. */
 export function safePasteText(text: string): string {
-  return normalizeInputText(text);
+  return normalizeInputText(text).slice(0, MAX_PASTE_CHARS);
 }
 
 export class InputDelivery {
@@ -103,7 +104,9 @@ export class InputDelivery {
       await this.deps.paste(safePasteText(input.delivered_text));
       pasted = true;
       await this.deps.pressEnter();
-      if (await this.submitted(Math.max(SUBMIT_POLLS, Math.min(300, Math.ceil(input.delivered_text.length / 1000))))) return true;
+      if (await this.submitted()) return true;
+      await this.deps.pressEnter();
+      if (await this.submitted()) return true;
       await this.deps.setState(input.id, ["delivering"], "uncertain", "not_submitted");
       return false;
     } catch (error) {
@@ -116,8 +119,8 @@ export class InputDelivery {
   }
 
   /** The text left the composer, so Claude took it. */
-  private async submitted(polls = SUBMIT_POLLS): Promise<boolean> {
-    for (let i = 0; i < polls; i++) {
+  private async submitted(): Promise<boolean> {
+    for (let i = 0; i < SUBMIT_POLLS; i++) {
       await this.deps.sleep(SUBMIT_POLL_MS);
       if (classifyPane(await this.deps.capture()) !== "composer_busy") return true;
     }
