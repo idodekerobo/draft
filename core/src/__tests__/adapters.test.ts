@@ -45,6 +45,11 @@ describe("adapter registry", () => {
     expect(ADAPTERS.filter((adapter) => adapter.capabilities.rawUpload).map((adapter) => adapter.id)).toEqual(["claude-terminal"]);
   });
 
+  it("takes attachments in Claude live sessions only, until a harness's driver can deliver them", () => {
+    expect(ADAPTERS.filter((adapter) => adapter.capabilities.attachments.images).map((adapter) => adapter.id)).toEqual(["claude-terminal"]);
+    expect(ADAPTERS.every((adapter) => adapter.capabilities.attachments.images === adapter.capabilities.attachments.files)).toBe(true);
+  });
+
   it("gives steer to Codex live sessions only", () => {
     expect(requireAdapter("codex-app-server").capabilities.steer).toBe(true);
     expect(requireAdapter("claude-terminal").capabilities.steer).toBe(false);

@@ -15,12 +15,41 @@ export type SessionEventKind =
 export const MAX_INPUT_CHARS = (1 << 20) - 83;
 export const messageLength = (text: string): number => Array.from(text).length;
 
-export function validateSessionMessage(value: unknown, limit = MAX_INPUT_CHARS): { ok: true; text: string } | { ok: false; error: "empty_message" | "message_too_long" } {
+/** A message needs text, unless it carries files: then `allowEmpty` lets the text be blank. */
+export function validateSessionMessage(value: unknown, limit = MAX_INPUT_CHARS, allowEmpty = false): { ok: true; text: string } | { ok: false; error: "empty_message" | "message_too_long" } {
   const text = typeof value === "string" ? normalizeInputText(value).trim() : "";
-  if (!text) return { ok: false, error: "empty_message" };
+  if (!text && !allowEmpty) return { ok: false, error: "empty_message" };
   if (messageLength(text) > limit) return { ok: false, error: "message_too_long" };
   return { ok: true, text };
 }
+
+/** The same number as the `session-attachments` bucket's `file_size_limit`. */
+export const MAX_ATTACHMENT_BYTES = 30 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_MESSAGE = 5;
+
+/** The types a person may attach, by the type the file's own bytes show. */
+export const ATTACHMENT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export type AttachmentKind = "image" | "file";
+/** The file extensions of those types, for a quick check before any bytes are sent. */
+export const ATTACHMENT_EXTENSIONS: readonly string[] = ["png", "jpg", "jpeg", "gif", "webp"];
+export function attachmentExtensionAllowed(name: string): boolean {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && ATTACHMENT_EXTENSIONS.includes(name.slice(dot + 1).toLowerCase());
+}
+
+/** A file added to a message. `url` is a short-lived download link, set only for the host. */
+export interface AttachmentInfo {
+  id: string;
+  name: string;
+  mime: string;
+  size_bytes: number;
+}
+
+export interface PendingAttachment extends AttachmentInfo {
+  url: string;
+}
+
+export const attachmentKind = (mime: string): AttachmentKind => ((ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(mime) ? "image" : "file");
 
 /** Events in one page of `/events`. A full page means more may follow. */
 export const EVENTS_PAGE_SIZE = 500;
@@ -42,7 +71,13 @@ export type LiveSessionErrorCode =
   | "start_request_conflict"
   | "message_too_long"
   | "empty_message"
-  | "body_too_large";
+  | "body_too_large"
+  | "too_many_attachments"
+  | "attachment_too_large"
+  | "attachment_not_found"
+  | "attachment_not_ready"
+  | "attachments_unsupported"
+  | "unsupported_type";
 
 /** Errors after which a host must stop forwarding the session, because a retry cannot help. */
 export const HOST_FATAL_CODES: ReadonlySet<string> = new Set<LiveSessionErrorCode>([
@@ -76,7 +111,8 @@ export type InputFailReason =
   | "not_submitted"
   | "host_restarted"
   | "request_not_open"
-  | "mode_failed";
+  | "mode_failed"
+  | "attachment_failed";
 
 export type InputReason = InputBlockReason | InputFailReason;
 
@@ -336,6 +372,8 @@ export interface LiveSessionInput {
   author_user_id: string;
   author_name: string;
   text: string;
+  /** The files added to the message, in the order they were added. */
+  attachments?: AttachmentInfo[];
   state: LiveSessionInputState;
   /** Why it waits (queued) or why it failed. */
   reason: string | null;

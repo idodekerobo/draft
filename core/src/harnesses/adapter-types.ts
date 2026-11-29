@@ -8,6 +8,8 @@ export interface AdapterCapabilities {
   steer: boolean;
   /** Uploads the session's raw files, so a failed upload can be retried later from a saved state. */
   rawUpload: boolean;
+  /** Takes files added to a message: images, and any other file the harness can open from a path. */
+  attachments: { images: boolean; files: boolean };
 }
 
 /** One way Draft runs a harness. The id is stored on sessions and runs. */
