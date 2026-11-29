@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENT_BYTES } from "draft-core/live-sessions";
+import { MAX_ATTACHMENT_BYTES, MAX_SESSION_ATTACHMENTS } from "draft-core/live-sessions";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { AttachmentInfo } from "draft-core/live-sessions";
@@ -71,11 +71,27 @@ describe("useAttachments", () => {
     expect(result.current.items[0]!.status).toBe("uploading");
   });
 
+  it("uploads a PDF and a text file as files, with no picture to show", async () => {
+    const created: string[] = [];
+    const original = URL.createObjectURL;
+    URL.createObjectURL = (() => { created.push("url"); return "blob:x"; }) as typeof URL.createObjectURL;
+    try {
+      const { result, uploads } = setup();
+      act(() => result.current.add([new File(["%PDF-"], "report.pdf", { type: "application/pdf" }), new File(["a,b"], "data.csv", { type: "text/csv" }), png("shot.png")]));
+      expect(result.current.items.map((i) => [i.name, i.kind, i.previewUrl !== null])).toEqual([["report.pdf", "file", false], ["data.csv", "file", false], ["shot.png", "image", true]]);
+      expect(created).toHaveLength(1);
+      await waitFor(() => expect(uploads).toHaveLength(1));
+      expect(uploads[0]!.file.name).toBe("report.pdf");
+    } finally {
+      URL.createObjectURL = original;
+    }
+  });
+
   it("refuses a file of a type that is not allowed, without uploading it", () => {
     const { result, uploads } = setup();
     act(() => result.current.add([new File(["x"], "run.exe", { type: "application/x-msdownload" })]));
     expect(result.current.items[0]).toMatchObject({ status: "error", retryable: false });
-    expect(result.current.items[0]!.message).toContain("run.exe");
+    expect(result.current.items[0]!.message).toBe("Draft can't send run.exe. Try an image, a PDF or a text file.");
     expect(uploads).toHaveLength(0);
   });
 
@@ -127,6 +143,14 @@ describe("useAttachments", () => {
     expect(result.current.items[0]).toMatchObject({ status: "error", retryable: false });
     act(() => result.current.retry(result.current.items[0]!.key));
     expect(result.current.items[0]!.status).toBe("error");
+  });
+
+  it("says the session is full, without offering a retry, when it holds the most files", async () => {
+    const { result, uploads } = setup();
+    act(() => result.current.add([png("a.png")]));
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    await act(async () => uploads[0]!.reject(new Error("session_attachment_limit")));
+    expect(result.current.items[0]).toMatchObject({ status: "error", retryable: false, message: `This session has reached its limit of ${MAX_SESSION_ATTACHMENTS} files. Start a new session to send more.` });
   });
 
   it("ignores the result of an upload whose file the person removed", async () => {

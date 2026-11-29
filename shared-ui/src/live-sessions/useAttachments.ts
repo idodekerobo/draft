@@ -1,6 +1,6 @@
 "use client";
 
-import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES, attachmentExtensionAllowed, attachmentKind, type AttachmentInfo, type AttachmentKind } from "draft-core/live-sessions";
+import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_ATTACHMENT_BYTES, MAX_SESSION_ATTACHMENTS, attachmentExtensionAllowed, attachmentKindOfName, type AttachmentInfo, type AttachmentKind } from "draft-core/live-sessions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "../toast";
 import type { LiveSessionsApi } from "./types";
@@ -47,20 +47,23 @@ const limitText = megabytes(MAX_ATTACHMENT_BYTES).replace(".0", "");
 function failureMessage(name: string, code: string): string {
   switch (code) {
     case "attachment_too_large": return `${name} is too large. The limit is ${limitText}.`;
-    case "unsupported_type": return `Draft can't send ${name}. Try a PNG, JPEG, GIF or WebP image.`;
+    case "unsupported_type": return `Draft can't send ${name}. Try an image, a PDF or a text file.`;
+    case "session_attachment_limit": return `This session has reached its limit of ${MAX_SESSION_ATTACHMENTS} files. Start a new session to send more.`;
     case "attachments_unsupported": return "This session can't take files.";
     case "session_ended": return "This session has ended.";
     default: return `Could not upload ${name}.`;
   }
 }
-const RETRYABLE = (code: string) => !["attachment_too_large", "unsupported_type", "attachments_unsupported", "session_ended", "session_not_found", "routine_read_only"].includes(code);
+const RETRYABLE = (code: string) => !["attachment_too_large", "unsupported_type", "attachments_unsupported", "session_attachment_limit", "session_ended", "session_not_found", "routine_read_only"].includes(code);
 
 function makeItem(file: File): AttachmentItem {
   const base = { key: crypto.randomUUID(), file, name: file.name || "file", previewUrl: null, attachment: null };
   if (file.size > MAX_ATTACHMENT_BYTES) return { ...base, kind: "file", status: "error", retryable: false, message: `${base.name} is ${megabytes(file.size)}. The limit is ${limitText}.` };
   if (!attachmentExtensionAllowed(base.name)) return { ...base, kind: "file", status: "error", retryable: false, message: failureMessage(base.name, "unsupported_type") };
-  const previewUrl = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
-  return { ...base, kind: "image", previewUrl, status: "uploading", retryable: true, message: null };
+  const kind = attachmentKindOfName(base.name);
+  // Only an image has a picture to show. Another file shows an icon and its name.
+  const previewUrl = kind === "image" && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : null;
+  return { ...base, kind, previewUrl, status: "uploading", retryable: true, message: null };
 }
 
 /**
