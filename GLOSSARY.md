@@ -8,6 +8,16 @@ When you add a concept, add it here first.
 - **Session**: a live conversation that people see and can join. Table `sessions`. A session has events, inputs
   and contributors. A local session runs on a person's computer; a cloud session runs in a Draft sandbox.
   Not: a captured session, a Claude native session ID (`native_session_id`), a CLI sign-in.
+- **Delegated session**: a session another session's agent started for its owner, such as one Home or a cloud session
+  starts with `sessions.start`. It records its parent (`sessions.parent_session_id`), has a name that is unique among
+  its parent's children (`sessions.agent_name`), and is visible to the team like any session. Always a Claude cloud
+  session today. Not: a routine run, a session a person started, or a sub-agent inside a session.
+- **Watch**: a saved request by one session to be told when another session's reply to one message is done. Table
+  `session_watches`. It fires once, when that turn ends, and the result arrives as a queued message labelled "Draft".
+  Only Home and cloud sessions can hold one. Not: a Needs you row, presence ("who is watching"), or a routine trigger.
+- **Turn settled**: the session event that marks the end of an agent turn and names the message inputs that turn
+  answered (`session_events.kind = 'turn_settled'`, payload `inputIds`). The host or Home writes it, and it is what a
+  watch waits for. Not: an agent run ending, or a session going to sleep.
 - **Captured session**: a coding session ingested from someone's own machine, with summary state. Table `captured_sessions`.
   Draft did not start it.
 - **Run**: one agent process that Draft starts with one fixed spec (`AgentRunSpec`). Table `agent_runs`. A cloud session
