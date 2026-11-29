@@ -73,6 +73,8 @@ class SessionHost {
   private wakePending = false;
   private readonly topics: SessionTopics;
   private readonly inputWake = new InputWake(undefined, undefined, () => hostServices().realtime.connected());
+  private inputFailureSince: number | null = null;
+  private inputFailureLogged = false;
   /** The last list from the server. Passes between fetches reuse it; each delivery still claims its input first. */
   private pending: HostInput[] = [];
   private finished = false;
@@ -299,14 +301,29 @@ class SessionHost {
       try {
         this.pending = await this.fetchInputs();
       } catch (error) {
-        this.inputWake.failed();
+        if (hostFailureAction(error) === "retry") {
+          this.inputWake.failed();
+          this.inputFailureSince ??= performance.now();
+        }
         this.reportInputError("fetching inputs", error);
         return;
       }
+      if (this.inputFailureLogged && this.inputFailureSince !== null) {
+        console.info("[live-session] input polling recovered", this.state.sessionId, Math.round(performance.now() - this.inputFailureSince));
+      }
+      this.inputFailureSince = null;
+      this.inputFailureLogged = false;
       this.topics.open();
       this.inputWake.answered(this.pending.length);
       this.inputsCheckedAt = Date.now();
       if (this.pending.length > 0) this.lastInputAt = Date.now();
+    }
+    if (this.inputFailureSince !== null) {
+      if (!this.inputFailureLogged && performance.now() - this.inputFailureSince >= 60_000) {
+        this.inputFailureLogged = true;
+        console.warn("[live-session] input polling unavailable", this.state.sessionId, Math.round(performance.now() - this.inputFailureSince));
+      }
+      return;
     }
     await this.driver.serve(this.pending);
   }
