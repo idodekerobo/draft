@@ -358,6 +358,20 @@ export interface SessionInputRow {
   updated_at: string;
 }
 
+export interface SessionAttachmentRow {
+  id: string;
+  session_id: string;
+  workspace_id: string;
+  uploader_user_id: string;
+  input_id: string | null;
+  name: string;
+  mime: string | null;
+  size_bytes: number;
+  storage_path: string;
+  status: "pending" | "ready";
+  created_at: string;
+}
+
 export interface AgentRunRow {
   id: string;
   workspace_id: string;

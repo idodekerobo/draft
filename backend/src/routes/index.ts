@@ -23,6 +23,7 @@ import * as sessionsIngest from "./sessions-ingest";
 import * as sessionsLive from "./sessions-live";
 import { VIEW as sessionView } from "./sessions-view";
 import * as sessionsLiveApprovals from "./sessions-live-approvals";
+import * as sessionsLiveAttachments from "./sessions-live-attachments";
 import * as sessionsLiveInputs from "./sessions-live-inputs";
 import * as sessionsLiveSeed from "./sessions-live-seed";
 import * as sessionsLiveTitle from "./sessions-live-title";
@@ -102,6 +103,9 @@ export const routes = {
   "/workspaces/:id/live-sessions/:sessionId/reopen": { POST: withCors(sessionsLive.REOPEN), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/raw": { POST: withCors(sessionsLive.RAW_UPLOAD_URLS), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/raw/complete": { POST: withCors(sessionsLive.RAW_UPLOAD_COMPLETE), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/attachments": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_CREATE), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/complete": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_COMPLETE), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/url": { GET: withCors(sessionsLiveAttachments.ATTACHMENT_URL), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs": { GET: withCors(sessionsLiveInputs.INPUTS_LIST), POST: withCors(sessionsLiveInputs.INPUTS_CREATE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs/pending": { GET: withCors(sessionsLiveInputs.INPUTS_PENDING), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs/:inputId": { POST: withCors(sessionsLiveInputs.INPUT_ACTION), OPTIONS },
