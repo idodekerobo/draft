@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readFirstBytes, storageAttachmentStore } from "../../../sessions/attachments/store";
-import { ATTACHMENT_BUCKET } from "../../../sessions/attachments/validate";
+import { readFirstBytes, storageAttachmentStore } from "../../../../../metaharness/sessions/features/attachments/store";
+import { ATTACHMENT_BUCKET } from "../../../../../metaharness/sessions/features/attachments/validate";
 
 const KEY = "ws/session/att/shot.png";
 

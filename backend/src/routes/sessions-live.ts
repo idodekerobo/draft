@@ -12,7 +12,7 @@ import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metahar
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
 import { EVENTS_PAGE_SIZE, splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
-import { loadTurnAttachments } from "../sessions/attachments/load";
+import { loadTurnAttachments } from "../metaharness/sessions/features/attachments/load";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { isIncomingLine, type IncomingLine } from "draft-core/harnesses/claude/live-lines";
 import { eventsForAdapter } from "../ingestion/harness-lines";

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { enqueueSessionMessage } from "../../session-inputs/enqueue";
-import { fakeClient, fakeDb } from "../routines/fake-client";
+import { enqueueSessionMessage } from "../../../../../metaharness/sessions/features/inputs/enqueue";
+import { fakeClient, fakeDb } from "../../../../routines/fake-client";
 
 function setup() {
   const row = { id: randomUUID(), workspace_id: randomUUID(), session_id: randomUUID(), author_user_id: randomUUID(), kind: "message", state: "queued", session_status: "sleeping", execution_target: "sandbox", payload: { text: "plan", steer: true } };

@@ -102,7 +102,7 @@ mock.module("../../metaharness/sessions/cloud/deps", () => ({
 }));
 
 const routes = await import("../../routes/sessions-live-inputs");
-const { attachmentDeps } = await import("../../sessions/attachments/deps");
+const { attachmentDeps } = await import("../../metaharness/sessions/features/attachments/deps");
 
 const WS = "ws-1";
 const SESSION = "session-1";

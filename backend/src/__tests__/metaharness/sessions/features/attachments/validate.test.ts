@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { attachmentKeyFor, cleanName, extensionAllowed, sniffType } from "../../../sessions/attachments/validate";
+import { attachmentKeyFor, cleanName, extensionAllowed, sniffType } from "../../../../../metaharness/sessions/features/attachments/validate";
 
 const bytes = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"));
 

@@ -1,6 +1,6 @@
 import type { AttachmentInfo, PendingAttachment } from "draft-core/live-sessions";
-import { serviceClient } from "../../db/client";
-import type { SessionAttachmentRow } from "../../types/tables";
+import { serviceClient } from "../../../../db/client";
+import type { SessionAttachmentRow } from "../../../../types/tables";
 import { ATTACHMENT_DOWNLOAD_TTL_SECONDS } from "./store";
 import { attachmentDeps } from "./deps";
 

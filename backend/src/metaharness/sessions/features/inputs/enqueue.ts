@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validateSessionMessage } from "draft-core/live-sessions";
-import type { SessionInputRow, SessionRow } from "../types/tables";
+import type { SessionInputRow, SessionRow } from "../../../../types/tables";
 
 export type QueuedSessionMessage = SessionInputRow & {
   session_status: SessionRow["status"];

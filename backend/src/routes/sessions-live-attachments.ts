@@ -3,10 +3,10 @@ import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { interactiveAdapterFor } from "draft-core/harnesses";
 import { MAX_ATTACHMENT_BYTES, MAX_SESSION_ATTACHMENTS, MAX_SESSION_ATTACHMENT_BYTES, attachmentKind, attachmentKindOfName } from "draft-core/live-sessions";
-import { attachmentDeps } from "../sessions/attachments/deps";
-import { ATTACHMENT_COLUMNS, attachmentInfo } from "../sessions/attachments/load";
-import { ATTACHMENT_VIEW_TTL_SECONDS } from "../sessions/attachments/store";
-import { SNIFF_BYTES, attachmentKeyFor, cleanName, extensionAllowed, sniffType } from "../sessions/attachments/validate";
+import { attachmentDeps } from "../metaharness/sessions/features/attachments/deps";
+import { ATTACHMENT_COLUMNS, attachmentInfo } from "../metaharness/sessions/features/attachments/load";
+import { ATTACHMENT_VIEW_TTL_SECONDS } from "../metaharness/sessions/features/attachments/store";
+import { SNIFF_BYTES, attachmentKeyFor, cleanName, extensionAllowed, sniffType } from "../metaharness/sessions/features/attachments/validate";
 import type { SessionAttachmentRow } from "../types/tables";
 import { authorize, errorResponse, readBody } from "./sessions-live-shared";
 
