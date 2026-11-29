@@ -8,7 +8,7 @@ import { createAgentRun, specFromRow } from "../../runs/agent-run-store";
 import type { SandboxRef, VolumeRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
 import type { AgentRunRow, SessionRow } from "../../../types/tables";
-import { reportCredentialFailure } from "../../../notify/product/credential-attention";
+import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
 import { claudeCredentialRules } from "./claude-credential";
 import { SANDBOX_UNAVAILABLE, isTransientProviderFailure } from "./provider-failure";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";

@@ -11,7 +11,7 @@ import { loadSandboxDeploymentConfig } from "../../metaharness/sandbox/config";
 import { providerFor } from "../../metaharness/sandbox/providers/index";
 import { createDraftToolRegistry } from "../../metaharness/tools/definitions/index";
 import { userInvokeDeps } from "../../metaharness/tools/user-gateway";
-import { reportCredentialFailure } from "../../notify/product/credential-attention";
+import { reportCredentialFailure } from "../../notify/senders/product/credential-attention";
 import { HomeComputer, pgBindingStore } from "../computer/computer";
 import { idleComputerSessions, sweepComputers } from "../computer/lifecycle";
 import { createComputerTools } from "../computer/tools";

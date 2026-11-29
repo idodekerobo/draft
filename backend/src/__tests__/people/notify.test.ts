@@ -8,12 +8,12 @@ import { createPeopleTools } from "../../metaharness/tools/definitions/people";
 import { invokeTool } from "../../metaharness/tools/invoke-tool";
 import { ToolRegistry } from "../../metaharness/tools/tool-registry";
 import { SlackSendError } from "../../ingestion/slack/post";
-import { markReachable, type NotifyChannel } from "../../notify/delivery/types";
-import { sendAgentMessage } from "../../notify/agent/send";
-import { agentNotificationStatus } from "../../notify/agent/status";
-import { notifyAdminsOfPending } from "../../notify/product/person-pending";
-import { sendNotification } from "../../notify/delivery/send";
-import { renderSlackText, slackChannel } from "../../notify/channels/slack/send";
+import { markReachable, type NotifyChannel } from "../../notify/outbound/delivery/types";
+import { sendAgentMessage } from "../../notify/senders/agent/send";
+import { agentNotificationStatus } from "../../notify/senders/agent/status";
+import { notifyAdminsOfPending } from "../../notify/senders/product/person-pending";
+import { sendNotification } from "../../notify/outbound/delivery/send";
+import { renderSlackText, slackChannel } from "../../notify/outbound/channels/slack/send";
 import { fakeClient, fakeDb } from "../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";

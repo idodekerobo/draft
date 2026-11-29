@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CredentialRules } from "draft-core/harnesses/types";
 import { recordError } from "../errors/record-error";
-import { clearCredentialAttention } from "../notify/product/credential-attention";
+import { clearCredentialAttention } from "../notify/senders/product/credential-attention";
 import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-credential";
 import { CURRENT_CREDENTIAL_KEY_VERSION, CredentialError, decryptCredentialPayload, encryptCredentialPayload } from "./crypto";
 

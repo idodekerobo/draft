@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventAudienceForSource, insertEvent } from "./insert-event";
 import { onParentRunFinished, type FinishedParentRun } from "../routines/workflow/parent-finished";
-import { notifyAdminsOfFailedRun } from "../notify/product/run-result";
+import { notifyAdminsOfFailedRun } from "../notify/senders/product/run-result";
 
 /**
  * Records that a routine or synthesis run with steps finished, so Home and later agent runs can see it.
@@ -53,6 +53,6 @@ export function registerRunResultEvents(): () => void {
 /** A failed synthesis run tells the admins. A routine's failure is its owner's business and has its own path. */
 export async function failedSynthesisNotice(client: SupabaseClient, run: FinishedParentRun): Promise<void> {
   if (run.kind !== "synthesis" || run.status !== "failed") return;
-  const { defaultChannels } = await import("../notify/delivery/send");
+  const { defaultChannels } = await import("../notify/outbound/delivery/send");
   await notifyAdminsOfFailedRun(client, defaultChannels(client), run);
 }

@@ -10,7 +10,7 @@ import { recordError } from "../../../errors/record-error";
 import { createAgentRun } from "../../runs/agent-run-store";
 import type { SandboxRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
-import { reportCredentialFailure } from "../../../notify/product/credential-attention";
+import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
 import { claudeCredentialRules } from "./claude-credential";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps } from "./launch";
 import type { CloudSeed, CloudStartInput } from "./parse-start";

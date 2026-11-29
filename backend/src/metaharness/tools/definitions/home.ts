@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { ACT_REFUSALS, actOnNotification, listNotifications, type NotificationAction } from "../../../home/notifications";
-import { getNeedsYou } from "../../../home/needs-you";
+import { ACT_REFUSALS, actOnNotification, listNotifications, type NotificationAction } from "../../../notify/inbox/notifications";
+import { getNeedsYou } from "../../../notify/inbox/needs-you";
 import { defineTool, refuse } from "../tool-registry";
 import { requireUser } from "./shared";
 
