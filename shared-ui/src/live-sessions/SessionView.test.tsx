@@ -695,7 +695,7 @@ describe("SessionView model and effort picker", () => {
     await act(async () => {});
     expect(sendMessage).not.toHaveBeenCalled();
     await act(async () => finish());
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "continue with this model"));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith("s1", "continue with this model", expect.any(String)));
   });
 
   it("names what Default means on this computer when the app says", async () => {
@@ -775,7 +775,7 @@ describe("SessionView view event", () => {
     it("shows no mode until the host reports one", async () => {
       setup({ permission_mode: null });
       await screen.findByPlaceholderText(/Message/);
-      expect(screen.queryByRole("button", { name: /Mode/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Mode:/ })).toBeNull();
     });
 
     it("cycles to the next mode on Shift+Tab in the message box", async () => {
