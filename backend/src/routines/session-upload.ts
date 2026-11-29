@@ -1,14 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RunnerManifest } from "draft-core/run-manifest";
 import { recordError } from "../errors/record-error";
-
-/** The raw transcript bucket. Desktop raw uploads and routine runs share its folder convention. */
-export const RAW_BUCKET = "session-raw";
-export const RAW_SESSION_FILE = "root.jsonl.gz";
-export const RAW_METADATA_FILE = "metadata.json";
-
-/** The folder of a session's raw files: `<workspace>/<session>`, with a trailing slash in `raw_storage_path`. */
-export const rawFolderOf = (workspaceId: string, sessionId: string): string => `${workspaceId}/${sessionId}`;
+import { RAW_BUCKET, RAW_METADATA_FILE, RAW_SESSION_FILE, rawFolderOf } from "../metaharness/sessions/raw";
 
 /**
  * Signed upload links for a routine run's session file and its metadata. Null when the links cannot be made, and

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { mintRoutineSessionUpload, RAW_BUCKET } from "../../routines/session-upload";
+import { RAW_BUCKET } from "../../metaharness/sessions/raw";
+import { mintRoutineSessionUpload } from "../../routines/session-upload";
 import { fakeClient, fakeDb } from "./fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";
