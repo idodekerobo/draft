@@ -86,6 +86,7 @@ export function SessionComposer({
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const sendingFiles = useRef(false);
   useAutoGrow(inputRef, text);
   useTypeToFocus(inputRef, !ended);
@@ -159,7 +160,11 @@ export function SessionComposer({
         <EndedNote onResume={onResume} pending={resuming} failure={resumeFailure} retryable={resumeRetryable} />
       ) : (
         <>
-        <form className="ui-composer__box" onSubmit={submit}>
+        <form className="ui-composer__box" onSubmit={submit} onDragOver={(event) => { if (attachments && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => {
+          if (!attachments || !event.dataTransfer.files.length) return;
+          event.preventDefault();
+          attachments.add(Array.from(event.dataTransfer.files));
+        }}>
           {attachments && <AttachmentTiles items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} onEmpty={() => inputRef.current?.focus()} />}
           {attachments?.failed && <p className="ui-muted ui-attach__hint">Remove the file that could not be attached to send.</p>}
           <div className="ui-composer__row">
@@ -184,6 +189,10 @@ export function SessionComposer({
           />
           <div className="ui-composer__footer">
             {agentControl}
+            {attachments && <>
+              <input ref={fileRef} type="file" multiple className="ui-visually-hidden" tabIndex={-1} onChange={(event) => { attachments.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
+              <button type="button" className="ui-btn" disabled={attachments.full} title={attachments.full ? "You can attach up to 5 files per message." : "Attach files"} onClick={() => fileRef.current?.click()}>Attach files</button>
+            </>}
             <button type="submit" className="ui-btn ui-btn--primary" disabled={(!text.trim() && !attachments?.ready.length) || inputLength > inputLimit || Boolean(attachments?.busy || attachments?.failed)}>
               Send
             </button>

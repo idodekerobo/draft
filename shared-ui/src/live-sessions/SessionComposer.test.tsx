@@ -169,6 +169,19 @@ describe("SessionComposer files", () => {
     expect(attachments.add).not.toHaveBeenCalled();
   });
 
+  it("adds files from the picker and a drop", () => {
+    const attachments = state();
+    withFiles(attachments);
+    const file = new File(["hello"], "notes.txt");
+    const button = screen.getByRole("button", { name: "Attach files" });
+    const form = button.closest("form")!;
+    const picker = form.querySelector('input[type="file"]')!;
+    fireEvent.change(picker, { target: { files: [file] } });
+    expect(attachments.add).toHaveBeenCalledWith([file]);
+    fireEvent.drop(form, { dataTransfer: { files: [file] } });
+    expect(attachments.add).toHaveBeenCalledTimes(2);
+  });
+
   it("does not take pasted files when the session cannot", () => {
     const send = mock(async () => {});
     render(<SessionComposer sessionId="s1" inputs={[]} send={send} act={mock(async () => {})} ownerName="Maya" ended={false} />);
