@@ -11,7 +11,16 @@ export type SessionEventKind =
   | "permission_request"
   | "permission_resolved";
 
-export const MAX_INPUT_CHARS = 10_000;
+// Codex accepts 2^20 code points; Draft's author/input prefix adds at most 83.
+export const MAX_INPUT_CHARS = (1 << 20) - 83;
+export const messageLength = (text: string): number => Array.from(text).length;
+
+export function validateSessionMessage(value: unknown, limit = MAX_INPUT_CHARS): { ok: true; text: string } | { ok: false; error: "empty_message" | "message_too_long" } {
+  const text = typeof value === "string" ? normalizeInputText(value).trim() : "";
+  if (!text) return { ok: false, error: "empty_message" };
+  if (messageLength(text) > limit) return { ok: false, error: "message_too_long" };
+  return { ok: true, text };
+}
 
 /** Events in one page of `/events`. A full page means more may follow. */
 export const EVENTS_PAGE_SIZE = 500;
@@ -28,8 +37,12 @@ export type LiveSessionErrorCode =
   | "request_closed"
   | "already_decided"
   | "queue_full"
+  | "queue_too_large"
+  | "input_request_conflict"
+  | "start_request_conflict"
   | "message_too_long"
-  | "empty_message";
+  | "empty_message"
+  | "body_too_large";
 
 /** Errors after which a host must stop forwarding the session, because a retry cannot help. */
 export const HOST_FATAL_CODES: ReadonlySet<string> = new Set<LiveSessionErrorCode>([
@@ -159,6 +172,7 @@ export function presenceNames(state: Record<string, PresenceMeta[]>, selfId: str
 export type LiveSessionStatus = "starting" | "live" | "host_offline" | "sleeping" | "ended";
 
 export interface LiveSession {
+  waking?: boolean;
   id: string;
   owner_user_id: string;
   owner_name: string | null;
@@ -317,6 +331,7 @@ export type LiveSessionInputState = "queued" | "delivering" | "failed" | "uncert
 
 /** A message someone sent that Claude has not yet taken. */
 export interface LiveSessionInput {
+  wake?: "claimed" | "not_claimed" | "failed";
   id: string;
   author_user_id: string;
   author_name: string;
