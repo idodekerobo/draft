@@ -4,7 +4,7 @@ import { DEFAULT_HARNESS_ID, isHarnessId, requireInteractiveAdapter, type Harnes
 import { registrationFor } from "draft-core/host/drivers/drivers";
 import { loadStates, type HostSessionState } from "draft-core/host/cursor-store";
 import { attachLiveSession, type AttachedSession } from "draft-core/host/live-session";
-import { installHostServices, ServerError, type HostServices } from "draft-core/host/services";
+import { installHostServices, ServerError, SessionExpiredError, type HostServices } from "draft-core/host/services";
 import type { LiveSession, LiveSessionEventsPage } from "draft-core/live-sessions";
 import { buildHostServices } from "./host/cloud-services";
 import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecrets, type HostConfig } from "./host/config";
@@ -140,7 +140,7 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
       flushed = false;
       hostLog("error", "flush_failed", { reason: messageOf(error) });
     }
-    const slept = await requestSleep(services, base, hostId, outcome);
+    const slept = await requestSleep(services, base, hostId, outcome, { terminating: () => terminating });
     if (slept !== "inputs_pending" || terminating) return flushed ? 0 : 1;
     // A message arrived while the host was stopping: attach again and deliver it.
     const resumeFrom = loadStates().find((state) => state.sessionId === config.sessionId && !state.ended);
@@ -184,18 +184,60 @@ async function waitForOutcome(session: AttachedSession, terminating: () => boole
   }
 }
 
-async function requestSleep(services: HostServices, base: string, hostId: string, outcome: Outcome): Promise<"slept" | "inputs_pending" | "failed"> {
-  try {
-    await services.fetchServer(`${base}/host/sleep`, { method: "POST", body: JSON.stringify({ hostId }) });
-    hostLog("info", "session_sleeping", { outcome });
-    return "slept";
-  } catch (error) {
-    if (error instanceof ServerError && error.code === "inputs_pending") {
-      hostLog("info", "sleep_refused", { reason: "inputs_pending" });
-      return "inputs_pending";
+/** How long one sleep request may take before it is abandoned and asked again. */
+export const SLEEP_REQUEST_TIMEOUT_MS = 15_000;
+const SLEEP_RETRY_FIRST_MS = 2_000;
+const SLEEP_RETRY_MAX_MS = 60_000;
+
+export interface SleepRequestOptions {
+  terminating: () => boolean;
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  timeoutMs?: number;
+}
+
+/**
+ * Asks the backend to put this session to sleep, and keeps asking until it answers. The answer decides what the host does:
+ * `slept` (the sleep committed, so the host exits even if a later input wakes the session), `inputs_pending` (reattach and
+ * deliver it), or `gone` (the session ended or this run is no longer its run, so the host exits). A request that times out
+ * or fails to reach the backend is not an answer: the sleep may or may not have committed, so the host stays up and asks
+ * again with backoff. The request is safe to repeat, since the backend answers a run that already slept the same way.
+ */
+export async function requestSleep(
+  services: HostServices,
+  base: string,
+  hostId: string,
+  outcome: Outcome,
+  options: SleepRequestOptions,
+): Promise<"slept" | "inputs_pending" | "gone" | "terminated" | "failed"> {
+  const sleepFor = options.sleep ?? sleep;
+  const random = options.random ?? Math.random;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await services.fetchServer(`${base}/host/sleep`, { method: "POST", body: JSON.stringify({ hostId }), signal: AbortSignal.timeout(options.timeoutMs ?? SLEEP_REQUEST_TIMEOUT_MS) });
+      hostLog("info", "session_sleeping", { outcome, attempts: attempt });
+      return "slept";
+    } catch (error) {
+      if (error instanceof ServerError && error.code === "inputs_pending") {
+        hostLog("info", "sleep_refused", { reason: "inputs_pending" });
+        return "inputs_pending";
+      }
+      if (error instanceof ServerError && ["session_ended", "session_changed", "session_sleeping"].includes(error.code)) {
+        hostLog("info", "sleep_not_needed", { reason: error.code });
+        return "gone";
+      }
+      // A rejected run token cannot recover by asking again.
+      if (error instanceof SessionExpiredError) {
+        hostLog("error", "sleep_failed", { reason: "run_token_rejected" });
+        return "failed";
+      }
+      if (options.terminating()) return "terminated";
+      const ceiling = Math.min(SLEEP_RETRY_MAX_MS, SLEEP_RETRY_FIRST_MS * 2 ** Math.min(attempt - 1, 5));
+      const delay = Math.round(ceiling / 2 + (random() * ceiling) / 2);
+      hostLog("error", "sleep_retry", { attempt, retryInMs: delay, reason: messageOf(error) });
+      await sleepFor(delay);
+      if (options.terminating()) return "terminated";
     }
-    hostLog("error", "sleep_failed", { reason: messageOf(error) });
-    return "failed";
   }
 }
 

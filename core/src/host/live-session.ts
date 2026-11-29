@@ -41,6 +41,8 @@ export interface SessionActivity {
   pendingInputs: number;
   /** Ms since epoch of the last answer from the server, or 0 when none came yet. */
   inputsCheckedAt: number;
+  /** Finished turns not yet reported to the server. */
+  unreportedTurns: number;
 }
 
 const running = new Map<string, SessionHost>();
@@ -474,6 +476,7 @@ class SessionHost {
       openApprovalsSince: [...this.openSince.values()],
       pendingInputs: this.pending.length,
       inputsCheckedAt: this.inputsCheckedAt,
+      unreportedTurns: this.state.pendingTurns?.length ?? (this.state.pendingTurn ? 1 : 0),
     };
   }
 
