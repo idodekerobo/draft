@@ -83,7 +83,7 @@ export interface DraftToolLimits {
   "connections.search": Record<string, never>;
   /** Slack is the only provider that posts today, so `channels` is a Slack channel id or name. */
   "connections.post": { channels?: "joined" | ReadonlyArray<string>; maxPerRun?: number };
-  "github.credential": { repos?: ReadonlyArray<string>; access?: "read" | "write" };
+  "github.credential": { repos?: ReadonlyArray<string> | "connected"; access?: "read" | "write" };
   "people.find": Record<string, never>;
   "people.create": { maxPerRun?: number };
   "people.update": { maxPerRun?: number };

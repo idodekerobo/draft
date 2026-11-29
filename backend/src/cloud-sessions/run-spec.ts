@@ -1,20 +1,20 @@
 import { adapterSupportsTarget, cloudToolsetFor, interactiveAdapterFor, type AdapterId, type HarnessId } from "draft-core/harnesses";
 import { SANDBOX_SESSION_DIRECTORY, parseAgentRunId, parseContextVersionId, parseUserId, parseWorkspaceId, sandboxComputer, sandboxExecution, type AgentRunSpec } from "draft-core/run-spec";
 import type { AnyDraftToolPermission } from "draft-core/tools";
+import { cloudGithubPermission } from "./github-access";
 
 /**
  * The run-scoped tools of a cloud session. It also gets every tool its owner can call over MCP, as the owner,
  * through the run gateway; these are the ones that belong to the run itself.
  */
-export function cloudSessionPermissions(repo: string | null): AnyDraftToolPermission[] {
+export function cloudSessionPermissions(_repo: string | null): AnyDraftToolPermission[] {
   const permissions: AnyDraftToolPermission[] = [
     { tool: "context.read" }, { tool: "context.list" }, { tool: "context.write" }, { tool: "context.export" },
     { tool: "sources.search" }, { tool: "sources.read" },
     { tool: "skills.list" }, { tool: "skills.read" }, { tool: "skills.add" }, { tool: "skills.update" }, { tool: "skills.delete" },
     { tool: "routines.runs" },
   ];
-  // Write, so the agent can push a branch. The token covers only the seed repository.
-  if (repo) permissions.push({ tool: "github.credential", limits: { repos: [repo], access: "write" } });
+  permissions.push(cloudGithubPermission());
   return permissions;
 }
 

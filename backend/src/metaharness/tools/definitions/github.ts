@@ -5,6 +5,8 @@ import { ANY_RUN } from "draft-core/tools";
 import { githubClient } from "../../../ingestion/github/client-instance";
 import { defineTool, refuse } from "../tool-registry";
 import { callerWorkspaceId } from "./shared";
+import { assertWorkspaceAccess } from "../../../auth/workspace-access";
+import { isCloudInteractiveRun } from "../../../cloud-sessions/github-access";
 
 type GithubConnection = { connection_key: string };
 
@@ -42,18 +44,36 @@ export async function listWorkspaceGithubBranches(client: SupabaseClient, worksp
 export function createGithubTools(client: SupabaseClient) {
   const credential = defineTool({
     name: "github.credential",
-    description: "Get a short-lived token scoped to the repositories and access configured for this routine.",
+    description: "Get a short-lived GitHub token using this run's repository access.",
     allowedOrigins: ANY_RUN,
     mcp: false,
     modelVisible: false,
     input: z.object({}),
     auditArguments: () => ({}),
     handler: async ({ caller }) => {
-      if (caller.origin.kind !== "run") return refuse("not_allowed", "This tool is only available to routine runs.");
+      if (caller.origin.kind !== "run") return refuse("not_allowed", "This tool is only available to agent runs.");
       const permission = caller.origin.run.permissions.find((entry) => entry.tool === "github.credential");
       const limits = permission?.limits as { repos?: unknown; access?: unknown } | undefined;
       const repos = limits?.repos;
       const access = limits?.access;
+      if (repos === "connected") {
+        const run = caller.origin.run;
+        if (!isCloudInteractiveRun(run) || access !== "write") return refuse("invalid_permission", "This run has no valid GitHub repository scope.");
+        const denied = await assertWorkspaceAccess(run.workspaceId, run.onBehalfOf!);
+        if (denied && denied.status >= 500) throw new Error("Could not verify workspace access");
+        if (denied) return refuse("not_allowed", "The session owner no longer has access to this workspace.");
+        const connection = await activeGithubConnection(client, callerWorkspaceId(caller));
+        if (!connection) return refuse("github_not_connected", "Connect GitHub to this workspace before using repository access.");
+        try {
+          const token = await githubClient.mintConnectedInstallationToken(connection.connection_key);
+          return { status: "ok", output: token, summary: "Minted a GitHub token with contents and pull-request write access to the connected repositories." };
+        } catch (error) {
+          if (error instanceof GithubClientError && (error.kind === "permission" || error.kind === "gone")) {
+            return refuse("repository_not_installed", "Check the GitHub connection's repository access and contents/pull-request write permissions.");
+          }
+          throw error;
+        }
+      }
       if (!Array.isArray(repos) || repos.length === 0 || !repos.every((repo) => typeof repo === "string") || (access !== "read" && access !== "write")) {
         return refuse("invalid_permission", "This routine has no valid GitHub repository scope.");
       }
