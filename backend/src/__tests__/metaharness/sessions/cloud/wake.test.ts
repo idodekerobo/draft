@@ -7,6 +7,7 @@ import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../../../metah
 import { verifyAgentRunToken } from "../../../../metaharness/runs/run-token";
 import { CredentialError } from "../../../../credentials/crypto";
 import { fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
+import { FlyMachinesApiError } from "../../../../metaharness/sandbox/providers/fly/fly-machines";
 
 type Row = Record<string, unknown>;
 
@@ -394,6 +395,30 @@ describe("wakeCloudSession", () => {
     expect(errorCodes()).toEqual(["sandbox_create_failed"]);
     expect(runById(NEW_RUN)).toMatchObject({ status: "failed", failure_code: "sandbox_create_failed" });
     expect(session()).toMatchObject({ status: "sleeping", sandbox_volume: VOLUME });
+  });
+
+  it("records a provider outage as sandbox_unavailable, and a rejected request as the ordinary failure", async () => {
+    const outage = fakeProvider({ status: "missing", failures: { create: new FlyMachinesApiError({ method: "POST", url: "u", status: 503 }) } });
+    expect(await wakeCloudSession(INPUT, depsFor(outage.provider))).toEqual({ status: "failed" });
+    expect(runById(NEW_RUN)).toMatchObject({ status: "failed", failure_code: "sandbox_unavailable" });
+
+    const fresh = newDb();
+    const rejected = fakeProvider({ status: "missing", failures: { create: new FlyMachinesApiError({ method: "POST", url: "u", status: 401 }) } });
+    const rejectedDeps = { ...depsFor(rejected.provider), client: fakeClient(fresh) as never };
+    expect(await wakeCloudSession(INPUT, rejectedDeps)).toEqual({ status: "failed" });
+    expect(fresh.tables.agent_runs!.find((r) => r.id === NEW_RUN)).toMatchObject({ failure_code: "sandbox_create_failed" });
+  });
+
+  it("does not end the session for failed runs that were only a provider outage, but still ends it for real failures", async () => {
+    db.tables.agent_runs = failedRuns().map((r) => ({ ...r, failure_code: "sandbox_unavailable" }));
+    const fly = fakeProvider({ status: "missing" });
+    const outcome = await wakeCloudSession(INPUT, depsFor(fly.provider));
+    expect(outcome).not.toEqual({ status: "ended" });
+    expect(session()).not.toMatchObject({ status: "ended" });
+
+    const real = newDb({ agent_runs: failedRuns().map((r) => ({ ...r, failure_code: "sandbox_create_failed" })) });
+    const realOutcome = await wakeCloudSession(INPUT, { ...depsFor(fakeProvider().provider), client: fakeClient(real) as never });
+    expect(realOutcome).toEqual({ status: "ended" });
   });
 
   it("removes the new machine when it does not start, fails the run, and sleeps the session without leaking the login", async () => {

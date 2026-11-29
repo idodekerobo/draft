@@ -15,6 +15,7 @@ import { drainEventInbox } from "../events/drain";
 import { expireIdleCloudSessions } from "../metaharness/sessions/cloud/expire";
 import { reconcileCloudSessions } from "../metaharness/sessions/cloud/reconcile";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
+import { retryUndeliveredWakes } from "../../../cloud-sessions/wake-retry";
 import { runTokenSecret } from "../metaharness/runs/run-token-secret";
 import { providerFor } from "../metaharness/sandbox/providers";
 
@@ -26,6 +27,7 @@ export interface RunSchedulingTickOptions {
   drain?: typeof drainEventInbox; // injectable for tests
   expire?: typeof expireIdleCloudSessions; // injectable for tests
   reconcile?: typeof reconcileCloudSessions; // injectable for tests
+  retryWakes?: typeof retryUndeliveredWakes; // injectable for tests
 }
 
 const TIMER_CLAIM_LIMIT = 100;
@@ -46,6 +48,7 @@ export async function runSchedulingTick(options: RunSchedulingTickOptions): Prom
   const drain = options.drain ?? drainEventInbox;
   const expire = options.expire ?? expireIdleCloudSessions;
   const reconcile = options.reconcile ?? reconcileCloudSessions;
+  const retryWakes = options.retryWakes ?? retryUndeliveredWakes;
 
   const { data, error } = await options.client.rpc("claim_due_scheduled_tasks", {
     p_now: now.toISOString(),
@@ -167,6 +170,16 @@ export async function runSchedulingTick(options: RunSchedulingTickOptions): Prom
     }
   } catch (reconcileError) {
     await recordTickStepError(options.client, "Cloud session reconcile failed", reconcileError);
+  }
+  try {
+    // Sleeping sessions with a message waiting: a bounded batch, leased and backed off, so a provider outage cannot make a tight loop.
+    if (options.config?.provider) {
+      const { client, config } = options;
+      const provider = providerFor(config.provider);
+      await retryWakes({ client, wake: (session) => wakeCloudSession(session, { client, provider, config, tokenSecret: runTokenSecret() }) });
+    }
+  } catch (retryError) {
+    await recordTickStepError(options.client, "Waking sleeping sessions with waiting messages failed", retryError);
   }
 }
 

@@ -66,6 +66,9 @@ create table sessions (
   agent_name         text,
   -- The first 300 characters of the task a delegated session was started with, so peers can say what it is doing.
   task_summary       text,
+  -- The scheduled retry of a sleeping session with a message waiting: when it may next try, and how many times it has tried.
+  wake_retry_at      timestamptz,
+  wake_retry_attempts integer not null default 0,
 
   unique (id, workspace_id),
   constraint sessions_scheduled_task_fkey
@@ -86,6 +89,8 @@ create unique index sessions_one_home_per_owner_idx on sessions (workspace_id, o
 create unique index sessions_one_live_per_key_idx on sessions (scheduled_task_id, concurrency_key)
   where concurrency_key is not null and status in ('starting', 'live', 'host_offline');
 create index sessions_parent_idx on sessions (parent_session_id) where parent_session_id is not null;
+create index sessions_wake_retry_idx on sessions (wake_retry_at nulls first)
+  where status = 'sleeping' and execution_target = 'sandbox' and deleted_at is null;
 create index sessions_started_via_idx on sessions (owner_user_id)
   where started_via = 'session_control' and status <> 'ended';
 create unique index sessions_parent_name_idx on sessions (parent_session_id, agent_name)
