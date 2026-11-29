@@ -54,7 +54,7 @@ mock.module("../../auth/withAuth", () => ({
 mock.module("../../auth/workspace-access", () => ({ assertWorkspaceAccess: async () => accessResult }));
 mock.module("../../db/client", () => ({ serviceClient: { from: (table: string) => queryBuilder(table) } }));
 
-const { attachmentDeps } = await import("../../sessions/attachments/deps");
+const { attachmentDeps } = await import("../../metaharness/sessions/features/attachments/deps");
 const routes = await import("../../routes/sessions-live-attachments");
 
 const WS = "ws-1";

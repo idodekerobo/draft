@@ -1,18 +1,19 @@
 import { validateSessionMessage } from "draft-core/live-sessions";
-import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../cloud-sessions/session-start";
+import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
+import { RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
-import { productionStartDeps } from "../cloud-sessions/deps";
-import { parseCloudStart } from "../cloud-sessions/parse-start";
-import { beginCloudSession } from "../cloud-sessions/start";
-import { SLEEPABLE_STATUSES, sleepCloudSession } from "../cloud-sessions/sleep";
-import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../cloud-sessions/snapshot-seed";
-import { wakeCloudSession } from "../cloud-sessions/wake";
+import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
+import { parseCloudStart } from "../metaharness/sessions/cloud/parse-start";
+import { beginCloudSession } from "../metaharness/sessions/cloud/start";
+import { SLEEPABLE_STATUSES, sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
+import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
+import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
 import { EVENTS_PAGE_SIZE, splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
-import { loadTurnAttachments } from "../sessions/attachments/load";
+import { loadTurnAttachments } from "../metaharness/sessions/features/attachments/load";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { isIncomingLine, type IncomingLine } from "draft-core/harnesses/claude/live-lines";
 import { eventsForAdapter } from "../ingestion/harness-lines";
@@ -38,7 +39,6 @@ const MAX_LINES_PER_POST = 2000;
 const MAX_EVENTS_PAGE = 1000;
 const LIST_LIMIT = 50;
 const TITLE_MAX_CHARS = 120;
-const RAW_BUCKET = "session-raw";
 const RAW_FILE = /^(root|subagents\/agent-[A-Za-z0-9_-]+)\.jsonl$/;
 
 /** Postgres text and jsonb reject NUL, so one binary tool output would fail the whole batch on every retry. */
@@ -608,7 +608,7 @@ export const RAW_UPLOAD_COMPLETE = withHostAuth<RawCompleteRequest>(async (req, 
   const prefix = `${workspaceId}/${sessionId}`;
   const { data: objects, error: listError } = await serviceClient.storage.from(RAW_BUCKET).list(prefix);
   if (listError) return errorResponse("raw_list_failed", 500, listError, workspaceId, sessionId);
-  if (!objects?.some((o) => o.name === "root.jsonl.gz")) return errorResponse("raw_not_uploaded", 409);
+  if (!objects?.some((o) => o.name === RAW_SESSION_FILE)) return errorResponse("raw_not_uploaded", 409);
 
   const { error } = await serviceClient
     .from("sessions")

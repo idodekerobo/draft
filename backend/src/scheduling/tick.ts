@@ -9,9 +9,9 @@ import { retryFailedSynthesisRuns } from "../routines/built-in/synthesis/retry-f
 import { advanceStuckWorkflows, failStrandedParents, sweepStaleStepRuns } from "../routines/workflow/sweep";
 import { failStaleRoutineSessions } from "../routines/fail-stale-routine-sessions";
 import { drainEventInbox } from "../events/drain";
-import { expireIdleCloudSessions } from "../cloud-sessions/expire";
-import { reconcileCloudSessions } from "../cloud-sessions/reconcile";
-import { wakeCloudSession } from "../cloud-sessions/wake";
+import { expireIdleCloudSessions } from "../metaharness/sessions/cloud/expire";
+import { reconcileCloudSessions } from "../metaharness/sessions/cloud/reconcile";
+import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
 import { runTokenSecret } from "../metaharness/runs/run-token-secret";
 import { providerFor } from "../metaharness/sandbox/providers";
 

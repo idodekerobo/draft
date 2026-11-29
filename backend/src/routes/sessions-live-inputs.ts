@@ -1,14 +1,14 @@
-import { enqueueSessionMessage, type QueuedSessionMessage } from "../session-inputs/enqueue";
+import { enqueueSessionMessage, type QueuedSessionMessage } from "../metaharness/sessions/features/inputs/enqueue";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
-import { productionStartDeps } from "../cloud-sessions/deps";
-import { beginCloudSessionWake } from "../cloud-sessions/wake";
+import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
+import { beginCloudSessionWake } from "../metaharness/sessions/cloud/wake";
 import { interactiveAdapterFor } from "draft-core/harnesses";
 import { MAX_ATTACHMENTS_PER_MESSAGE, validateSessionMessage, deliveredText, splitAuthor, type AttachmentInfo } from "draft-core/live-sessions";
 import { sameText } from "draft-core/harnesses/claude/live-input-text";
-import { attachmentInfo, loadAttachmentsByInput, pendingAttachment, releaseAttachments, restoreAttachments } from "../sessions/attachments/load";
+import { attachmentInfo, loadAttachmentsByInput, pendingAttachment, releaseAttachments, restoreAttachments } from "../metaharness/sessions/features/attachments/load";
 import type { SessionAttachmentRow, SessionEventRow, SessionInputRow, SessionInputState } from "../types/tables";
 import { authorize, authorizeHostMember, authorizeHostSession, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 

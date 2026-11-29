@@ -1,8 +1,8 @@
 import { describe, expect, it, mock } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runSchedulingTick } from "../../scheduling/tick";
-import type { expireIdleCloudSessions } from "../../cloud-sessions/expire";
-import type { reconcileCloudSessions } from "../../cloud-sessions/reconcile";
+import type { expireIdleCloudSessions } from "../../metaharness/sessions/cloud/expire";
+import type { reconcileCloudSessions } from "../../metaharness/sessions/cloud/reconcile";
 import type { SandboxDeploymentConfig } from "../../metaharness/sandbox";
 import type { ScheduledTaskRow } from "../../types/tables";
 import { createFakeRunsClient, fakeRun } from "../routines/built-in/synthesis/fake-runs-client";

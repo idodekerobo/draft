@@ -6,7 +6,7 @@ import { githubClient } from "../../../ingestion/github/client-instance";
 import { defineTool, refuse } from "../tool-registry";
 import { callerWorkspaceId } from "./shared";
 import { assertWorkspaceAccess } from "../../../auth/workspace-access";
-import { isCloudInteractiveRun } from "../../../cloud-sessions/github-access";
+import { isCloudInteractiveRun } from "../../sessions/cloud/github-access";
 
 type GithubConnection = { connection_key: string };
 

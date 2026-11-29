@@ -6,7 +6,7 @@ import { loadViewerInputs } from "./sessions-live-inputs";
 import { authorize, errorResponse, knownDbError, SESSION_COLUMNS } from "./sessions-live-shared";
 import type { SessionRow } from "../types/tables";
 import type { SessionTranscriptPage, SessionAgentSummary, LiveSessionEvent } from "draft-core/live-sessions";
-import { loadTurnAttachments } from "../sessions/attachments/load";
+import { loadTurnAttachments } from "../metaharness/sessions/features/attachments/load";
 
 type ViewRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/view">;
 

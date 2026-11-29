@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readRunTranscript } from "../../routines/run-detail";
-import { fakeClient, fakeDb } from "../routines/fake-client";
+import { fakeClient, fakeDb } from "./fake-client";
 
 const event = (seq: number, kind: string, payload: Record<string, unknown>) => ({ session_id: "s-1", workspace_id: "ws-1", seq, kind, payload });
 

@@ -12,7 +12,7 @@ import type { RoutineLine } from "../sandbox/runner/stream";
 import type { SessionRow } from "../types/tables";
 import { parseAgentRoutineConfig, parseRoutineSessionId } from "./config";
 import { endRoutineSession, failRoutineSession, type RoutineSessionRef } from "./fail-routine-session";
-import { rawFolderOf } from "./session-upload";
+import { rawFolderOf } from "../metaharness/sessions/raw";
 
 const MAX_LINES_PER_POST = 2000;
 const SESSION_COLUMNS = "id, workspace_id, session_type, status, last_seq, host_id, scheduled_task_id, harness";
