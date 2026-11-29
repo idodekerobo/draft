@@ -3,19 +3,19 @@ import { createSessionAndQueueFirstMessage, existingSessionStart, startFingerpri
 import { randomUUID } from "node:crypto";
 import { requireInteractiveAdapter } from "draft-core/harnesses";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
-import { cloudHostId } from "../auth/with-host-auth";
-import { CredentialError } from "../credentials/crypto";
-import { resolveCredential as resolveHarnessCredential } from "../credentials/harness-credential";
-import { recordError } from "../errors/record-error";
-import { createAgentRun } from "../metaharness/runs/agent-run-store";
-import type { SandboxRef } from "../metaharness/sandbox/providers";
-import type { ErrorOperation } from "../types/enums";
+import { cloudHostId } from "../../../auth/with-host-auth";
+import { CredentialError } from "../../../credentials/crypto";
+import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
+import { recordError } from "../../../errors/record-error";
+import { createAgentRun } from "../../runs/agent-run-store";
+import type { SandboxRef } from "../../sandbox/providers";
+import type { ErrorOperation } from "../../../types/enums";
 import { claudeCredentialRules } from "./claude-credential";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps } from "./launch";
 import type { CloudSeed, CloudStartInput } from "./parse-start";
 import { loadRoutineRunSource, type RoutineRunSource } from "./routine-seed";
 import { discardSnapshot } from "./snapshot-seed";
-import type { SeedSpec } from "../sandbox/host/config";
+import type { SeedSpec } from "../../../sandbox/host/config";
 
 /** The volume that holds the workspace and HOME, so a sleeping session keeps its files. */
 export const CLOUD_VOLUME_GB = 10;

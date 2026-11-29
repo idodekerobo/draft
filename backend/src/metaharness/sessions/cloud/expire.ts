@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { recordError } from "../errors/record-error";
-import type { SandboxProvider } from "../metaharness/sandbox/providers";
+import { recordError } from "../../../errors/record-error";
+import type { SandboxProvider } from "../../sandbox/providers";
 import { latestMachineId, parseVolumeRef } from "./session-sandbox";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore, type SnapshotStore } from "./snapshot-seed";
 

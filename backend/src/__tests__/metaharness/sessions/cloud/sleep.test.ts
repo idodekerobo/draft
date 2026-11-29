@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { sleepCloudSession } from "../../cloud-sessions/sleep";
-import { fakeClient, fakeDb, failingOn, type FakeDb } from "../routines/fake-client";
+import { sleepCloudSession } from "../../../../metaharness/sessions/cloud/sleep";
+import { fakeClient, fakeDb, failingOn, type FakeDb } from "../../../routines/fake-client";
 
 type Row = Record<string, unknown>;
 

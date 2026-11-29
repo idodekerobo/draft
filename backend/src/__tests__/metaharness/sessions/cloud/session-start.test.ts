@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { MAX_INPUT_CHARS } from "draft-core/live-sessions";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSessionAndQueueFirstMessage, startFingerprint } from "../../cloud-sessions/session-start";
-import { fakeClient, fakeDb } from "../routines/fake-client";
+import { createSessionAndQueueFirstMessage, startFingerprint } from "../../../../metaharness/sessions/cloud/session-start";
+import { fakeClient, fakeDb } from "../../../routines/fake-client";
 
 function setup(created = true) {
   const fields = { id: randomUUID(), workspace_id: randomUUID(), owner_user_id: randomUUID(), host_id: "host", status: "starting" };

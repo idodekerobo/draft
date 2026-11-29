@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
-import type { CloudSessionRef } from "../../cloud-sessions/undelivered-inputs";
-import { hasUndeliveredInputs, wakeIfUndelivered } from "../../cloud-sessions/undelivered-inputs";
-import { fakeClient, fakeDb, failingOn, type FakeDb } from "../routines/fake-client";
+import type { CloudSessionRef } from "../../../../metaharness/sessions/cloud/undelivered-inputs";
+import { hasUndeliveredInputs, wakeIfUndelivered } from "../../../../metaharness/sessions/cloud/undelivered-inputs";
+import { fakeClient, fakeDb, failingOn, type FakeDb } from "../../../routines/fake-client";
 
 const WS = "ws-1";
 const SESSION = "session-1";

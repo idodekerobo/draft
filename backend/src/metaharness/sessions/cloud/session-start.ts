@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { validateSessionMessage } from "draft-core/live-sessions";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { SessionRow } from "../types/tables";
+import type { SessionRow } from "../../../types/tables";
 
 export const isStartId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 

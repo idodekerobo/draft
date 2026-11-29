@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../metaharness/sandbox/providers";
-import type { SandboxDeploymentConfig } from "../../metaharness/sandbox/config";
-import { CredentialError } from "../../credentials/crypto";
-import { verifyAgentRunToken } from "../../metaharness/runs/run-token";
-import { beginCloudSession, startCloudSession, type StartCloudSessionDeps } from "../../cloud-sessions/start";
-import type { CloudStartInput } from "../../cloud-sessions/parse-start";
-import type { SnapshotStore } from "../../cloud-sessions/snapshot-seed";
-import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
+import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../../../metaharness/sandbox/providers";
+import type { SandboxDeploymentConfig } from "../../../../metaharness/sandbox/config";
+import { CredentialError } from "../../../../credentials/crypto";
+import { verifyAgentRunToken } from "../../../../metaharness/runs/run-token";
+import { beginCloudSession, startCloudSession, type StartCloudSessionDeps } from "../../../../metaharness/sessions/cloud/start";
+import type { CloudStartInput } from "../../../../metaharness/sessions/cloud/parse-start";
+import type { SnapshotStore } from "../../../../metaharness/sessions/cloud/snapshot-seed";
+import { fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const OWNER = "66666666-6666-4666-8666-666666666666";

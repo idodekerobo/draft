@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createSeedUpload } from "../cloud-sessions/snapshot-seed";
+import { createSeedUpload } from "../metaharness/sessions/cloud/snapshot-seed";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { authorize, errorResponse } from "./sessions-live-shared";

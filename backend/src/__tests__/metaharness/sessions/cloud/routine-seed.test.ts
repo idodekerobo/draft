@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { loadRoutineRunSource, routineRunPrompt } from "../../cloud-sessions/routine-seed";
-import { fakeClient, fakeDb, failingOn, type FakeDb } from "../routines/fake-client";
+import { loadRoutineRunSource, routineRunPrompt } from "../../../../metaharness/sessions/cloud/routine-seed";
+import { fakeClient, fakeDb, failingOn, type FakeDb } from "../../../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const OWNER = "66666666-6666-4666-8666-666666666666";

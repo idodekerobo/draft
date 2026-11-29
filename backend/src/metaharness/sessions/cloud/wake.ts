@@ -1,17 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { isHarnessId } from "draft-core/harnesses";
 import { ACTIVE_AGENT_RUN_STATUSES, networkOf } from "draft-core/run-spec";
-import { CredentialError } from "../credentials/crypto";
-import { resolveCredential as resolveHarnessCredential } from "../credentials/harness-credential";
-import { recordError } from "../errors/record-error";
-import { createAgentRun, specFromRow } from "../metaharness/runs/agent-run-store";
-import type { SandboxRef, VolumeRef } from "../metaharness/sandbox/providers";
-import type { ErrorOperation } from "../types/enums";
-import type { AgentRunRow, SessionRow } from "../types/tables";
+import { CredentialError } from "../../../credentials/crypto";
+import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
+import { recordError } from "../../../errors/record-error";
+import { createAgentRun, specFromRow } from "../../runs/agent-run-store";
+import type { SandboxRef, VolumeRef } from "../../sandbox/providers";
+import type { ErrorOperation } from "../../../types/enums";
+import type { AgentRunRow, SessionRow } from "../../../types/tables";
 import { claudeCredentialRules } from "./claude-credential";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";
 import { parseGitHubRemote } from "./parse-start";
-import type { SeedSpec } from "../sandbox/host/config";
+import type { SeedSpec } from "../../../sandbox/host/config";
 
 /** A sleeping session whose last runs all failed is ended, so a broken sandbox cannot wake it forever. */
 export const RESTART_LIMIT = 3;

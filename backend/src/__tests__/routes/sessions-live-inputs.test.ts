@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { parseAgentRunId, parseWorkspaceId } from "draft-core/run-spec";
 import { createAgentRunToken } from "../../metaharness/runs/run-token";
-import type { CloudSessionDeps } from "../../cloud-sessions/launch";
+import type { CloudSessionDeps } from "../../metaharness/sessions/cloud/launch";
 import type { SandboxProvider } from "../../metaharness/sandbox/providers";
 import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
 
@@ -94,7 +94,7 @@ mock.module("../../db/client", () => ({
 
 // A sleeping cloud session wakes through the real wake, on the deps a test sets. No test sets them unless it needs a wake.
 let makeWakeDeps: (() => CloudSessionDeps) | null = null;
-mock.module("../../cloud-sessions/deps", () => ({
+mock.module("../../metaharness/sessions/cloud/deps", () => ({
   productionStartDeps: () => {
     if (!makeWakeDeps) throw new Error("No sandbox deps are set for this test");
     return makeWakeDeps();

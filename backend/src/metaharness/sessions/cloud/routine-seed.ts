@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ROUTINE_TRIGGERS } from "draft-core/routines";
-import { recordError } from "../errors/record-error";
-import { loadDisplayNames } from "../routes/session-display-names";
-import { parseAgentRoutineConfig } from "../routines/config";
-import { routineRunStartOf, type RoutineRunStart } from "../routines/run-start";
-import { routineVisibleTo } from "../routines/visibility";
+import { recordError } from "../../../errors/record-error";
+import { loadDisplayNames } from "../../../routes/session-display-names";
+import { parseAgentRoutineConfig } from "../../../routines/config";
+import { routineRunStartOf, type RoutineRunStart } from "../../../routines/run-start";
+import { routineVisibleTo } from "../../../routines/visibility";
 
 /** What a continued chat is started from: a finished run of a routine the viewer can see. */
 export interface RoutineRunSource {

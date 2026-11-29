@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { parseCloudStart } from "../../cloud-sessions/parse-start";
+import { parseCloudStart } from "../../../../metaharness/sessions/cloud/parse-start";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const OWNER = "66666666-6666-4666-8666-666666666666";

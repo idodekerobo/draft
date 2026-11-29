@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
-import { recordError } from "../errors/record-error";
+import { recordError } from "../../../errors/record-error";
 import { type CloudSessionRef, hasUndeliveredInputs, wakeIfUndelivered } from "./undelivered-inputs";
 
 /** The statuses a cloud host can sleep its session from. */

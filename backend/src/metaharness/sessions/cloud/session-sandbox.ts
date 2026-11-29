@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { VolumeRef } from "../metaharness/sandbox/providers";
+import type { VolumeRef } from "../../sandbox/providers";
 
 /** The sandbox volume ref a session row holds, or null when it is missing or incomplete. */
 export function parseVolumeRef(value: unknown): VolumeRef | null {

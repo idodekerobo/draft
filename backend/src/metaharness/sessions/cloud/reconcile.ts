@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
-import { recordError } from "../errors/record-error";
-import type { SandboxProvider } from "../metaharness/sandbox/providers";
+import { recordError } from "../../../errors/record-error";
+import type { SandboxProvider } from "../../sandbox/providers";
 import { endCloudSession } from "./launch";
 import { latestMachineId, parseVolumeRef } from "./session-sandbox";
 import { type CloudSessionRef, wakeIfUndelivered } from "./undelivered-inputs";

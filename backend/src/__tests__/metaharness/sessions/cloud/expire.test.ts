@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CLOUD_SESSION_EXPIRY_MS, expireIdleCloudSessions } from "../../cloud-sessions/expire";
-import type { SandboxProvider, SandboxRef } from "../../metaharness/sandbox/providers";
+import { CLOUD_SESSION_EXPIRY_MS, expireIdleCloudSessions } from "../../../../metaharness/sessions/cloud/expire";
+import type { SandboxProvider, SandboxRef } from "../../../../metaharness/sandbox/providers";
 
 type Row = Record<string, unknown>;
 

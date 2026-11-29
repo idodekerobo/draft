@@ -11,7 +11,7 @@ import { remoteToolsForRun } from "./remote-mcp";
 import { AgentRunTokenError, verifyAgentRunToken } from "../runs/run-token";
 import { describeTools, type RegisteredTool, type ToolRegistry } from "./tool-registry";
 import { userInvokeDeps } from "./user-gateway";
-import { withCloudGithubAccess } from "../../cloud-sessions/github-access";
+import { withCloudGithubAccess } from "../sessions/cloud/github-access";
 
 export interface RunGatewayDeps {
   client: SupabaseClient;

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { __resetDrainForTests, drainEventInbox } from "../../events/drain";
 import type { dispatchAgentRoutine } from "../../routines/dispatch-routine";
 import type { SandboxDeploymentConfig } from "../../metaharness/sandbox";
-import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
+import { fakeClient, fakeDb, type FakeDb } from "./fake-client";
 
 mock.module("../../db/client", () => ({ serviceClient: fakeClient(fakeDb()) }));
 const { runRoutineNow } = await import("../../routines/service");

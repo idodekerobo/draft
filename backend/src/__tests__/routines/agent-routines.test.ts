@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
+import { fakeClient, fakeDb, type FakeDb } from "./fake-client";
 import { personCreator } from "../../routines/creator";
 
 let db: FakeDb;

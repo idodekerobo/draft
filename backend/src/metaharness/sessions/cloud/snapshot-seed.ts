@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { recordError } from "../errors/record-error";
+import { recordError } from "../../../errors/record-error";
 
 export const SNAPSHOT_BUCKET = "session-seeds";
 export const SEED_FILE = "seed.tar.gz";

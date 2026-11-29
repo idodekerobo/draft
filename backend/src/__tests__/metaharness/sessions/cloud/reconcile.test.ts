@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
-import { reconcileCloudSessions } from "../../cloud-sessions/reconcile";
-import type { SandboxProvider, SandboxRef } from "../../metaharness/sandbox/providers";
-import { fakeClient, fakeDb, failingOn, type FakeDb } from "../routines/fake-client";
+import { reconcileCloudSessions } from "../../../../metaharness/sessions/cloud/reconcile";
+import type { SandboxProvider, SandboxRef } from "../../../../metaharness/sandbox/providers";
+import { fakeClient, fakeDb, failingOn, type FakeDb } from "../../../routines/fake-client";
 
 type Row = Record<string, unknown>;
 

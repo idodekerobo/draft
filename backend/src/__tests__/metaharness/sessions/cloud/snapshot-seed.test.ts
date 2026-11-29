@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fakeClient, fakeDb } from "../routines/fake-client";
-import { SNAPSHOT_BUCKET, createSeedUpload, discardSnapshot, sessionIdOfSnapshotKey, snapshotKeyFor, snapshotKeyOf, storageSnapshotStore, type SnapshotStore } from "../../cloud-sessions/snapshot-seed";
+import { fakeClient, fakeDb } from "../../../routines/fake-client";
+import { SNAPSHOT_BUCKET, createSeedUpload, discardSnapshot, sessionIdOfSnapshotKey, snapshotKeyFor, snapshotKeyOf, storageSnapshotStore, type SnapshotStore } from "../../../../metaharness/sessions/cloud/snapshot-seed";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const SESSION = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

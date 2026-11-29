@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import type { CloudSessionDeps } from "../../cloud-sessions/launch";
-import { RESTART_LIMIT, wakeCloudSession } from "../../cloud-sessions/wake";
-import type { SnapshotStore } from "../../cloud-sessions/snapshot-seed";
-import type { SandboxDeploymentConfig } from "../../metaharness/sandbox/config";
-import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../metaharness/sandbox/providers";
-import { verifyAgentRunToken } from "../../metaharness/runs/run-token";
-import { CredentialError } from "../../credentials/crypto";
-import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
+import type { CloudSessionDeps } from "../../../../metaharness/sessions/cloud/launch";
+import { RESTART_LIMIT, wakeCloudSession } from "../../../../metaharness/sessions/cloud/wake";
+import type { SnapshotStore } from "../../../../metaharness/sessions/cloud/snapshot-seed";
+import type { SandboxDeploymentConfig } from "../../../../metaharness/sandbox/config";
+import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../../../metaharness/sandbox/providers";
+import { verifyAgentRunToken } from "../../../../metaharness/runs/run-token";
+import { CredentialError } from "../../../../credentials/crypto";
+import { fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
 
 type Row = Record<string, unknown>;
 

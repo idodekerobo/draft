@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import type { AgentRunSpec } from "draft-core/run-spec";
 import { runCaller } from "draft-core/tools";
-import { isCloudInteractiveRun, withCloudGithubAccess } from "../../cloud-sessions/github-access";
-import { createGithubTools } from "../../metaharness/tools/definitions/github";
-import { invokeTool } from "../../metaharness/tools/invoke-tool";
-import { ToolRegistry } from "../../metaharness/tools/tool-registry";
-import { githubClient } from "../../ingestion/github/client-instance";
-import * as access from "../../auth/workspace-access";
-import { fakeClient, fakeDb } from "../routines/fake-client";
+import { isCloudInteractiveRun, withCloudGithubAccess } from "../../../../metaharness/sessions/cloud/github-access";
+import { createGithubTools } from "../../../../metaharness/tools/definitions/github";
+import { invokeTool } from "../../../../metaharness/tools/invoke-tool";
+import { ToolRegistry } from "../../../../metaharness/tools/tool-registry";
+import { githubClient } from "../../../../ingestion/github/client-instance";
+import * as access from "../../../../auth/workspace-access";
+import { fakeClient, fakeDb } from "../../../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const cloud = {
