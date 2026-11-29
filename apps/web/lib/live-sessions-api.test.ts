@@ -88,3 +88,22 @@ describe("sending a message", () => {
     expect(JSON.parse(calls[2]!.init.body as string)).toEqual({ text: "plain too", clientInputId: "c3" });
   });
 });
+
+describe("getting a link to a file", () => {
+  test("asks the server for the file's link and returns it", async () => {
+    replies.push({ match: onPath("/live-sessions/s1/attachments/a1/url"), body: { ok: true, url: "https://storage.test/read/a1?token=t", expiresIn: 600 } });
+    expect(await api().attachmentUrl!("s1", "a1")).toBe("https://storage.test/read/a1?token=t");
+    expect(calls[0]!.init.method ?? "GET").toBe("GET");
+  });
+
+  test("encodes the id in the path", async () => {
+    replies.push({ match: () => true, body: { url: "u" } });
+    await api().attachmentUrl!("s1", "a/b c");
+    expect(new URL(calls[0]!.url).pathname.endsWith("/attachments/a%2Fb%20c/url")).toBe(true);
+  });
+
+  test("fails when the server refuses, so the chip can offer a retry", async () => {
+    replies.push({ match: onPath("/url"), status: 404, body: { error: "attachment_not_found" } });
+    await expect(api().attachmentUrl!("s1", "a1")).rejects.toBeTruthy();
+  });
+});

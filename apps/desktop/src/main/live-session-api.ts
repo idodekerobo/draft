@@ -159,6 +159,15 @@ export async function requestLiveSessionAttachment(sessionId: string, name: stri
   }
 }
 
+export async function getLiveSessionAttachmentUrl(sessionId: string, attachmentId: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  try {
+    const body = await hostServices().fetchServerJSON<{ url: string }>(`${sessionBase(sessionId)}/attachments/${encodeURIComponent(attachmentId)}/url`);
+    return { ok: true, url: body.url };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "attachment_lookup_failed" };
+  }
+}
+
 export async function completeLiveSessionAttachment(sessionId: string, attachmentId: string): Promise<{ ok: true; attachment: AttachmentInfo } | { ok: false; error: string }> {
   try {
     const body = await hostServices().fetchServerJSON<{ attachment: AttachmentInfo }>(`${sessionBase(sessionId)}/attachments/${encodeURIComponent(attachmentId)}/complete`, { method: "POST", body: JSON.stringify({}) });

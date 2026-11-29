@@ -57,6 +57,7 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
       if (!stored.ok) throw new Error("attachment_upload_failed");
       return (await post<{ attachment: AttachmentInfo }>(`${base}/${sessionId}/attachments/${created.attachment.id}/complete`, {})).attachment;
     },
+    attachmentUrl: async (sessionId, attachmentId) => (await fetchLive<{ url: string }>(`${base}/${sessionId}/attachments/${encodeURIComponent(attachmentId)}/url`)).url,
     actOnInput: (sessionId, inputId, action) => post(`${base}/${sessionId}/inputs/${inputId}`, { action }),
     decideApproval: (sessionId, requestId, response) => decide(`${base}/${sessionId}/approvals/${encodeURIComponent(requestId)}/decision`, response),
     deleteSession: async (sessionId) => {

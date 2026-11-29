@@ -35,6 +35,11 @@ export const liveSessionsApi: LiveSessionsApi = {
     if (!done.ok) throw new Error(done.error);
     return done.attachment;
   },
+  attachmentUrl: async (sessionId, attachmentId) => {
+    const result = await rpc.request.getLiveSessionAttachmentUrl({ sessionId, attachmentId });
+    if (!result.ok) throw new Error(result.error);
+    return result.url;
+  },
   actOnInput: (sessionId, inputId, action) => rpc.request.actOnLiveSessionInput({ sessionId, inputId, action }),
   decideApproval: async (sessionId, requestId, response) => {
     const result = await rpc.request.decideLiveSessionApproval({ sessionId, requestId, ...response });

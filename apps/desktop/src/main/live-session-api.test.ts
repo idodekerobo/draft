@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, mock } from "bun:test";
 import { ServerError, installHostServices, type HostServices } from "draft-core/host/services";
-import { completeLiveSessionAttachment, listLiveSessionEnvFiles, requestLiveSessionAttachment, sendLiveSessionMessage, startCloudLiveSession, startLiveSessionRequest, uploadLiveSessionSnapshot, type CloudSnapshotDeps, type CloudStartDeps, type CloudStartParams } from "./live-session-api";
+import { completeLiveSessionAttachment, getLiveSessionAttachmentUrl, listLiveSessionEnvFiles, requestLiveSessionAttachment, sendLiveSessionMessage, startCloudLiveSession, startLiveSessionRequest, uploadLiveSessionSnapshot, type CloudSnapshotDeps, type CloudStartDeps, type CloudStartParams } from "./live-session-api";
 import type { SnapshotEntry, SnapshotFs } from "./snapshot";
 
 const cloud: CloudStartParams = {
@@ -238,6 +238,19 @@ describe("messages with files", () => {
     const calls = install(async () => ({ attachment: { id: "a1", name: "shot.png", mime: "image/png", size_bytes: 70 } }));
     expect(await completeLiveSessionAttachment("s1", "a1")).toEqual({ ok: true, attachment: { id: "a1", name: "shot.png", mime: "image/png", size_bytes: 70 } });
     expect(calls[0]!.path).toBe("workspaces/w1/live-sessions/s1/attachments/a1/complete");
+  });
+
+  it("asks for a file's link and returns it", async () => {
+    const calls = install(async () => ({ url: "https://storage.test/read/a1?token=t" }));
+    expect(await getLiveSessionAttachmentUrl("s1", "a1")).toEqual({ ok: true, url: "https://storage.test/read/a1?token=t" });
+    expect(calls[0]!.path).toBe("workspaces/w1/live-sessions/s1/attachments/a1/url");
+  });
+
+  it("returns the server's reason, or a general one, when a link cannot be made", async () => {
+    install(async () => { throw new ServerError("attachment_not_found"); });
+    expect(await getLiveSessionAttachmentUrl("s1", "a1")).toEqual({ ok: false, error: "attachment_not_found" });
+    install(async () => { throw new Error("offline"); });
+    expect(await getLiveSessionAttachmentUrl("s1", "a1")).toEqual({ ok: false, error: "attachment_lookup_failed" });
   });
 
   it("returns the server's reason when a file is refused after it arrived", async () => {

@@ -56,6 +56,7 @@ import {
   sendLiveSessionMessage,
   requestLiveSessionAttachment,
   completeLiveSessionAttachment,
+  getLiveSessionAttachmentUrl,
   setLiveSessionMode,
   stopLiveSession,
   startLiveSessionRequest,
@@ -940,6 +941,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       sendLiveSessionMessage: ({ sessionId, text, clientInputId, attachmentIds }) => sendLiveSessionMessage(sessionId, text, clientInputId, attachmentIds),
       requestLiveSessionAttachment: ({ sessionId, name, size }) => requestLiveSessionAttachment(sessionId, name, size),
       completeLiveSessionAttachment: ({ sessionId, attachmentId }) => completeLiveSessionAttachment(sessionId, attachmentId),
+      getLiveSessionAttachmentUrl: ({ sessionId, attachmentId }) => getLiveSessionAttachmentUrl(sessionId, attachmentId),
 
       actOnLiveSessionInput: ({ sessionId, inputId, action }) => actOnLiveSessionInput(sessionId, inputId, action),
 

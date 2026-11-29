@@ -427,6 +427,9 @@ export type AppRPCType = {
       /** Ask for a link to upload one file for the next message of a session. The webview sends the file to the link itself. */
       requestLiveSessionAttachment: { params: { sessionId: string; name: string; size: number }; response: { ok: true; attachmentId: string; uploadUrl: string } | { ok: false; error: string } };
 
+      /** A short-lived link to a file of a session, for showing or saving it. The webview has no sign-in, so the main process asks. */
+      getLiveSessionAttachmentUrl: { params: { sessionId: string; attachmentId: string }; response: { ok: true; url: string } | { ok: false; error: string } };
+
       /** Tell the server a file arrived, so it checks the file and marks it ready. */
       completeLiveSessionAttachment: { params: { sessionId: string; attachmentId: string }; response: { ok: true; attachment: AttachmentInfo } | { ok: false; error: string } };
 
