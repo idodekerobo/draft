@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { recordError } from "../errors/record-error";
+import { recordError } from "../../../errors/record-error";
 import type { CloudSessionRef } from "./undelivered-inputs";
 
 const BATCH = 20;

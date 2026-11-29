@@ -11,7 +11,7 @@ import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { parseCloudStart } from "../metaharness/sessions/cloud/parse-start";
 import { beginCloudSession } from "../metaharness/sessions/cloud/start";
-import { SLEEPABLE_STATUSES, sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
+import { sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { HARNESSES, isHarnessId, requireInteractiveAdapter } from "draft-core/harnesses";
 import { cloudHostId } from "../../auth/with-host-auth";
-import { beginCloudSession, folderNameOf, storedSeedOf } from "../../cloud-sessions/start";
-import { endCloudSession, START_FAILED } from "../../cloud-sessions/launch";
-import { parseCloudStart } from "../../cloud-sessions/parse-start";
+import { beginCloudSession, folderNameOf, storedSeedOf } from "./cloud/start";
+import { endCloudSession, START_FAILED } from "./cloud/launch";
+import { parseCloudStart } from "./cloud/parse-start";
 import { recordError } from "../../errors/record-error";
 import { assertCanControl, assertCanRead, assertOwnSession, canReadParent, loadSession, type SessionAccessRow } from "./access";
 import { messageUrl, sessionUrl } from "./links";

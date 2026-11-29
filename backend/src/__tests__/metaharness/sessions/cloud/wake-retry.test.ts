@@ -1,9 +1,9 @@
 import { describe, expect, it, mock } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { retryUndeliveredWakes, WAKE_RETRY_MAX_ATTEMPTS } from "../../cloud-sessions/wake-retry";
-import { FlyMachinesApiError } from "../../metaharness/sandbox/providers/fly/fly-machines";
-import { isTransientProviderFailure, SANDBOX_UNAVAILABLE } from "../../cloud-sessions/provider-failure";
-import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
+import { retryUndeliveredWakes, WAKE_RETRY_MAX_ATTEMPTS } from "../../../../metaharness/sessions/cloud/wake-retry";
+import { FlyMachinesApiError } from "../../../../metaharness/sandbox/providers/fly/fly-machines";
+import { isTransientProviderFailure, SANDBOX_UNAVAILABLE } from "../../../../metaharness/sessions/cloud/provider-failure";
+import { fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
 
 function setup(claimed: Array<{ session_id: string; workspace_id: string; attempts: number }>, claimError?: string) {
   const settled: Array<{ id: unknown; ok: unknown }> = [];
@@ -24,7 +24,7 @@ const errorCodes = (db: FakeDb) => db.tables.errors!.map((e) => (e.detail_json a
 describe("retryUndeliveredWakes", () => {
   it("wakes each claimed session once and clears its retry state when the wake started", async () => {
     const { client, settled } = setup([row("a"), row("b")]);
-    const wake = mock(async () => ({ status: "woken", runId: "r" }));
+    const wake = mock(async (_session: { workspaceId: string; sessionId: string }) => ({ status: "woken", runId: "r" }));
     expect(await retryUndeliveredWakes({ client, wake })).toEqual({ claimed: 2, woken: 2, failed: 0 });
     expect(wake.mock.calls.map((c) => c[0])).toEqual([{ workspaceId: "ws", sessionId: "a" }, { workspaceId: "ws", sessionId: "b" }]);
     expect(settled).toEqual([{ id: "a", ok: true }, { id: "b", ok: true }]);

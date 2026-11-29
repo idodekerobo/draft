@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { claudeCredentialRules } from "../../cloud-sessions/claude-credential";
+import { claudeCredentialRules } from "../../metaharness/sessions/cloud/claude-credential";
 import { saveCredential } from "../../credentials/harness-credential";
 import { homeModels, workspaceCredentialStore } from "../../home/models";
 import { fakeClient, fakeDb } from "../routines/fake-client";

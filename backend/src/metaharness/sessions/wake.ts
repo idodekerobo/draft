@@ -1,4 +1,4 @@
-import { wakeCloudSession } from "../../cloud-sessions/wake";
+import { wakeCloudSession } from "./cloud/wake";
 import { recordError } from "../../errors/record-error";
 import { wakeHomeSession } from "../../home/runtime/wake";
 import { loadSession } from "./access";

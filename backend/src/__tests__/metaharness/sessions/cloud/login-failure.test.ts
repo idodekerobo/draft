@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { claudeLoginFailed } from "../../cloud-sessions/login-failure";
+import { claudeLoginFailed } from "../../../../metaharness/sessions/cloud/login-failure";
 
 const line = (value: unknown) => ({ stream: "root.jsonl", position: 0, raw: JSON.stringify(value) });
 

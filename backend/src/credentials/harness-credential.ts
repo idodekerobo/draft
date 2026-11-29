@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CredentialRules } from "draft-core/harnesses/types";
 import { recordError } from "../errors/record-error";
 import { clearCredentialAttention } from "../notify/product/credential-attention";
-import { claudeCredentialRules } from "../cloud-sessions/claude-credential";
+import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-credential";
 import { CURRENT_CREDENTIAL_KEY_VERSION, CredentialError, decryptCredentialPayload, encryptCredentialPayload } from "./crypto";
 
 /** The columns of a credentials row that the status check and the decrypt need. */

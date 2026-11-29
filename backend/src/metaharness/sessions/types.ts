@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { StartCloudSessionDeps } from "../../cloud-sessions/start";
+import type { StartCloudSessionDeps } from "./cloud/start";
 
 /** Who asks. An agent acts only on its owner's sessions; a person in the app keeps the team's rules. */
 export interface ControlCaller {

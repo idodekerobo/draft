@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claudeCredentialRules } from "./claude-credential";
 import type { IncomingLine } from "draft-core/harnesses/claude/live-lines";
-import { recordError } from "../errors/record-error";
-import { notifyCredentialAttention } from "../notify/product/credential-attention";
+import { recordError } from "../../../errors/record-error";
+import { notifyCredentialAttention } from "../../../notify/product/credential-attention";
 
 /**
  * True when a batch of Claude transcript lines holds Claude Code's own "login failed" message. Claude writes it as a
@@ -32,7 +32,7 @@ export async function reportCloudSessionLoginFailure(client: SupabaseClient, wor
     if (error) throw error;
     const credentialId = (data as { id: string } | null)?.id;
     if (!credentialId) return;
-    const { defaultChannels } = await import("../notify/delivery/send");
+    const { defaultChannels } = await import("../../../notify/delivery/send");
     await notifyCredentialAttention(client, defaultChannels(client), workspaceId, credentialId);
   } catch (cause) {
     await recordError({ client, workspaceId, sessionId, operation: "delivery", code: "product_notification_failed", message: "Login notice could not be recorded", error: cause });

@@ -83,7 +83,7 @@ export function SessionComposer({
   onCycleMode,
   sleeping = false,
   attachments,
-}: Omit<SessionInputsState, "send"> & { send(text: string, attachments?: AttachmentInfo[]): Promise<void>; attachments?: AttachmentsState; sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; placeholder?: string; onCycleMode?: () => void }) {
+}: Omit<SessionInputsState, "send"> & { send(text: string, attachments?: AttachmentInfo[]): Promise<void>; attachments?: AttachmentsState; sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; placeholder?: string; onStop?: () => void; stopping?: boolean; onCycleMode?: () => void }) {
   const inputLimit = MAX_INPUT_CHARS;
   const [text, setText] = useDraft(sessionId);
   const inputLength = messageLength(normalizeInputText(text).trim());

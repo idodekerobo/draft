@@ -11,7 +11,7 @@ import { MAX_ATTACHMENTS_PER_MESSAGE, validateSessionMessage, deliveredText, spl
 import { sameText } from "draft-core/harnesses/claude/live-input-text";
 import { attachmentInfo, loadAttachmentsByInput, pendingAttachment, releaseAttachments, restoreAttachments } from "../metaharness/sessions/features/attachments/load";
 import type { SessionAttachmentRow, SessionEventRow, SessionInputRow, SessionInputState } from "../types/tables";
-import { authorize, authorizeHostMember, authorizeHostSession, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
+import { authorize, authorizeHostMember, denyForeignHome, authorizeHostSession, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 
 type InputsRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs">;
 type PendingRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs/pending">;

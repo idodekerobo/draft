@@ -1,4 +1,4 @@
-import { FlyMachineWaitTimeoutError, FlyMachinesApiError } from "../metaharness/sandbox/providers/fly/fly-machines";
+import { FlyMachineWaitTimeoutError, FlyMachinesApiError } from "../../sandbox/providers/fly/fly-machines";
 
 /** The failure code of a launch that failed because the provider was unreachable or overloaded, not because the session is broken. */
 export const SANDBOX_UNAVAILABLE = "sandbox_unavailable";

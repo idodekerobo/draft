@@ -1,4 +1,4 @@
-import { productionStartDeps } from "../cloud-sessions/deps";
+import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { appUrl } from "../config";
 import { sweepWatches } from "../metaharness/sessions";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -15,7 +15,7 @@ import { drainEventInbox } from "../events/drain";
 import { expireIdleCloudSessions } from "../metaharness/sessions/cloud/expire";
 import { reconcileCloudSessions } from "../metaharness/sessions/cloud/reconcile";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
-import { retryUndeliveredWakes } from "../../../cloud-sessions/wake-retry";
+import { retryUndeliveredWakes } from "../metaharness/sessions/cloud/wake-retry";
 import { runTokenSecret } from "../metaharness/runs/run-token-secret";
 import { providerFor } from "../metaharness/sandbox/providers";
 
