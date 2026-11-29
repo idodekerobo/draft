@@ -1,8 +1,9 @@
 "use client";
 
 import { MAX_INPUT_CHARS, normalizeInputText, messageLength, validateSessionMessage, type AttachmentInfo, type LiveSessionErrorCode } from "draft-core/live-sessions";
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AttachmentTiles } from "./AttachmentTiles";
+import { useAttachInputs } from "./attach-inputs";
 import { clearDraft, hasDraft, prependToDraft, useDraft } from "./drafts";
 import { inputStatusLine, type HostWait } from "./input-status";
 import { submitOnEnter, useAutoGrow } from "./message-box";
@@ -86,7 +87,7 @@ export function SessionComposer({
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const attach = useAttachInputs(attachments);
   const sendingFiles = useRef(false);
   useAutoGrow(inputRef, text);
   useTypeToFocus(inputRef, !ended);
@@ -128,14 +129,6 @@ export function SessionComposer({
     }
   }
 
-  function pasteFiles(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const files = Array.from(event.clipboardData.files);
-    if (!attachments || files.length === 0) return;
-    // Text pasted along with a file stays in the clipboard event, so only the files are taken here.
-    event.preventDefault();
-    attachments.add(files);
-  }
-
   return (
     <div className="ui-composer">
       {inputs.length > 0 && (
@@ -160,11 +153,7 @@ export function SessionComposer({
         <EndedNote onResume={onResume} pending={resuming} failure={resumeFailure} retryable={resumeRetryable} />
       ) : (
         <>
-        <form className="ui-composer__box" onSubmit={submit} onDragOver={(event) => { if (attachments && event.dataTransfer.types.includes("Files")) event.preventDefault(); }} onDrop={(event) => {
-          if (!attachments || !event.dataTransfer.files.length) return;
-          event.preventDefault();
-          attachments.add(Array.from(event.dataTransfer.files));
-        }}>
+        <form className="ui-composer__box" onSubmit={submit} {...attach.formProps}>
           {attachments && <AttachmentTiles items={attachments.items} onRemove={attachments.remove} onRetry={attachments.retry} onEmpty={() => inputRef.current?.focus()} />}
           {attachments?.failed && <p className="ui-muted ui-attach__hint">Remove the file that could not be attached to send.</p>}
           <div className="ui-composer__row">
@@ -178,7 +167,7 @@ export function SessionComposer({
             placeholder={sleeping ? "Send a message to wake this session." : `Message ${ownerName}'s session`}
             value={text}
             onChange={(event) => setText(event.target.value)}
-            onPaste={pasteFiles}
+            onPaste={attach.onPaste}
             onKeyDown={(event) => {
               if (event.key === "Tab" && event.shiftKey && onCycleMode && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -189,10 +178,7 @@ export function SessionComposer({
           />
           <div className="ui-composer__footer">
             {agentControl}
-            {attachments && <>
-              <input ref={fileRef} type="file" multiple className="ui-visually-hidden" tabIndex={-1} onChange={(event) => { attachments.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
-              <button type="button" className="ui-btn" disabled={attachments.full} title={attachments.full ? "You can attach up to 5 files per message." : "Attach files"} onClick={() => fileRef.current?.click()}>Attach files</button>
-            </>}
+            {attach.picker}
             <button type="submit" className="ui-btn ui-btn--primary" disabled={(!text.trim() && !attachments?.ready.length) || inputLength > inputLimit || Boolean(attachments?.busy || attachments?.failed)}>
               Send
             </button>
