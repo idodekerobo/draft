@@ -64,7 +64,7 @@ When you add a concept, add it here first.
   it knows. `AdapterId`; `AdapterDefinition` in `core/src/harnesses/adapters.ts`.
 - **Embedded agent**: an agent whose loop runs inside Draft's backend (execution target `backend`), such as Home's. Its
   crash-resume state is in `embedded_agent_records`, `embedded_agent_documents` and `embedded_agent_state`; its transcript
-  is ordinary session events. "Draft agent" is a display label only. `EmbeddedAgentAdapter` in `backend/src/embedded-agent/`.
+  is ordinary session events. "Draft agent" is a display label only. `EmbeddedAgentAdapter` in `backend/src/draft-agent/`.
 - **Metaharness**: Draft's backend layer that starts, runs and governs any harness: runs, the tool gateway, context,
   sandbox launch. `backend/src/metaharness/`.
 - **Driver**: the per-session object an adapter uses on a host to drive a running harness (`HarnessDriver`). Used by the
