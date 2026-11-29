@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ROOT_CONVERSATION_ID, type ConversationId, type EntryId, type StorageWrite } from "@earendil-works/pi-durable";
 import { commitWrites, registerStorageConformance } from "@earendil-works/pi-durable/testing";
-import { OwnershipLostError, PgStorage } from "../../embedded-agent/pi/pg-storage";
+import { OwnershipLostError, PgStorage } from "../../draft-agent/harnesses/pi/pg-storage";
 import { embeddedAgentDb, withFixtureStorage } from "./embedded-agent-fixture";
 
 // pi-durable's own storage conformance suite, run on PgStorage over the three embedded agent tables. Gated by

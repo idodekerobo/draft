@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { StorageWrite } from "@earendil-works/pi-durable";
-import { ASK_TOOL, INPUT_ENTRY_KIND, normalizeWrites } from "../../embedded-agent/pi/normalize";
+import { ASK_TOOL, INPUT_ENTRY_KIND, normalizeWrites } from "../../../../draft-agent/harnesses/pi/normalize";
 
 const entry = (value: object) => ({ type: "entry", value }) as unknown as StorageWrite;
 const submission = (value: object) => ({ type: "submission", value }) as unknown as StorageWrite;

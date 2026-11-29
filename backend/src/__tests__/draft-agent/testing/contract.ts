@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import type { EmbeddedAgentAdapter, EmbeddedAgentContext, EmbeddedAgentFactory, EmbeddedEvent } from "../../embedded-agent/adapter";
+import type { EmbeddedAgentAdapter, EmbeddedAgentContext, EmbeddedAgentFactory, EmbeddedEvent } from "../../../draft-agent/adapter";
 
 const OWNER = "33333333-3333-4333-8333-333333333333";
 const input = (text: string) => ({ text, authorUserId: OWNER });

@@ -3,7 +3,7 @@ import { buildHomeRunSpec } from "../../home/runtime/spec";
 import { HomeHost } from "../../home/runtime/host";
 import type { HostStore, PendingInput, RunPort, WakeBus } from "../../home/runtime/ports";
 import type { HomeSessionRef } from "../../home/runtime/runs";
-import { FakeEmbeddedAgent } from "../../embedded-agent/fake-adapter";
+import { FakeEmbeddedAgent } from "../../draft-agent/testing/fake-adapter";
 
 const WS = "11111111-1111-4111-8111-111111111111";
 const OWNER = "33333333-3333-4333-8333-333333333333";

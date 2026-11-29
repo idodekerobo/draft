@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { OwnershipLostError } from "../../embedded-agent/pi/pg-storage";
+import { OwnershipLostError } from "../../draft-agent/harnesses/pi/pg-storage";
 import { HomeComputer, type BindingStore, type ComputerBinding } from "../../home/computer/computer";
 import { sweepComputers } from "../../home/computer/lifecycle";
 import { LocalProvider } from "./local-provider";

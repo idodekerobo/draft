@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { CURRENT_CREDENTIAL_KEY_VERSION, decryptCredentialPayload, encryptCredentialPayload } from "../../credentials/crypto";
-import { OwnershipLostError } from "../../embedded-agent/pi/pg-storage";
+import { OwnershipLostError } from "../../draft-agent/harnesses/pi/pg-storage";
 import type { SandboxProvider, SandboxRef } from "../../metaharness/sandbox/providers";
 import { createComputerClient, type ComputerClient } from "./client";
 

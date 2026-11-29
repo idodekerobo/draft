@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { FakeEmbeddedAgent, fakeEmbeddedAgentFactory } from "../../embedded-agent/fake-adapter";
+import { FakeEmbeddedAgent, fakeEmbeddedAgentFactory } from "../../../draft-agent/testing/fake-adapter";
 import { collect, describeEmbeddedAgentContract, kinds, settledFor } from "./contract";
 
 const OWNER = "33333333-3333-4333-8333-333333333333";

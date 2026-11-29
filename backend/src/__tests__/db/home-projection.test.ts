@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { EmbeddedEventBody } from "../../embedded-agent/adapter";
+import type { EmbeddedEventBody } from "../../draft-agent/adapter";
 import { projectOutbox } from "../../home/runtime/project";
 import { embeddedAgentDb, withFixtureStorage, type Fixture } from "./embedded-agent-fixture";
 

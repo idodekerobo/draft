@@ -6,7 +6,7 @@ import { CredentialError } from "../../credentials/crypto";
 import { loadConfig } from "../../config";
 import { serviceClient } from "../../db/client";
 import { recordError } from "../../errors/record-error";
-import { createPiAgentFactory } from "../../embedded-agent/pi/adapter";
+import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
 import { loadSandboxDeploymentConfig } from "../../metaharness/sandbox/config";
 import { providerFor } from "../../metaharness/sandbox/providers";
 import { createDraftToolRegistry } from "../../metaharness/tools/definitions";

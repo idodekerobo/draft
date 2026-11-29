@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxProviderHandle, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { callerRun } from "draft-core/tools";
 import { z } from "zod";
-import { createPiAgentFactory } from "../../embedded-agent/pi/adapter";
+import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
 import { createHomeTools } from "../../home/tools";
 import { buildHomeRunSpec } from "../../home/runtime/spec";
 import { ToolRegistry, type RegisteredTool } from "../../metaharness/tools/tool-registry";
-import { collect, describeEmbeddedAgentContract, kinds, setCollectTimeout, settledFor } from "../embedded-agent/contract";
+import { collect, describeEmbeddedAgentContract, kinds, setCollectTimeout, settledFor } from "../draft-agent/testing/contract";
 import { embeddedAgentDb, homeContext } from "./embedded-agent-fixture";
 
 // The pi adapter on staging Postgres, with pi's scripted model: the shared contract every adapter passes, then what is pi's own.

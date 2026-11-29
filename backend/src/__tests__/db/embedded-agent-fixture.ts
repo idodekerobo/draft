@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll } from "bun:test";
 import { Pool } from "pg";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { EmbeddedAgentContext } from "../../embedded-agent/adapter";
-import { PgStorage } from "../../embedded-agent/pi/pg-storage";
+import type { EmbeddedAgentContext } from "../../draft-agent/adapter";
+import { PgStorage } from "../../draft-agent/harnesses/pi/pg-storage";
 import { setupDbIntegrationTest } from "./support";
 
 // Shared by the embedded agent database tests: a pool on the disposable database, and a backend-target Home session

@@ -14,7 +14,7 @@ import type {
   EmbeddedModelRef,
   LiveTextPart,
   SubmitReceipt,
-} from "../adapter";
+} from "../../adapter";
 import { AskAnswer, createAskExtension, createGate, type CardRequest, type Gate } from "./ask-tool";
 import { INPUT_ENTRY_KIND, normalizeWrites } from "./normalize";
 import { PgStorage } from "./pg-storage";

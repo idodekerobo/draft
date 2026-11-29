@@ -3,11 +3,11 @@ import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
-import { createPiAgentFactory } from "../../embedded-agent/pi/adapter";
+import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
 import { HomeComputer, type BindingStore, type ComputerBinding } from "../../home/computer/computer";
 import { createComputerTools } from "../../home/computer/tools";
 import { LocalProvider } from "../home/local-provider";
-import { collect, setCollectTimeout, settledFor } from "../embedded-agent/contract";
+import { collect, setCollectTimeout, settledFor } from "../draft-agent/testing/contract";
 import { embeddedAgentDb, homeContext } from "./embedded-agent-fixture";
 
 setCollectTimeout(90_000);

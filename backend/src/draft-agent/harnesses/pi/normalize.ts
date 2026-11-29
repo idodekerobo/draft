@@ -1,5 +1,5 @@
 import type { StorageWrite } from "@earendil-works/pi-durable";
-import type { EmbeddedEventBody } from "../adapter";
+import type { EmbeddedEventBody } from "../../adapter";
 import type { OutboxRow } from "./pg-storage";
 
 /** The tool that asks the person a question. Its call and result are shown as a question card, not as tool rows. */

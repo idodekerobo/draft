@@ -9,7 +9,7 @@ import type {
   EmbeddedModelRef,
   LiveTextPart,
   SubmitReceipt,
-} from "./adapter";
+} from "../adapter";
 
 const DEFAULT_MODEL: EmbeddedModelRef = { provider: "fake", model: "echo-1" };
 

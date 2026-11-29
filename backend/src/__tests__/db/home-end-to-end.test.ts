@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { z } from "zod";
-import { createPiAgentFactory } from "../../embedded-agent/pi/adapter";
+import { createPiAgentFactory } from "../../draft-agent/harnesses/pi/adapter";
 import { serviceClient } from "../../db/client";
 import { HomeHost } from "../../home/runtime/host";
 import { projectOutbox } from "../../home/runtime/project";
