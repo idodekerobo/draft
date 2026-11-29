@@ -46,9 +46,9 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
       return fetchLive(`${base}/${sessionId}/view?${params}`);
     },
     fetchEvents: (sessionId, after) => fetchLive<LiveSessionEventsPage>(`${base}/${sessionId}/events?after=${after}`),
-    sendMessage: async (sessionId, text) => {
-      const body = await post<{ input?: LiveSessionInput }>(`${base}/${sessionId}/inputs`, { text });
-      return body.input ? { ...body.input, mine: true } : undefined;
+    sendMessage: async (sessionId, text, clientInputId) => {
+      const body = await post<{ input?: LiveSessionInput; wake?: LiveSessionInput["wake"] }>(`${base}/${sessionId}/inputs`, { text, clientInputId });
+      return body.input ? { ...body.input, mine: true, wake: body.wake } : undefined;
     },
     actOnInput: (sessionId, inputId, action) => post(`${base}/${sessionId}/inputs/${inputId}`, { action }),
     decideApproval: (sessionId, requestId, response) => decide(`${base}/${sessionId}/approvals/${encodeURIComponent(requestId)}/decision`, response),

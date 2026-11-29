@@ -1,12 +1,13 @@
+import { enqueueSessionMessage, type QueuedSessionMessage } from "../session-inputs/enqueue";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../cloud-sessions/deps";
-import { wakeCloudSession } from "../cloud-sessions/wake";
+import { beginCloudSessionWake } from "../cloud-sessions/wake";
 import { interactiveAdapterFor } from "draft-core/harnesses";
-import { MAX_INPUT_CHARS, deliveredText, splitAuthor } from "draft-core/live-sessions";
-import { cleanInputText, sameText } from "draft-core/harnesses/claude/live-input-text";
+import { validateSessionMessage, deliveredText, splitAuthor } from "draft-core/live-sessions";
+import { sameText } from "draft-core/harnesses/claude/live-input-text";
 import type { SessionEventRow, SessionInputRow, SessionInputState } from "../types/tables";
 import { authorize, authorizeHostMember, authorizeHostSession, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 
@@ -51,60 +52,29 @@ function publicInput(row: SessionInputRow): PublicInput {
 
 /**
  * A message sent to a sleeping cloud session wakes it. The message is stored first, so a failed wake never fails
- * the send: the message waits for the next wake. Returns true when a wake was attempted.
+ * the send: the message waits for the next wake. Only the claim is awaited.
  */
-async function wakeIfSleeping(workspaceId: string, sessionId: string): Promise<boolean> {
-  const { data, error } = await serviceClient
-    .from("sessions")
-    .select("execution_target, status")
-    .eq("id", sessionId)
-    .eq("workspace_id", workspaceId)
-    .is("deleted_at", null)
-    .maybeSingle<{ execution_target: string; status: string }>();
-  if (error) {
-    await recordError({ workspaceId, sessionId, operation: "session", code: "wake_lookup_failed", message: "Reading a session before a wake failed", error });
-    return false;
-  }
-  if (data?.execution_target !== "sandbox" || data.status !== "sleeping") return false;
+async function wakeIfSleeping(workspaceId: string, sessionId: string, input: QueuedSessionMessage): Promise<"claimed" | "not_claimed" | "failed"> {
+  if (input.execution_target !== "sandbox" || input.session_status !== "sleeping" || !["queued", "delivering"].includes(input.state)) return "not_claimed";
   try {
-    await wakeCloudSession({ workspaceId, sessionId }, productionStartDeps());
+    const begun = await beginCloudSessionWake({ workspaceId, sessionId }, productionStartDeps());
+    if (begun.status === "claimed") void begun.launch.catch((error) => recordError({ workspaceId, sessionId, operation: "session", code: "wake_failed", message: "Waking a sleeping cloud session failed", error }));
+    return begun.status;
   } catch (error) {
     await recordError({ workspaceId, sessionId, operation: "session", code: "wake_failed", message: "Waking a sleeping cloud session failed", error });
   }
-  return true;
+  return "failed";
 }
 
-/** The input as it stands after a wake, which can end the session and fail the message. A failed read keeps the stored copy. */
-async function inputAfterWake(workspaceId: string, sessionId: string, stored: SessionInputRow): Promise<SessionInputRow> {
-  const { data, error } = await serviceClient
-    .from("session_inputs")
-    .select(INPUT_COLUMNS)
-    .eq("id", stored.id)
-    .eq("session_id", sessionId)
-    .eq("workspace_id", workspaceId)
-    .maybeSingle<SessionInputRow>();
-  if (error) {
-    await recordError({ workspaceId, sessionId, operation: "session", code: "input_lookup_failed", message: "Reading a message after a wake failed", error });
-    return stored;
+async function createInput(workspaceId: string, sessionId: string, userId: string, text: string, clientInputId?: string): Promise<Response> {
+  let stored: QueuedSessionMessage;
+  try { stored = await enqueueSessionMessage(serviceClient, workspaceId, sessionId, userId, text, clientInputId); }
+  catch (error) {
+    const code = error instanceof Error ? error.message : "input_create_failed";
+    return knownDbError(code) ?? errorResponse("input_create_failed", 500, error, workspaceId, sessionId);
   }
-  return data ?? stored;
-}
-
-async function createInput(workspaceId: string, sessionId: string, userId: string, text: string): Promise<Response> {
-  const { data, error } = await serviceClient.rpc("create_session_input", {
-    p_session_id: sessionId,
-    p_workspace_id: workspaceId,
-    p_author_user_id: userId,
-    p_author_name: null,
-    p_kind: "message",
-    p_payload: { text },
-  });
-  if (error) {
-    return knownDbError(error.message) ?? errorResponse("input_create_failed", 500, error, workspaceId, sessionId);
-  }
-  const stored = data as SessionInputRow;
-  const input = (await wakeIfSleeping(workspaceId, sessionId)) ? await inputAfterWake(workspaceId, sessionId, stored) : stored;
-  return Response.json({ ok: true, input: publicInput(input) }, { status: 201 });
+  const wake = await wakeIfSleeping(workspaceId, sessionId, stored);
+  return Response.json({ ok: true, input: publicInput(stored), wake }, { status: 201 });
 }
 
 export type ViewerInputs = { ok: true; inputs: Array<ReturnType<typeof publicInput> & { mine: boolean }> } | { ok: false; error: unknown };
@@ -143,11 +113,11 @@ export const INPUTS_CREATE = withAuth<InputsRequest>(async (req, caller) => {
   const parsed = await readBody(req);
   if (!parsed.ok) return parsed.response;
 
-  const text = typeof parsed.body.text === "string" ? cleanInputText(parsed.body.text) : "";
-  if (!text) return errorResponse("empty_message", 400);
-  if (text.length > MAX_INPUT_CHARS) return errorResponse("message_too_long", 400);
-
-  return createInput(workspaceId, sessionId, caller.userId, text);
+  const checked = validateSessionMessage(parsed.body.text);
+  if (!checked.ok) return errorResponse(checked.error, 400);
+  const inputId = parsed.body.clientInputId;
+  if (inputId !== undefined && (typeof inputId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(inputId))) return errorResponse("invalid_input_id", 400);
+  return createInput(workspaceId, sessionId, caller.userId, checked.text, inputId as string | undefined);
 });
 
 /** Asks the host to put a waiting message into the turn that is running, instead of after it. */

@@ -9,6 +9,9 @@ create table sessions (
   -- Plain text such as 'low' or 'xhigh'; null means the harness's own setting. Allowed values depend on the model (core/src/harnesses).
   reasoning_effort   text,
   native_session_id  text,
+  start_request      jsonb,
+  waking            boolean not null default false,
+  wake_run_id       uuid,
   previous_session_id uuid references sessions(id) on delete set null,
   title              text,
   folder_name        text,
@@ -95,6 +98,7 @@ create trigger sessions_signal_update
   for each row
   when (
     old.status is distinct from new.status
+    or old.waking is distinct from new.waking
     or old.title is distinct from new.title
     or old.model is distinct from new.model
     or old.reasoning_effort is distinct from new.reasoning_effort

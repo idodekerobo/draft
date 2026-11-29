@@ -6,10 +6,10 @@ import { recordRouteError } from "../errors/route-error";
 import type { SessionRow } from "../types/tables";
 import { loadDisplayNames } from "./session-display-names";
 
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 export const SESSION_COLUMNS =
-  "id, workspace_id, owner_user_id, session_type, harness, model, reasoning_effort, native_session_id, previous_session_id, title, folder_name, git_remote, status, started_at, ended_at, end_reason, resume_request_id, last_failure, last_event_at, last_seen, last_seq, open_approval_count, host_id, host_name, harness_version, raw_storage_path, raw_uploaded_at, permission_mode, approval_mode, execution_target, adapter_id, seed";
+  "id, workspace_id, owner_user_id, session_type, harness, model, reasoning_effort, native_session_id, previous_session_id, title, folder_name, git_remote, status, started_at, ended_at, end_reason, resume_request_id, last_failure, last_event_at, last_seen, last_seq, open_approval_count, host_id, host_name, harness_version, raw_storage_path, raw_uploaded_at, permission_mode, approval_mode, execution_target, adapter_id, seed, waking";
 
 export function errorResponse(error: string, status = 500, detail?: unknown, workspaceId?: string, sessionId?: string): Response {
   if (status >= 500) {
@@ -29,6 +29,11 @@ const DB_ERROR_STATUS: Partial<Record<LiveSessionErrorCode, number>> = {
   session_sleeping: 409,
   request_not_found: 404,
   queue_full: 429,
+  queue_too_large: 429,
+  message_too_long: 400,
+  empty_message: 400,
+  input_request_conflict: 409,
+  start_request_conflict: 409,
   foreign_host: 403,
   routine_read_only: 409,
 };

@@ -19,7 +19,7 @@ export function syncSessionIntoLists(client: QueryClient, session: LiveSession, 
     { queryKey: ["ws"], predicate: (query) => query.queryKey[2] === "live-sessions" },
     (data) => {
       const current = data?.sessions.find((s) => s.id === session.id);
-      if (!data || !current || current.last_event_at === session.last_event_at) return data;
+      if (!data || !current || JSON.stringify(current) === JSON.stringify({ ...current, ...session })) return data;
       if (!force && activityMs(session) < activityMs(current)) return data;
       return { ...data, sessions: data.sessions.map((s) => (s.id === session.id ? { ...s, ...session } : s)) };
     },

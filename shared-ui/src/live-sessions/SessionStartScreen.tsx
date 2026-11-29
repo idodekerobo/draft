@@ -1,5 +1,8 @@
 "use client";
 
+import { getDraft, prependToDraft } from "./drafts";
+import { MAX_INPUT_CHARS, normalizeInputText, messageLength, validateSessionMessage } from "draft-core/live-sessions";
+
 import { DEFAULT_HARNESS_ID, HARNESSES, getHarness, harnessModes, type HarnessId } from "draft-core/harnesses";
 import { ModeMenu } from "./ModeMenu";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction, type Dispatch } from "react";
@@ -25,9 +28,10 @@ const megabytes = (bytes: number) => (bytes < 1024 * 1024 ? "under 1 MB" : `${Ma
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
 /** `detail` is a sentence for the person, when the code alone does not say enough (a folder over the size cap). */
-export type StartResult = { ok: true } | { ok: false; error: string; detail?: string };
+export type StartResult = { ok: true } | { ok: false; error: string; detail?: string; retryRequest?: StartRequest };
 
 interface StartFields {
+  startRequestId?: string;
   text: string;
   /** Alias the harness CLI takes as its model; null for the harness default. */
   model: string | null;
@@ -103,6 +107,22 @@ export function clearSessionStartValues() {
   startValues.clear();
 }
 
+export function prefillSessionStart(request: StartRequest) {
+  startValues.clear();
+  startValues.set("harness", request.harness);
+  startValues.set("model", request.model);
+  startValues.set("effort", request.effort);
+  startValues.set("runtime", request.runtime ?? "local");
+  startValues.set("modeChoices", { [request.harness]: { permissionMode: request.permissionMode, approvalMode: request.approvalMode } });
+  if (request.runtime === "cloud") {
+    startValues.set("source", request.source);
+    startValues.set("openNetwork", request.network === "open");
+    if (request.source === "repo") { startValues.set("repo", request.gitRemote); startValues.set("branch", request.branch); }
+    else { startValues.set("chosen", request.folderPath || null); startValues.set("includeEnv", request.includeEnvFiles); }
+  } else startValues.set("chosen", request.folderPath || null);
+  if (getDraft(NEW_SESSION_DRAFT_KEY) !== request.text) prependToDraft(NEW_SESSION_DRAFT_KEY, [request.text]);
+}
+
 function useStartValue<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
   const [value, setValue] = useState<T>(() => startValues.has(key) ? startValues.get(key) as T : initial);
   const update: Dispatch<SetStateAction<T>> = (next) => {
@@ -173,6 +193,7 @@ export function SessionStartScreen({
   recentFolders,
   onBrowse,
   onStart,
+  onDiscardStart,
   availability = {},
   devOnly = false,
   agentDefaults,
@@ -204,10 +225,13 @@ export function SessionStartScreen({
   recentFolders: string[];
   onBrowse: () => Promise<string | null>;
   /** `progress` names the step a slow start is on, such as copying a folder. */
+  onDiscardStart?: () => void;
   onStart: (request: StartRequest, progress?: (step: string) => void) => Promise<StartResult>;
 }) {
+  const [retryRequest, setRetryRequest] = useState<StartRequest | null>(null);
   const [chosen, setChosen] = useStartValue<string | null>("chosen", null);
   const [text, setText] = useDraft(NEW_SESSION_DRAFT_KEY);
+  const inputLength = messageLength(normalizeInputText(text).trim());
   const [harness, setHarness] = useStartValue<HarnessId>("harness", DEFAULT_HARNESS_ID);
   const [model, setModel] = useStartValue<string | null>("model", null);
   const [effort, setEffort] = useStartValue<string | null>("effort", null);
@@ -238,6 +262,7 @@ export function SessionStartScreen({
 
   const folder = chosen ?? recentFolders[0] ?? null;
   const cloudOn = cloud !== undefined && runtime === "cloud";
+  const inputLimit = MAX_INPUT_CHARS;
   const snapshotOn = cloudOn && source === "snapshot";
   // Cloud sessions run Claude Code wherever the computer's own setup is, so the local harness picks no longer apply.
   const activeHarness: HarnessId = cloudOn ? "claude" : harness;
@@ -380,8 +405,10 @@ export function SessionStartScreen({
     event?.preventDefault();
     const message = text.trim();
     if (!message || starting) return;
+    const checked = validateSessionMessage(message, inputLimit);
+    if (!checked.ok) { setFailure({ field: "general", message: "The message exceeds Draft’s message limit." }); return; }
     if (cloudOn ? !cloudStartable : !folder) return;
-    const fields = { text: message, model, effort, ...selectedModes };
+    const fields = { text: checked.text, model, effort, ...selectedModes };
     const request: StartRequest = cloudOn
       ? snapshotOn
         ? {
@@ -403,7 +430,7 @@ export function SessionStartScreen({
       if (result.ok) {
         clearDraft(NEW_SESSION_DRAFT_KEY);
         if (request.runtime === "cloud" && request.source === "repo" && request.gitRemote) setRecentRepos(rememberRepo(request.gitRemote));
-      } else setFailure(failureOf(result));
+      } else { setFailure(failureOf(result)); setRetryRequest(result.retryRequest ?? null); }
     } finally {
       setStarting(false);
       setStep(null);
@@ -627,11 +654,21 @@ export function SessionStartScreen({
               <button
                 type="submit"
                 className="ui-btn ui-btn--primary"
-                disabled={starting || !text.trim() || (cloudOn ? !cloudStartable : !folder || blocks(localProblem))}
+                disabled={starting || !text.trim() || inputLength > inputLimit || (cloudOn ? !cloudStartable : !folder || blocks(localProblem))}
               >
                 {starting ? (step ?? "Starting…") : "Start"}
               </button>
             </div>
+            {inputLength > inputLimit && <p className="ui-error" role="alert">Message is {(inputLength - inputLimit).toLocaleString()} characters over Draft’s {inputLimit.toLocaleString()}-character limit.</p>}
+            {retryRequest && <button type="button" className="ui-link" disabled={starting} onClick={async () => {
+              setStarting(true);
+              try {
+                const result = await onStart(retryRequest);
+                if (!result.ok) setFailure(failureOf(result));
+                else setRetryRequest(null);
+              } finally { setStarting(false); }
+            }}>Retry previous start</button>}
+            {retryRequest && onDiscardStart && <button type="button" className="ui-link" disabled={starting} onClick={() => { onDiscardStart(); setRetryRequest(null); setFailure(null); }}>Discard retry (previous session may still start)</button>}
             {generalFailure && <p className="ui-error ui-start__failure" role="alert">{generalFailure}</p>}
           </div>
         </form>

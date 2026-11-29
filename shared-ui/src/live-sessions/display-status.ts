@@ -27,7 +27,7 @@ const STATUSES: Record<DisplayStatusKey, DisplayStatus> = {
  * A cloud session that starts with events already counted has woken from sleep: the server only sets `starting` again on a wake.
  */
 export function displayStatus(
-  session: Pick<LiveSession, "status" | "open_approval_count" | "last_event_at" | "started_at"> & Partial<Pick<LiveSession, "execution_target" | "last_seq">>,
+  session: Pick<LiveSession, "status" | "open_approval_count" | "last_event_at" | "started_at"> & Partial<Pick<LiveSession, "execution_target" | "last_seq" | "waking">>,
   now: number,
 ): DisplayStatus {
   if (session.status === "ended") return STATUSES.ended;
@@ -35,7 +35,7 @@ export function displayStatus(
   if (session.status === "sleeping") return STATUSES.sleeping;
   if ((session.open_approval_count ?? 0) > 0) return STATUSES.waiting;
   if (session.status === "starting") {
-    return isSandboxSession(session) && (session.last_seq ?? 0) > 0 ? STATUSES.waking : STATUSES.starting;
+    return isSandboxSession(session) && (session.waking || (session.last_seq ?? 0) > 0) ? STATUSES.waking : STATUSES.starting;
   }
   const lastActive = Date.parse(session.last_event_at ?? session.started_at);
   return now - lastActive > IDLE_AFTER_MS ? STATUSES.idle : STATUSES.live;

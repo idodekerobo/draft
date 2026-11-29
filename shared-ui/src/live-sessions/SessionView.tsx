@@ -14,6 +14,7 @@ import { SessionComposer } from "./SessionComposer";
 import { DisclosureState, revealPath, useSessionViewStates, viewStateKey } from "./view-state";
 import { AgentTranscripts } from "./agent-transcript";
 import { SessionStream } from "./SessionStream";
+import { useWakingSession } from "./useWakingSession";
 import { displayStatus } from "./display-status";
 import { getHarness, harnessModes, interactiveAdapterFor, type HarnessId } from "draft-core/harnesses";
 import { SectionedPicker } from "../controls/SectionedPicker";
@@ -65,6 +66,7 @@ interface SessionViewProps {
   toolsNotice?: string | null;
   /** Opens a linked session, from the line under the header of a cleared session. */
   onOpenSession?: (sessionId: string) => void;
+  onStartAgain?: (session: LiveSession, text: string) => void;
   /** Put the cursor in the message box when the session opens, for a session the person just started. */
   autoFocusComposer?: boolean;
   /** Records that the session was opened. Without it, nothing is recorded. */
@@ -207,6 +209,7 @@ function SessionContents({
   notice,
   toolsNotice,
   onOpenSession,
+  onStartAgain,
   autoFocusComposer,
   track,
   entry = "list",
@@ -216,7 +219,8 @@ function SessionContents({
   focusSeq = null,
   stream,
 }: SessionViewProps & { stream: SessionStreamState }) {
-  const { session, viewer, events, inputs: waiting, refresh } = stream;
+  const { session: storedSession, viewer, events, inputs: waiting, refresh } = stream;
+  const session = useWakingSession(storedSession);
   const history = stream.history;
   const viewStates = useSessionViewStates();
   const stateKey = viewStateKey(sessionId, viewer.id);
@@ -663,6 +667,7 @@ function SessionContents({
       {banner && <p className={`ui-session__banner ui-session__banner--${session.status === "host_offline" ? "offline" : "warning"}`} role="status">{banner}</p>}
       <SessionLinks session={session} onOpenSession={onOpenSession} />
       <CloudStartNoticeView session={session} />
+      {session.mine && session.status === "ended" && ["start_failed", "launch_failed", "host_failed", "seed_failed"].includes(session.end_reason ?? "") && onStartAgain && <p className="ui-session__notice"><button type="button" className="ui-link" onClick={() => onStartAgain(session, waiting.find((input) => input.mine)?.text ?? "")}>Start again</button></p>}
       {actionError && <p className="ui-error ui-session__notice" role="alert">{actionError}</p>}
       {toolsNotice && (session.status === "live" || session.status === "starting") && <p className="ui-muted ui-session__notice" role="status">{toolsNotice}</p>}
       {notice && <p className="ui-error ui-session__notice" role="alert">{notice}</p>}
@@ -673,6 +678,7 @@ function SessionContents({
           <AgentTranscripts.Provider value={agentRuntime}>
           <DisclosureState.Provider value={disclosureState}>
             <SessionStream
+              showEmpty={session.status !== "ended" && session.status !== "starting" && !session.last_failure && waiting.length === 0}
               items={logItems}
               liveItems={items}
               separateLive={history?.focused}

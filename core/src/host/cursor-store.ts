@@ -15,6 +15,7 @@ export interface RawUploadRecord {
 }
 
 export interface HostSessionState {
+  launchPending?: boolean;
   sessionId: string;
   workspaceId: string;
   hostId: string;

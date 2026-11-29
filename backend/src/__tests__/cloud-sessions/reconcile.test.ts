@@ -85,6 +85,14 @@ const errorRows = (db: FakeDb) => db.tables.errors!;
 const errorCodes = (db: FakeDb) => errorRows(db).map((row) => (row.detail_json as { code?: string }).code);
 
 describe("reconcileCloudSessions: stuck hosts", () => {
+  it("ends an interrupted first launch that has no recoverable volume", async () => {
+    const db = fakeDb({ sessions: [session("s1", { status: "starting", last_seen: LONG_AGO, sandbox_volume: null })], agent_runs: [run("s1", { sandbox_machine_id: null })], session_inputs: [], errors: [] });
+    const { provider } = fakeProvider();
+    const result = await reconcileCloudSessions(deps(db, provider));
+    expect(result.hostsLost).toBe(1);
+    expect(byId(db).s1).toMatchObject({ status: "ended", end_reason: "start_failed" });
+  });
+
   it("fails the run and sleeps the session of a host whose machine is missing", async () => {
     const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1")], session_inputs: [], errors: [] });
     const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });

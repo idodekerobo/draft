@@ -106,6 +106,8 @@ export async function endCloudSession(
     .update({ status: "ended", ended_at: new Date(ending.now()).toISOString(), end_reason: ending.reason, open_approval_count: 0 })
     .eq("id", ending.sessionId)
     .neq("status", "ended");
+  const { error: inputError } = await client.from("session_inputs").update({ state: "failed", reason: "session_ended", updated_at: new Date(ending.now()).toISOString() }).eq("session_id", ending.sessionId).in("state", ["queued", "delivering"]);
+  if (inputError) await recordError({ client, workspaceId: ending.workspaceId, sessionId: ending.sessionId, operation: "session", code: "input_fail_update_failed", message: "Failing the ended session's inputs failed", error: inputError });
   if (error) {
     await recordError({ client, workspaceId: ending.workspaceId, sessionId: ending.sessionId, operation: "session", code: "session_end_failed", message: "Ending a cloud session failed", error });
   }
