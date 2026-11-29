@@ -8,128 +8,65 @@ type Row = Record<string, unknown>;
 const WS = "ws-1";
 const SESSION = "session-1";
 const RUN = "run-1";
-const NOW = new Date("2026-11-18T10:00:00.000Z");
 const INPUT = { workspaceId: WS, sessionId: SESSION, runId: RUN };
 
-function db(overrides: Record<string, Row[]> = {}): FakeDb {
-  return fakeDb({
-    sessions: [{ id: SESSION, workspace_id: WS, status: "live" }],
-    agent_runs: [{ id: RUN, workspace_id: WS, session_id: SESSION, status: "running" }],
-    session_inputs: [],
-    errors: [],
-    ...overrides,
-  });
+/** The database function is tested against the database. These tests cover what the service does with each answer. */
+function setup(answer: string | { error: string }, inputs: Row[] = []): FakeDb {
+  const db = fakeDb(
+    { session_inputs: inputs, errors: [] },
+    { rpcs: { sleep_cloud_session: () => (typeof answer === "string" ? { data: answer } : { error: { message: answer.error } }) } },
+  );
+  return db;
 }
 
-function input(state: string): Row {
-  return { id: crypto.randomUUID(), session_id: SESSION, workspace_id: WS, kind: "message", state };
-}
-
-const sessionRow = (d: FakeDb) => d.tables.sessions![0]!;
-const runRow = (d: FakeDb) => d.tables.agent_runs![0]!;
 const errorCodes = (d: FakeDb) => d.tables.errors!.map((row) => (row.detail_json as { code?: string }).code);
-
-/** A client that lands an input the first time the run is updated, which is after the first input check. */
-function landingInputAfterCheck(d: FakeDb): SupabaseClient {
-  const base = fakeClient(d);
-  let landed = false;
-  return {
-    from: (table: string) => {
-      if (table === "agent_runs" && !landed) {
-        landed = true;
-        d.tables.session_inputs!.push(input("queued"));
-      }
-      return base.from(table);
-    },
-    rpc: base.rpc,
-  } as unknown as SupabaseClient;
-}
+const waiting = (state: string): Row => ({ id: crypto.randomUUID(), session_id: SESSION, workspace_id: WS, kind: "message", state });
 
 describe("sleepCloudSession", () => {
-  it("sleeps the session and succeeds its run when no input waits", async () => {
-    const d = db();
+  it("asks the database to sleep this run's session, and reports it sleeping without waking anything when nothing waits", async () => {
+    const d = setup("committed");
     const wake = mock(async () => ({ status: "woken" }));
-
-    const outcome = await sleepCloudSession(INPUT, { client: fakeClient(d), wake, now: () => NOW });
-
-    expect(outcome).toBe("sleeping");
-    expect(sessionRow(d)).toMatchObject({ status: "sleeping" });
-    expect(runRow(d)).toMatchObject({ status: "succeeded", completed_at: NOW.toISOString() });
+    expect(await sleepCloudSession(INPUT, { client: fakeClient(d), wake })).toBe("sleeping");
+    expect(d.rpcCalls).toEqual([{ name: "sleep_cloud_session", args: { p_session_id: SESSION, p_workspace_id: WS, p_run_id: RUN } }]);
     expect(wake).not.toHaveBeenCalled();
     expect(d.tables.errors).toEqual([]);
   });
 
-  it.each(["queued", "delivering"])("refuses the sleep while a %s input waits, and leaves the run active", async (state) => {
-    const d = db({ session_inputs: [input(state)] });
-    const wake = mock(async () => ({ status: "woken" }));
-
-    const outcome = await sleepCloudSession(INPUT, { client: fakeClient(d), wake, now: () => NOW });
-
-    expect(outcome).toBe("inputs_pending");
-    expect(sessionRow(d)).toMatchObject({ status: "live" });
-    expect(runRow(d)).toMatchObject({ status: "running" });
-    expect(wake).not.toHaveBeenCalled();
+  it("maps a refused, ended or changed answer, and wakes nothing", async () => {
+    for (const [answer, outcome] of [["refused_pending", "inputs_pending"], ["ended", "session_ended"], ["changed", "session_changed"]] as const) {
+      const wake = mock(async () => ({ status: "woken" }));
+      expect(await sleepCloudSession(INPUT, { client: fakeClient(setup(answer, [waiting("queued")])), wake })).toBe(outcome);
+      expect(wake).not.toHaveBeenCalled();
+    }
   });
 
-  it("wakes the session when an input lands after the first check, since its own send saw the session awake", async () => {
-    const d = db();
+  it("wakes the session when an input landed after the sleep committed", async () => {
+    const d = setup("committed", [waiting("queued")]);
     const wake = mock(async () => ({ status: "woken" }));
-
-    const outcome = await sleepCloudSession(INPUT, { client: landingInputAfterCheck(d), wake, now: () => NOW });
-
-    expect(outcome).toBe("sleeping");
-    expect(wake).toHaveBeenCalledTimes(1);
+    expect(await sleepCloudSession(INPUT, { client: fakeClient(d), wake })).toBe("sleeping");
     expect(wake).toHaveBeenCalledWith({ workspaceId: WS, sessionId: SESSION });
-    expect(sessionRow(d)).toMatchObject({ status: "sleeping" });
     expect(d.tables.errors).toEqual([]);
   });
 
-  it("reports a session that changed meanwhile, and does not sleep it", async () => {
-    const d = db({ sessions: [{ id: SESSION, workspace_id: WS, status: "ended" }] });
-    const wake = mock(async () => ({ status: "woken" }));
-
-    const outcome = await sleepCloudSession(INPUT, { client: fakeClient(d), wake, now: () => NOW });
-
-    expect(outcome).toBe("session_changed");
-    expect(sessionRow(d)).toMatchObject({ status: "ended" });
-    expect(wake).not.toHaveBeenCalled();
-    expect(d.tables.errors).toEqual([]);
+  it("keeps the sleep committed when the wake throws or reports failed, and records it", async () => {
+    for (const wake of [mock(async (): Promise<never> => { throw new Error("start down"); }), mock(async () => ({ status: "failed" }))]) {
+      const d = setup("committed", [waiting("delivering")]);
+      expect(await sleepCloudSession(INPUT, { client: fakeClient(d), wake })).toBe("sleeping");
+      expect(errorCodes(d)).toEqual(["session_sleep_failed"]);
+    }
   });
 
-  it("records a failed input read, and sleeps nothing", async () => {
-    const d = db();
-    const client = failingOn(fakeClient(d), "session_inputs", "inputs down");
-
-    const outcome = await sleepCloudSession(INPUT, { client, wake: mock(async () => ({})), now: () => NOW });
-
-    expect(outcome).toBe("failed");
-    expect(sessionRow(d)).toMatchObject({ status: "live" });
-    expect(runRow(d)).toMatchObject({ status: "running" });
-    expect(errorCodes(d)).toEqual(["session_sleep_failed"]);
-  });
-
-  it("records a failed run update, and leaves the session awake", async () => {
-    const d = db();
-    const client = failingOn(fakeClient(d), "agent_runs", "runs down");
-
-    const outcome = await sleepCloudSession(INPUT, { client, wake: mock(async () => ({})), now: () => NOW });
-
-    expect(outcome).toBe("failed");
-    expect(sessionRow(d)).toMatchObject({ status: "live" });
+  it("answers failed, and records it with the run, when the database call fails, so the host asks again", async () => {
+    const d = setup({ error: "db down" });
+    expect(await sleepCloudSession(INPUT, { client: fakeClient(d), wake: mock(async () => ({})) })).toBe("failed");
     expect(d.tables.errors![0]).toMatchObject({ agent_run_id: RUN });
     expect(errorCodes(d)).toEqual(["session_sleep_failed"]);
   });
 
-  it("records a failed wake for a late input, after the session slept", async () => {
-    const d = db();
-    const wake = mock(async (): Promise<never> => {
-      throw new Error("start down");
-    });
-
-    const outcome = await sleepCloudSession(INPUT, { client: landingInputAfterCheck(d), wake, now: () => NOW });
-
-    expect(outcome).toBe("sleeping");
-    expect(sessionRow(d)).toMatchObject({ status: "sleeping" });
-    expect(errorCodes(d)).toEqual(["session_sleep_failed"]);
+  it("answers sleeping again for a repeat from a run whose sleep already committed, even after a later wake", async () => {
+    const d = setup("committed");
+    const wake = mock(async () => ({ status: "not_claimed" }));
+    expect(await sleepCloudSession(INPUT, { client: fakeClient(d), wake })).toBe("sleeping");
+    expect(await sleepCloudSession(INPUT, { client: fakeClient(d), wake })).toBe("sleeping");
   });
 });

@@ -391,8 +391,6 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
     }
     ({ last_seq: lastSeq, inserted } = data as { last_seq: number; inserted: number });
     if (inserted > 0 && firstPrompt) await matchConsumedInputs(workspaceId, sessionId, owned.session.last_seq, lastSeq);
-    // A reply can arrive after the end of its turn was recorded, so a held-back result is delivered once it does.
-    if (inserted > 0 && events.some((event) => event.kind === "assistant_text")) notifyWatches(workspaceId, sessionId);
     if (inserted > 0 && events.some((event) => event.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
   } else if (owned.session.host_id !== hostId) {
     return errorResponse("foreign_host", 403);
@@ -516,7 +514,9 @@ async function closeCloudRun(runId: string, reason: string): Promise<{ ok: true 
 
 /**
  * The cloud host says its session is idle and it is stopping. A waiting input refuses the sleep (409 inputs_pending),
- * and the run stays active so the host can deliver it. Otherwise the run succeeds and the session sleeps.
+ * and the run stays active so the host can deliver it. Otherwise the run succeeds and the session sleeps, in one
+ * transaction. A repeat from the same run after the commit answers 200 again, which is how a host that lost the
+ * response finds out; the run, not the session's status, decides.
  */
 export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
@@ -529,9 +529,6 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
   const target = hostIdFor(caller, optionalString(parsed.body.hostId, 200));
   if (!target.ok) return target.response;
 
-  const status = owned.session.status;
-  if (!SLEEPABLE_STATUSES.includes(status)) return errorResponse(status === "ended" ? "session_ended" : "session_sleeping", 409);
-
   const outcome = await sleepCloudSession(
     { workspaceId, sessionId, runId: caller.runId },
     { client: serviceClient, wake: (session) => wakeCloudSession(session, productionStartDeps()) },
@@ -541,6 +538,8 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
       return Response.json({ ok: true, status: "sleeping" });
     case "inputs_pending":
       return errorResponse("inputs_pending", 409);
+    case "session_ended":
+      return errorResponse("session_ended", 409);
     case "session_changed":
       return errorResponse("session_changed", 409);
     case "failed":

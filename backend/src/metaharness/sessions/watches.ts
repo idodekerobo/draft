@@ -7,7 +7,8 @@ import { wakeSession } from "./wake";
 import type { ControlDeps } from "./types";
 
 const REPLY_CHARS = 4_000;
-const SWEEP_LIMIT = 100;
+const SWEEP_PAGE = 100;
+const SWEEP_MAX_PAGES = 50;
 const STUCK_START = "3 minutes";
 
 interface WatchRow {
@@ -18,10 +19,7 @@ interface WatchRow {
   target_input_id: string;
 }
 
-type Settled = { status: "completed" | "interrupted" | "failed" | "ended" | "failed to start"; replyFromSeq: number | null; settledAt: string | null };
-
-/** A turn that just ended may still be waiting for its last line to arrive. Within this time an empty reply is held back. */
-const LATE_REPLY_GRACE_MS = 8_000;
+type Settled = { status: "completed" | "interrupted" | "failed" | "ended" | "failed to start"; replyFromSeq: number | null };
 
 async function activeWatches(client: SupabaseClient, targetSessionId: string): Promise<WatchRow[]> {
   const { data, error } = await client
@@ -37,26 +35,26 @@ async function activeWatches(client: SupabaseClient, targetSessionId: string): P
 async function settledFor(client: SupabaseClient, watch: WatchRow): Promise<Settled | null> {
   const [input, settledEvent, target] = await Promise.all([
     client.from("session_inputs").select("state, consumed_seq").eq("id", watch.target_input_id).maybeSingle(),
-    client.from("session_events").select("seq, payload, created_at").eq("session_id", watch.target_session_id).eq("kind", "turn_settled").contains("payload", { inputIds: [watch.target_input_id] }).order("seq", { ascending: true }).limit(1).maybeSingle(),
+    client.from("session_events").select("seq, payload").eq("session_id", watch.target_session_id).eq("kind", "turn_settled").contains("payload", { inputIds: [watch.target_input_id] }).order("seq", { ascending: true }).limit(1).maybeSingle(),
     client.from("sessions").select("status, end_reason").eq("id", watch.target_session_id).maybeSingle(),
   ]);
   for (const result of [input, settledEvent, target]) if (result.error) throw result.error;
   const inputRow = input.data as { state: string; consumed_seq: number | null } | null;
-  const event = settledEvent.data as { seq: number; payload: { outcome?: "completed" | "interrupted" | "failed" }; created_at?: string } | null;
+  const event = settledEvent.data as { seq: number; payload: { outcome?: "completed" | "interrupted" | "failed" } } | null;
   const session = target.data as { status: string; end_reason: string | null } | null;
-  if (event) return { status: event.payload.outcome ?? "completed", replyFromSeq: inputRow?.consumed_seq ?? null, settledAt: event.created_at ?? null };
-  if (inputRow?.state === "failed") return { status: "failed", replyFromSeq: null, settledAt: null };
-  if (inputRow?.state === "cancelled") return { status: "interrupted", replyFromSeq: null, settledAt: null };
-  if (session?.status === "ended") {
-    if (session.end_reason === "start_failed" && inputRow?.consumed_seq == null) return { status: "failed to start", replyFromSeq: null, settledAt: null };
-    return { status: "ended", replyFromSeq: inputRow?.consumed_seq ?? null, settledAt: null };
-  }
+  if (event) return { status: event.payload.outcome ?? "completed", replyFromSeq: inputRow?.consumed_seq ?? null };
+  // A session that never started fails its waiting message too, but the person should hear that it did not start.
+  if (session?.status === "ended" && session.end_reason === "start_failed" && inputRow?.consumed_seq == null) return { status: "failed to start", replyFromSeq: null };
+  if (inputRow?.state === "failed") return { status: "failed", replyFromSeq: null };
+  if (inputRow?.state === "cancelled") return { status: "interrupted", replyFromSeq: null };
+  if (session?.status === "ended") return { status: "ended", replyFromSeq: inputRow?.consumed_seq ?? null };
   return null;
 }
 
 /**
  * The last thing the session said in answer to the watched message: its last assistant text before the next message
- * someone sends it. The turn's end can be recorded just before its last line arrives, so the turn's own seq is no bound.
+ * someone sends it. The host reports a turn only after every line the turn wrote has reached the server, so the reply is
+ * in the transcript when the turn's end is.
  */
 async function lastReply(client: SupabaseClient, sessionId: string, fromSeq: number | null): Promise<string> {
   if (fromSeq === null) return "";
@@ -98,8 +96,6 @@ export async function deliverWatches(deps: ControlDeps, workspaceId: string, tar
         continue;
       }
       const reply = await lastReply(client, target.id, done.replyFromSeq);
-      // The reply's last line may still be on its way. It triggers delivery when it arrives, and the sweep delivers after the grace.
-      if (!reply && done.status === "completed" && done.settledAt && Date.now() - Date.parse(done.settledAt) < LATE_REPLY_GRACE_MS) continue;
       const url = sessionUrl(deps.appUrl(), target.id);
       const label = target.agent_name ?? (target.title || "Untitled");
       const text = `[Result from session "${label}" (id ${target.id}) — ${done.status}] ${reply || "(no reply)"}\nOpen: ${url}`;
@@ -216,18 +212,29 @@ export async function deliverWaiting(deps: ControlDeps, workspaceId: string, tar
   }
 }
 
-/** The once-a-minute safety net: ends delegated starts that never launched, then retries every active watch. */
+/**
+ * The once-a-minute safety net: ends delegated starts that never launched, then retries every active watch. It pages through
+ * all of them by id, so a watch that never settles cannot keep the ones after it from being looked at.
+ */
 export async function sweepWatches(deps: ControlDeps): Promise<void> {
   const { client } = deps;
   const { error } = await client.rpc("fail_stuck_delegated_start", { p_older_than: STUCK_START });
   if (error) throw error;
-  const { data, error: listError } = await client.from("session_watches").select("target_session_id, workspace_id").eq("status", "active").limit(SWEEP_LIMIT);
-  if (listError) throw listError;
   const seen = new Set<string>();
-  for (const row of (data ?? []) as Array<{ target_session_id: string; workspace_id: string }>) {
-    if (seen.has(row.target_session_id)) continue;
-    seen.add(row.target_session_id);
-    await deliverWatches(deps, row.workspace_id, row.target_session_id);
-    await deliverWaiting(deps, row.workspace_id, row.target_session_id);
+  let after = "";
+  for (let page = 0; page < SWEEP_MAX_PAGES; page++) {
+    let query = client.from("session_watches").select("id, target_session_id, workspace_id").eq("status", "active").order("id", { ascending: true }).limit(SWEEP_PAGE);
+    if (after) query = query.gt("id", after);
+    const { data, error: listError } = await query;
+    if (listError) throw listError;
+    const rows = (data ?? []) as Array<{ id: string; target_session_id: string; workspace_id: string }>;
+    for (const row of rows) {
+      if (seen.has(row.target_session_id)) continue;
+      seen.add(row.target_session_id);
+      await deliverWatches(deps, row.workspace_id, row.target_session_id);
+      await deliverWaiting(deps, row.workspace_id, row.target_session_id);
+    }
+    if (rows.length < SWEEP_PAGE) return;
+    after = rows[rows.length - 1]!.id;
   }
 }

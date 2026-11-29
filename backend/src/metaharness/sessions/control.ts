@@ -148,17 +148,24 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     }
   }
 
+  /** Ends a session that did not start, and fails the message waiting for it, as any ended session does. */
+  async function endAfterFailedStart(caller: ControlCaller, sessionId: string): Promise<void> {
+    await endCloudSession(client, { workspaceId: caller.workspaceId, sessionId, reason: START_FAILED, now: Date.now });
+    const { error } = await client.from("session_inputs").update({ state: "failed", reason: "session_ended", updated_at: new Date().toISOString() }).eq("session_id", sessionId).eq("state", "queued");
+    if (error) await recordError({ client, workspaceId: caller.workspaceId, sessionId, operation: "session", code: "delegated_start_cleanup_failed", message: "Failing the waiting task of a session that did not start failed", error });
+  }
+
   async function launch(caller: ControlCaller, sessionId: string, parsed: Parameters<typeof beginCloudSession>[0]): Promise<void> {
     try {
       const begun = await beginCloudSession(parsed, { ...deps.startDeps(), admittedSessionId: sessionId });
       if (!begun.ok) {
-        await endCloudSession(client, { workspaceId: caller.workspaceId, sessionId, reason: START_FAILED, now: Date.now });
+        await endAfterFailedStart(caller, sessionId);
       } else {
         await begun.launch;
       }
     } catch (error) {
       await recordError({ client, workspaceId: caller.workspaceId, sessionId, operation: "session", code: "delegated_launch_failed", message: "Launching a session another session started failed", error });
-      await endCloudSession(client, { workspaceId: caller.workspaceId, sessionId, reason: START_FAILED, now: Date.now });
+      await endAfterFailedStart(caller, sessionId);
     }
     // A watcher is told the start failed, as it is told any other end.
     await deliverWatches(deps, caller.workspaceId, sessionId);

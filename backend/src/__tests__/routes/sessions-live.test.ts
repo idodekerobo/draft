@@ -1007,19 +1007,21 @@ describe("cloud host requests", () => {
   });
 
   describe("sleep", () => {
-    it("ends the run as succeeded and then sleeps the session when the cloud host asks", async () => {
+    const sleepCalls = () => rpcCalls.filter((c) => c.fn === "sleep_cloud_session");
+
+    it("asks the database to sleep the host's run, and answers sleeping once it commits", async () => {
+      rpcResult = { data: "committed", error: null };
       const res = await routes.HOST_SLEEP(cloudPost({ hostId: CLOUD_HOST }));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true, status: "sleeping" });
-      expect(updates.map((u) => u.table)).toEqual(["agent_runs", "sessions"]);
-      expect(updates[0].payload).toMatchObject({ status: "succeeded", completed_at: expect.any(String) });
-      expect(updates[1].payload).toEqual({ status: "sleeping" });
+      expect(sleepCalls()).toEqual([{ fn: "sleep_cloud_session", args: { p_session_id: SESSION, p_workspace_id: CLOUD_WS, p_run_id: RUN } }]);
+      expect(updates).toEqual([]);
     });
 
-    it("sleeps a session that is starting, live or offline", async () => {
-      for (const status of ["starting", "live", "host_offline"]) {
+    it("answers a repeat from a run whose sleep committed with 200 again, whatever the session's status is now", async () => {
+      rpcResult = { data: "committed", error: null };
+      for (const status of ["sleeping", "live", "starting"]) {
         tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status })];
-        updates = [];
         expect((await routes.HOST_SLEEP(cloudPost({}))).status).toBe(200);
       }
     });
@@ -1028,54 +1030,36 @@ describe("cloud host requests", () => {
       const res = await routes.HOST_SLEEP(post("/x", {}, { id: CLOUD_WS, sessionId: SESSION }));
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ ok: false, error: "cloud_host_only" });
-      expect(updates).toEqual([]);
+      expect(sleepCalls()).toEqual([]);
     });
 
-    it("refuses a host that names another host, and a session that is already sleeping or ended", async () => {
+    it("refuses a host that names another host", async () => {
       expect((await routes.HOST_SLEEP(cloudPost({ hostId: "host-1" }))).status).toBe(403);
-      expect(updates).toEqual([]);
-
-      tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status: "ended" })];
-      const ended = await routes.HOST_SLEEP(cloudPost({}));
-      expect(ended.status).toBe(409);
-      expect(await ended.json()).toEqual({ ok: false, error: "session_ended" });
-
-      tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status: "sleeping" })];
-      const sleeping = await routes.HOST_SLEEP(cloudPost({}));
-      expect(sleeping.status).toBe(409);
-      expect(await sleeping.json()).toEqual({ ok: false, error: "session_sleeping" });
-      expect(updates).toEqual([]);
+      expect(sleepCalls()).toEqual([]);
     });
 
-    it("refuses to sleep while an input is queued or being pasted, and leaves the run active", async () => {
-      for (const state of ["queued", "delivering"]) {
-        tables.session_inputs = [{ id: `input-${state}`, session_id: SESSION, workspace_id: CLOUD_WS, kind: "message", state }];
+    it("maps the database's refusals: inputs pending, ended, and a run that is no longer the session's", async () => {
+      for (const [answer, status, error] of [["refused_pending", 409, "inputs_pending"], ["ended", 409, "session_ended"], ["changed", 409, "session_changed"]] as const) {
+        rpcResult = { data: answer, error: null };
         const res = await routes.HOST_SLEEP(cloudPost({}));
-        expect(res.status).toBe(409);
-        expect(await res.json()).toEqual({ ok: false, error: "inputs_pending" });
+        expect(res.status).toBe(status);
+        expect(await res.json()).toEqual({ ok: false, error });
       }
-      expect(updates).toEqual([]);
     });
 
-    it("refuses for a waiting control input too, since the host counts every kind as pending", async () => {
-      tables.session_inputs = [{ id: "stop-1", session_id: SESSION, workspace_id: CLOUD_WS, kind: "stop", state: "queued" }];
+    it("answers 500 when the database call fails, so the host asks again", async () => {
+      rpcResult = { data: null, error: { message: "db down" } };
       const res = await routes.HOST_SLEEP(cloudPost({}));
-      expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ ok: false, error: "inputs_pending" });
-      expect(updates).toEqual([]);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ ok: false, error: "session_sleep_failed" });
     });
 
-    it("sleeps when every input is already taken, failed, cancelled or uncertain", async () => {
-      tables.session_inputs = ["consumed", "failed", "cancelled", "uncertain"].map((state, index) => ({
-        id: `input-${index}`,
-        session_id: SESSION,
-        workspace_id: CLOUD_WS,
-        kind: "message",
-        state,
-      }));
+    it("still answers sleeping when waking the session for a waiting input fails", async () => {
+      rpcResult = { data: "committed", error: null };
+      tables.session_inputs = [{ id: "input-1", session_id: SESSION, workspace_id: CLOUD_WS, kind: "message", state: "queued" }];
       const res = await routes.HOST_SLEEP(cloudPost({}));
       expect(res.status).toBe(200);
-      expect(updates.map((u) => u.table)).toEqual(["agent_runs", "sessions"]);
+      expect(await res.json()).toEqual({ ok: true, status: "sleeping" });
     });
   });
 });

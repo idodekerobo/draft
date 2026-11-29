@@ -68,10 +68,10 @@ describe("deliverWatches", () => {
     expect(db.tables.session_watches![0]).toMatchObject({ status: "delivered" });
   });
 
-  it("finds the reply even when its last line was stored after the turn was recorded as done", async () => {
-    const { db, deps } = seed({ events: [turn(2, "completed", [INPUT]), reply(3, "Found 4 TODOs.")] });
+  it("says there was no reply when the turn ended with no assistant text, without holding the result back", async () => {
+    const { db, deps } = seed({ events: [turn(2, "completed", [INPUT])] });
     await deliverWatches(deps, WS, CHILD);
-    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("Found 4 TODOs.");
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("(no reply)");
   });
 
   it("stops the reply at the next message someone sends, so a later turn's text is not this one's", async () => {
@@ -81,16 +81,6 @@ describe("deliverWatches", () => {
     const text = (db.tables.session_inputs!.at(-1)!.payload as { text: string }).text;
     expect(text).toContain("First answer.");
     expect(text).not.toContain("Second answer.");
-  });
-
-  it("holds back a result with no reply for a moment when the turn has just ended, and delivers it once the reply is there", async () => {
-    const { db, deps } = seed({ events: [{ ...turn(2, "completed", [INPUT]), created_at: new Date().toISOString() }] });
-    await deliverWatches(deps, WS, CHILD);
-    expect(db.tables.session_watches![0]!.status).toBe("active");
-    db.tables.session_events!.push(reply(3, "Late reply."));
-    await deliverWatches(deps, WS, CHILD);
-    expect(db.tables.session_watches![0]!.status).toBe("delivered");
-    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("Late reply.");
   });
 
   it("ignores a turn that answered a different message", async () => {
@@ -103,6 +93,12 @@ describe("deliverWatches", () => {
     const { db, deps } = seed({ events: [turn(3, "interrupted", [INPUT])] });
     await deliverWatches(deps, WS, CHILD);
     expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("— interrupted]");
+  });
+
+  it("still says it did not start when the waiting task was failed along with the session", async () => {
+    const { db, deps } = seed({ child: { status: "ended", end_reason: "start_failed" }, input: { state: "failed", consumed_seq: null } });
+    await deliverWatches(deps, WS, CHILD);
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).toContain("— failed to start]");
   });
 
   it("tells the watcher a start failed when the session ended before taking its task", async () => {
@@ -193,5 +189,17 @@ describe("deliverWaiting", () => {
     const { db, deps } = seed({ events: [asked(2, "req-1", { kind: "approval", name: "Bash" })] });
     await sweepWatches(deps);
     expect(toWatcher(db)).toHaveLength(1);
+  });
+});
+
+describe("sweepWatches covers every active watch", () => {
+  it("reaches a watch that sorts after a hundred that never settle", async () => {
+    const { db, deps } = seed({ events: [reply(2, "Done."), turn(3, "completed", [INPUT])] });
+    const unsettled = Array.from({ length: 150 }, (_, n) => ({ id: `a-${String(n).padStart(3, "0")}`, workspace_id: WS, watcher_session_id: WATCHER, target_session_id: `quiet-${n}`, target_input_id: `i-${n}`, status: "active" }));
+    for (const watch of unsettled) db.tables.sessions!.push({ id: watch.target_session_id, workspace_id: WS, owner_user_id: OWNER, is_home: false, status: "live", title: "q", execution_target: "sandbox" });
+    db.tables.session_watches!.unshift(...unsettled);
+    db.tables.session_watches!.find((w) => w.id === "w1")!.id = "z-last";
+    await sweepWatches(deps);
+    expect(db.tables.session_watches!.find((w) => w.id === "z-last")!.status).toBe("delivered");
   });
 });
