@@ -119,6 +119,9 @@ When you add a concept, add it here first.
 - **Input**: something sent to a session that the agent has not taken yet: a message or a control (`session_inputs`).
 - **Event**: one item in a session's feed (`session_events`). Not a Workspace event (`workspace_events`) or an
   inbox event that can start a routine (`agent_event_inbox`).
+  Not a person's inbox either, which is a code folder: `backend/src/notify/inbox/` holds what a person sees and acts on, the
+  Needs you list (`needs-you.ts`) and their notifications (`notifications.ts`). It sits beside `outbound/` (delivery and
+  channels) and `senders/` (agent and product messages) in `backend/src/notify/`.
 - **Approval**: a person allowing or denying a tool call the agent asked for. Not the Codex approval *mode* setting.
 - **Attachment**: a file a person adds to a message in a session or in Home. It is stored in the `session-attachments`
   bucket with a row in `session_attachments`, and the host writes a local copy for the harness. Not a Slack attachment
