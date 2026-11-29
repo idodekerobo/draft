@@ -252,7 +252,7 @@ export interface SlackMembershipReconcileResult {
 }
 
 import type { ContextFileEntry } from "draft-shared-ui/context-files";
-import type { ApprovalResponse, CreateRoutineInput, LiveSession, LiveSessionEventsPage, LiveSessionInput, Routine, RoutinePatch, RoutineRun, RoutineRunOutcome, RoutinesResponse } from "draft-shared-ui";
+import type { ApprovalResponse, AttachmentInfo, CreateRoutineInput, LiveSession, LiveSessionEventsPage, LiveSessionInput, Routine, RoutinePatch, RoutineRun, RoutineRunOutcome, RoutinesResponse } from "draft-shared-ui";
 export type { ContextFileEntry };
 
 // ── RPC schema ─────────────────────────────────────────────────────────────────
@@ -422,7 +422,13 @@ export type AppRPCType = {
       getLiveSessionEvents: { params: { sessionId: string; after: number }; response: LiveSessionEventsPage };
 
       /** Queue a message for a live session; the error is the server's error code. */
-      sendLiveSessionMessage: { params: { sessionId: string; text: string; clientInputId?: string }; response: { ok: true; input?: LiveSessionInput; wake?: LiveSessionInput["wake"] } | { ok: false; error: string } };
+      sendLiveSessionMessage: { params: { sessionId: string; text: string; clientInputId?: string; attachmentIds?: string[] }; response: { ok: true; input?: LiveSessionInput; wake?: LiveSessionInput["wake"] } | { ok: false; error: string } };
+
+      /** Ask for a link to upload one file for the next message of a session. The webview sends the file to the link itself. */
+      requestLiveSessionAttachment: { params: { sessionId: string; name: string; size: number }; response: { ok: true; attachmentId: string; uploadUrl: string } | { ok: false; error: string } };
+
+      /** Tell the server a file arrived, so it checks the file and marks it ready. */
+      completeLiveSessionAttachment: { params: { sessionId: string; attachmentId: string }; response: { ok: true; attachment: AttachmentInfo } | { ok: false; error: string } };
 
       /** Resend or dismiss a message that may not have arrived. */
       actOnLiveSessionInput: { params: { sessionId: string; inputId: string; action: "resend" | "dismiss" | "steer" | "cancel" }; response: void };

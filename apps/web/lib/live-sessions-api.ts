@@ -1,5 +1,5 @@
 import { SessionNotFoundError, liveTextListener, toApprovalResult, type ApprovalResponse, type ApprovalResult, type LiveSessionEventsPage, type LiveSessionInput, type LiveSessionsApi } from "draft-shared-ui";
-import { liveTextTopic, presenceChannel, presenceNames, type PresenceMeta } from "draft-core/live-sessions";
+import { liveTextTopic, presenceChannel, presenceNames, type AttachmentInfo, type PresenceMeta } from "draft-core/live-sessions";
 import { ApiError, apiFetch } from "@/lib/api";
 import { createSignalWatcher } from "@/lib/signals";
 import { createClient } from "@/lib/supabase/client";
@@ -46,9 +46,16 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
       return fetchLive(`${base}/${sessionId}/view?${params}`);
     },
     fetchEvents: (sessionId, after) => fetchLive<LiveSessionEventsPage>(`${base}/${sessionId}/events?after=${after}`),
-    sendMessage: async (sessionId, text, clientInputId) => {
-      const body = await post<{ input?: LiveSessionInput; wake?: LiveSessionInput["wake"] }>(`${base}/${sessionId}/inputs`, { text, clientInputId });
+    sendMessage: async (sessionId, text, clientInputId, attachmentIds) => {
+      const body = await post<{ input?: LiveSessionInput; wake?: LiveSessionInput["wake"] }>(`${base}/${sessionId}/inputs`, { text, clientInputId, ...(attachmentIds?.length ? { attachmentIds } : {}) });
       return body.input ? { ...body.input, mine: true, wake: body.wake } : undefined;
+    },
+    uploadAttachment: async (sessionId, file) => {
+      const created = await post<{ attachment: { id: string }; uploadUrl: string }>(`${base}/${sessionId}/attachments`, { name: file.name, size: file.size });
+      // The file goes straight to storage on the link the server signed, so its bytes never pass through the API.
+      const stored = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+      if (!stored.ok) throw new Error("attachment_upload_failed");
+      return (await post<{ attachment: AttachmentInfo }>(`${base}/${sessionId}/attachments/${created.attachment.id}/complete`, {})).attachment;
     },
     actOnInput: (sessionId, inputId, action) => post(`${base}/${sessionId}/inputs/${inputId}`, { action }),
     decideApproval: (sessionId, requestId, response) => decide(`${base}/${sessionId}/approvals/${encodeURIComponent(requestId)}/decision`, response),

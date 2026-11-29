@@ -1,4 +1,4 @@
-import type { ApprovalResponse, SessionViewQuery, SessionViewResponse, LiveSession, LiveSessionEventsPage, LiveSessionInput } from "draft-core/live-sessions";
+import type { ApprovalResponse, AttachmentInfo, SessionViewQuery, SessionViewResponse, LiveSession, LiveSessionEventsPage, LiveSessionInput } from "draft-core/live-sessions";
 import { hostServices, ServerError } from "draft-core/host/services";
 import { sessionBase, type StartLiveSessionResult } from "draft-core/host/live-session";
 import { listSnapshotEnvFiles, snapshotFolderSize, nodeSnapshotFs, putArchive, uploadSnapshot, type SnapshotExec, type SnapshotFs, type PutArchive, type SnapshotUploadResult } from "./snapshot";
@@ -140,12 +140,31 @@ export async function getLiveSessionEvents(sessionId: string, after: number): Pr
   return hostServices().fetchServerJSON<LiveSessionEventsPage>(`${sessionBase(sessionId)}/events?after=${after}`);
 }
 
-export async function sendLiveSessionMessage(sessionId: string, text: string, clientInputId?: string): Promise<{ ok: true; input?: LiveSessionInput; wake?: LiveSessionInput["wake"] } | { ok: false; error: string }> {
+export async function sendLiveSessionMessage(sessionId: string, text: string, clientInputId?: string, attachmentIds?: string[]): Promise<{ ok: true; input?: LiveSessionInput; wake?: LiveSessionInput["wake"] } | { ok: false; error: string }> {
   try {
-    const body = await hostServices().fetchServerJSON<{ input?: LiveSessionInput; wake?: LiveSessionInput["wake"] }>(`${sessionBase(sessionId)}/inputs`, { method: "POST", body: JSON.stringify({ text, clientInputId }) });
+    const body = await hostServices().fetchServerJSON<{ input?: LiveSessionInput; wake?: LiveSessionInput["wake"] }>(`${sessionBase(sessionId)}/inputs`, { method: "POST", body: JSON.stringify({ text, clientInputId, ...(attachmentIds?.length ? { attachmentIds } : {}) }) });
     return { ok: true, input: body.input, wake: body.wake };
   } catch (error) {
     return { ok: false, error: error instanceof ServerError ? error.code : "send_failed" };
+  }
+}
+
+/** The webview has no sign-in, so it asks here for a link and then sends the file to it directly. */
+export async function requestLiveSessionAttachment(sessionId: string, name: string, size: number): Promise<{ ok: true; attachmentId: string; uploadUrl: string } | { ok: false; error: string }> {
+  try {
+    const body = await hostServices().fetchServerJSON<{ attachment: { id: string }; uploadUrl: string }>(`${sessionBase(sessionId)}/attachments`, { method: "POST", body: JSON.stringify({ name, size }) });
+    return { ok: true, attachmentId: body.attachment.id, uploadUrl: body.uploadUrl };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "attachment_create_failed" };
+  }
+}
+
+export async function completeLiveSessionAttachment(sessionId: string, attachmentId: string): Promise<{ ok: true; attachment: AttachmentInfo } | { ok: false; error: string }> {
+  try {
+    const body = await hostServices().fetchServerJSON<{ attachment: AttachmentInfo }>(`${sessionBase(sessionId)}/attachments/${encodeURIComponent(attachmentId)}/complete`, { method: "POST", body: JSON.stringify({}) });
+    return { ok: true, attachment: body.attachment };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "attachment_update_failed" };
   }
 }
 

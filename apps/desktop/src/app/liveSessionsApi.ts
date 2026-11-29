@@ -20,10 +20,20 @@ export const liveSessionsApi: LiveSessionsApi = {
   listSessions: () => rpc.request.listLiveSessions(),
   fetchView: (sessionId, query) => rpc.request.getLiveSessionView({ sessionId, query }),
   fetchEvents: (sessionId, after) => rpc.request.getLiveSessionEvents({ sessionId, after }),
-  sendMessage: async (sessionId, text, clientInputId) => {
-    const result = await rpc.request.sendLiveSessionMessage({ sessionId, text, clientInputId });
+  sendMessage: async (sessionId, text, clientInputId, attachmentIds) => {
+    const result = await rpc.request.sendLiveSessionMessage({ sessionId, text, clientInputId, ...(attachmentIds?.length ? { attachmentIds } : {}) });
     if (!result.ok) throw new Error(result.error);
     return result.input ? { ...result.input, mine: true, wake: result.wake } : undefined;
+  },
+  uploadAttachment: async (sessionId, file) => {
+    const created = await rpc.request.requestLiveSessionAttachment({ sessionId, name: file.name, size: file.size });
+    if (!created.ok) throw new Error(created.error);
+    // The file goes straight to storage on the signed link, so its bytes never cross into the main process.
+    const stored = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+    if (!stored.ok) throw new Error("attachment_upload_failed");
+    const done = await rpc.request.completeLiveSessionAttachment({ sessionId, attachmentId: created.attachmentId });
+    if (!done.ok) throw new Error(done.error);
+    return done.attachment;
   },
   actOnInput: (sessionId, inputId, action) => rpc.request.actOnLiveSessionInput({ sessionId, inputId, action }),
   decideApproval: async (sessionId, requestId, response) => {

@@ -1,6 +1,6 @@
-import { describe, expect, it, mock } from "bun:test";
-import { ServerError } from "draft-core/host/services";
-import { listLiveSessionEnvFiles, startCloudLiveSession, startLiveSessionRequest, uploadLiveSessionSnapshot, type CloudSnapshotDeps, type CloudStartDeps, type CloudStartParams } from "./live-session-api";
+import { afterAll, describe, expect, it, mock } from "bun:test";
+import { ServerError, installHostServices, type HostServices } from "draft-core/host/services";
+import { completeLiveSessionAttachment, listLiveSessionEnvFiles, requestLiveSessionAttachment, sendLiveSessionMessage, startCloudLiveSession, startLiveSessionRequest, uploadLiveSessionSnapshot, type CloudSnapshotDeps, type CloudStartDeps, type CloudStartParams } from "./live-session-api";
 import type { SnapshotEntry, SnapshotFs } from "./snapshot";
 
 const cloud: CloudStartParams = {
@@ -192,5 +192,56 @@ describe("startLiveSessionRequest for a computer session", () => {
     expect(await startLiveSessionRequest(local, startLocal, value)).toEqual({ ok: true, sessionId: "local-1" });
     expect(startLocal).toHaveBeenCalledWith(local);
     expect(fetchServerJSON).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("messages with files", () => {
+  const unexpected = () => { throw new Error("unexpected host service call"); };
+  const install = (fetchServerJSON: (path: string, init?: RequestInit) => Promise<unknown>) => {
+    const calls: Array<{ path: string; body: unknown }> = [];
+    installHostServices({
+      fetchServerJSON: async (path: string, init?: RequestInit) => {
+        calls.push({ path, body: init?.body ? JSON.parse(init.body as string) : undefined });
+        return fetchServerJSON(path, init);
+      },
+      workspaceId: () => "w1",
+    } as unknown as HostServices);
+    return calls;
+  };
+  afterAll(() => installHostServices({ fetchServer: unexpected, fetchServerJSON: unexpected, workspaceId: unexpected, hostId: unexpected } as unknown as HostServices));
+
+  it("sends the file ids with the message, and leaves them out when there are none", async () => {
+    const calls = install(async () => ({ input: { id: "i1" } }));
+    await sendLiveSessionMessage("s1", "look", "c1", ["a1", "a2"]);
+    await sendLiveSessionMessage("s1", "plain", "c2", []);
+    await sendLiveSessionMessage("s1", "plain too", "c3");
+    expect(calls[0]).toEqual({ path: "workspaces/w1/live-sessions/s1/inputs", body: { text: "look", clientInputId: "c1", attachmentIds: ["a1", "a2"] } });
+    expect(calls[1]!.body).toEqual({ text: "plain", clientInputId: "c2" });
+    expect(calls[2]!.body).toEqual({ text: "plain too", clientInputId: "c3" });
+  });
+
+  it("asks for an upload link and hands back the id and the link", async () => {
+    const calls = install(async () => ({ attachment: { id: "a1" }, uploadUrl: "https://storage.test/up" }));
+    expect(await requestLiveSessionAttachment("s1", "shot.png", 1234)).toEqual({ ok: true, attachmentId: "a1", uploadUrl: "https://storage.test/up" });
+    expect(calls[0]).toEqual({ path: "workspaces/w1/live-sessions/s1/attachments", body: { name: "shot.png", size: 1234 } });
+  });
+
+  it("returns the server's reason when a link is refused", async () => {
+    install(async () => { throw new ServerError("attachment_too_large"); });
+    expect(await requestLiveSessionAttachment("s1", "big.png", 99)).toEqual({ ok: false, error: "attachment_too_large" });
+    install(async () => { throw new Error("offline"); });
+    expect(await requestLiveSessionAttachment("s1", "a.png", 1)).toEqual({ ok: false, error: "attachment_create_failed" });
+  });
+
+  it("tells the server a file arrived and returns the checked file", async () => {
+    const calls = install(async () => ({ attachment: { id: "a1", name: "shot.png", mime: "image/png", size_bytes: 70 } }));
+    expect(await completeLiveSessionAttachment("s1", "a1")).toEqual({ ok: true, attachment: { id: "a1", name: "shot.png", mime: "image/png", size_bytes: 70 } });
+    expect(calls[0]!.path).toBe("workspaces/w1/live-sessions/s1/attachments/a1/complete");
+  });
+
+  it("returns the server's reason when a file is refused after it arrived", async () => {
+    install(async () => { throw new ServerError("unsupported_type"); });
+    expect(await completeLiveSessionAttachment("s1", "a1")).toEqual({ ok: false, error: "unsupported_type" });
   });
 });
