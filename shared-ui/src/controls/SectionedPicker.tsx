@@ -10,6 +10,7 @@ export interface PickerOption {
   hint?: string;
   /** Shown but not choosable, such as a harness that is coming soon. */
   disabled?: boolean;
+  more?: boolean;
 }
 
 export interface PickerSection {
@@ -33,8 +34,9 @@ function SectionOptions({ section, showTitle, autoFocusSelected, onChoose }: {
   onChoose: (value: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [showMore, setShowMore] = useState(() => section.options.some((option) => option.more && option.value === section.value));
   const needle = query.trim().toLowerCase();
-  const options = needle ? section.options.filter((option) => option.label.toLowerCase().includes(needle)) : section.options;
+  const options = section.options.filter((option) => (!option.more || showMore || !!needle) && (!needle || option.label.toLowerCase().includes(needle)));
   return (
     <div className={`ui-picker__section${section.row ? " ui-picker__section--row" : ""}`} role="group" aria-label={section.title}>
       {showTitle && <p className="ui-picker__title">{section.title}</p>}
@@ -69,6 +71,7 @@ function SectionOptions({ section, showTitle, autoFocusSelected, onChoose }: {
             </button>
           );
         })}
+        {!needle && section.options.some((option) => option.more) && <button type="button" className="ui-picker__option" aria-expanded={showMore} onClick={() => setShowMore((current) => !current)}>{showMore ? "Fewer models" : "More models"}</button>}
         {options.length === 0 && <p className="ui-picker__empty">No matches</p>}
       </div>
     </div>
@@ -149,7 +152,7 @@ export function SectionedPicker({ label, children, sections, variant = "compact"
           <div className={rowSection ? "ui-picker__columns" : "ui-picker__columns ui-picker__columns--flat"}>
             {columnSections.map((section) => (
               <SectionOptions
-                key={section.id}
+                key={`${section.id}-${section.options.find((option) => option.more)?.value ?? ""}`}
                 section={section}
                 showTitle={sections.length > 1}
                 autoFocusSelected={byKeyboard && section === sections.at(-1)}

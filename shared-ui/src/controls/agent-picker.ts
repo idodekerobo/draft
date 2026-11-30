@@ -43,7 +43,7 @@ export function agentPickerSections({ value, onChange, harnesses, defaults, topR
       value: model ?? "",
       keepOpen: true,
       onChange: (next) => onChange({ harness, model: next || null, effort: effortAfterModelChange(harness, next || null, effort) }),
-      options: (getHarness(harness)?.models ?? []).map((option) => ({ value: option.alias ?? "", label: option.label, hint: option.alias === null ? (defaults?.modelLabel ?? undefined) : undefined })),
+      options: (getHarness(harness)?.models ?? []).map((option) => ({ value: option.alias ?? "", label: option.label, more: option.more, hint: option.alias === null ? (defaults?.modelLabel ?? undefined) : undefined })),
     },
     {
       id: "effort",

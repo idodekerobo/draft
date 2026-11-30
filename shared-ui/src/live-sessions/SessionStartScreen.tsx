@@ -661,7 +661,7 @@ export function SessionStartScreen({
                   harnesses: HARNESSES.map((option) =>
                     cloudOn && option.id !== "claude"
                       ? { value: option.id, label: option.label, hint: "Coming soon", disabled: true }
-                      : { value: option.id, label: option.label, hint: availability[option.id] ? PROBLEM_HINTS[availability[option.id]!] : undefined },
+                      : { value: option.id, label: option.label, hint: availability[option.id] && (availability[option.id] !== "untested_version" || devOnly) ? PROBLEM_HINTS[availability[option.id]!] : undefined },
                   ),
                 })}
               >

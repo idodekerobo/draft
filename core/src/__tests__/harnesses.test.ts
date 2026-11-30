@@ -59,7 +59,7 @@ describe("harness registry", () => {
 
   it("labels a model, naming the default and keeping an unknown alias as is", () => {
     expect(modelLabel("claude", null)).toBe("Default");
-    expect(modelLabel("claude", "opus")).toBe("Opus");
+    expect(modelLabel("claude", "opus")).toBe("Opus 5.5");
     expect(modelLabel("claude", "retired")).toBe("retired");
   });
 });
