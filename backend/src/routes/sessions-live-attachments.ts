@@ -13,6 +13,7 @@ import { authorize, errorResponse, readBody } from "./sessions-live-shared";
 type AttachmentsRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/attachments">;
 type AttachmentRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/complete">;
 type AttachmentUrlRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/url">;
+type AttachmentFailureRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/failure">;
 
 interface SessionRef {
   harness: string | null;
@@ -157,4 +158,24 @@ export const ATTACHMENT_URL = withAuth<AttachmentUrlRequest>(async (req, caller)
   } catch (failure) {
     return errorResponse("attachment_lookup_failed", 500, failure, workspaceId, sessionId);
   }
+});
+
+export const ATTACHMENT_FAILURE = withAuth<AttachmentFailureRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId, attachmentId } = req.params;
+  const denied = await authorize(workspaceId, caller.userId);
+  if (denied) return denied;
+  const parsed = await readBody(req);
+  if (!parsed.ok) return parsed.response;
+  const { data, error } = await serviceClient.from("session_attachments").select("id, name, size_bytes").eq("id", attachmentId).eq("session_id", sessionId).eq("workspace_id", workspaceId).eq("uploader_user_id", caller.userId).maybeSingle();
+  if (error) return errorResponse("attachment_lookup_failed", 500, error, workspaceId, sessionId);
+  if (!data) return errorResponse("attachment_not_found", 404);
+  const stage = parsed.body.stage === "storage_put" ? "storage_put" : "unknown";
+  const status = typeof parsed.body.status === "number" && Number.isInteger(parsed.body.status) ? parsed.body.status : null;
+  const detail = typeof parsed.body.detail === "string" ? parsed.body.detail.slice(0, 500) : null;
+  await recordError({
+    workspaceId, sessionId, operation: "session", code: "attachment_upload_failed",
+    message: "Session attachment upload failed in the desktop client",
+    detail: { stage, status, client_detail: detail, attachment_id: data.id, name: data.name, size_bytes: data.size_bytes, client: "desktop" },
+  });
+  return Response.json({ ok: true }, { status: 202 });
 });

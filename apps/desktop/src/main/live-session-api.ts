@@ -177,6 +177,16 @@ export async function completeLiveSessionAttachment(sessionId: string, attachmen
   }
 }
 
+export async function reportLiveSessionAttachmentFailure(sessionId: string, attachmentId: string, stage: string, status: number | null, detail: string | null): Promise<void> {
+  const workspaceId = hostServices().workspaceId();
+  if (!workspaceId) return;
+  try {
+    await hostServices().fetchServerJSON(`workspaces/${workspaceId}/live-sessions/${sessionId}/attachments/${encodeURIComponent(attachmentId)}/failure`, {
+      method: "POST", body: JSON.stringify({ stage, status, detail }),
+    });
+  } catch { /* Upload reporting must not replace the original failure. */ }
+}
+
 export async function actOnLiveSessionInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void> {
   await hostServices().fetchServer(`${sessionBase(sessionId)}/inputs/${inputId}`, { method: "POST", body: JSON.stringify({ action }) });
 }

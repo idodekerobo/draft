@@ -444,6 +444,7 @@ export type AppRPCType = {
 
       /** Tell the server a file arrived, so it checks the file and marks it ready. */
       completeLiveSessionAttachment: { params: { sessionId: string; attachmentId: string }; response: { ok: true; attachment: AttachmentInfo } | { ok: false; error: string } };
+      reportLiveSessionAttachmentFailure: { params: { sessionId: string; attachmentId: string; stage: string; status: number | null; detail: string | null }; response: void };
 
       /** Resend or dismiss a message that may not have arrived. */
       actOnLiveSessionInput: { params: { sessionId: string; inputId: string; action: "resend" | "dismiss" | "steer" | "cancel" }; response: void };

@@ -112,6 +112,7 @@ export const routes = {
   "/workspaces/:id/live-sessions/:sessionId/attachments": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_CREATE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/complete": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_COMPLETE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/url": { GET: withCors(sessionsLiveAttachments.ATTACHMENT_URL), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/failure": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_FAILURE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs": { GET: withCors(sessionsLiveInputs.INPUTS_LIST), POST: wakingHome(withCors(sessionsLiveInputs.INPUTS_CREATE)), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs/pending": { GET: withCors(sessionsLiveInputs.INPUTS_PENDING), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs/:inputId": { POST: wakingHome(withCors(sessionsLiveInputs.INPUT_ACTION)), OPTIONS },

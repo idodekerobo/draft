@@ -29,8 +29,21 @@ export const liveSessionsApi: LiveSessionsApi = {
     const created = await rpc.request.requestLiveSessionAttachment({ sessionId, name: file.name, size: file.size });
     if (!created.ok) throw new Error(created.error);
     // The file goes straight to storage on the signed link, so its bytes never cross into the main process.
-    const stored = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
-    if (!stored.ok) throw new Error("attachment_upload_failed");
+    let stored: Response;
+    try {
+      stored = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.slice(0, 200) : null;
+      console.error("[session-attachment] upload request failed", { sessionId, attachmentId: created.attachmentId, stage: "storage_put", status: null, detail, name: file.name, size: file.size });
+      await rpc.request.reportLiveSessionAttachmentFailure({ sessionId, attachmentId: created.attachmentId, stage: "storage_put", status: null, detail });
+      throw new Error("attachment_upload_failed");
+    }
+    if (!stored.ok) {
+      const detail = (await stored.text().catch(() => "")).slice(0, 500) || null;
+      console.error("[session-attachment] upload failed", { sessionId, attachmentId: created.attachmentId, stage: "storage_put", status: stored.status, detail, name: file.name, size: file.size });
+      await rpc.request.reportLiveSessionAttachmentFailure({ sessionId, attachmentId: created.attachmentId, stage: "storage_put", status: stored.status, detail });
+      throw new Error("attachment_upload_failed");
+    }
     const done = await rpc.request.completeLiveSessionAttachment({ sessionId, attachmentId: created.attachmentId });
     if (!done.ok) throw new Error(done.error);
     return done.attachment;
