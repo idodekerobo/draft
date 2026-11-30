@@ -144,9 +144,10 @@ test("a run with steps offers View steps, opens them, and Back returns focus to 
   const withSteps = { ...run(0), kind: "synthesis" as const, sessionId: null, routineTitle: null, stepCount: 3, triggerType: "schedule" };
   const getRunDetail = mock(async () => ({
     id: "run-0", kind: "synthesis", status: "succeeded", outcome: "no_change" as const, summary: null, routineId: null, routineTitle: null, startedAt: null, completedAt: null,
-    failureCode: null, failedStep: null, usage: null, documentsChanged: [], steps: [{ key: "capture", status: "done" as const, runs: [] }],
+    failureCode: null, failedStep: null, usage: null, documentsChanged: [], steps: [{ key: "capture", status: "done" as const, runs: [{ id: "child", status: "succeeded", attempt: 1, label: "", startedAt: null, completedAt: null, summary: null, failureCode: null, usage: null, documentsChanged: [], hasTranscript: true }] }],
   }));
-  renderPanel(async () => ({ runs: [withSteps, run(1)], nextCursor: null }), { getRunDetail });
+  const getRunTranscript = mock(async () => ({ events: [{ seq: 1, source_id: "1", kind: "assistant_text" as const, payload: { text: "Done" }, created_at: "" }], nextCursor: null, unreadable: false }));
+  renderPanel(async () => ({ runs: [withSteps, run(1)], nextCursor: null }), { getRunDetail, getRunTranscript });
   // Only the run that has steps offers them.
   const buttons = await screen.findAllByRole("button", { name: /View steps/ });
   expect(buttons).toHaveLength(1);
@@ -155,8 +156,13 @@ test("a run with steps offers View steps, opens them, and Back returns focus to 
   await screen.findByRole("heading", { name: "Context update" });
   expect(getRunDetail).toHaveBeenCalledWith("run-0");
   expect(screen.queryByRole("heading", { name: "Runs" })).toBeNull();
+  expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Open full transcript" }));
+  expect(screen.queryByRole("group", { name: "Show" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to run" }));
   fireEvent.click(screen.getByRole("button", { name: "Back to Activity" }));
   const back = await screen.findByRole("button", { name: /View steps/ });
+  expect(screen.getByRole("group", { name: "Show" })).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(back));
 });
 

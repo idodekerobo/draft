@@ -1,23 +1,19 @@
 "use client";
 
-import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { BackButton } from "../controls/BackButton";
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useDraftApi } from "../query/api";
 import { runDetailQueryOptions, runTranscriptQueryOptions } from "../query/options";
+import { SessionStream } from "../live-sessions/SessionStream";
+import { buildStreamItems } from "../live-sessions/stream-items";
 import type { RunDetail, RunStepDetail, RunUsageSummary, StepRunDetail, StepStatus } from "./run-detail-types";
 
 const IN_PROGRESS = new Set(["queued", "preparing", "running", "validating", "committing"]);
 
-/** The synthesis steps have names and purposes of their own. A custom step is shown by its name. */
-const KNOWN_STEPS: Record<string, { label: string; purpose: string }> = {
-  capture: { label: "Capture", purpose: "Reads the new sources and notes what matters." },
-  reconcile: { label: "Reconcile", purpose: "Checks each document against the new evidence and fixes what is out of date." },
-  organize: { label: "Organize", purpose: "Writes the notes into memory and records what could not be settled." },
-};
+const KNOWN_STEPS: Record<string, string> = { capture: "Capture", reconcile: "Reconcile", organize: "Organize" };
 
 export function stepLabel(key: string): string {
-  const known = KNOWN_STEPS[key]?.label;
+  const known = KNOWN_STEPS[key];
   if (known) return known;
   const words = key.replace(/_/g, " ").trim();
   return words ? `${words[0]!.toUpperCase()}${words.slice(1)}` : "Step";
@@ -70,69 +66,70 @@ function formatDuration(start: string | null, end: string | null): string | null
   return `${Math.round(seconds / 60)} min`;
 }
 
-function Transcript({ workspaceId, runId }: { workspaceId: string; runId: string }) {
+function Transcript({ workspaceId, runId, full = false, onOpen }: { workspaceId: string; runId: string; full?: boolean; onOpen?: (trigger: HTMLElement) => void }) {
   const api = useDraftApi();
-  const transcript = useQuery(runTranscriptQueryOptions(api, workspaceId, runId));
+  const transcript = useInfiniteQuery(runTranscriptQueryOptions(api, workspaceId, runId));
   if (transcript.isPending) return <p className="ui-muted" role="status">Loading what it did…</p>;
-  if (transcript.isError) return <p className="ui-error" role="alert">Could not load what it did. <button type="button" className="ui-link" onClick={() => void transcript.refetch()}>Try again</button></p>;
-  if (transcript.data.lines.length === 0) return <p className="ui-muted">No transcript was saved for this run.</p>;
+  if (!transcript.data) return <p className="ui-error" role="alert">Could not load what it did. <button type="button" className="ui-link" onClick={() => void transcript.refetch()}>Try again</button></p>;
+  const events = transcript.data.pages.flatMap((page) => page.events);
+  const unreadable = transcript.data.pages.some((page) => page.unreadable);
+  if (events.length === 0 && !transcript.hasNextPage) return <p className="ui-muted">{unreadable ? "This transcript could not be displayed." : "No transcript was saved for this run."}</p>;
+  const items = buildStreamItems(events);
   return (
-    <>
-      <pre className="ui-prompt ui-run__transcript" tabIndex={0} aria-label="Transcript">{transcript.data.lines.join("\n")}</pre>
-      {transcript.data.truncated && <p className="ui-muted">Only the first part is shown.</p>}
-    </>
+    <div role="region" aria-label="Transcript" className={full ? "ui-run__transcript-full" : "ui-run__transcript-view"}>
+      {unreadable && <p className="ui-muted">Some transcript entries could not be displayed.</p>}
+      {events[0]?.kind !== "user_message" && <p className="ui-muted">Prompt unavailable for this run.</p>}
+      <div className={full ? undefined : "ui-run__transcript-preview"} tabIndex={full ? undefined : 0} role={full ? undefined : "region"} aria-label={full ? undefined : "Transcript preview"}><SessionStream idPrefix={`step-${runId}-`} ownerName="Prompt" settled showEmpty={false} items={items} /></div>
+      {full && transcript.hasNextPage && <button type="button" className="ui-link" disabled={transcript.isFetchingNextPage} onClick={() => void transcript.fetchNextPage()}>{transcript.isFetchingNextPage ? "Loading…" : "Load more"}</button>}
+      {full && transcript.isFetchNextPageError && <p className="ui-error" role="alert">Could not load more. Try again.</p>}
+      {!full && <button type="button" className="ui-link ui-run__open-transcript" onClick={(event) => onOpen?.(event.currentTarget)}>Open full transcript</button>}
+    </div>
   );
 }
 
-function StepRun({ run, workspaceId }: { run: StepRunDetail; workspaceId: string }) {
-  const [showTranscript, setShowTranscript] = useState(false);
+function StepRun({ run, workspaceId, onOpen, suspended, multiple, savedOpen, onToggle }: { run: StepRunDetail; workspaceId: string; onOpen: (trigger: HTMLElement) => void; suspended: boolean; multiple: boolean; savedOpen: boolean | undefined; onToggle: (open: boolean) => void }) {
   const failed = run.status === "failed" || run.status === "stale";
+  const expanded = savedOpen ?? (!multiple || failed);
+  const transcriptId = useId();
   const meta = [
     RUN_STATUS_WORD[run.status] ?? "Running",
     run.attempt > 1 ? `Attempt ${run.attempt}` : null,
     formatDuration(run.startedAt, run.completedAt),
-    describeUsage(run.usage),
   ].filter(Boolean).join(", ");
   return (
     <li className="ui-run-step__run">
-      <p className="ui-run-step__run-line"><span className="ui-run-step__run-label">{run.label || "Run"}</span> <span className="ui-muted">{meta}</span></p>
+      <p className="ui-run-step__run-line">{run.label && <><span className="ui-run-step__run-label">{run.label}</span> · </>}<span className="ui-muted">{meta}</span></p>
       {failed && <p className="ui-run-step__run-failure">{describeFailure(run.failureCode)}</p>}
       {!failed && run.summary && <p className="ui-muted">{run.summary}</p>}
       {run.documentsChanged.length > 0 && <p className="ui-muted">Changed {run.documentsChanged.join(", ")}</p>}
-      {run.hasTranscript && (
-        <>
-          <button type="button" className="ui-link" aria-expanded={showTranscript} onClick={() => setShowTranscript(!showTranscript)}>{showTranscript ? "Hide what it did" : "Show what it did"}</button>
-          {showTranscript && <Transcript workspaceId={workspaceId} runId={run.id} />}
-        </>
-      )}
+      {multiple && run.hasTranscript && !IN_PROGRESS.has(run.status) && <button type="button" className="ui-link" aria-expanded={expanded} aria-controls={transcriptId} onClick={() => onToggle(!expanded)}>{expanded ? "Hide transcript" : "Show transcript"}<span className="ui-visually-hidden"> for {run.label || "run"}{run.attempt > 1 ? `, attempt ${run.attempt}` : ""}</span></button>}
+      {!run.hasTranscript && !IN_PROGRESS.has(run.status) && <p className="ui-muted">No transcript was saved for this run.</p>}
+      <div id={transcriptId} hidden={!expanded}>
+        {expanded && (IN_PROGRESS.has(run.status) ? <p className="ui-muted">The transcript will appear when this run finishes.</p> : run.hasTranscript && !suspended && <Transcript workspaceId={workspaceId} runId={run.id} onOpen={onOpen} />)}
+      </div>
     </li>
   );
 }
 
-function Step({ step, index, workspaceId }: { step: RunStepDetail; index: number; workspaceId: string }) {
-  const [open, setOpen] = useState(step.status === "failed");
+function Step({ step, index, workspaceId, onOpen, suspended, state, setState }: { step: RunStepDetail; index: number; workspaceId: string; onOpen: (run: StepRunDetail, name: string, trigger: HTMLElement | null) => void; suspended: boolean; state: RunViewState; setState: Dispatch<SetStateAction<RunViewState>> }) {
+  const open = state.steps[step.key] ?? (index === 0 || step.status === "failed");
   const panelId = useId();
-  const known = KNOWN_STEPS[step.key];
   const status = STEP_STATUS[step.status];
   const failedRuns = step.runs.filter((run) => run.status === "failed" || run.status === "stale").length;
+  const singleRun = step.runs.length === 1 ? step.runs[0] : undefined;
+  const duration = singleRun && formatDuration(singleRun.startedAt, singleRun.completedAt);
   return (
     <li className={`ui-run-step${step.status === "failed" ? " ui-run-step--failed" : ""}`}>
-      <div className="ui-run-step__head">
-        <span className="ui-run-step__num" aria-hidden="true">{index + 1}</span>
-        <div className="ui-run-step__text">
-          <p className="ui-run-step__name">{stepLabel(step.key)}</p>
-          {known && <p className="ui-run-step__purpose">{known.purpose}</p>}
-        </div>
-        <span className="ui-run-step__status"><span className={`ui-dot ui-dot--${status.dot}`} aria-hidden="true" />{status.word}</span>
-      </div>
-      {step.runs.length > 0 && (
-        <>
-          <button type="button" className="ui-link ui-run-step__toggle" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
-            {open ? "Hide" : "Show"} {step.runs.length} {step.runs.length === 1 ? "run" : "runs"}{failedRuns > 0 ? `, ${failedRuns} failed` : ""}
-          </button>
-          {open && <ul id={panelId} className="ui-run-step__runs">{step.runs.map((run) => <StepRun key={run.id} run={run} workspaceId={workspaceId} />)}</ul>}
-        </>
-      )}
+      <button type="button" className="ui-run-step__head" aria-expanded={step.runs.length ? open : undefined} aria-controls={step.runs.length ? panelId : undefined} disabled={step.runs.length === 0} onClick={() => setState((previous) => ({ ...previous, steps: { ...previous.steps, [step.key]: !open } }))}>
+        <span className={`ui-dot ui-dot--${status.dot}`} aria-hidden="true" />
+        <span className="ui-run-step__text">
+          <span className="ui-run-step__name">{stepLabel(step.key)}</span>
+          {step.runs.length > 1 ? <span className="ui-run-step__purpose">{step.runs.length} runs{failedRuns ? ` · ${failedRuns} failed` : ""}</span> : singleRun?.summary && !open ? <span className="ui-run-step__purpose">{singleRun.summary}</span> : null}
+        </span>
+        <span className="ui-run-step__status">{status.word}{duration && <> · {duration}</>}</span>
+        {step.runs.length > 0 && <span aria-hidden="true" className="ui-run-step__chevron">{open ? "⌄" : "›"}</span>}
+      </button>
+      {step.runs.length > 0 && <ul id={panelId} className="ui-run-step__runs" hidden={!open}>{open && step.runs.map((run) => <StepRun key={run.id} run={run} workspaceId={workspaceId} multiple={step.runs.length > 1} suspended={suspended} savedOpen={state.runs[run.id]} onToggle={(value) => setState((previous) => ({ ...previous, runs: { ...previous.runs, [run.id]: value } }))} onOpen={(trigger) => onOpen(run, stepLabel(step.key), trigger.closest(".ui-run-step")?.querySelector<HTMLElement>(".ui-run-step__head") ?? null)} />)}</ul>}
     </li>
   );
 }
@@ -140,6 +137,7 @@ function Step({ step, index, workspaceId }: { step: RunStepDetail; index: number
 function stateOf(detail: RunDetail): { word: string; dot: string } {
   if (IN_PROGRESS.has(detail.status)) return { word: "In progress", dot: "pending" };
   if (detail.status === "succeeded") return { word: "Completed", dot: "connected" };
+  if (detail.status === "cancelled") return { word: "Cancelled", dot: "idle" };
   return { word: "Failed", dot: "error" };
 }
 
@@ -159,17 +157,35 @@ function FailureNotice({ detail }: { detail: RunDetail }) {
   );
 }
 
+type RunViewState = { steps: Record<string, boolean>; runs: Record<string, boolean>; selectedRunId: string | null };
+
+function readRunViewState(key: string): RunViewState {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (value && typeof value === "object" && value.steps && typeof value.steps === "object" && value.runs && typeof value.runs === "object") return { steps: value.steps, runs: value.runs, selectedRunId: typeof value.selectedRunId === "string" ? value.selectedRunId : null };
+  } catch {}
+  return { steps: {}, runs: {}, selectedRunId: null };
+}
+
 /** One run of a routine or of synthesis, with its steps. It opens from Activity, and Back returns there. */
 export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: string; runId: string; onBack: () => void }) {
   const api = useDraftApi();
   const query = useQuery(runDetailQueryOptions(api, workspaceId, runId));
   const titleId = useId();
+  const stateKey = `draft.activity.run-view.${workspaceId}.${runId}`;
+  const [viewState, setViewState] = useState<RunViewState>({ steps: {}, runs: {}, selectedRunId: null });
+  const [restored, setRestored] = useState(false);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const transcriptTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { setViewState(readRunViewState(stateKey)); setRestored(true); }, [stateKey]);
+  useEffect(() => { if (!restored) return; try { sessionStorage.setItem(stateKey, JSON.stringify(viewState)); } catch {} }, [stateKey, viewState, restored]);
+  useEffect(() => { if (viewState.selectedRunId) transcriptTitle.current?.focus(); }, [viewState.selectedRunId, query.data]);
 
   const header = (title: string) => (
-    <div className="ui-run__head">
-      <BackButton onClick={onBack} label="Back to Activity" />
-      <h2 id={titleId} className="ui-run__title">{title}</h2>
-    </div>
+    <header className="ui-run__head">
+      <button type="button" className="ui-run__back" aria-label="Back to Activity" onClick={onBack}><span aria-hidden="true">←</span> Activity</button>
+      <h1 id={titleId} className="ui-run__title">{title}</h1>
+    </header>
   );
 
   if (query.isPending) return <section aria-labelledby={titleId}>{header("Run")}<p className="ui-muted" role="status">Loading this run…</p></section>;
@@ -183,28 +199,36 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
   }
 
   const detail = query.data;
+  const selectedStep = detail.steps.find((step) => step.runs.some((run) => run.id === viewState.selectedRunId));
+  const selectedRun = selectedStep?.runs.find((run) => run.id === viewState.selectedRunId);
+  const selected = selectedStep && selectedRun ? { run: selectedRun, name: stepLabel(selectedStep.key) } : null;
   const state = stateOf(detail);
   const title = detail.routineTitle ?? (detail.kind === "synthesis" ? "Context update" : "Run");
   const meta = [state.word, detail.startedAt ? formatWhen(detail.startedAt) : null, formatDuration(detail.startedAt, detail.completedAt)].filter(Boolean).join(", ");
   const usage = describeUsage(detail.usage);
 
   return (
-    <section aria-labelledby={titleId} className="ui-run">
+    <>
+    {selected && <section className="ui-run"><header className="ui-run__head"><button type="button" className="ui-run__back" aria-label="Back to run" onClick={() => { setViewState((previous) => ({ ...previous, selectedRunId: null })); requestAnimationFrame(() => returnFocus.current?.focus()); }}><span aria-hidden="true">←</span> {title}</button><h1 ref={transcriptTitle} tabIndex={-1} className="ui-run__title">{selected.name}{selected.run.label ? ` · ${selected.run.label}` : ""}</h1></header><Transcript workspaceId={workspaceId} runId={selected.run.id} full /></section>}
+    <section aria-labelledby={titleId} className="ui-run" hidden={!!selected}>
       {header(title)}
-      <p className="ui-run__status"><span className={`ui-dot ui-dot--${state.dot}`} aria-hidden="true" />{meta}</p>
-      {detail.status === "failed" || detail.status === "stale" ? <FailureNotice detail={detail} /> : detail.summary && <p className="ui-muted">{detail.summary}</p>}
+      <div className="ui-run__overview">
+        <p className="ui-run__status"><span className={`ui-dot ui-dot--${state.dot}`} aria-hidden="true" />{meta}</p>
+        {detail.status === "failed" || detail.status === "stale" ? <FailureNotice detail={detail} /> : detail.summary && <p className="ui-run__summary">{detail.summary}</p>}
+        <dl className="ui-run__totals">
+          <dt>Documents changed</dt>
+          <dd>{detail.documentsChanged.length > 0 ? detail.documentsChanged.join(", ") : IN_PROGRESS.has(detail.status) ? "None yet" : "None"}</dd>
+        </dl>
+        {usage && <details className="ui-run__usage"><summary>Usage</summary><p>{usage}</p></details>}
+      </div>
       {detail.steps.length === 0 ? (
         <p className="ui-muted">This run did not use steps.</p>
       ) : (
         <ol className="ui-run__steps" aria-label="Steps">
-          {detail.steps.map((step, index) => <Step key={step.key} step={step} index={index} workspaceId={workspaceId} />)}
+          {detail.steps.map((step, index) => <Step key={step.key} step={step} index={index} workspaceId={workspaceId} suspended={!!selected} state={viewState} setState={setViewState} onOpen={(run, _name, trigger) => { returnFocus.current = trigger; setViewState((previous) => ({ ...previous, selectedRunId: run.id })); }} />)}
         </ol>
       )}
-      <dl className="ui-run__totals">
-        {usage && <><dt>Used</dt><dd>{usage}</dd></>}
-        <dt>Documents changed</dt>
-        <dd>{detail.documentsChanged.length > 0 ? detail.documentsChanged.join(", ") : IN_PROGRESS.has(detail.status) ? "None yet" : "None"}</dd>
-      </dl>
     </section>
+    </>
   );
 }

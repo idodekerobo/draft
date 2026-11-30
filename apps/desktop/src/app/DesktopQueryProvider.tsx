@@ -12,7 +12,7 @@ const api: DraftApi = {
   decidePerson: (personId, decision) => rpc.request.decidePerson({ personId, decision }),
   getRoutines: () => rpc.request.listRoutines(),
   getRunDetail: (runId) => rpc.request.getRunDetail({ runId }),
-  getRunTranscript: (runId) => rpc.request.getRunTranscript({ runId }),
+  getRunTranscript: (runId, cursor) => rpc.request.getRunTranscript({ runId, cursor }),
   updateRoutine: async (id, patch) => {
     const result = await rpc.request.updateRoutine({ id, patch });
     if (!result.ok) throw toRoutineError(result.code, result.field);

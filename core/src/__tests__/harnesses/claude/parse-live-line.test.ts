@@ -254,6 +254,13 @@ describe("parseLiveLine: size limits", () => {
     expect((event!.payload.text as string).length).toBe(100_000);
     expect(event!.payload.truncated).toBe(true);
   });
+
+  it("retains full captured tool output when requested", () => {
+    const content = "x".repeat(50_000);
+    const line = { stream: "transcript", position: 0, raw: JSON.stringify(user([{ type: "tool_result", tool_use_id: "t1", content }])) };
+    expect(parseLiveLine(line, null, true)[0]?.payload.content).toBe(content);
+    expect(parseLiveLine(line)[0]?.payload.truncated).toBe(true);
+  });
 });
 
 describe("async agent lifecycle", () => {

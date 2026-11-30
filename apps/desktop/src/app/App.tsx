@@ -36,6 +36,8 @@ const STATUS_POLL_MS = 5_000;
 export function App() {
   const [activityRoutineId, setActivityRoutineId] = useState<string | undefined>();
   const [activeView, setActiveView]     = useState<View>("home");
+  const activityVisited = useRef(false);
+  if (activeView === "activity") activityVisited.current = true;
   // Latch: set true the instant onboarding's "Let's go" fires, so the main
   // app renders immediately instead of waiting on identityRefreshNeeded's
   // async round trip to land before identity.onboardingCompletedAt updates.
@@ -166,7 +168,7 @@ export function App() {
               </div>
               {activeView === "home" && <HomeScreen onOpenSessions={() => handleNavigate("sessions")} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
               {activeView === "connections" && <ConnectionsView />}
-              {activeView === "activity" && <ActivityView onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} />}
+              {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
               {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
               {activeView === "sessions" && <SessionsView onOpenConnections={() => handleNavigate("connections")} />}
             </>

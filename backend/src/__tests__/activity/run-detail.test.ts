@@ -98,6 +98,12 @@ describe("the detail of a run with steps", () => {
     const shared = await detail({ ...tables, scheduled_tasks: [{ ...tables.scheduled_tasks[0]!, visibility: "shared" }] }, ME);
     expect(shared.ok).toBe(true);
   });
+
+  it("names the built-in synthesis routine even when its configuration has no title", async () => {
+    const result = await detail({ agent_runs: [parent({ scheduled_task_id: TASK })], scheduled_tasks: [{ id: TASK, workspace_id: WS, task_type: "synthesize_workspace", config_json: {}, visibility: "shared", created_by_user_id: ME }] });
+    if (!result.ok) throw new Error("expected a detail");
+    expect(result.detail.routineTitle).toBe("Context update");
+  });
 });
 
 describe("what a step run did", () => {
@@ -107,24 +113,69 @@ describe("what a step run did", () => {
   ];
   const withRun = (overrides: Row = {}) => ({ agent_runs: [parent(), child("c1", "capture", { transcript_json: claudeMessages, ...overrides })] });
 
-  it("gives what the agent said as plain lines", async () => {
+  it("returns structured events from the saved transcript", async () => {
     const transcript = await getStepRunTranscript(client(withRun()), WS, "c1", ME);
-    expect(transcript?.lines).toEqual(["Agent: I read the sources."]);
-    expect(transcript?.truncated).toBe(false);
+    expect(transcript?.events).toEqual([expect.objectContaining({ kind: "assistant_text", payload: expect.objectContaining({ text: "I read the sources." }) })]);
+    expect(transcript?.nextCursor).toBeNull();
   });
 
   it("gives nothing for a run with no transcript, and none for a run the viewer may not open", async () => {
     const empty = await getStepRunTranscript(client(withRun({ transcript_json: null })), WS, "c1", ME);
-    expect(empty).toEqual({ lines: [], truncated: false });
+    expect(empty).toEqual({ events: [], nextCursor: null, unreadable: false });
     expect(await getStepRunTranscript(client({ agent_runs: [parent()] }), WS, PARENT, ME)).toBeNull();
     const privateRoutine = { agent_runs: [parent({ kind: "routine", scheduled_task_id: TASK }), child("c1", "capture", { transcript_json: claudeMessages })], scheduled_tasks: [{ id: TASK, workspace_id: WS, config_json: {}, schedule_kind: "cron", visibility: "private", created_by_user_id: OTHER }] };
     expect(await getStepRunTranscript(client(privateRoutine), WS, "c1", ME)).toBeNull();
   });
 
-  it("cuts a very long transcript and says so", async () => {
+  it("pages through the full transcript without losing events", async () => {
     const many = Array.from({ length: 450 }, (_, index) => ({ type: "assistant", uuid: `a${index}`, message: { role: "assistant", content: [{ type: "text", text: `line ${index}` }] } }));
-    const transcript = await getStepRunTranscript(client(withRun({ transcript_json: many })), WS, "c1", ME);
-    expect(transcript?.lines).toHaveLength(400);
-    expect(transcript?.truncated).toBe(true);
+    const db = client(withRun({ transcript_json: [{ type: "draft_prompt", text: "Exact prompt" }, ...many] }));
+    const events = [];
+    let cursor: number | null = 0;
+    do {
+      const page = await getStepRunTranscript(db, WS, "c1", ME, cursor);
+      if (!page) throw new Error("expected transcript");
+      events.push(...page.events);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    expect(events).toHaveLength(451);
+    expect(events[0]).toMatchObject({ kind: "user_message", payload: { text: "Exact prompt" } });
+    expect(events.at(-1)).toMatchObject({ kind: "assistant_text", payload: { text: "line 449" } });
+    expect(new Set(events.map((event) => event.seq)).size).toBe(451);
+  });
+
+  it("preserves Codex tool calls and their results as paired events", async () => {
+    const transcript = await getStepRunTranscript(client(withRun({
+      execution: { adapterId: "codex-exec" },
+      transcript_json: [
+        { type: "draft_prompt", text: "Read the document" },
+        { type: "item.completed", item: { id: "call-1", type: "command_execution", command: "cat doc", aggregated_output: "content", exit_code: 0, status: "completed" } },
+        { type: "item.completed", item: { id: "answer", type: "agent_message", text: "Done." } },
+      ],
+    })), WS, "c1", ME);
+    expect(transcript?.events.map((event) => event.kind)).toEqual(["user_message", "tool_use", "tool_result", "assistant_text"]);
+    expect(transcript?.events[1]?.payload.tool_use_id).toEqual(transcript?.events[2]?.payload.tool_use_id);
+    expect(transcript?.events[2]?.payload.content).toBe("content");
+  });
+
+  it("does not clip captured Claude or Codex tool output", async () => {
+    const content = "x".repeat(25_000);
+    const answer = "y".repeat(120_000);
+    const claude = await getStepRunTranscript(client(withRun({ transcript_json: [
+      { type: "assistant", uuid: "input", message: { role: "assistant", content: [{ type: "tool_use", id: "c", name: "Write", input: { text: content } }, { type: "text", text: answer }] } },
+      { type: "user", uuid: "result", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "c", content }] } },
+    ] })), WS, "c1", ME);
+    expect(claude?.events[0]?.payload.input).toEqual({ text: content });
+    expect(claude?.events[1]?.payload.text).toBe(answer);
+    expect(claude?.events[2]?.payload.content).toBe(content);
+    const codex = await getStepRunTranscript(client(withRun({ execution: { adapterId: "codex-exec" }, transcript_json: [
+      { type: "item.completed", item: { id: "c", type: "command_execution", command: "cat file", aggregated_output: content, exit_code: 0, status: "completed" } },
+    ] })), WS, "c1", ME);
+    expect(codex?.events[1]?.payload.content).toBe(content);
+  });
+
+  it("says when a saved transcript has no known adapter", async () => {
+    const transcript = await getStepRunTranscript(client(withRun({ execution: {} })), WS, "c1", ME);
+    expect(transcript).toEqual({ events: [], nextCursor: null, unreadable: true });
   });
 });

@@ -55,8 +55,9 @@ export async function completeStepRunCallback(
   // Keeps the Codex login: saved and released before anything else, so it is never left leased.
   await completeRunCredentials(db, run.id, authenticated.authJson);
   if (authenticated.transcript !== undefined) {
-    const { error: transcriptError } = await db.from("agent_runs").update({ transcript_json: authenticated.transcript }).eq("id", run.id);
-    if (transcriptError) console.error("completeStepRunCallback: transcript_json update failed", transcriptError);
+    const prompt = Array.isArray(run.transcript_json) ? run.transcript_json.filter((item) => isObject(item) && item.type === "draft_prompt") : [];
+    const { error: transcriptError } = await db.from("agent_runs").update({ transcript_json: [...prompt, ...authenticated.transcript] }).eq("id", run.id).in("status", ACTIVE_AGENT_RUN_STATUSES);
+    if (transcriptError) await recordError({ client: db, workspaceId: run.workspace_id, agentRunId: run.id, operation: "execution", code: "step_transcript_save_failed", message: "Saving a step run transcript failed", error: transcriptError }).catch(() => undefined);
   }
   await saveRunUsage(db, { runId: run.id }, authenticated.usage);
 

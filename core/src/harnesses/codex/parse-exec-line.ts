@@ -50,7 +50,7 @@ function toCodexItem(item: ExecItem): CodexItem | null {
  * Maps one line of `codex exec --json` to the session events it shows. Only finished items and a failed turn
  * count; the start of an item and token usage show nothing.
  */
-export function parseCodexExecLine(line: LiveLineInput): ParsedLiveEvent[] {
+function parseExecLine(line: LiveLineInput, full: boolean): ParsedLiveEvent[] {
   let event: ExecEvent;
   try {
     event = JSON.parse(line.raw);
@@ -64,7 +64,7 @@ export function parseCodexExecLine(line: LiveLineInput): ParsedLiveEvent[] {
     const item = toCodexItem(event.item);
     if (!item) return [];
     base = `${line.stream}:${item.id ?? line.position}`;
-    events = itemEvents(item);
+    events = itemEvents(item, full);
   } else if (event?.type === "turn.failed" || event?.type === "error") {
     base = `${line.stream}:error:${line.position}`;
     events = [{ kind: "session_note", payload: { text: event.error?.message ?? event.message ?? "The turn failed" } }];
@@ -73,6 +73,9 @@ export function parseCodexExecLine(line: LiveLineInput): ParsedLiveEvent[] {
   }
   return events.map((mapped, index) => ({ sourceId: index === 0 ? base : `${base}#${index}`, ...mapped }));
 }
+
+export const parseCodexExecLine = (line: LiveLineInput): ParsedLiveEvent[] => parseExecLine(line, false);
+export const parseCodexExecTranscript = (line: LiveLineInput): ParsedLiveEvent[] => parseExecLine(line, true);
 
 export function codexExecEventsFor(line: IncomingLine): ParsedLiveEvent[] {
   if ("raw" in line) return parseCodexExecLine(line);

@@ -10,6 +10,7 @@ export default function ActivityPage() {
   return (
     <div className="ui-page">
       <ActivityPanel
+        key={workspaceId}
         workspaceId={workspaceId}
         onFixInConnections={() => router.push("/connections")}
         onOpenRoutine={(id) => router.push(`/routines?routine=${encodeURIComponent(id)}`)}

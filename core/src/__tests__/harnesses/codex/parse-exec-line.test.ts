@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
-import { codexExecEventsFor, parseCodexExecLine } from "../../../harnesses/codex/parse-exec-line";
+import { codexExecEventsFor, parseCodexExecLine, parseCodexExecTranscript } from "../../../harnesses/codex/parse-exec-line";
 
 const recorded = readFileSync(new URL("./exec-run.jsonl", import.meta.url), "utf8").trim().split("\n");
 const lines = recorded.map((raw, position) => ({ stream: "exec.jsonl", position, raw }));
@@ -44,5 +44,12 @@ describe("parseCodexExecLine", () => {
 
   it("notes a skipped oversize line", () => {
     expect(codexExecEventsFor({ stream: "exec.jsonl", position: 3, oversizeBytes: 9_000_000 })[0]).toMatchObject({ kind: "session_note", payload: { reason: "too_large" } });
+  });
+
+  it("retains full captured output without changing the live parser's limit", () => {
+    const content = "x".repeat(50_000);
+    const line = { stream: "exec.jsonl", position: 1, raw: JSON.stringify({ type: "item.completed", item: { id: "c", type: "command_execution", command: "cat", aggregated_output: content, exit_code: 0, status: "completed" } }) };
+    expect(parseCodexExecTranscript(line)[1]?.payload.content).toBe(content);
+    expect(parseCodexExecLine(line)[1]?.payload.truncated).toBe(true);
   });
 });

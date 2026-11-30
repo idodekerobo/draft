@@ -82,12 +82,14 @@ export const runDetailQueryOptions = (api: Pick<DraftApi, "getRunDetail">, works
 
 /** What one step run did. A finished run's transcript does not change, so it is read once. */
 export const runTranscriptQueryOptions = (api: Pick<DraftApi, "getRunTranscript">, workspaceId: string, runId: string) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: runTranscriptKey(workspaceId, runId),
-    queryFn: () => {
+    queryFn: ({ pageParam }) => {
       if (!api.getRunTranscript) throw new Error("This app cannot show a transcript.");
-      return api.getRunTranscript(runId);
+      return api.getRunTranscript(runId, pageParam);
     },
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
     staleTime: Infinity,
   });
 
