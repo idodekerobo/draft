@@ -23,13 +23,15 @@ export const GET = withAuth<RunRequest>(async (req, caller) => {
   }
 });
 
-/** What one step run did, as plain lines. */
+/** What one step run did, in pages of structured events. */
 export const TRANSCRIPT = withAuth<TranscriptRequest>(async (req, caller) => {
   const denied = await assertWorkspaceAccess(req.params.id, caller.userId);
   if (denied) return denied;
   if (!UUID.test(req.params.runId)) return Response.json({ error: "run_not_found" }, { status: 404 });
+  const cursorText = new URL(req.url).searchParams.get("cursor");
+  if (cursorText !== null && (!/^\d+$/.test(cursorText) || !Number.isSafeInteger(Number(cursorText)))) return Response.json({ error: "invalid_cursor" }, { status: 400 });
   try {
-    const transcript = await getStepRunTranscript(serviceClient, req.params.id, req.params.runId, caller.userId);
+    const transcript = await getStepRunTranscript(serviceClient, req.params.id, req.params.runId, caller.userId, cursorText === null ? 0 : Number(cursorText));
     return transcript ? Response.json(transcript) : Response.json({ error: "run_not_found" }, { status: 404 });
   } catch (error) {
     recordRouteError({ workspaceId: req.params.id, operation: "read", errorCode: "run_transcript_read_failed", error });

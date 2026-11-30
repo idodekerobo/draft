@@ -33,7 +33,7 @@ describe("a step run's callback", () => {
     const usage = { inputTokens: 100, outputTokens: 20, cacheReadTokens: 5, cacheWriteTokens: 0, costUsd: 0.01 };
     const response = await callback(h, h.launched[0]!, { result: { entries: [{ text: "x" }], summary: "one entry" }, transcript: [{ type: "result" }], usage });
     expect(response.status).toBe(204);
-    expect(run(h, h.launched[0]!)).toMatchObject({ status: "succeeded", result_json: { entries: [{ text: "x" }], summary: "one entry" }, transcript_json: [{ type: "result" }], usage_json: usage, summary: "one entry" });
+    expect(run(h, h.launched[0]!)).toMatchObject({ status: "succeeded", result_json: { entries: [{ text: "x" }], summary: "one entry" }, transcript_json: [{ type: "draft_prompt", text: "prompt for capture" }, { type: "result" }], usage_json: usage, summary: "one entry" });
     expect(children(h, "organize")).toHaveLength(1);
     expect(h.launched).toHaveLength(2);
   });
@@ -43,6 +43,14 @@ describe("a step run's callback", () => {
     await callback(h, h.launched[0]!, { result: { done: true } });
     expect(parentRow(h).status).toBe("succeeded");
     expect(h.finished).toHaveLength(1);
+  });
+
+  it("keeps the exact launched prompt even when a callback has no transcript", async () => {
+    const h = await started({ steps: [step("capture")], plans: { capture: () => items(1) } });
+    const runId = h.launched[0]!;
+    expect(run(h, runId).transcript_json).toEqual([{ type: "draft_prompt", text: "prompt for capture" }]);
+    await callback(h, runId, { result: { done: true } });
+    expect(run(h, runId).transcript_json).toEqual([{ type: "draft_prompt", text: "prompt for capture" }]);
   });
 
   it("records a runner's failure with its category, so a rate limit waits before the retry", async () => {

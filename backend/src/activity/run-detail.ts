@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sumRunUsage, parseRunUsage, type RunUsage } from "draft-core/run-usage";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { eventsForAdapter } from "../ingestion/harness-lines";
-import { eventLine } from "../routines/run-detail";
+import { parseLiveLine } from "draft-core/harnesses/claude/parse-live-line";
+import { parseCodexExecTranscript } from "draft-core/harnesses/codex/parse-exec-line";
 import { stepsOfParent } from "../routines/workflow/step-run-spec";
 import type { AgentRunRow } from "../types/tables";
 import { loadRoutineTasks, titleOf, viewerMaySee } from "./service";
@@ -163,10 +164,12 @@ export async function getRunDetail(client: SupabaseClient, workspaceId: string, 
   };
 }
 
-const MAX_TRANSCRIPT_LINES = 400;
+interface TranscriptEvent { seq: number; source_id: string; kind: string; payload: Record<string, unknown>; created_at: string }
+interface TranscriptPage { events: TranscriptEvent[]; nextCursor: number | null; unreadable: boolean }
+const TRANSCRIPT_PAGE_MESSAGES = 50;
 
-/** What a step run did, as plain lines: what the agent said and the tools it called. Null when the viewer may not open it. */
-export async function getStepRunTranscript(client: SupabaseClient, workspaceId: string, runId: string, viewerId: string | null): Promise<{ lines: string[]; truncated: boolean } | null> {
+/** A page of a step run's saved transcript. The cursor is a position in the stored message array. */
+export async function getStepRunTranscript(client: SupabaseClient, workspaceId: string, runId: string, viewerId: string | null, cursor = 0): Promise<TranscriptPage | null> {
   const { data, error } = await client.from("agent_runs").select("*").eq("workspace_id", workspaceId).eq("id", runId).eq("kind", "step").maybeSingle();
   if (error) throw error;
   const run = data as AgentRunRow | null;
@@ -174,18 +177,29 @@ export async function getStepRunTranscript(client: SupabaseClient, workspaceId: 
   if (!(await loadVisibleParent(client, workspaceId, run.parent_run_id, viewerId))) return null;
   const messages = Array.isArray(run.transcript_json) ? run.transcript_json : [];
   const adapterId = (run.execution as { adapterId?: string } | null)?.adapterId;
-  const lines: string[] = [];
-  for (const [position, message] of messages.entries()) {
+  const parsed: TranscriptEvent[] = [];
+  let unreadable = false;
+  const end = Math.min(messages.length, cursor + TRANSCRIPT_PAGE_MESSAGES);
+  for (let position = cursor; position < end; position++) {
+    const message = messages[position];
     let events: Array<{ kind: string; payload: Record<string, unknown> }> = [];
     try {
-      events = adapterId ? eventsForAdapter(adapterId, { stream: "transcript", position, raw: JSON.stringify(message) }) : [];
+      if (message && typeof message === "object" && "type" in message && message.type === "draft_prompt" && "text" in message && typeof message.text === "string") {
+        events = [{ kind: "user_message", payload: { text: message.text } }];
+      } else {
+        if (!adapterId) unreadable = true;
+        else {
+          const line = { stream: "transcript", position, raw: JSON.stringify(message) };
+          events = adapterId === "claude-print" ? parseLiveLine(line, null, true) : adapterId === "codex-exec" ? parseCodexExecTranscript(line) : eventsForAdapter(adapterId, line);
+        }
+      }
     } catch {
-      // A line the adapter cannot read is left out.
+      unreadable = true;
     }
-    for (const event of events) {
-      const text = eventLine({ seq: position, kind: event.kind, payload: event.payload });
-      if (text) lines.push(text);
+    // One native message can contain several events; keep their positions stable across pages.
+    for (const [index, event] of events.entries()) {
+      parsed.push({ seq: position * 1_000_000 + index + 1, source_id: `${position}-${index}`, kind: event.kind, payload: event.payload, created_at: run.created_at });
     }
   }
-  return { lines: lines.slice(0, MAX_TRANSCRIPT_LINES), truncated: lines.length > MAX_TRANSCRIPT_LINES };
+  return { events: parsed, nextCursor: end < messages.length ? end : null, unreadable };
 }

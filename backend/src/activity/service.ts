@@ -83,12 +83,13 @@ export interface ActivityPage {
 
 type Row = Pick<AgentRunRow, "id" | "kind" | "session_id" | "scheduled_task_id" | "status" | "outcome" | "trigger" | "summary" | "started_at" | "completed_at" | "created_at">;
 type TaskRow = Pick<ScheduledTaskRow, "id" | "config_json" | "schedule_kind">;
-type TitleTaskRow = TaskRow & Pick<ScheduledTaskRow, "visibility" | "created_by_user_id">;
+type TitleTaskRow = TaskRow & Pick<ScheduledTaskRow, "visibility" | "created_by_user_id" | "task_type">;
 type CreatedTaskRow = TitleTaskRow & Pick<ScheduledTaskRow, "created_by_run_id">;
 type UpcomingRow = Pick<ScheduledTaskRow, "id" | "config_json" | "run_at" | "timezone" | "created_via" | "created_by_run_id" | "created_by_user_id">;
 const UPCOMING_COLUMNS = "id, config_json, run_at, timezone, created_via, created_by_run_id, created_by_user_id";
 
-export const titleOf = (task: Pick<ScheduledTaskRow, "config_json">) => (typeof task.config_json.title === "string" ? task.config_json.title : "Routine");
+export const titleOf = (task: Pick<ScheduledTaskRow, "config_json"> & Partial<Pick<ScheduledTaskRow, "task_type">>) =>
+  typeof task.config_json.title === "string" ? task.config_json.title : task.task_type === "synthesize_workspace" ? "Context update" : task.task_type === "summarize_sessions" ? "Summarization" : "Routine";
 
 const routineKindOf = (task: TaskRow): ActivityRun["routineKind"] => (task.schedule_kind === "once" ? "once" : "rule");
 
@@ -144,7 +145,7 @@ export async function loadRoutineTasks(client: SupabaseClient, workspaceId: stri
   if (!taskIds.length) return [];
   const { data, error } = await client
     .from("scheduled_tasks")
-    .select("id, config_json, schedule_kind, visibility, created_by_user_id")
+    .select("id, config_json, schedule_kind, visibility, created_by_user_id, task_type")
     .eq("workspace_id", workspaceId)
     .in("id", taskIds)
     .returns<TitleTaskRow[]>();

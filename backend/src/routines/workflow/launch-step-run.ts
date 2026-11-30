@@ -39,6 +39,8 @@ export async function launchStepRun(deps: EngineDeps, parent: ParentRun, step: R
     }
     const spec = specFromRow(claimed);
     const { bundle, prompt } = await deps.workflow.prepareRun({ client, parent, step, run: claimed, outputs });
+    const { error: promptError } = await client.from("agent_runs").update({ transcript_json: [{ type: "draft_prompt", text: prompt }] }).eq("id", claimed.id).eq("status", "preparing");
+    if (promptError) throw promptError;
     const receipt = await (deps.launch ?? launchWithCredentials)({ spec, bundle, prompt: { kind: "text", text: prompt }, config: deps.config }, client);
     await markAgentRunRunning(client, claimed.id, receipt.machineId);
     return "launched";
