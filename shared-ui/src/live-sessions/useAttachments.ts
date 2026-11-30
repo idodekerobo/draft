@@ -8,6 +8,10 @@ import type { LiveSessionsApi } from "./types";
 export const ATTACHMENT_LIMIT_NOTICE = `You can attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files per message.`;
 const LIMIT_TOAST_ID = "attachment-limit";
 const MEGABYTE = 1024 * 1024;
+const attachmentDrafts = new Map<string, AttachmentItem[]>();
+const activeUploads = new Set<string>();
+const attachmentListeners = new Map<string, Set<(items: AttachmentItem[]) => void>>();
+export function clearAttachmentDraftsForTests() { attachmentDrafts.clear(); activeUploads.clear(); }
 
 export interface AttachmentItem {
   key: string;
@@ -75,22 +79,40 @@ function makeItem(file: File, hold: boolean): AttachmentItem {
  * With no session id yet, as on the new-session screen, files are checked and kept for the app to upload once the session exists.
  */
 export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | null, sessionId: string | null): AttachmentsState {
+  const instanceKey = useRef(crypto.randomUUID());
+  const draftKey = sessionId ?? instanceKey.current;
   const [items, setItems] = useState<AttachmentItem[]>([]);
   const latest = useRef<AttachmentItem[]>([]);
   const uploading = useRef<string | null>(null);
 
   const commit = useCallback((next: AttachmentItem[]) => {
     latest.current = next;
+    if (next.length) attachmentDrafts.set(draftKey, next);
+    else attachmentDrafts.delete(draftKey);
     setItems(next);
-  }, []);
+    attachmentListeners.get(draftKey)?.forEach((listener) => listener(next));
+  }, [draftKey]);
 
   useEffect(() => {
-    if (uploading.current || sessionId === null || !api?.uploadAttachment) return;
+    if (!sessionId) return;
+    const listeners = attachmentListeners.get(draftKey) ?? new Set();
+    attachmentListeners.set(draftKey, listeners);
+    const listener = (next: AttachmentItem[]) => { latest.current = next; setItems(next); };
+    listeners.add(listener);
+    const saved = attachmentDrafts.get(draftKey);
+    if (saved) { latest.current = saved; setItems(saved); }
+    return () => { listeners.delete(listener); if (!listeners.size) attachmentListeners.delete(draftKey); };
+  }, [draftKey, sessionId]);
+
+  useEffect(() => {
+    if (uploading.current || activeUploads.has(draftKey) || sessionId === null || !api?.uploadAttachment) return;
     const next = items.find((item) => item.status === "uploading");
     if (!next) return;
     uploading.current = next.key;
+    activeUploads.add(draftKey);
     const settle = (patch: Partial<AttachmentItem>) => {
       uploading.current = null;
+      activeUploads.delete(draftKey);
       // The person may have removed the file while it uploaded, and then there is nothing to update.
       commit(latest.current.map((item) => (item.key === next.key ? { ...item, ...patch } : item)));
     };
@@ -101,9 +123,7 @@ export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | 
         settle({ status: "error", message: failureMessage(next.name, code), retryable: RETRYABLE(code) });
       },
     );
-  }, [items, api, sessionId, commit]);
-
-  useEffect(() => () => latest.current.forEach((item) => item.previewUrl && URL.revokeObjectURL?.(item.previewUrl)), []);
+  }, [items, api, sessionId, commit, draftKey]);
 
   const add = useCallback((files: Iterable<File>) => {
     const list = [...files];

@@ -6,11 +6,11 @@ import type { AttachmentInfo } from "draft-core/live-sessions";
 const toastMessage = mock((_text: string, _options?: unknown) => {});
 mock.module("../toast", () => ({ toast: { message: toastMessage } }));
 
-const { ATTACHMENT_LIMIT_NOTICE, useAttachments } = await import("./useAttachments");
+const { ATTACHMENT_LIMIT_NOTICE, useAttachments, clearAttachmentDraftsForTests } = await import("./useAttachments");
 import type { LiveSessionsApi } from "./types";
 
 afterEach(cleanup);
-beforeEach(() => toastMessage.mockClear());
+beforeEach(() => { toastMessage.mockClear(); clearAttachmentDraftsForTests(); });
 
 const png = (name = "shot.png", size = 10) => {
   const file = new File([new Uint8Array(1)], name, { type: "image/png" });
@@ -31,6 +31,31 @@ function setup() {
 }
 
 describe("useAttachments", () => {
+  it("keeps ready attachments when a session view unmounts and mounts again", async () => {
+    const first = setup();
+    act(() => first.result.current.add([png("kept.png")]));
+    await waitFor(() => expect(first.uploads).toHaveLength(1));
+    await act(async () => first.uploads[0]!.resolve(first.info("kept.png")));
+    first.unmount();
+
+    const second = setup();
+    await waitFor(() => expect(second.result.current.ready.map((file) => file.name)).toEqual(["kept.png"]));
+    expect(second.uploads).toHaveLength(0);
+  });
+
+  it("does not start a duplicate upload when the view remounts during upload", async () => {
+    const first = setup();
+    act(() => first.result.current.add([png("pending.png")]));
+    await waitFor(() => expect(first.uploads).toHaveLength(1));
+    first.unmount();
+
+    const second = setup();
+    expect(second.result.current.items[0]?.status).toBe("uploading");
+    expect(second.uploads).toHaveLength(0);
+    await act(async () => first.uploads[0]!.resolve(first.info("pending.png")));
+    await waitFor(() => expect(second.result.current.ready.map((file) => file.name)).toEqual(["pending.png"]));
+  });
+
   it("uploads an added image and marks it ready with the details the server gave", async () => {
     const { result, uploads, info } = setup();
     act(() => result.current.add([png("a.png")]));
