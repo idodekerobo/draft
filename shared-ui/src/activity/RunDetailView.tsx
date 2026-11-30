@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useDraftApi } from "../query/api";
 import { runDetailQueryOptions, runTranscriptQueryOptions } from "../query/options";
@@ -87,10 +87,9 @@ function Transcript({ workspaceId, runId, full = false, onOpen }: { workspaceId:
   );
 }
 
-function StepRun({ run, workspaceId, onOpen, suspended, multiple }: { run: StepRunDetail; workspaceId: string; onOpen: (trigger: HTMLElement) => void; suspended: boolean; multiple: boolean }) {
+function StepRun({ run, workspaceId, onOpen, suspended, multiple, savedOpen, onToggle }: { run: StepRunDetail; workspaceId: string; onOpen: (trigger: HTMLElement) => void; suspended: boolean; multiple: boolean; savedOpen: boolean | undefined; onToggle: (open: boolean) => void }) {
   const failed = run.status === "failed" || run.status === "stale";
-  const [expanded, setExpanded] = useState(!multiple || failed);
-  useEffect(() => { if (failed) setExpanded(true); }, [failed]);
+  const expanded = savedOpen ?? (!multiple || failed);
   const transcriptId = useId();
   const meta = [
     RUN_STATUS_WORD[run.status] ?? "Running",
@@ -103,7 +102,7 @@ function StepRun({ run, workspaceId, onOpen, suspended, multiple }: { run: StepR
       {failed && <p className="ui-run-step__run-failure">{describeFailure(run.failureCode)}</p>}
       {!failed && run.summary && <p className="ui-muted">{run.summary}</p>}
       {run.documentsChanged.length > 0 && <p className="ui-muted">Changed {run.documentsChanged.join(", ")}</p>}
-      {multiple && run.hasTranscript && !IN_PROGRESS.has(run.status) && <button type="button" className="ui-link" aria-expanded={expanded} aria-controls={transcriptId} onClick={() => setExpanded(!expanded)}>{expanded ? "Hide transcript" : "Show transcript"}<span className="ui-visually-hidden"> for {run.label || "run"}{run.attempt > 1 ? `, attempt ${run.attempt}` : ""}</span></button>}
+      {multiple && run.hasTranscript && !IN_PROGRESS.has(run.status) && <button type="button" className="ui-link" aria-expanded={expanded} aria-controls={transcriptId} onClick={() => onToggle(!expanded)}>{expanded ? "Hide transcript" : "Show transcript"}<span className="ui-visually-hidden"> for {run.label || "run"}{run.attempt > 1 ? `, attempt ${run.attempt}` : ""}</span></button>}
       {!run.hasTranscript && !IN_PROGRESS.has(run.status) && <p className="ui-muted">No transcript was saved for this run.</p>}
       <div id={transcriptId} hidden={!expanded}>
         {expanded && (IN_PROGRESS.has(run.status) ? <p className="ui-muted">The transcript will appear when this run finishes.</p> : run.hasTranscript && !suspended && <Transcript workspaceId={workspaceId} runId={run.id} onOpen={onOpen} />)}
@@ -112,9 +111,8 @@ function StepRun({ run, workspaceId, onOpen, suspended, multiple }: { run: StepR
   );
 }
 
-function Step({ step, index, workspaceId, onOpen, suspended }: { step: RunStepDetail; index: number; workspaceId: string; onOpen: (run: StepRunDetail, name: string, trigger: HTMLElement | null) => void; suspended: boolean }) {
-  const [open, setOpen] = useState(index === 0 || step.status === "failed");
-  useEffect(() => { if (step.status === "failed") setOpen(true); }, [step.status]);
+function Step({ step, index, workspaceId, onOpen, suspended, state, setState }: { step: RunStepDetail; index: number; workspaceId: string; onOpen: (run: StepRunDetail, name: string, trigger: HTMLElement | null) => void; suspended: boolean; state: RunViewState; setState: Dispatch<SetStateAction<RunViewState>> }) {
+  const open = state.steps[step.key] ?? (index === 0 || step.status === "failed");
   const panelId = useId();
   const status = STEP_STATUS[step.status];
   const failedRuns = step.runs.filter((run) => run.status === "failed" || run.status === "stale").length;
@@ -122,7 +120,7 @@ function Step({ step, index, workspaceId, onOpen, suspended }: { step: RunStepDe
   const duration = singleRun && formatDuration(singleRun.startedAt, singleRun.completedAt);
   return (
     <li className={`ui-run-step${step.status === "failed" ? " ui-run-step--failed" : ""}`}>
-      <button type="button" className="ui-run-step__head" aria-expanded={step.runs.length ? open : undefined} aria-controls={step.runs.length ? panelId : undefined} disabled={step.runs.length === 0} onClick={() => setOpen(!open)}>
+      <button type="button" className="ui-run-step__head" aria-expanded={step.runs.length ? open : undefined} aria-controls={step.runs.length ? panelId : undefined} disabled={step.runs.length === 0} onClick={() => setState((previous) => ({ ...previous, steps: { ...previous.steps, [step.key]: !open } }))}>
         <span className={`ui-dot ui-dot--${status.dot}`} aria-hidden="true" />
         <span className="ui-run-step__text">
           <span className="ui-run-step__name">{stepLabel(step.key)}</span>
@@ -131,7 +129,7 @@ function Step({ step, index, workspaceId, onOpen, suspended }: { step: RunStepDe
         <span className="ui-run-step__status">{status.word}{duration && <> · {duration}</>}</span>
         {step.runs.length > 0 && <span aria-hidden="true" className="ui-run-step__chevron">{open ? "⌄" : "›"}</span>}
       </button>
-      {step.runs.length > 0 && <ul id={panelId} className="ui-run-step__runs" hidden={!open}>{open && step.runs.map((run) => <StepRun key={run.id} run={run} workspaceId={workspaceId} multiple={step.runs.length > 1} suspended={suspended} onOpen={(trigger) => onOpen(run, stepLabel(step.key), trigger.closest(".ui-run-step")?.querySelector<HTMLElement>(".ui-run-step__head") ?? null)} />)}</ul>}
+      {step.runs.length > 0 && <ul id={panelId} className="ui-run-step__runs" hidden={!open}>{open && step.runs.map((run) => <StepRun key={run.id} run={run} workspaceId={workspaceId} multiple={step.runs.length > 1} suspended={suspended} savedOpen={state.runs[run.id]} onToggle={(value) => setState((previous) => ({ ...previous, runs: { ...previous.runs, [run.id]: value } }))} onOpen={(trigger) => onOpen(run, stepLabel(step.key), trigger.closest(".ui-run-step")?.querySelector<HTMLElement>(".ui-run-step__head") ?? null)} />)}</ul>}
     </li>
   );
 }
@@ -159,15 +157,29 @@ function FailureNotice({ detail }: { detail: RunDetail }) {
   );
 }
 
+type RunViewState = { steps: Record<string, boolean>; runs: Record<string, boolean>; selectedRunId: string | null };
+
+function readRunViewState(key: string): RunViewState {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (value && typeof value === "object" && value.steps && typeof value.steps === "object" && value.runs && typeof value.runs === "object") return { steps: value.steps, runs: value.runs, selectedRunId: typeof value.selectedRunId === "string" ? value.selectedRunId : null };
+  } catch {}
+  return { steps: {}, runs: {}, selectedRunId: null };
+}
+
 /** One run of a routine or of synthesis, with its steps. It opens from Activity, and Back returns there. */
 export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: string; runId: string; onBack: () => void }) {
   const api = useDraftApi();
   const query = useQuery(runDetailQueryOptions(api, workspaceId, runId));
   const titleId = useId();
-  const [selected, setSelected] = useState<{ run: StepRunDetail; name: string } | null>(null);
+  const stateKey = `draft.activity.run-view.${workspaceId}.${runId}`;
+  const [viewState, setViewState] = useState<RunViewState>({ steps: {}, runs: {}, selectedRunId: null });
+  const [restored, setRestored] = useState(false);
   const returnFocus = useRef<HTMLElement | null>(null);
   const transcriptTitle = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { if (selected) transcriptTitle.current?.focus(); }, [selected]);
+  useEffect(() => { setViewState(readRunViewState(stateKey)); setRestored(true); }, [stateKey]);
+  useEffect(() => { if (!restored) return; try { sessionStorage.setItem(stateKey, JSON.stringify(viewState)); } catch {} }, [stateKey, viewState, restored]);
+  useEffect(() => { if (viewState.selectedRunId) transcriptTitle.current?.focus(); }, [viewState.selectedRunId, query.data]);
 
   const header = (title: string) => (
     <header className="ui-run__head">
@@ -187,6 +199,9 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
   }
 
   const detail = query.data;
+  const selectedStep = detail.steps.find((step) => step.runs.some((run) => run.id === viewState.selectedRunId));
+  const selectedRun = selectedStep?.runs.find((run) => run.id === viewState.selectedRunId);
+  const selected = selectedStep && selectedRun ? { run: selectedRun, name: stepLabel(selectedStep.key) } : null;
   const state = stateOf(detail);
   const title = detail.routineTitle ?? (detail.kind === "synthesis" ? "Context update" : "Run");
   const meta = [state.word, detail.startedAt ? formatWhen(detail.startedAt) : null, formatDuration(detail.startedAt, detail.completedAt)].filter(Boolean).join(", ");
@@ -194,7 +209,7 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
 
   return (
     <>
-    {selected && <section className="ui-run"><header className="ui-run__head"><button type="button" className="ui-run__back" aria-label="Back to run" onClick={() => { setSelected(null); requestAnimationFrame(() => returnFocus.current?.focus()); }}><span aria-hidden="true">←</span> {title}</button><h1 ref={transcriptTitle} tabIndex={-1} className="ui-run__title">{selected.name}{selected.run.label ? ` · ${selected.run.label}` : ""}</h1></header><Transcript workspaceId={workspaceId} runId={selected.run.id} full /></section>}
+    {selected && <section className="ui-run"><header className="ui-run__head"><button type="button" className="ui-run__back" aria-label="Back to run" onClick={() => { setViewState((previous) => ({ ...previous, selectedRunId: null })); requestAnimationFrame(() => returnFocus.current?.focus()); }}><span aria-hidden="true">←</span> {title}</button><h1 ref={transcriptTitle} tabIndex={-1} className="ui-run__title">{selected.name}{selected.run.label ? ` · ${selected.run.label}` : ""}</h1></header><Transcript workspaceId={workspaceId} runId={selected.run.id} full /></section>}
     <section aria-labelledby={titleId} className="ui-run" hidden={!!selected}>
       {header(title)}
       <div className="ui-run__overview">
@@ -210,7 +225,7 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
         <p className="ui-muted">This run did not use steps.</p>
       ) : (
         <ol className="ui-run__steps" aria-label="Steps">
-          {detail.steps.map((step, index) => <Step key={step.key} step={step} index={index} workspaceId={workspaceId} suspended={!!selected} onOpen={(run, name, trigger) => { returnFocus.current = trigger; setSelected({ run, name }); }} />)}
+          {detail.steps.map((step, index) => <Step key={step.key} step={step} index={index} workspaceId={workspaceId} suspended={!!selected} state={viewState} setState={setViewState} onOpen={(run, _name, trigger) => { returnFocus.current = trigger; setViewState((previous) => ({ ...previous, selectedRunId: run.id })); }} />)}
         </ol>
       )}
     </section>

@@ -5,7 +5,7 @@ import { DraftApiProvider, type DraftApi } from "../query/api";
 import { RunDetailView, describeFailure, describeUsage, stepLabel } from "./RunDetailView";
 import type { RunDetail, StepRunDetail } from "./run-detail-types";
 
-afterEach(() => { cleanup(); mock.restore(); });
+afterEach(() => { cleanup(); mock.restore(); sessionStorage.clear(); });
 
 const usage = { inputTokens: 1_200, outputTokens: 340, cacheReadTokens: 800, cacheWriteTokens: 0, costUsd: 0.07 };
 const stepRun = (overrides: Partial<StepRunDetail> = {}): StepRunDetail => ({
@@ -120,6 +120,28 @@ test("shows the tokens for the whole run, and the documents it changed", async (
 test("a run from before steps existed says so", async () => {
   renderView({ getRunDetail: async () => run({ steps: [] }) });
   await screen.findByText("This run did not use steps.");
+});
+
+test("restores expanded steps and the selected transcript after leaving Activity", async () => {
+  const api: Partial<DraftApi> = {
+    getRunDetail: async () => run({ steps: [
+      { key: "capture", status: "done", runs: [stepRun({ id: "capture" })] },
+      { key: "reconcile", status: "done", runs: [stepRun({ id: "first", label: "First", hasTranscript: true }), stepRun({ id: "second", label: "Second", hasTranscript: true })] },
+    ] }),
+    getRunTranscript: async () => ({ events: [{ seq: 1, source_id: "1", kind: "assistant_text", payload: { text: "Transcript contents" }, created_at: "" }], nextCursor: null, unreadable: false }),
+  };
+  renderView(api);
+  fireEvent.click(await screen.findByRole("button", { name: /Reconcile/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Show transcript for Second" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open full transcript" }));
+  await screen.findByRole("heading", { name: "Reconcile · Second" });
+  await waitFor(() => expect(sessionStorage.getItem("draft.activity.run-view.ws-1.run-1")).toContain('"selectedRunId":"second"'));
+  cleanup();
+  renderView(api);
+  await screen.findByRole("heading", { name: "Reconcile · Second" });
+  fireEvent.click(screen.getByRole("button", { name: "Back to run" }));
+  expect(screen.getByRole("button", { name: /Reconcile/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "Hide transcript for Second" })).toBeTruthy();
 });
 
 test("shows a transcript preview, opens the full transcript and loads more", async () => {

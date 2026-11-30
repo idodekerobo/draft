@@ -123,7 +123,7 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
   }
 
   if (stepsOf) {
-    return <RunDetailView workspaceId={workspaceId} runId={stepsOf} onBack={() => { setReturnTo(stepsOf); setStepsOf(null); }} />;
+    return <RunDetailView key={`${workspaceId}:${stepsOf}`} workspaceId={workspaceId} runId={stepsOf} onBack={() => { setReturnTo(stepsOf); setStepsOf(null); }} />;
   }
 
   return (
