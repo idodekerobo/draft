@@ -204,7 +204,10 @@ export function SessionStartScreen({
   cloud,
   canAttach = false,
   defaultHarness,
+  cloudOnly = false,
 }: {
+  /** Web sessions always run in Draft Cloud and cannot use a local folder snapshot. */
+  cloudOnly?: boolean;
   /** Whether the app can upload a file once the session exists, so the box takes files. Only the desktop app can for now. */
   canAttach?: boolean;
   /** The harness for a person who has not picked one: the one that matches the workspace's lab. */
@@ -277,9 +280,9 @@ export function SessionStartScreen({
   useAutoGrow(inputRef, text);
 
   const folder = chosen ?? recentFolders[0] ?? null;
-  const cloudOn = cloud !== undefined && runtime === "cloud";
+  const cloudOn = cloud !== undefined && (cloudOnly || runtime === "cloud");
   const inputLimit = MAX_INPUT_CHARS;
-  const snapshotOn = cloudOn && source === "snapshot";
+  const snapshotOn = cloudOn && !cloudOnly && source === "snapshot";
   // Cloud sessions run Claude Code wherever the computer's own setup is, so the local harness picks no longer apply.
   const activeHarness: HarnessId = cloudOn ? "claude" : harness;
   const attachments = useAttachments(null, null);
@@ -496,13 +499,14 @@ export function SessionStartScreen({
       ) : (
       <div className="ui-start__body">
         <p className="ui-start__heading">What should we work on?</p>
-        {cloud && (
+        {cloudOnly && <p className="ui-muted">This session runs in Draft Cloud.</p>}
+        {cloud && !cloudOnly && (
           <div className="ui-start__where">
             <span id={ids.where} className="ui-muted">Where it runs</span>
             <Segmented labelId={ids.where} options={RUNTIMES} value={runtime} onChoose={chooseRuntime} />
           </div>
         )}
-        {cloudOn && (
+        {cloudOn && !cloudOnly && (
           <div className="ui-start__where">
             <span id={ids.source} className="ui-muted">Source</span>
             <Segmented labelId={ids.source} options={SOURCES} value={source} onChoose={chooseSource} />
@@ -692,7 +696,7 @@ export function SessionStartScreen({
               try {
                 const result = await onStart(retryRequest);
                 if (!result.ok) setFailure(failureOf(result));
-                else setRetryRequest(null);
+                else { clearDraft(NEW_SESSION_DRAFT_KEY); setRetryRequest(null); }
               } finally { setStarting(false); }
             }}>Retry previous start</button>}
             {retryRequest && onDiscardStart && <button type="button" className="ui-link" disabled={starting} onClick={() => { onDiscardStart(); setRetryRequest(null); setFailure(null); }}>Discard retry (previous session may still start)</button>}

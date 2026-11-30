@@ -242,6 +242,16 @@ describe("SessionStartScreen", () => {
 });
 
 describe("SessionStartScreen in Draft Cloud", () => {
+  it("starts from the web in Draft Cloud without offering a runtime or folder choice", async () => {
+    const onStart = mock(async (_request: StartRequest): Promise<StartResult> => ({ ok: true }));
+    render(<SessionStartScreen cloudOnly recentFolders={[]} onBrowse={async () => null} onStart={onStart} cloud={{ folderRemote: async () => null, envFiles: async () => [] }} />);
+    expect(screen.getByText("This session runs in Draft Cloud.")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "This computer" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "This folder (snapshot)" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: /message/i }), { target: { value: "Build a dashboard" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ runtime: "cloud", source: "repo", gitRemote: "", text: "Build a dashboard" })));
+  });
   const REMOTE = "https://github.com/acme/marigold";
   const cloudSetup = ({ remote = REMOTE as string | null, recent = ["/work/marigold", "/work/other"], onStart = mock(async (_request: StartRequest) => ({ ok: true }) as { ok: true } | { ok: false; error: string }), availability = {} as Partial<Record<string, "missing" | "signed_out" | "untested_version">> } = {}) => {
     const folderRemote = mock(async (_folder: string) => remote);
