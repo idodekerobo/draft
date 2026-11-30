@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BackButton } from "../controls/BackButton";
 import { useDraftApi } from "../query/api";
 import { runDetailQueryOptions, runTranscriptQueryOptions } from "../query/options";
 import { SessionStream } from "../live-sessions/SessionStream";
@@ -171,10 +170,10 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
   useEffect(() => { if (selected) transcriptTitle.current?.focus(); }, [selected]);
 
   const header = (title: string) => (
-    <div className="ui-run__head">
-      <BackButton onClick={onBack} label="Back to Activity" />
-      <h2 id={titleId} className="ui-run__title">{title}</h2>
-    </div>
+    <header className="ui-run__head">
+      <button type="button" className="ui-run__back" aria-label="Back to Activity" onClick={onBack}><span aria-hidden="true">←</span> Activity</button>
+      <h1 id={titleId} className="ui-run__title">{title}</h1>
+    </header>
   );
 
   if (query.isPending) return <section aria-labelledby={titleId}>{header("Run")}<p className="ui-muted" role="status">Loading this run…</p></section>;
@@ -195,11 +194,14 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
 
   return (
     <>
-    {selected && <section className="ui-run"><div className="ui-run__head"><BackButton onClick={() => { setSelected(null); requestAnimationFrame(() => returnFocus.current?.focus()); }} label="Back to run" /><h2 ref={transcriptTitle} tabIndex={-1} className="ui-run__title">{selected.name}{selected.run.label ? ` · ${selected.run.label}` : ""}</h2></div><Transcript workspaceId={workspaceId} runId={selected.run.id} full /></section>}
+    {selected && <section className="ui-run"><header className="ui-run__head"><button type="button" className="ui-run__back" aria-label="Back to run" onClick={() => { setSelected(null); requestAnimationFrame(() => returnFocus.current?.focus()); }}><span aria-hidden="true">←</span> {title}</button><h1 ref={transcriptTitle} tabIndex={-1} className="ui-run__title">{selected.name}{selected.run.label ? ` · ${selected.run.label}` : ""}</h1></header><Transcript workspaceId={workspaceId} runId={selected.run.id} full /></section>}
     <section aria-labelledby={titleId} className="ui-run" hidden={!!selected}>
       {header(title)}
-      <p className="ui-run__status"><span className={`ui-dot ui-dot--${state.dot}`} aria-hidden="true" />{meta}</p>
-      {detail.status === "failed" || detail.status === "stale" ? <FailureNotice detail={detail} /> : detail.summary && <p className="ui-muted">{detail.summary}</p>}
+      <div className="ui-run__overview">
+        <p className="ui-run__status"><span className={`ui-dot ui-dot--${state.dot}`} aria-hidden="true" />{meta}</p>
+        {detail.status === "failed" || detail.status === "stale" ? <FailureNotice detail={detail} /> : detail.summary && <p className="ui-run__summary">{detail.summary}</p>}
+        {usage && <details className="ui-run__usage"><summary>Usage</summary><p>{usage}</p></details>}
+      </div>
       {detail.steps.length === 0 ? (
         <p className="ui-muted">This run did not use steps.</p>
       ) : (
@@ -211,7 +213,6 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
         <dt>Documents changed</dt>
         <dd>{detail.documentsChanged.length > 0 ? detail.documentsChanged.join(", ") : IN_PROGRESS.has(detail.status) ? "None yet" : "None"}</dd>
       </dl>
-      {usage && <details className="ui-run__usage"><summary>Usage</summary><p>{usage}</p></details>}
     </section>
     </>
   );

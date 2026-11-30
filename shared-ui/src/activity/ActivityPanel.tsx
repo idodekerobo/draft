@@ -48,7 +48,7 @@ function UpcomingRow({ routine, pending, disabled, removing, onCancel, buttonRef
   );
 }
 
-function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpenRoutine }: ActivityProps & { mine: boolean }) {
+function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpenRoutine, stepsOf, setStepsOf }: ActivityProps & { mine: boolean; stepsOf: string | null; setStepsOf: (id: string | null) => void }) {
   const api = useDraftApi();
   const client = useQueryClient();
   const options = runHistoryQueryOptions(api, workspaceId, mine);
@@ -59,9 +59,6 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
   const [running, setRunning] = useState<string | null>(null);
   const [focusAfterCancel, setFocusAfterCancel] = useState<string | null>(null);
   // The run whose steps are open, and the run whose button takes focus when they close.
-  const detailKey = `draft.activity.detail.${workspaceId}`;
-  const [stepsOf, setStepsOf] = useState<string | null>(null);
-  const [detailRestored, setDetailRestored] = useState(false);
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const cancelButtons = useRef(new Map<string, HTMLButtonElement>());
   const upcomingHeading = useRef<HTMLHeadingElement>(null);
@@ -71,9 +68,6 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
   // Polling may shift a run between pages; show it once.
   const runs = [...new Map(data.pages.flatMap((page) => page.runs).map((run) => [run.id, run])).values()];
   const history = [...new Map(data.pages.flatMap((page) => page.events ?? []).map((entry) => [entry.id, entry])).values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
-
-  useEffect(() => { try { const saved = sessionStorage.getItem(detailKey); if (saved) setStepsOf(saved); } catch {} finally { setDetailRestored(true); } }, [detailKey]);
-  useEffect(() => { if (!detailRestored) return; try { if (stepsOf) sessionStorage.setItem(detailKey, stepsOf); else sessionStorage.removeItem(detailKey); } catch {} }, [detailKey, stepsOf, detailRestored]);
 
   useEffect(() => {
     if (focusAfterCancel === null) return;
@@ -174,19 +168,26 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
 
 export function ActivityPanel(props: ActivityProps) {
   const [mine, setMine] = useState(false);
+  const [stepsOf, setStepsOf] = useState<string | null>(null);
   const [filterRestored, setFilterRestored] = useState(false);
+  const [detailRestored, setDetailRestored] = useState(false);
+  const detailKey = `draft.activity.detail.${props.workspaceId}`;
   useEffect(() => { try { setMine(sessionStorage.getItem(`draft.activity.mine.${props.workspaceId}`) === "1"); } catch {} finally { setFilterRestored(true); } }, [props.workspaceId]);
   useEffect(() => { if (!filterRestored) return; try { sessionStorage.setItem(`draft.activity.mine.${props.workspaceId}`, mine ? "1" : "0"); } catch {} }, [props.workspaceId, mine, filterRestored]);
+  useEffect(() => { try { setStepsOf(sessionStorage.getItem(detailKey)); } catch {} finally { setDetailRestored(true); } }, [detailKey]);
+  useEffect(() => { if (!detailRestored) return; try { if (stepsOf) sessionStorage.setItem(detailKey, stepsOf); else sessionStorage.removeItem(detailKey); } catch {} }, [detailKey, stepsOf, detailRestored]);
   return (
     <>
-      <h1 className="ui-page__title">Activity</h1>
-      <p className="ui-page__intro">What your workspace agents have been doing.</p>
-      <div className="ui-activity-filter" role="group" aria-label="Show">
-        <button type="button" className="ui-activity-filter__option" aria-pressed={!mine} onClick={() => setMine(false)}>All</button>
-        <button type="button" className="ui-activity-filter__option" aria-pressed={mine} onClick={() => setMine(true)}>Mine</button>
-      </div>
+      {!stepsOf && <>
+        <h1 className="ui-page__title">Activity</h1>
+        <p className="ui-page__intro">What your workspace agents have been doing.</p>
+        <div className="ui-activity-filter" role="group" aria-label="Show">
+          <button type="button" className="ui-activity-filter__option" aria-pressed={!mine} onClick={() => setMine(false)}>All</button>
+          <button type="button" className="ui-activity-filter__option" aria-pressed={mine} onClick={() => setMine(true)}>Mine</button>
+        </div>
+      </>}
       <DataBoundary fallback={<section className="ui-activity-section"><h2 className="ui-activity-section-title">Upcoming</h2><p className="ui-muted" role="status">Loading activity…</p></section>} errorMessage="Could not load activity.">
-        <ActivityRuns {...props} mine={mine} />
+        <ActivityRuns {...props} mine={mine} stepsOf={stepsOf} setStepsOf={setStepsOf} />
       </DataBoundary>
     </>
   );
