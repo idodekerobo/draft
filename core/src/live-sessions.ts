@@ -9,7 +9,11 @@ export type SessionEventKind =
   | "thinking"
   | "session_note"
   | "permission_request"
-  | "permission_resolved";
+  | "permission_resolved"
+  | "turn_settled";
+
+/** How an agent turn ended. */
+export type TurnOutcome = "completed" | "interrupted" | "failed";
 
 // Codex accepts 2^20 code points; Draft's author/input prefix adds at most 83.
 export const MAX_INPUT_CHARS = (1 << 20) - 83;
@@ -130,7 +134,7 @@ export function hostErrorAction(code: string): "stop" | "pause" | "retry" {
 }
 
 /** Why a queued message waits. */
-export type InputBlockReason = "composer_busy" | "permission_prompt" | "question_prompt" | "dialog";
+export type InputBlockReason = "composer_busy" | "permission_prompt" | "question_prompt" | "dialog" | "turn_running";
 
 /** Why a message or control input failed or may not have arrived. */
 export type InputFailReason =
@@ -291,6 +295,8 @@ export interface LiveSession {
   /** Codex only: ask-for-approval, approve-for-me or full-access. */
   approval_mode?: string | null;
   /** The session this one continues after a /clear. */
+  /** For a session another session's agent started: its parent, or Draft when the viewer may not read the parent. */
+  started_by?: { id: string; title: string | null } | { started_by: "Draft" } | null;
   previous_session?: LiveSessionLink | null;
   /** The session that continued this one after a /clear. */
   next_session?: LiveSessionLink | null;
@@ -302,7 +308,7 @@ export interface LiveSessionLink {
   folder_name: string | null;
 }
 
-export type LiveSessionEventKind = "user_message" | "assistant_text" | "tool_use" | "tool_result" | "thinking" | "session_note" | "permission_request" | "permission_resolved";
+export type LiveSessionEventKind = "user_message" | "assistant_text" | "tool_use" | "tool_result" | "thinking" | "session_note" | "permission_request" | "permission_resolved" | "turn_settled";
 
 /** What a request waits for: an allow or deny, answers to questions, or a decision on a plan. */
 export type ApprovalKind = "approval" | "question" | "plan";
@@ -351,6 +357,11 @@ export interface LiveSessionEventPayload {
   is_error?: boolean;
   agent_result?: { id: string; async: boolean; model: string | null };
   agent_lifecycle?: { id: string; state: "working" | "idle"; isError: boolean };
+  /** turn_settled */
+  turnKey?: string;
+  outcome?: TurnOutcome;
+  /** turn_settled: the message inputs this turn answered. */
+  inputIds?: string[];
   /** permission_request and permission_resolved */
   requestId?: string;
   /** permission_resolved: decided, answered_locally, hook_gone or expired. */
@@ -377,6 +388,12 @@ export interface LiveSessionEventPayload {
   failure?: SessionFailure;
 }
 
+/** Where a message Draft wrote for a session came from. */
+export type MessageSource =
+  | { type: "watch_result"; childSessionId: string }
+  | { type: "watch_waiting"; childSessionId: string }
+  | { type: "peer_message"; fromSessionId: string; fromName: string };
+
 export interface LiveSessionEvent {
   seq: number;
   source_id: string;
@@ -389,6 +406,8 @@ export interface LiveSessionEvent {
   author_user_id?: string | null;
   /** The sender's current display name, when author_user_id is known. */
   author_name?: string | null;
+  /** On a user_message Draft wrote for a session: a watched result, a note that a watched session is waiting, or a teammate's message. */
+  source?: MessageSource | null;
 }
 
 export interface LiveSessionViewer {

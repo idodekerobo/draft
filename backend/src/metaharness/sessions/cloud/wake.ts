@@ -8,7 +8,9 @@ import { createAgentRun, specFromRow } from "../../runs/agent-run-store";
 import type { SandboxRef, VolumeRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
 import type { AgentRunRow, SessionRow } from "../../../types/tables";
+import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
 import { claudeCredentialRules } from "./claude-credential";
+import { SANDBOX_UNAVAILABLE, isTransientProviderFailure } from "./provider-failure";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";
 import { parseGitHubRemote } from "./parse-start";
 import type { SeedSpec } from "../../../sandbox/host/config";
@@ -16,6 +18,9 @@ import type { SeedSpec } from "../../../sandbox/host/config";
 /** A sleeping session whose last runs all failed is ended, so a broken sandbox cannot wake it forever. */
 export const RESTART_LIMIT = 3;
 const CLAUDE_NOT_CONNECTED = "claude_not_connected";
+const RUNS_SCANNED_PER_LIMIT = 10;
+/** Failures that say nothing about the session itself. */
+const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set([CLAUDE_NOT_CONNECTED, SANDBOX_UNAVAILABLE]);
 
 export interface WakeCloudSessionInput {
   workspaceId: string;
@@ -96,17 +101,17 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "wake_session_lookup_failed", message: "Reading a sleeping cloud session failed", cause: sessionError });
   }
 
-  // A refused wake never made a machine and says nothing about the sandbox, so it does not count. A NULL code must still match.
+  // A refused wake never made a machine and says nothing about the sandbox, and a wake the provider could not serve says
+  // nothing about the session, so neither counts toward the limit. Runs with no failure code count.
   const { data: recent, error: recentError } = await client
     .from("agent_runs")
     .select("*")
     .eq("session_id", sessionId)
     .eq("workspace_id", workspaceId)
-    .or(`failure_code.is.null,failure_code.neq.${CLAUDE_NOT_CONNECTED}`)
     .order("created_at", { ascending: false })
-    .limit(RESTART_LIMIT);
+    .limit(RESTART_LIMIT * RUNS_SCANNED_PER_LIMIT);
   if (recentError) return abandon({ operation: "session", code: "wake_run_lookup_failed", message: "Reading the runs of a sleeping cloud session failed", cause: recentError });
-  const runs = (recent ?? []) as AgentRunRow[];
+  const runs = ((recent ?? []) as AgentRunRow[]).filter((run) => !NOT_COUNTED_FAILURES.has(run.failure_code ?? "")).slice(0, RESTART_LIMIT);
   if (runs.length === RESTART_LIMIT && runs.every((run) => run.status === "failed")) {
     await endCloudSession(client, { workspaceId, sessionId, reason: START_FAILED, now });
     const { error: inputsError } = await client
@@ -158,6 +163,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     ({ secret: claudeToken } = await resolveCredential(client, workspaceId, claudeCredentialRules));
   } catch (cause) {
     if (cause instanceof CredentialError) {
+      await reportCredentialFailure(client, workspaceId, cause);
       return abandon({ operation: "session", code: CLAUDE_NOT_CONNECTED, message: "The workspace has no usable Claude Code login", cause, refusal: true });
     }
     return abandon({ operation: "session", code: "claude_credential_failed", message: "Reading the workspace's Claude Code login failed", cause });
@@ -193,7 +199,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     const env = cloudRunEnv({ sessionId, workspaceId, runId, claudeToken, seed: hostSeed, network }, deps);
     machine = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { existing: volume } });
   } catch (cause) {
-    return abandon({ operation: "execution", code: "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });
+    return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });
   }
   created = machine;
 
@@ -208,7 +214,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
   try {
     await provider.start(machine);
   } catch (cause) {
-    return abandon({ operation: "execution", code: "sandbox_start_failed", message: "Starting the machine of a woken cloud session failed", cause });
+    return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_start_failed", message: "Starting the machine of a woken cloud session failed", cause });
   }
 
   if (!await ownsWake()) return staleWake();

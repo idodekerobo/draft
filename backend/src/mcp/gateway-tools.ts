@@ -10,6 +10,8 @@ import { recordError } from "../errors/record-error";
 export interface McpGateway {
   deps: InvokeToolDeps;
   resolveWorkspaceId: (userId: string) => Promise<string | null>;
+  /** The Draft session this surface was opened from, proven by the desktop host's session headers. */
+  sessionId?: string;
 }
 
 const READ_ONLY_CONNECTION = "insufficient_scope: this connection only has read access. Re-authorize the Draft connection and approve write access.";
@@ -33,7 +35,7 @@ export function registerGatewayTools(server: McpServer, userId: string, gateway:
           await recordError({ workspaceId: null, allowUnattributed: true, operation: "auth", code: "mcp_workspace_unavailable", message: "MCP tool call could not resolve a workspace", detail: { tool: tool.name } });
           return { isError: true, content: [{ type: "text" as const, text: "no_workspace" }] };
         }
-        const caller = personCaller({ userId: parseUserId(userId), workspaceId: parseWorkspaceId(workspaceId), via: "mcp" });
+        const caller = { ...personCaller({ userId: parseUserId(userId), workspaceId: parseWorkspaceId(workspaceId), via: "mcp" }), ...(gateway.sessionId ? { sessionId: gateway.sessionId } : {}) };
         if (tool.access === "write" && !scopes.includes("write")) {
           try {
             await gateway.deps.audit({ caller, toolName: tool.name, arguments: {}, status: "denied", resultBytes: 0,

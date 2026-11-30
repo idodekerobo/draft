@@ -3,7 +3,7 @@ import { desktopMcp, restoreDesktopMcp, withDesktopMcp } from "./main/host/mcp-r
 import { folderOptionsFromBody, syncedFoldersFromBody } from "draft-core/integrations/google-drive-folders";
 // desktop/src/index.ts — Draft desktop app: Bun main process
 
-import type { RunDetail, StepRunTranscript, SynthesisRunsPage } from "draft-shared-ui";
+import { actRefusalMessage, type NeedsYou, type RunDetail, type StepRunTranscript, type SynthesisRunsPage } from "draft-shared-ui";
 import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Utils } from "electrobun/bun";
 import { getAppState } from "draft-core/appState";
 import { getActiveProfile, getWorkspacePath, readDraftConfig, writeDraftConfig, ensureAnalyticsConfig, getInstalledTools, resolveNotificationsEnabled, type AnalyticsConfig } from "draft-core/config";
@@ -332,6 +332,36 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       },
 
       getWebAppUrl: async () => process.env.DRAFT_APP_URL ?? "https://app.draftai.us",
+
+      getHomeSession: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("no_workspace");
+        const body = await fetchServerJSON<{ session: { id: string; model: string | null }; can_reply: boolean }>(`workspaces/${workspaceId}/home/session`);
+        return { id: body.session.id, model: body.session.model, canReply: body.can_reply };
+      },
+
+      getHomeModels: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("no_workspace");
+        return (await fetchServerJSON<{ models: Array<{ id: string; name: string }> }>(`workspaces/${workspaceId}/home/models`)).models;
+      },
+
+      getModelProvider: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("no_workspace");
+        const body = await fetchServerJSON<{ provider: string; can_edit: boolean; providers: Array<{ id: string; label: string; enabled: boolean }> }>(`workspaces/${workspaceId}/model-provider`);
+        return { provider: body.provider, canEdit: body.can_edit, providers: body.providers };
+      },
+
+      setModelProvider: async ({ provider }) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("no_workspace");
+        await fetchServerJSON(`workspaces/${workspaceId}/model-provider`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ provider }),
+        });
+      },
 
       getConnectedApps: async () => {
         // Tools — read from global config.json (not per-profile)
@@ -1106,8 +1136,8 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       getWorkspaceRuns: async (params) => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) return { runs: [], nextCursor: null };
-        const before = params?.before;
-        return fetchServerJSON<SynthesisRunsPage>(`workspaces/${workspaceId}/synthesis-runs${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+        const query = [params?.before ? `before=${encodeURIComponent(params.before)}` : "", params?.mine ? "mine=1" : ""].filter(Boolean).join("&");
+        return fetchServerJSON<SynthesisRunsPage>(`workspaces/${workspaceId}/synthesis-runs${query ? `?${query}` : ""}`);
       },
 
       getRunDetail: async ({ runId }) => {
@@ -1120,6 +1150,36 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) throw new Error("No workspace yet");
         return fetchServerJSON<StepRunTranscript>(`workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/transcript`);
+      },
+
+      getNeedsYou: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) return { count: 0, rows: [] };
+        return callServerTool<NeedsYou>(workspaceId, "home.needs_you");
+      },
+
+      actOnNotification: async ({ id, action }) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) return { ok: false, code: "no_workspace", message: "Sign in to continue." };
+        try {
+          const output = await callServerTool<{ state: "open" | "done" | "not_mine" | "retracted"; changed: boolean }>(workspaceId, `notifications.${action}`, { notificationId: id });
+          return { ok: true, state: output.state, changed: output.changed };
+        } catch (err) {
+          if (err instanceof ServerError) return { ok: false, code: err.code, message: actRefusalMessage(err.code) };
+          throw err;
+        }
+      },
+
+      decidePerson: async ({ personId, decision }) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) return { ok: false, code: "no_workspace", message: "Sign in to continue." };
+        try {
+          await callServerTool(workspaceId, `people.${decision}`, { personId });
+          return { ok: true };
+        } catch (err) {
+          if (err instanceof ServerError) return { ok: false, code: err.code, message: actRefusalMessage(err.code) };
+          throw err;
+        }
       },
 
       startBrowserSignIn: async () => {

@@ -2,11 +2,14 @@ import { loadConfig } from "./config";
 import { startSlackListeners } from "./ingestion/slack/bootstrap";
 import { startScheduler } from "./scheduling/bootstrap";
 import { registerWorkflows } from "./routines/register-workflows";
+import { registerRunResultEvents } from "./events/run-result";
 import { routes } from "./routes";
+import { startHome, stopHome } from "./draft-agent/runtime/bootstrap";
 import { recordError } from "./errors/record-error";
 
 const config = loadConfig();
 registerWorkflows();
+registerRunResultEvents();
 
 Bun.serve({
   port: config.port,
@@ -28,5 +31,10 @@ startSlackListeners().catch((error) => {
   });
 });
 startScheduler();
+startHome();
+
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => void stopHome().finally(() => process.exit(0)));
+}
 
 console.log(`draft-backend listening on :${config.port}`);

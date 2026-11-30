@@ -77,10 +77,13 @@ export function SessionComposer({
   onResume,
   modeControl,
   agentControl,
+  placeholder,
+  onStop,
+  stopping = false,
   onCycleMode,
   sleeping = false,
   attachments,
-}: Omit<SessionInputsState, "send"> & { send(text: string, attachments?: AttachmentInfo[]): Promise<void>; attachments?: AttachmentsState; sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; onCycleMode?: () => void }) {
+}: Omit<SessionInputsState, "send"> & { send(text: string, attachments?: AttachmentInfo[]): Promise<void>; attachments?: AttachmentsState; sessionId: string; ownerName: string; ended: boolean; resuming?: boolean; resumeFailure?: string | null; resumeRetryable?: boolean; preserveDraft?: boolean; hostWait?: HostWait; sleeping?: boolean; autoFocus?: boolean; onEmptyEscape?: () => void; onResume?: () => Promise<void>; modeControl?: ReactNode; agentControl?: ReactNode; placeholder?: string; onStop?: () => void; stopping?: boolean; onCycleMode?: () => void }) {
   const inputLimit = MAX_INPUT_CHARS;
   const [text, setText] = useDraft(sessionId);
   const inputLength = messageLength(normalizeInputText(text).trim());
@@ -164,7 +167,7 @@ export function SessionComposer({
             className="ui-composer__input"
             rows={2}
             autoFocus={autoFocus}
-            placeholder={sleeping ? "Send a message to wake this session." : `Message ${ownerName}'s session`}
+            placeholder={sleeping ? "Send a message to wake this session." : (placeholder ?? `Message ${ownerName}'s session`)}
             value={text}
             onChange={(event) => setText(event.target.value)}
             onPaste={attach.onPaste}
@@ -178,6 +181,11 @@ export function SessionComposer({
           />
           <div className="ui-composer__footer">
             {agentControl}
+            {onStop && (
+              <button type="button" className="ui-btn" disabled={stopping} title="Stop (Esc in the message box)" onClick={onStop}>
+                {stopping ? "Stopping…" : "Stop"}
+              </button>
+            )}
             {attach.picker}
             <button type="submit" className="ui-btn ui-btn--primary" disabled={(!text.trim() && !attachments?.ready.length) || inputLength > inputLimit || Boolean(attachments?.busy || attachments?.failed)}>
               Send

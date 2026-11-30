@@ -3,7 +3,7 @@ import { splitAuthor, stripAttachedLines, type AttachmentInfo } from "draft-core
 import type { AnswerValue, ApprovalKind, ComposerInput, LiveQuestion, LiveSessionEvent } from "./types";
 
 export type StreamItem =
-  | { type: "user"; seq: number; at: string; text: string; /** The files sent with the message, in order. */ attachments: AttachmentInfo[]; agentId: string | null; /** Set when someone sent it through Draft. */ author: string | null; authorUserId: string | null; /** The sender's current name. Wins over `author`, a name saved in the text at send time. */ authorName: string | null }
+  | { type: "user"; seq: number; at: string; text: string; /** The files sent with the message, in order. */ attachments: AttachmentInfo[]; agentId: string | null; /** Set when someone sent it through Draft. */ author: string | null; authorUserId: string | null; /** The sender's current name. Wins over `author`, a name saved in the text at send time. */ authorName: string | null; /** Set when Draft wrote it for the session: a watched result, a note that a watched session is waiting, or a teammate's message. */ source: import("draft-core/live-sessions").MessageSource | null }
   | { type: "assistant"; seq: number; at: string; text: string; agentId: string | null }
   | { type: "thinking"; seq: number; text: string; agentId: string | null }
   | { type: "note"; seq: number; text: string; interruptedBy?: { id: string; name: string } }
@@ -44,11 +44,49 @@ export type StreamItem =
       input: unknown;
       /** Null until the result arrives. */
       result: { text: string; isError: boolean; truncated: boolean } | null;
+      /** For a session the agent started: where to find it. Read from the tool's result. */
+      delegated?: DelegatedSession;
       agentId: string | null;
       /** The sub-agent's own items, for a tool call that started one. */
       children?: StreamItem[];
       agent?: import("./types").SessionAgentSummary;
     };
+
+/** A session an agent started, as its start result names it. */
+export interface DelegatedSession {
+  sessionId: string;
+  title: string | null;
+  url: string | null;
+}
+
+const START_TOOLS = new Set(["sessions_start", "sessions.start"]);
+
+function delegatedFrom(name: string, result: { text: string; isError: boolean }, input: unknown): DelegatedSession | undefined {
+  if (!START_TOOLS.has(name) || result.isError) return undefined;
+  try {
+    const out = JSON.parse(result.text) as { session_id?: unknown; url?: unknown };
+    if (typeof out.session_id !== "string") return undefined;
+    const given = (input as { name?: unknown; title?: unknown; task?: unknown } | null) ?? {};
+    const title = typeof given.name === "string" ? given.name : typeof given.title === "string" ? given.title : typeof given.task === "string" ? oneLine(given.task) : null;
+    return { sessionId: out.session_id, title, url: typeof out.url === "string" ? out.url : null };
+  } catch {
+    return undefined;
+  }
+}
+
+export type DelegatedStatus = "running" | "waiting" | "finished" | "failed" | "unclear";
+
+const RESULT_STATUS = /^\[Result from session "[\s\S]*?"(?: \(id [^)]*\))? — (completed|interrupted|failed to start|failed|ended|uncertain|unknown)\]/;
+
+/** Running until a result message for the session shows up in the thread, then finished or failed. Waiting is for an open approval. */
+export function delegatedStatus(items: StreamItem[], sessionId: string, waiting: ReadonlySet<string> = new Set()): DelegatedStatus {
+  for (const item of items) {
+    if (item.type !== "user" || item.source?.type !== "watch_result" || item.source.childSessionId !== sessionId) continue;
+    const outcome = RESULT_STATUS.exec(item.text)?.[1];
+    return outcome === "completed" || outcome === "ended" ? "finished" : outcome === "uncertain" || outcome === "unknown" ? "unclear" : "failed";
+  }
+  return waiting.has(sessionId) ? "waiting" : "running";
+}
 
 const SUMMARY_MAX_CHARS = 100;
 const SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "query", "url", "description", "prompt"];
@@ -135,7 +173,7 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
         {
           const sent = splitAuthor(payload.text ?? "");
           // A message sent through Draft has the host's path lines after it. They mean nothing to a viewer, who sees the files.
-          items.push({ type: "user", seq: event.seq, at: event.created_at, ...sent, text: sent.author ? stripAttachedLines(sent.text) : sent.text, attachments: event.attachments ?? [], authorUserId: event.author_user_id ?? null, authorName: event.author_name ?? null, agentId });
+          items.push({ type: "user", seq: event.seq, at: event.created_at, ...sent, text: sent.author ? stripAttachedLines(sent.text) : sent.text, attachments: event.attachments ?? [], authorUserId: event.author_user_id ?? null, source: event.source ?? null, authorName: event.author_name ?? null, agentId });
         }
         break;
       case "assistant_text": {
@@ -153,6 +191,8 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
       }
       case "thinking":
         items.push({ type: "thinking", seq: event.seq, text: payload.text ?? "", agentId });
+        break;
+      case "turn_settled":
         break;
       case "session_note":
         if (payload.agent_message) {
@@ -172,7 +212,8 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
           tool: payload.name ?? "Tool",
           summary: payload.kind === "question" ? (payload.questions?.[0]?.question ?? "") : toolSummary(payload.input),
           input: payload.input,
-          questions: payload.questions ?? [],
+          // A question saved without keys or choices still gets a card that works: the person can type an answer.
+          questions: (payload.questions ?? []).map((q, index) => ({ ...q, key: q.key ?? `q${index}`, options: q.options ?? [], multiSelect: q.multiSelect === true, isOther: q.isOther ?? (q.options ?? []).length === 0, isSecret: q.isSecret === true })),
           plan: payload.plan ?? null,
           allowSession: payload.allowSession === true,
           permissionMode: payload.permissionMode ?? null,
@@ -212,7 +253,10 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
       }
       case "tool_result": {
         const tool = payload.tool_use_id ? toolsById.get(payload.tool_use_id) : undefined;
-        if (tool) tool.result = { text: payload.content ?? "", isError: payload.is_error === true, truncated: payload.truncated === true };
+        if (tool) {
+          tool.result = { text: payload.content ?? "", isError: payload.is_error === true, truncated: payload.truncated === true };
+          tool.delegated = delegatedFrom(tool.name, tool.result, tool.input);
+        }
         break;
       }
     }

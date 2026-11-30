@@ -1,10 +1,12 @@
+import { notifyWaiting, notifyWatches } from "../metaharness/sessions/production";
 import { harnessModes, isEffortFor, isKnownModel } from "draft-core/harnesses";
 import { MAX_DECISION_MESSAGE_CHARS } from "draft-core/live-sessions";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
+import { isHomeModel } from "../draft-agent/models";
 import type { SessionInputRow } from "../types/tables";
-import { authorName, authorize, authorizeHostSession, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
+import { authorName, authorize, authorizeHostSession, denyForeignHome, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 
 type DecisionRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/approvals/:requestId/decision">;
 type StopRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/stop">;
@@ -12,7 +14,8 @@ type ModeRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/mode
 type HostEventsRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/host-events">;
 
 const MAX_HOST_EVENTS = 20;
-const HOST_EVENT_KINDS = new Set(["permission_request", "permission_resolved", "session_note", "assistant_text"]);
+const HOST_EVENT_KINDS = new Set(["permission_request", "permission_resolved", "session_note", "assistant_text", "turn_settled"]);
+const TURN_OUTCOMES = new Set(["completed", "interrupted", "failed"]);
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 const MAX_ANSWERS = 20;
@@ -61,11 +64,13 @@ function parseExtras(body: Record<string, unknown>): { ok: true; extras: Extras 
   return { ok: true, extras: { answers, message, scope, permissionMode } };
 }
 
-/** Any member can decide an open permission request. The first decision wins. */
+/** Any member can decide an open permission request on a team session. A Home session is its owner's alone. The first decision wins. */
 export const DECISION = withAuth<DecisionRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId, requestId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
+  const foreignHome = await denyForeignHome(workspaceId, sessionId, caller.userId);
+  if (foreignHome) return foreignHome;
   if (!REQUEST_ID.test(requestId)) return errorResponse("invalid_request_id", 400);
   const name = authorName(caller.userId);
 
@@ -149,6 +154,8 @@ export const STOP = withAuth<StopRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
+  const foreignHome = await denyForeignHome(workspaceId, sessionId, caller.userId);
+  if (foreignHome) return foreignHome;
   const sleeping = await refuseIfSleeping(workspaceId, sessionId);
   if (sleeping) return sleeping;
 
@@ -188,6 +195,8 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
+  const foreignHome = await denyForeignHome(workspaceId, sessionId, caller.userId);
+  if (foreignHome) return foreignHome;
 
   const parsed = await readBody(req);
   if (!parsed.ok) return parsed.response;
@@ -206,6 +215,18 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
   if (!session) return errorResponse("session_not_found", 404);
   if (session.session_type === "routine") return errorResponse("routine_read_only", 409);
   if (session.status === "ended") return errorResponse("session_ended", 409);
+
+  // Home runs in the backend on pi, whose models are not a harness's. It takes a model change and nothing else.
+  if (session.execution_target === "backend") {
+    if (permissionMode !== undefined || approvalMode !== undefined || reasoningEffort !== undefined) return errorResponse("invalid_mode", 400);
+    if (session.owner_user_id !== caller.userId) return errorResponse("not_owner", 403);
+    if (typeof model !== "string" || !isHomeModel(model)) return errorResponse("unknown_model", 400);
+    const { error: homeError } = await serviceClient.rpc("create_session_input", {
+      p_session_id: sessionId, p_workspace_id: workspaceId, p_author_user_id: caller.userId, p_author_name: await name, p_kind: "set_mode", p_payload: { model },
+    });
+    if (homeError) return knownDbError(homeError.message) ?? errorResponse("mode_failed", 500, homeError, workspaceId, sessionId);
+    return Response.json({ ok: true }, { status: 201 });
+  }
 
   const modes = harnessModes(session.harness, model === undefined ? session.model : typeof model === "string" ? model : null);
   const payload: Record<string, string | null> = {};
@@ -255,6 +276,11 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
 
 type HostEvent = { sourceId: string; kind: string; payload: Record<string, unknown> };
 
+function isTurnSettledPayload(payload: object): boolean {
+  const { turnKey, outcome } = payload as { turnKey?: unknown; outcome?: unknown };
+  return typeof turnKey === "string" && turnKey.length > 0 && turnKey.length <= 200 && typeof outcome === "string" && TURN_OUTCOMES.has(outcome);
+}
+
 function isHostEvent(value: unknown): value is HostEvent {
   if (!value || typeof value !== "object") return false;
   const event = value as Record<string, unknown>;
@@ -266,7 +292,8 @@ function isHostEvent(value: unknown): value is HostEvent {
     HOST_EVENT_KINDS.has(event.kind) &&
     !!event.payload &&
     typeof event.payload === "object" &&
-    !Array.isArray(event.payload)
+    !Array.isArray(event.payload) &&
+    (event.kind !== "turn_settled" || isTurnSettledPayload(event.payload))
   );
 }
 
@@ -291,8 +318,12 @@ export const HOST_EVENTS = withHostAuth<HostEventsRequest>(async (req, caller) =
     p_session_id: sessionId,
     p_workspace_id: workspaceId,
     p_host_id: hostId,
-    p_events: (events as HostEvent[]).map((e) => ({ source_id: e.sourceId, kind: e.kind, payload: e.payload })),
+    // The host sets only the turn's key and outcome. The backend fills in the inputs it answered.
+    p_events: (events as HostEvent[]).map((e) => ({ source_id: e.sourceId, kind: e.kind, payload: e.kind === "turn_settled" ? { turnKey: e.payload.turnKey, outcome: e.payload.outcome } : e.payload })),
   });
   if (error) return knownDbError(error.message) ?? errorResponse("append_failed", 500, error, workspaceId, sessionId);
-  return Response.json({ ok: true, ...(data as { last_seq: number; inserted: number }) });
+  const appended = data as { last_seq: number; inserted: number };
+  if (appended.inserted > 0 && (events as HostEvent[]).some((e) => e.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
+  if (appended.inserted > 0 && (events as HostEvent[]).some((e) => e.kind === "permission_request")) notifyWaiting(workspaceId, sessionId);
+  return Response.json({ ok: true, ...appended });
 });

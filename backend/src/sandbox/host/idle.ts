@@ -12,6 +12,8 @@ export interface IdleSnapshot {
   openApprovalsSince: number[];
   pendingInputs: number;
   inputsCheckedAt: number;
+  /** Finished turns the server has not been told about. The host stays up until it has told it. */
+  unreportedTurns?: number;
 }
 
 /**
@@ -21,6 +23,7 @@ export interface IdleSnapshot {
 export function canSleep(snapshot: IdleSnapshot): boolean {
   if (snapshot.turnRunning) return false;
   if (snapshot.pendingInputs > 0) return false;
+  if ((snapshot.unreportedTurns ?? 0) > 0) return false;
   if (snapshot.now - snapshot.inputsCheckedAt > INPUT_CHECK_MAX_AGE_MS) return false;
   if (snapshot.openApprovalsSince.some((asked) => snapshot.now - asked < APPROVAL_WAIT_MS)) return false;
   return snapshot.now - snapshot.lastInputAt >= IDLE_SLEEP_MS;

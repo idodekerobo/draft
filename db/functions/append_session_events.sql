@@ -8,6 +8,7 @@
 -- Appends a batch of events in order. Seq comes from the session's counter, so
 -- it has no gaps. A duplicate source_id is skipped and does not use a seq.
 -- open_approval_count goes up for a new permission_request and down for a new permission_resolved.
+-- A turn_settled event gets payload.inputIds: the message inputs consumed since the previous turn_settled.
 -- Each row is its own insert statement, so the statement trigger would signal once per row.
 -- The function turns the trigger off for this transaction and sends one signal for the batch.
 create or replace function append_session_events(
@@ -28,6 +29,8 @@ declare
   v_inserted integer := 0;
   v_count integer;
   v_approvals integer := 0;
+  v_payload jsonb;
+  v_prev bigint;
 begin
   select * into v_session
   from sessions
@@ -51,10 +54,18 @@ begin
   perform set_config('draft.skip_event_signal', 'on', true);
 
   for v_event in select * from jsonb_array_elements(p_events) loop
+    v_payload := coalesce(v_event->'payload', '{}'::jsonb);
+    if v_event->>'kind' = 'turn_settled' then
+      select coalesce(max(seq), 0) into v_prev from session_events where session_id = p_session_id and kind = 'turn_settled';
+      v_payload := v_payload || jsonb_build_object('inputIds', (
+        select coalesce(jsonb_agg(id order by consumed_seq), '[]'::jsonb) from session_inputs
+        where session_id = p_session_id and kind = 'message' and consumed_seq > v_prev and consumed_seq <= v_seq
+      ));
+    end if;
     insert into session_events (session_id, workspace_id, seq, source_id, kind, payload)
     values (
       p_session_id, p_workspace_id, v_seq + 1,
-      v_event->>'source_id', v_event->>'kind', coalesce(v_event->'payload', '{}'::jsonb)
+      v_event->>'source_id', v_event->>'kind', v_payload
     )
     on conflict (session_id, source_id) do nothing;
 

@@ -3,7 +3,7 @@ import { InputWake } from "../../host/input-wake";
 
 function setup() {
   let time = 1_000_000;
-  const wake = new InputWake(10_000, () => time);
+  const wake = new InputWake(10_000, () => time, () => true, () => 1);
   return { wake, advance: (ms: number) => void (time += ms) };
 }
 
@@ -52,6 +52,29 @@ describe("InputWake", () => {
     t.wake.answered(0);
     t.wake.asking();
     t.wake.failed();
+    expect(t.wake.due()).toBe(false);
+    t.advance(2_000);
+    expect(t.wake.due()).toBe(true);
+  });
+
+  it("backs off repeated failures, preserves signals, caps the delay and resets on success", () => {
+    const t = setup();
+    for (const delay of [2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
+      t.wake.asking();
+      t.wake.failed();
+      t.wake.signal();
+      t.advance(delay - 1);
+      expect(t.wake.due()).toBe(false);
+      t.advance(1);
+      expect(t.wake.due()).toBe(true);
+    }
+    t.wake.asking();
+    t.wake.answered(0);
+    t.wake.asking();
+    t.wake.failed();
+    t.advance(1_999);
+    expect(t.wake.due()).toBe(false);
+    t.advance(1);
     expect(t.wake.due()).toBe(true);
   });
 });

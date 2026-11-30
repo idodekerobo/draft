@@ -40,6 +40,12 @@ export interface HostSessionState {
   resumeRequestId?: string;
   /** Permission requests posted and not yet closed, so a restart can close them. */
   openRequests?: string[];
+  /** How many turns this session has reported as settled. Part of each turn's key, so a restart reports the same turn the same way. */
+  turnCounter?: number;
+  /** Finished turns the server has not acknowledged yet, oldest first. A restart reports them again, in order. */
+  pendingTurns?: Array<{ turnKey: string; outcome: "completed" | "interrupted" | "failed" }>;
+  /** Written by an earlier build, which kept one. Read once, as a one-item list. */
+  pendingTurn?: { turnKey: string; outcome: "completed" | "interrupted" | "failed" };
   initialPermissionMode?: string;
   codexApprovalMode?: string;
   codexPermissionMode?: string;

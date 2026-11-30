@@ -82,6 +82,7 @@ export interface WorkspaceRow {
   timezone: string;
   current_context_version_id: string | null;
   inference_credential_id: string | null;
+  default_model_provider: string;
   runs_enabled: boolean;
   max_runs_per_day: number | null;
   max_cost_usd_per_day: string | null;
@@ -296,6 +297,8 @@ export interface SessionRow {
   id: string;
   workspace_id: string;
   owner_user_id: string;
+  /** The owner's Home session. Only the owner may see or touch it. */
+  is_home?: boolean;
   session_type: "interactive" | "routine";
   harness: string;
   model: string | null;
@@ -327,6 +330,11 @@ export interface SessionRow {
   adapter_id: string;
   sandbox_volume: unknown | null;
   seed: unknown | null;
+  /** The session whose agent started this one for its owner. */
+  parent_session_id?: string | null;
+  requested_by_run_id?: string | null;
+  /** 'session_control' for a session another session's agent started. */
+  started_via?: string | null;
 }
 
 export interface SessionEventRow {
@@ -353,6 +361,7 @@ export interface SessionInputRow {
   state: SessionInputState;
   reason: string | null;
   consumed_seq: number | null;
+  request_id?: string | null;
   dismissed_at: string | null;
   created_at: string;
   updated_at: string;
@@ -370,6 +379,22 @@ export interface SessionAttachmentRow {
   storage_path: string;
   status: "pending" | "ready";
   created_at: string;
+}
+
+export type SessionWatchStatus = "active" | "delivered" | "cancelled";
+
+export interface SessionWatchRow {
+  id: string;
+  workspace_id: string;
+  watcher_session_id: string;
+  target_session_id: string;
+  target_input_id: string;
+  status: SessionWatchStatus;
+  result: Record<string, unknown> | null;
+  delivered_input_id: string | null;
+  created_by_run_id: string | null;
+  created_at: string;
+  settled_at: string | null;
 }
 
 export interface AgentRunRow {

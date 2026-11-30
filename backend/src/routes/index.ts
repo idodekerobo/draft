@@ -39,6 +39,9 @@ import * as sourceItems from "./source-items";
 import * as synthesisRuns from "./synthesis-runs";
 import * as runDetail from "./run-detail";
 import * as whoami from "./whoami";
+import * as homeSession from "./home-session";
+import { wakingHome } from "../draft-agent/runtime/wake";
+import * as workspaceModelProvider from "./workspace-model-provider";
 import * as waitlist from "./waitlist";
 import * as workspaceContextExport from "./workspace-context-export";
 import * as invites from "../auth/invite-routes";
@@ -61,6 +64,9 @@ export const routes = {
   "/workspaces/:id/tools/:name": { POST: withCors(userTools.toolPOST), OPTIONS },
   "/context-exports/:token": { GET: workspaceContextExport.redeemGET },
   "/workspaces/:id/connections": { GET: withCors(connections.GET), POST: withCors(connections.POST), OPTIONS },
+  "/workspaces/:id/home/session": { GET: withCors(homeSession.GET), OPTIONS },
+  "/workspaces/:id/home/models": { GET: withCors(homeSession.MODELS), OPTIONS },
+  "/workspaces/:id/model-provider": { GET: withCors(workspaceModelProvider.GET), PUT: withCors(workspaceModelProvider.PUT), OPTIONS },
   "/workspaces/:id/codex-credential": { GET: withCors(codexCredential.GET), PUT: withCors(codexCredential.PUT), OPTIONS },
   "/workspaces/:id/connections/:provider": { PATCH: withCors(connections.PATCH), DELETE: withCors(connections.DELETE), OPTIONS },
   "/workspaces/:id/connections/:provider/channels": { GET: withCors(connections.CHANNELS_GET), POST: withCors(connections.CHANNELS_POST), OPTIONS },
@@ -106,13 +112,13 @@ export const routes = {
   "/workspaces/:id/live-sessions/:sessionId/attachments": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_CREATE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/complete": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_COMPLETE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/url": { GET: withCors(sessionsLiveAttachments.ATTACHMENT_URL), OPTIONS },
-  "/workspaces/:id/live-sessions/:sessionId/inputs": { GET: withCors(sessionsLiveInputs.INPUTS_LIST), POST: withCors(sessionsLiveInputs.INPUTS_CREATE), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/inputs": { GET: withCors(sessionsLiveInputs.INPUTS_LIST), POST: wakingHome(withCors(sessionsLiveInputs.INPUTS_CREATE)), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs/pending": { GET: withCors(sessionsLiveInputs.INPUTS_PENDING), OPTIONS },
-  "/workspaces/:id/live-sessions/:sessionId/inputs/:inputId": { POST: withCors(sessionsLiveInputs.INPUT_ACTION), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/inputs/:inputId": { POST: wakingHome(withCors(sessionsLiveInputs.INPUT_ACTION)), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/inputs/:inputId/state": { POST: withCors(sessionsLiveInputs.INPUT_STATE), OPTIONS },
-  "/workspaces/:id/live-sessions/:sessionId/approvals/:requestId/decision": { POST: withCors(sessionsLiveApprovals.DECISION), OPTIONS },
-  "/workspaces/:id/live-sessions/:sessionId/stop": { POST: withCors(sessionsLiveApprovals.STOP), OPTIONS },
-  "/workspaces/:id/live-sessions/:sessionId/mode": { POST: withCors(sessionsLiveApprovals.MODE), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/approvals/:requestId/decision": { POST: wakingHome(withCors(sessionsLiveApprovals.DECISION)), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/stop": { POST: wakingHome(withCors(sessionsLiveApprovals.STOP)), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/mode": { POST: wakingHome(withCors(sessionsLiveApprovals.MODE)), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/host-events": { POST: withCors(sessionsLiveApprovals.HOST_EVENTS), OPTIONS },
   "/sessions/ingest": { POST: sessionsIngest.POST },
   "/sessions/ingest-errors": { POST: sessionsIngestErrors.POST },

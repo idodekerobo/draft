@@ -11,11 +11,14 @@ export class InputWake {
   private wanted = true;
   private busy = false;
   private lastAsk = 0;
+  private failures = 0;
+  private retryNotBefore = 0;
 
   constructor(
     private readonly fallbackMs = INPUT_FALLBACK_MS,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = () => performance.now(),
     private readonly connected: () => boolean = () => true,
+    private readonly random: () => number = Math.random,
   ) {}
 
   /** The server says something changed, or the connection came back. */
@@ -24,6 +27,7 @@ export class InputWake {
   }
 
   due(): boolean {
+    if (this.now() < this.retryNotBefore) return false;
     const interval = this.busy ? BUSY_REFETCH_MS : this.connected() ? this.fallbackMs : Math.min(this.fallbackMs, INPUT_DISCONNECTED_MS);
     return this.wanted || this.now() - this.lastAsk >= interval;
   }
@@ -36,9 +40,14 @@ export class InputWake {
 
   answered(count: number): void {
     this.busy = count > 0;
+    this.failures = 0;
+    this.retryNotBefore = 0;
   }
 
   failed(): void {
     this.wanted = true;
+    this.failures = Math.min(this.failures + 1, 6);
+    const ceiling = Math.min(60_000, 2_000 * 2 ** (this.failures - 1));
+    this.retryNotBefore = this.now() + ceiling / 2 + this.random() * ceiling / 2;
   }
 }

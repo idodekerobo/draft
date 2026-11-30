@@ -2,17 +2,18 @@ import { SANDBOX_RUN_DIRECTORY, sandboxComputer, sandboxExecution } from "draft-
 import { describe, expect, it, mock } from "bun:test";
 import type { ChannelSendResult, NotifyChannelId, NotifyMessage } from "draft-core/notify";
 import { parseAgentRunId, parseContextVersionId, parsePersonId, parseUserId, parseWorkspaceId, parseScheduledTaskId, parseIsoTimestamp, type AgentRunSpec } from "draft-core/run-spec";
-import { personCaller, runCaller, SYNTHESIS_PERMISSIONS, type AnyDraftToolPermission, type ToolCaller } from "draft-core/tools";
+import { callerRun, ownerRunCaller, personCaller, runCaller, SYNTHESIS_PERMISSIONS, type AnyDraftToolPermission, type ToolCaller } from "draft-core/tools";
+import { auditToDatabase } from "../../metaharness/runs/agent-run-store";
 import { createPeopleTools } from "../../metaharness/tools/definitions/people";
 import { invokeTool } from "../../metaharness/tools/invoke-tool";
 import { ToolRegistry } from "../../metaharness/tools/tool-registry";
 import { SlackSendError } from "../../ingestion/slack/post";
-import { markReachable, type NotifyChannel } from "../../notify/delivery/types";
-import { sendAgentMessage } from "../../notify/agent/send";
-import { agentNotificationStatus } from "../../notify/agent/status";
-import { notifyAdminsOfPending } from "../../notify/product/person-pending";
-import { sendNotification } from "../../notify/delivery/send";
-import { renderSlackText, slackChannel } from "../../notify/channels/slack/send";
+import { markReachable, type NotifyChannel } from "../../notify/outbound/delivery/types";
+import { sendAgentMessage } from "../../notify/senders/agent/send";
+import { agentNotificationStatus } from "../../notify/senders/agent/status";
+import { notifyAdminsOfPending } from "../../notify/senders/product/person-pending";
+import { sendNotification } from "../../notify/outbound/delivery/send";
+import { renderSlackText, slackChannel } from "../../notify/outbound/channels/slack/send";
 import { fakeClient, fakeDb } from "../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";
@@ -419,7 +420,7 @@ describe("notify error logging", () => {
     const out = await call(asUser(), "people.notify", { personId: IZA, text: "secret launch plan" });
     expect(out).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "failed", code: "provider_error" }] } });
     expect(db.tables.errors).toHaveLength(1);
-    expect(db.tables.errors![0]).toMatchObject({ workspace_id: WS, operation: "execution", agent_run_id: null });
+    expect(db.tables.errors![0]).toMatchObject({ workspace_id: WS, operation: "delivery", agent_run_id: null });
     expect(JSON.stringify(db.tables.errors![0])).not.toContain("secret launch plan");
     expect(db.tables.errors![0]!.detail_json).toMatchObject({ code: "notify_send_failed", channel: "slack", personId: IZA });
   });
@@ -581,4 +582,144 @@ it("deduplicates product notices independently of agent send permissions", async
   expect(sent).toHaveLength(1);
   expect(db.tables.notifications).toHaveLength(1);
   expect(db.tables.notifications![0]).toMatchObject({ sender_user_id: null, agent_run_id: null });
+});
+
+describe("people.notify kind todo", () => {
+  const SHARED = "99999999-9999-4999-8999-999999999991";
+  const PRIVATE_OWN = "99999999-9999-4999-8999-999999999992";
+  const PRIVATE_OTHER = "99999999-9999-4999-8999-999999999993";
+  const IDENTITY = "99999999-9999-4999-8999-999999999994";
+  const todo = (sourceItemId: string, extra: Record<string, unknown> = {}) => ({ personId: IZA, kind: "todo", text: "Send the revised quote", sourceItemId, quote: "Iza will send the revised quote", idempotencyKey: "t1", ...extra });
+
+  function withSources() {
+    const env = setup();
+    env.db.tables.source_items!.push(
+      { id: SHARED, workspace_id: WS, visibility: "shared", owner_user_id: null },
+      { id: PRIVATE_OWN, workspace_id: WS, visibility: "private", owner_user_id: OWNER },
+      { id: PRIVATE_OTHER, workspace_id: WS, visibility: "private", owner_user_id: ADMIN },
+    );
+    env.db.tables.person_identities!.push({ id: IDENTITY, workspace_id: WS, person_id: IZA, provider: "slack", external_id: "U1", status: "confirmed" });
+    return env;
+  }
+
+  it("saves a to-do that needs action, points at its source and carries the quote", async () => {
+    const { db, call, sent } = withSources();
+    const result = await call(personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" }), "people.notify", todo(SHARED, { matchedIdentityId: IDENTITY }));
+    expect(result).toMatchObject({ status: "ok" });
+    expect(db.tables.notifications![0]).toMatchObject({ kind: "todo_routed", needs_action: true, ref_type: "source_item", ref_id: SHARED, matched_identity_id: IDENTITY, visibility: "private" });
+    expect(sent[0]!.message.text).toContain('From the source: "Iza will send the revised quote"');
+  });
+
+  it("links a to-do to Home for a person with an account, and to the app for one without", async () => {
+    const { db, call, sent } = withSources();
+    const caller = personCaller({ userId: parseUserId(ADMIN), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    await call(caller, "people.notify", todo(SHARED, { personId: UZO, idempotencyKey: "to-uzo" }));
+    await call(caller, "people.notify", todo(SHARED, { idempotencyKey: "to-iza" }));
+    const uzoCard = db.tables.notifications!.find((row) => row.recipient_person_id === UZO)!;
+    expect(sent[0]!.message.link).toBe(`https://app.draftai.us/home?n=${uzoCard.id}`);
+    expect(sent[1]!.message.link).toBe("https://app.draftai.us");
+  });
+
+  it("needs a source and a quote, and refuses them on a plain message", async () => {
+    const { call } = withSources();
+    const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    expect(await call(caller, "people.notify", { personId: IZA, kind: "todo", text: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(caller, "people.notify", { personId: IZA, text: "x", quote: "q" })).toMatchObject({ status: "refused", code: "invalid_input" });
+  });
+
+  it("allows your own private source and refuses someone else's", async () => {
+    const { call } = withSources();
+    const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    expect(await call(caller, "people.notify", todo(PRIVATE_OWN, { idempotencyKey: "own" }))).toMatchObject({ status: "ok" });
+    expect(await call(caller, "people.notify", todo(PRIVATE_OTHER, { idempotencyKey: "other" }))).toMatchObject({ status: "refused", code: "not_allowed" });
+  });
+
+  it("refuses an identity that belongs to someone else", async () => {
+    const { call } = withSources();
+    const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    const other = "99999999-9999-4999-8999-999999999995";
+    expect(await call(caller, "people.notify", todo(SHARED, { matchedIdentityId: other }))).toMatchObject({ status: "refused", code: "invalid_input" });
+  });
+
+  it("refuses the same key reused as a different kind", async () => {
+    const { call } = withSources();
+    const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    expect(await call(caller, "people.notify", { personId: IZA, text: "Send the revised quote", idempotencyKey: "t1" })).toMatchObject({ status: "ok" });
+    expect(await call(caller, "people.notify", todo(SHARED))).toMatchObject({ status: "refused", code: "idempotency_conflict" });
+  });
+});
+
+describe("an agent run that acts with its owner's authority (Home)", () => {
+  const homeRun = (permissions: ReadonlyArray<AnyDraftToolPermission>, owner = OWNER): AgentRunSpec => ({
+    ...runSpec(permissions, owner),
+    kind: "interactive",
+    trigger: { type: "manual", requestedBy: parseUserId(owner) },
+  });
+  const asHome = (permissions: ReadonlyArray<AnyDraftToolPermission>, owner = OWNER): ToolCaller => ownerRunCaller(homeRun(permissions, owner));
+
+  it("is a person for authority and carries the run it came from", () => {
+    const caller = asHome(toMembers);
+    expect(String(caller.onBehalfOf)).toBe(OWNER);
+    expect(caller.origin).toMatchObject({ kind: "person", userId: OWNER });
+    expect(String(callerRun(caller)?.id)).toBe(RUN);
+    expect(callerRun(asUser())).toBeNull();
+    expect(String(callerRun(asRun(toMembers))?.id)).toBe(RUN);
+    expect(() => ownerRunCaller({ ...homeRun(toMembers), onBehalfOf: null })).toThrow();
+  });
+
+  it("applies the run's recipient limits to people.notify", async () => {
+    const { call, sent } = setup();
+    const self: AnyDraftToolPermission[] = [{ tool: "people.notify", limits: { recipients: "self" } }];
+    expect(await call(asHome(self), "people.notify", { personId: UZO, text: "x" })).toMatchObject({ status: "ok" });
+    expect(await call(asHome(self), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("stops at the run's maxPerRun", async () => {
+    const { call, db, sent } = setup();
+    for (let i = 0; i < 3; i += 1) db.tables.agent_run_tool_calls!.push({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
+    expect(await call(asHome(toMembers), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "limit_reached" });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("links the notification to the Home run, names the Draft agent and the owner, and keeps the owner as sender", async () => {
+    const { call, db, sent } = setup();
+    await call(asHome(toMembers), "people.notify", { personId: IZA, text: "Your items." });
+    expect(sent[0]!.message.attribution).toBe("🤖 Draft agent · working for Uzo");
+    expect(db.tables.notifications![0]).toMatchObject({ agent_run_id: RUN, sender_user_id: OWNER });
+  });
+
+  it("needs a person's approval for a tool that grants or removes access, even for an admin's Home", async () => {
+    const { call } = setup();
+    const perms: AnyDraftToolPermission[] = [{ tool: "people.approve" }, { tool: "people.reject" }];
+    for (const tool of ["people.approve", "people.reject"]) {
+      expect(await call(asHome(perms, ADMIN), tool, { personId: CORY })).toMatchObject({ status: "denied", code: "needs_approval" });
+    }
+    // The same call after the person confirmed it on a card goes on to the tool's own checks.
+    const approved = (owner: string) => ownerRunCaller(homeRun(perms, owner), "app", parseUserId(owner));
+    expect(await call(approved(OWNER), "people.approve", { personId: CORY })).toMatchObject({ status: "refused", code: "not_admin" });
+    expect(await call(approved(ADMIN), "people.approve", { personId: CORY })).not.toMatchObject({ code: "needs_approval" });
+  });
+
+  it("still lets a person's own call to those tools through, without a card", async () => {
+    const { call } = setup();
+    expect(await call(asUser(ADMIN), "people.approve", { personId: CORY })).not.toMatchObject({ code: "needs_approval" });
+  });
+
+  it("adds people as pending even when it acts for an admin", async () => {
+    const { call, db } = setup();
+    const result = await call(asHome([{ tool: "people.create" }], ADMIN), "people.create", { displayName: "Zed Newcomer", evidence: { quote: "Zed joined the call" } });
+    expect(result).toMatchObject({ status: "ok" });
+    expect(db.tables.people!.find((row) => row.display_name === "Zed Newcomer")).toMatchObject({ status: "pending" });
+  });
+
+  it("writes its tool calls to the run's audit table, and a person's own calls stay out of it", async () => {
+    const db = fakeDb({ agent_run_tool_calls: [], agent_query_log: [], errors: [] }, { uuidTables: ["agent_run_tool_calls"] });
+    const audit = auditToDatabase(fakeClient(db));
+    const record = (caller: ToolCaller) => ({ caller, toolName: "people.notify", arguments: { personId: IZA }, status: "ok", resultSummary: "slack: sent", errorCode: null, durationMs: 5, resultBytes: 10 }) as never;
+    await audit(record(asHome(toMembers)));
+    await audit(record(asUser(OWNER)));
+    expect(db.tables.agent_run_tool_calls).toHaveLength(1);
+    expect(db.tables.agent_run_tool_calls![0]).toMatchObject({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
+  });
 });

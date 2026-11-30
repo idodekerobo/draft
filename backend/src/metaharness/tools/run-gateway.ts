@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AgentRunSpec } from "draft-core/run-spec";
-import { personCaller, runCaller, type ToolCaller } from "draft-core/tools";
+import { personCaller, runCaller, type ToolCaller, type RequestingRun } from "draft-core/tools";
 import { auditToDatabase, loadActiveAgentRunSpec } from "../runs/agent-run-store";
 import { parseToolArgs, toHttpResponse } from "./http-result";
 import { invokeTool, type InvokeToolDeps } from "./invoke-tool";
@@ -32,13 +32,14 @@ const unauthorized = (): Authenticated => ({ ok: false, response: new Response(n
  * Everything after that is invokeTool, the same for the MCP route and the HTTP route.
  */
 export function createRunGateway(deps: RunGatewayDeps) {
-  const audit = auditToDatabase(deps.client);
+  const auditMcp = auditToDatabase(deps.client, undefined, { surface: "mcp" });
+  const auditHttp = auditToDatabase(deps.client, undefined, { surface: "cli" });
   const remoteTools = deps.remoteTools ?? ((run: AgentRunSpec) => remoteToolsForRun(deps.client, run));
 
   /** Draft's tools plus the ones this run reaches through its connections. */
-  async function depsFor(run: AgentRunSpec): Promise<InvokeToolDeps> {
+  async function depsFor(run: AgentRunSpec, surface: "mcp" | "cli"): Promise<InvokeToolDeps> {
     const remote = await remoteTools(run);
-    return { registry: remote.length > 0 ? deps.registry.extendedWith(remote) : deps.registry, audit, now: deps.now };
+    return { registry: remote.length > 0 ? deps.registry.extendedWith(remote) : deps.registry, audit: surface === "mcp" ? auditMcp : auditHttp, now: deps.now };
   }
 
   /**
@@ -48,11 +49,20 @@ export function createRunGateway(deps: RunGatewayDeps) {
   async function personToolsFor(run: AgentRunSpec, runDeps: InvokeToolDeps): Promise<{ deps: InvokeToolDeps; caller: ToolCaller; tools: RegisteredTool[] } | null> {
     if (run.kind !== "interactive" || !run.onBehalfOf) return null;
     const runTools = new Set(runDeps.registry.listFor(run).map((tool) => tool.name));
+    const sessionId = await sessionOf(run);
+    const requestingRun: RequestingRun = { id: run.id, sessionId };
     return {
-      deps: { ...userInvokeDeps(deps.client, deps.registry), now: deps.now },
-      caller: personCaller({ userId: run.onBehalfOf, workspaceId: run.workspaceId, via: "mcp" }),
+      deps: { ...userInvokeDeps(deps.client, deps.registry, sessionId ?? undefined), now: deps.now },
+      caller: { ...personCaller({ userId: run.onBehalfOf, workspaceId: run.workspaceId, via: "mcp" }), requestingRun, ...(sessionId ? { sessionId } : {}) },
       tools: deps.registry.listForUser().filter((tool) => tool.mcp && !runTools.has(tool.name)),
     };
+  }
+
+  /** The session a run works in, from the run's own row. Null for a run without one. */
+  async function sessionOf(run: AgentRunSpec): Promise<string | null> {
+    const { data, error } = await deps.client.from("agent_runs").select("session_id").eq("id", run.id).maybeSingle();
+    if (error) throw error;
+    return (data as { session_id: string | null } | null)?.session_id ?? null;
   }
 
   async function authenticate(request: Request, runId: string): Promise<Authenticated> {
@@ -75,7 +85,7 @@ export function createRunGateway(deps: RunGatewayDeps) {
   async function listTools(request: Request, runId: string): Promise<Response> {
     const auth = await authenticate(request, runId);
     if (!auth.ok) return auth.response;
-    const runDeps = await depsFor(auth.run);
+    const runDeps = await depsFor(auth.run, "cli");
     const person = await personToolsFor(auth.run, runDeps);
     const tools = describeTools([...runDeps.registry.listFor(auth.run), ...(person?.tools ?? [])]);
     return Response.json({ tools });
@@ -86,7 +96,7 @@ export function createRunGateway(deps: RunGatewayDeps) {
     if (!auth.ok) return auth.response;
     const body = parseToolArgs(await request.text());
     if (!body.ok) return body.response;
-    const runDeps = await depsFor(auth.run);
+    const runDeps = await depsFor(auth.run, "cli");
     const person = await personToolsFor(auth.run, runDeps);
     const result = person?.tools.some((tool) => tool.name === toolName)
       ? await invokeTool(person.deps, person.caller, toolName, body.args)
@@ -98,7 +108,7 @@ export function createRunGateway(deps: RunGatewayDeps) {
     const auth = await authenticate(request, runId);
     if (!auth.ok) return auth.response;
     const run = auth.run;
-    const requestDeps = await depsFor(run);
+    const requestDeps = await depsFor(run, "mcp");
     const person = await personToolsFor(run, requestDeps);
     // Stateless, like the person-facing MCP: a fresh server per request that lists only this run's tools.
     const handler = createMcpHandler(() => {

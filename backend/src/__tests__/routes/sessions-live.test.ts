@@ -24,6 +24,7 @@ function queryBuilder(table: string) {
   const ltes: [string, number][] = [];
   const nots: [string, unknown][] = [];
   const iss: [string, unknown][] = [];
+  const ors: Array<(row: Row) => boolean> = [];
   let insertPayload: Row | undefined;
   let updatePayload: Row | undefined;
 
@@ -35,7 +36,8 @@ function queryBuilder(table: string) {
         ins.every(([col, vs]) => vs.includes(row[col])) &&
         gts.every(([col, v]) => (row[col] as number) > v) &&
         ltes.every(([col, v]) => (row[col] as number) <= v) &&
-        nots.every(([col, v]) => (row[col] ?? null) !== v),
+        nots.every(([col, v]) => (row[col] ?? null) !== v) &&
+        ors.every((test) => test(row)),
     );
 
   const builder = {
@@ -60,6 +62,12 @@ function queryBuilder(table: string) {
     gt: (col: string, value: number) => (gts.push([col, value]), builder),
     lte: (col: string, value: number) => (ltes.push([col, value]), builder),
     not: (col: string, _operator: string, value: unknown) => (nots.push([col, value]), builder),
+    // Only the "column.eq.value,column.eq.value" form the routes use.
+    or: (filter: string) => {
+      const terms = filter.split(",").map((term) => term.split(".eq."));
+      ors.push((row) => terms.some(([col, v]) => String(row[col] ?? null) === v));
+      return builder;
+    },
     order: () => builder,
     limit: () => builder,
     async maybeSingle() {
@@ -406,7 +414,7 @@ describe("live session routes", () => {
     const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
     const { authors: _authors, ...body } = (await (await routes.EVENTS(req)).json()) as Row;
     expect(body).toEqual({
-      session: { ...current, owner_name: "Maya", mine: true, previous_session: previous, next_session: null },
+      session: { ...current, owner_name: "Maya", mine: true, previous_session: previous, next_session: null, started_by: null },
       viewer: { id: "user-1", name: "Maya" },
       events: [
         { session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "Fix the login bug" }, created_at: "t1", author_user_id: "user-9", author_name: "Priya Shah" },
@@ -455,6 +463,44 @@ describe("live session routes", () => {
       const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
       expect((await routes.EVENTS(req)).status).toBe(500);
     });
+  });
+
+  it("says who started a session an agent started, and hides a parent the viewer may not read", async () => {
+    tables.sessions.push(
+      session({ id: "child", parent_session_id: "parent-open" }),
+      session({ id: "child-private", parent_session_id: "parent-home" }),
+      session({ id: "parent-open", title: "Research" }),
+      session({ id: "parent-home", title: "Priya's Home", is_home: true, owner_user_id: "user-9" }),
+    );
+    const startedBy = async (id: string) => {
+      const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: id } }) as never;
+      return ((await (await routes.EVENTS(req)).json()) as { session: { started_by: unknown } }).session.started_by;
+    };
+    expect(await startedBy("child")).toEqual({ id: "parent-open", title: "Research" });
+    expect(await startedBy("child-private")).toEqual({ started_by: "Draft" });
+  });
+
+  it("labels the result of a watched session as Draft's, with where it came from", async () => {
+    tables.session_events.push({ session_id: SESSION, workspace_id: WS, seq: 9, kind: "user_message", payload: { text: "[Result from session \"x\" — completed] ok" }, created_at: "t9" });
+    tables.session_inputs = [{ session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 9, author_user_id: "user-1", payload: { source: { type: "watch_result", childSessionId: "kid" } } }];
+    const req = Object.assign(new Request("http://localhost/x?after=8"), { params: { id: WS, sessionId: SESSION } }) as never;
+    const body = (await (await routes.EVENTS(req)).json()) as { events: Row[] };
+    expect(body.events[0]).toMatchObject({ seq: 9, author_name: "Draft", source: { type: "watch_result", childSessionId: "kid" } });
+  });
+
+  it("labels a teammate's message and a waiting notice as Draft's, with where each came from", async () => {
+    tables.session_events.push(
+      { session_id: SESSION, workspace_id: WS, seq: 10, kind: "user_message", payload: { text: "[From \"writer\" (session w)] hi" }, created_at: "t10" },
+      { session_id: SESSION, workspace_id: WS, seq: 11, kind: "user_message", payload: { text: "[Session \"x\" is waiting for a person — approval needed: Bash] ok" }, created_at: "t11" },
+    );
+    tables.session_inputs = [
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 10, author_user_id: "user-1", payload: { source: { type: "peer_message", fromSessionId: "w", fromName: "writer" } } },
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 11, author_user_id: "user-1", payload: { source: { type: "watch_waiting", childSessionId: "kid" } } },
+    ];
+    const req = Object.assign(new Request("http://localhost/x?after=9"), { params: { id: WS, sessionId: SESSION } }) as never;
+    const body = (await (await routes.EVENTS(req)).json()) as { events: Row[] };
+    expect(body.events[0]).toMatchObject({ author_name: "Draft", source: { type: "peer_message", fromSessionId: "w", fromName: "writer" } });
+    expect(body.events[1]).toMatchObject({ author_name: "Draft", source: { type: "watch_waiting", childSessionId: "kid" } });
   });
 
   it("returns the senders of consumed messages with their current names", async () => {
@@ -635,6 +681,38 @@ describe("live session routes", () => {
       expect((await list.json()).sessions).toEqual([]);
       expect((await routes.EVENTS(Object.assign(new Request("http://localhost/x"), { params: { id: WS, sessionId: SESSION } }) as never)).status).toBe(404);
       expect((await routes.REOPEN(post("/x", { hostId: "host-1" }))).status).toBe(404);
+    });
+  });
+
+  describe("a Home session is its owner's alone", () => {
+    const home = (overrides: Row = {}) => session({ id: "home-1", is_home: true, session_type: "interactive", owner_user_id: "user-2", ...overrides });
+    const params = { id: WS, sessionId: "home-1" };
+    const get = () => Object.assign(new Request("http://localhost/x"), { params }) as never;
+
+    it("is left out of every list, the owner's included", async () => {
+      tables.sessions = [home(), session({ id: "team-1", is_home: false, session_type: "interactive", owner_user_id: "user-2" }), home({ id: "mine", owner_user_id: "user-1" })];
+      const ids = ((await (await routes.LIST(post("/x", {}, { id: WS }))).json()) as { sessions: Array<{ id: string }> }).sessions.map((row) => row.id);
+      expect(ids).toEqual(["team-1"]);
+    });
+
+    it("answers not found, not forbidden, on events, delete and reopen for another person's Home", async () => {
+      tables.sessions = [home({ session_type: "interactive" })];
+      expect((await routes.EVENTS(get())).status).toBe(404);
+      expect((await routes.DELETE(post("/x", {}, params))).status).toBe(404);
+      expect((await routes.REOPEN(post("/x", { hostId: "host-1" }, params))).status).toBe(404);
+    });
+
+    it("still answers forbidden for another person's ordinary session", async () => {
+      tables.sessions = [session({ session_type: "interactive", owner_user_id: "user-2" })];
+      expect((await routes.DELETE(post("/x", {}))).status).toBe(403);
+    });
+
+    it("reads the view through the database with the viewer, which refuses another person's Home", async () => {
+      const view = await import("../../routes/sessions-view");
+      rpcResult = { data: null, error: { message: "session_not_found" } };
+      const response = await view.VIEW(Object.assign(new Request("http://localhost/x"), { params }) as never);
+      expect(response.status).toBe(404);
+      expect(rpcCalls.at(-1)).toMatchObject({ fn: "read_session_view", args: { p_session_id: "home-1", p_viewer_user_id: "user-1" } });
     });
   });
 
@@ -929,19 +1007,21 @@ describe("cloud host requests", () => {
   });
 
   describe("sleep", () => {
-    it("ends the run as succeeded and then sleeps the session when the cloud host asks", async () => {
+    const sleepCalls = () => rpcCalls.filter((c) => c.fn === "sleep_cloud_session");
+
+    it("asks the database to sleep the host's run, and answers sleeping once it commits", async () => {
+      rpcResult = { data: "committed", error: null };
       const res = await routes.HOST_SLEEP(cloudPost({ hostId: CLOUD_HOST }));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true, status: "sleeping" });
-      expect(updates.map((u) => u.table)).toEqual(["agent_runs", "sessions"]);
-      expect(updates[0].payload).toMatchObject({ status: "succeeded", completed_at: expect.any(String) });
-      expect(updates[1].payload).toEqual({ status: "sleeping" });
+      expect(sleepCalls()).toEqual([{ fn: "sleep_cloud_session", args: { p_session_id: SESSION, p_workspace_id: CLOUD_WS, p_run_id: RUN } }]);
+      expect(updates).toEqual([]);
     });
 
-    it("sleeps a session that is starting, live or offline", async () => {
-      for (const status of ["starting", "live", "host_offline"]) {
+    it("answers a repeat from a run whose sleep committed with 200 again, whatever the session's status is now", async () => {
+      rpcResult = { data: "committed", error: null };
+      for (const status of ["sleeping", "live", "starting"]) {
         tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status })];
-        updates = [];
         expect((await routes.HOST_SLEEP(cloudPost({}))).status).toBe(200);
       }
     });
@@ -950,54 +1030,36 @@ describe("cloud host requests", () => {
       const res = await routes.HOST_SLEEP(post("/x", {}, { id: CLOUD_WS, sessionId: SESSION }));
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ ok: false, error: "cloud_host_only" });
-      expect(updates).toEqual([]);
+      expect(sleepCalls()).toEqual([]);
     });
 
-    it("refuses a host that names another host, and a session that is already sleeping or ended", async () => {
+    it("refuses a host that names another host", async () => {
       expect((await routes.HOST_SLEEP(cloudPost({ hostId: "host-1" }))).status).toBe(403);
-      expect(updates).toEqual([]);
-
-      tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status: "ended" })];
-      const ended = await routes.HOST_SLEEP(cloudPost({}));
-      expect(ended.status).toBe(409);
-      expect(await ended.json()).toEqual({ ok: false, error: "session_ended" });
-
-      tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status: "sleeping" })];
-      const sleeping = await routes.HOST_SLEEP(cloudPost({}));
-      expect(sleeping.status).toBe(409);
-      expect(await sleeping.json()).toEqual({ ok: false, error: "session_sleeping" });
-      expect(updates).toEqual([]);
+      expect(sleepCalls()).toEqual([]);
     });
 
-    it("refuses to sleep while an input is queued or being pasted, and leaves the run active", async () => {
-      for (const state of ["queued", "delivering"]) {
-        tables.session_inputs = [{ id: `input-${state}`, session_id: SESSION, workspace_id: CLOUD_WS, kind: "message", state }];
+    it("maps the database's refusals: inputs pending, ended, and a run that is no longer the session's", async () => {
+      for (const [answer, status, error] of [["refused_pending", 409, "inputs_pending"], ["ended", 409, "session_ended"], ["changed", 409, "session_changed"]] as const) {
+        rpcResult = { data: answer, error: null };
         const res = await routes.HOST_SLEEP(cloudPost({}));
-        expect(res.status).toBe(409);
-        expect(await res.json()).toEqual({ ok: false, error: "inputs_pending" });
+        expect(res.status).toBe(status);
+        expect(await res.json()).toEqual({ ok: false, error });
       }
-      expect(updates).toEqual([]);
     });
 
-    it("refuses for a waiting control input too, since the host counts every kind as pending", async () => {
-      tables.session_inputs = [{ id: "stop-1", session_id: SESSION, workspace_id: CLOUD_WS, kind: "stop", state: "queued" }];
+    it("answers 500 when the database call fails, so the host asks again", async () => {
+      rpcResult = { data: null, error: { message: "db down" } };
       const res = await routes.HOST_SLEEP(cloudPost({}));
-      expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ ok: false, error: "inputs_pending" });
-      expect(updates).toEqual([]);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ ok: false, error: "session_sleep_failed" });
     });
 
-    it("sleeps when every input is already taken, failed, cancelled or uncertain", async () => {
-      tables.session_inputs = ["consumed", "failed", "cancelled", "uncertain"].map((state, index) => ({
-        id: `input-${index}`,
-        session_id: SESSION,
-        workspace_id: CLOUD_WS,
-        kind: "message",
-        state,
-      }));
+    it("still answers sleeping when waking the session for a waiting input fails", async () => {
+      rpcResult = { data: "committed", error: null };
+      tables.session_inputs = [{ id: "input-1", session_id: SESSION, workspace_id: CLOUD_WS, kind: "message", state: "queued" }];
       const res = await routes.HOST_SLEEP(cloudPost({}));
       expect(res.status).toBe(200);
-      expect(updates.map((u) => u.table)).toEqual(["agent_runs", "sessions"]);
+      expect(await res.json()).toEqual({ ok: true, status: "sleeping" });
     });
   });
 });

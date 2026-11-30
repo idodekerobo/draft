@@ -4,7 +4,7 @@ create table session_events (
   seq           bigint not null,
   source_id     text not null,
   kind          text not null check (kind in ('user_message', 'assistant_text', 'tool_use', 'tool_result', 'thinking', 'session_note',
-                                    'permission_request', 'permission_resolved')),
+                                    'permission_request', 'permission_resolved', 'turn_settled')),
   payload       jsonb not null default '{}',
   created_at    timestamptz not null default now(),
 
@@ -25,6 +25,12 @@ create policy session_events_select on session_events
         and w.organization_id = current_user_org_id()
         and w.team_id = current_user_team_id()
         and w.access_mode = 'team_default'
+    )
+    and exists (
+      select 1 from sessions s
+      where s.id = session_events.session_id
+        and s.workspace_id = session_events.workspace_id
+        and (not s.is_home or s.owner_user_id = auth.uid())
     )
   );
 

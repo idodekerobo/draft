@@ -24,7 +24,24 @@ export interface FakeDb {
 }
 
 export function fakeDb(tables: Record<string, Row[]> = {}, extra: Partial<Pick<FakeDb, "unique" | "rpcs" | "uuidTables" | "defaults">> = {}): FakeDb {
-  return { tables, unique: extra.unique ?? {}, rpcs: extra.rpcs ?? {}, rpcCalls: [], uuidTables: extra.uuidTables ?? [], defaults: extra.defaults ?? {} };
+  const db: FakeDb = { tables, unique: extra.unique ?? {}, rpcs: { save_harness_credential: saveHarnessCredential(tables), ...extra.rpcs }, rpcCalls: [], uuidTables: extra.uuidTables ?? [], defaults: extra.defaults ?? {} };
+  return db;
+}
+
+/** What the `save_harness_credential` SQL function does: one row per workspace and provider, reactivated and re-owned on a re-save. */
+function saveHarnessCredential(tables: Record<string, Row[]>): RpcHandler {
+  return (args) => {
+    const rows = (tables.credentials ??= []);
+    const row = rows.find((r) => r.workspace_id === args.p_workspace_id && r.provider === args.p_provider);
+    const values = { encrypted_payload: args.p_encrypted_payload, encryption_key_version: args.p_key_version, status: "active", lease_run_id: null, lease_expires_at: null, created_by_user_id: args.p_user_id };
+    if (row) {
+      Object.assign(row, values);
+      return { data: row.id };
+    }
+    const id = `credentials-${rows.length + 1}`;
+    rows.push({ id, workspace_id: args.p_workspace_id, provider: args.p_provider, ...values });
+    return { data: id };
+  };
 }
 
 class Query implements PromiseLike<{ data: unknown; error: unknown }> {
@@ -60,20 +77,32 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     this.filters.push((r) => (operator === "is" ? (r[column] ?? null) !== value : r[column] !== value));
     return this;
   }
-  /** Supports the `col.is.null` and `col.neq.value` terms. A NULL column matches only the `is.null` term, as SQL does. */
+  /** Supports the `col.is.null`, `col.neq.value`, `col.eq.value` and `col.gt.value` terms. A NULL column matches only the `is.null` term, as SQL does. */
   or(expression: string) {
     const terms = expression.split(",").map((term) => {
       const [column = "", operator = "", ...rest] = term.split(".");
       const value = rest.join(".");
       if (operator === "is") return (r: Row) => (r[column] ?? null) === null;
       if (operator === "neq") return (r: Row) => r[column] != null && r[column] !== value;
+      if (operator === "eq") return (r: Row) => r[column] != null && String(r[column]) === value;
+      if (operator === "gt") return (r: Row) => r[column] != null && Number(r[column]) > Number(value);
       throw new Error(`fake-client cannot evaluate the or-term ${term}`);
     });
     this.filters.push((r) => terms.some((term) => term(r)));
     return this;
   }
   gt(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) > value); return this; }
-  lt(column: string, value: string) { this.filters.push((r) => typeof r[column] === "string" && (r[column] as string) < value); return this; }
+  lt(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) < value); return this; }
+  /** jsonb @>: every key of the value is in the column, and an array holds every item of the value's array. */
+  contains(column: string, value: Row) {
+    const holds = (have: unknown, want: unknown): boolean => {
+      if (Array.isArray(want)) return Array.isArray(have) && want.every((item) => have.some((candidate) => holds(candidate, item)));
+      if (want && typeof want === "object") return !!have && typeof have === "object" && Object.entries(want).every(([key, inner]) => holds((have as Row)[key], inner));
+      return have === want;
+    };
+    this.filters.push((r) => holds(r[column], value));
+    return this;
+  }
   order(column: string, options?: { ascending?: boolean }) { this.sort = { column, ascending: options?.ascending ?? true }; return this; }
   limit(count: number) { this.cap = count; return this; }
   maybeSingle() { return this.run().then((r) => ({ data: (r.data as Row[] | null)?.[0] ?? null, error: r.error })); }
@@ -147,7 +176,8 @@ export function fakeClient(db: FakeDb): SupabaseClient {
   return {
     from: (table: string) => new Query(db, table),
     rpc: async (name: string, args: Record<string, unknown>) => {
-      db.rpcCalls.push({ name, args });
+      // The credential save is test setup, so the tests that read the lease calls do not see it.
+      if (name !== "save_harness_credential") db.rpcCalls.push({ name, args });
       const handler = db.rpcs[name];
       if (!handler) return { data: null, error: null };
       const { data = null, error = null } = handler(args);

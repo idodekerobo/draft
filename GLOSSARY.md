@@ -8,6 +8,16 @@ When you add a concept, add it here first.
 - **Session**: a live conversation that people see and can join. Table `sessions`. A session has events, inputs
   and contributors. A local session runs on a person's computer; a cloud session runs in a Draft sandbox.
   Not: a captured session, a Claude native session ID (`native_session_id`), a CLI sign-in.
+- **Delegated session**: a session another session's agent started for its owner, such as one Home or a cloud session
+  starts with `sessions.start`. It records its parent (`sessions.parent_session_id`), has a name that is unique among
+  its parent's children (`sessions.agent_name`), and is visible to the team like any session. Always a Claude cloud
+  session today. Not: a routine run, a session a person started, or a sub-agent inside a session.
+- **Watch**: a saved request by one session to be told when another session's reply to one message is done. Table
+  `session_watches`. It fires once, when that turn ends, and the result arrives as a queued message labelled "Draft".
+  Only Home and cloud sessions can hold one. Not: a Needs you row, presence ("who is watching"), or a routine trigger.
+- **Turn settled**: the session event that marks the end of an agent turn and names the message inputs that turn
+  answered (`session_events.kind = 'turn_settled'`, payload `inputIds`). The host or Home writes it, and it is what a
+  watch waits for. Not: an agent run ending, or a session going to sleep.
 - **Captured session**: a coding session ingested from someone's own machine, with summary state. Table `captured_sessions`.
   Draft did not start it.
 - **Run**: one agent process that Draft starts with one fixed spec (`AgentRunSpec`). Table `agent_runs`. A cloud session
@@ -52,6 +62,9 @@ When you add a concept, add it here first.
 - **Adapter**: one way Draft runs a harness, such as `claude-terminal`, `codex-app-server`, `claude-print` or
   `codex-exec`. It names its supported targets, its capabilities, how its output becomes events, and the built-in tools
   it knows. `AdapterId`; `AdapterDefinition` in `core/src/harnesses/adapters.ts`.
+- **Embedded agent**: an agent whose loop runs inside Draft's backend (execution target `backend`), such as Home's. Its
+  crash-resume state is in `embedded_agent_records`, `embedded_agent_documents` and `embedded_agent_state`; its transcript
+  is ordinary session events. "Draft agent" is a display label only. `EmbeddedAgentAdapter` in `backend/src/draft-agent/`.
 - **Metaharness**: Draft's backend layer that starts, runs and governs any harness: runs, the tool gateway, context,
   sandbox launch. `backend/src/metaharness/`.
 - **Driver**: the per-session object an adapter uses on a host to drive a running harness (`HarnessDriver`). Used by the
@@ -94,12 +107,21 @@ When you add a concept, add it here first.
 - **Stable context**: every context dimension except memory; the current-state business map.
 - **Summarization**: the run that summarizes captured sessions. UI: "Session summaries".
 - **Skill**: a saved company procedure. Table `skills`.
+- **Workspace event**: one immutable, ordered item in a workspace's history of what happened, such as source items
+  added, memory updated, a notification acted on (done, not mine, undo, reassign) or an identity changed. Table
+  `workspace_events`, ordered by `sequence_number`. Each has a visibility (`shared` or `private`); a private event is
+  readable only by its audience person. A record of what happened, never the current state (that stays on its own
+  table, such as `notifications.state`). Not an Event (`session_events`), a Notification, or an inbox event
+  (`agent_event_inbox`).
 
 ## Session traffic
 
 - **Input**: something sent to a session that the agent has not taken yet: a message or a control (`session_inputs`).
-- **Event**: one item in a session's feed (`session_events`). Not a workspace event (`workspace_events`) or an
+- **Event**: one item in a session's feed (`session_events`). Not a Workspace event (`workspace_events`) or an
   inbox event that can start a routine (`agent_event_inbox`).
+  Not a person's inbox either, which is a code folder: `backend/src/notify/inbox/` holds what a person sees and acts on, the
+  Needs you list (`needs-you.ts`) and their notifications (`notifications.ts`). It sits beside `outbound/` (delivery and
+  channels) and `senders/` (agent and product messages) in `backend/src/notify/`.
 - **Approval**: a person allowing or denying a tool call the agent asked for. Not the Codex approval *mode* setting.
 - **Attachment**: a file a person adds to a message in a session or in Home. It is stored in the `session-attachments`
   bucket with a row in `session_attachments`, and the host writes a local copy for the harness. Not a Slack attachment

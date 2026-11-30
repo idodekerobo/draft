@@ -28,6 +28,10 @@ Routines let an agent do work once at a chosen time, on a repeating schedule, or
 
 The Routines tab manages repeating and event routines. Activity shows pending one-time routines under Upcoming, where you can cancel them, and past runs, where you can inspect results or run a one-time routine again. See [Routines](./routines.md) for examples and limits, or the [CLI](./cli.md#routines) and [MCP](./mcp.md#routines) references for commands and inputs.
 
+## Delegating work
+
+Home and Draft's cloud sessions can start Claude cloud sessions for you with `sessions.start`, be told when each one's reply is done, and carry on from the result without being asked. The sessions they start are ordinary sessions: they run in Draft Cloud with your Claude login, and they are visible to your team. A session can start others two levels deep, and you can have five started sessions running at once. Stopping the parent's work with `sessions.interrupt` also stops waiting for the child. Started sessions have names. When one agent starts several, they work as a team: each is told who its teammates are and what they are doing, and they can message each other. If a started session stops for a person's approval or answer, the session that started it is told, so it can ask you instead of waiting forever.
+
 ## How information flows
 
 ~~~text

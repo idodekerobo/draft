@@ -6,7 +6,8 @@ const READY = `${RULE}\n❯ \u001b[2mTry "fix"\u001b[0m\n${RULE}\n  ⏸ manual 
 const TYPING = `${RULE}\n❯ half a thought\n${RULE}\n  ⏸ manual mode on\n`;
 const PERMISSION = " Do you want to create a.txt?\n ❯ 1. Yes\n   3. No\n Esc to cancel · Tab to amend\n";
 
-function setup(options: { pane?: string[]; pending?: PendingInput[]; render?: DeliveryDeps["render"] } = {}) {
+function setup(options: { pane?: string[]; pending?: PendingInput[]; render?: DeliveryDeps["render"]; turnRunning?: boolean } = {}) {
+  let running = options.turnRunning ?? false;
   const log: string[] = [];
   const screens = [...(options.pane ?? [READY])];
   let pending = options.pending ?? [];
@@ -20,6 +21,7 @@ function setup(options: { pane?: string[]; pending?: PendingInput[]; render?: De
       log.push(`${id}:${to}${reason ? `(${reason})` : ""}`);
       return true;
     },
+    turnRunning: async () => running,
     capture: async () => (screens.length > 1 ? screens.shift()! : screens[0]!),
     paste: async (text) => {
       if (failAt.paste) throw new Error("no pane");
@@ -34,10 +36,29 @@ function setup(options: { pane?: string[]; pending?: PendingInput[]; render?: De
   };
   const delivery = new InputDelivery(deps);
   const current = () => pending.filter((p) => ["queued", "delivering"].includes(states.get(p.id)!)).map((p) => ({ ...p, state: states.get(p.id) as "queued" | "delivering" }));
-  return { tick: () => delivery.tick(current()), log, states, failAt, setPane: (...s: string[]) => screens.splice(0, screens.length, ...s) };
+  return { tick: () => delivery.tick(current()), log, states, failAt, endTurn: () => { running = false; }, setPane: (...s: string[]) => screens.splice(0, screens.length, ...s) };
 }
 
 const input = (id: string, text = id, state: "queued" | "delivering" = "queued"): PendingInput => ({ id, kind: "message", state, delivered_text: `[Dev via Draft] ${text}` });
+
+describe("InputDelivery and a running turn", () => {
+  const result = (id: string): PendingInput => ({ ...input(id), payload: { steer: false } });
+
+  it("holds a message that must not join a running turn, and sends it once the turn is over", async () => {
+    const t = setup({ pending: [result("w")], turnRunning: true });
+    await t.tick();
+    expect(t.log).toEqual(["w:queued(turn_running)"]);
+    t.endTurn();
+    await t.tick();
+    expect(t.log).toContain("w:delivering");
+  });
+
+  it("does not hold a person's message, or one that asks to steer, while a turn runs", async () => {
+    const t = setup({ pane: [READY, READY], pending: [input("a"), { ...input("b"), payload: { steer: true } }], turnRunning: true });
+    await t.tick();
+    expect(t.log.filter((l) => l.endsWith(":delivering"))).toEqual(["a:delivering", "b:delivering"]);
+  });
+});
 
 describe("InputDelivery", () => {
   it("pastes into a ready pane, presses Enter and leaves the input delivering", async () => {

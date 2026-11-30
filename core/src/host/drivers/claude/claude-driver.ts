@@ -15,6 +15,7 @@ import { claudeInputText } from "./attachment-text";
 import { writeSessionSettings } from "../../hook-settings";
 import { deltasPath, ensureHooksServer, registerSessionHooks } from "../../hooks-server";
 import { InputDelivery, type PendingInput } from "../../input-delivery";
+import { TurnReporter, transcriptEndsTurn, type PendingTurn } from "../../turn-reporter";
 import { LeadInRelay } from "../../lead-in";
 import { LiveTextRelay } from "../../live-text-relay";
 import { capturePane, killPane, launchClaudeInTmux, paneIsAlive, pasteIntoPane, pressBackTab, pressEnter, pressEscape, restorePaneSize, tmuxSessionName, attachCommand } from "../../launch";
@@ -30,6 +31,8 @@ const END_POLLS = 10;
 const END_POLL_MS = 1_000;
 const IDLE_POLL_MS = 2_000;
 const QUEUED_POLL_MS = 250;
+const FLUSH_ATTEMPTS = 20;
+const FLUSH_RETRY_MS = 250;
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -47,6 +50,7 @@ export class ClaudeDriver implements HarnessDriver {
   private caughtUp = false;
   private halted = false;
   private waiting = false;
+  private readonly turns: TurnReporter;
   /** Claude rewrites its saved default on every /model, so what "Default" means is read once, when the session starts. */
   private readonly defaults = readAgentDefaults("claude");
   /** The alias and effort the pane runs on. Null means not known yet, so the first change always types its command. */
@@ -66,9 +70,25 @@ export class ClaudeDriver implements HarnessDriver {
       onFatal: (error) => host.onFatal(error),
       onError: (error) => host.reportError("forwarding", error),
     });
+    this.turns = new TurnReporter({
+      pending: () => this.pendingTurns(),
+      counter: () => this.host.state().turnCounter ?? 0,
+      keyPrefix: () => this.host.state().nativeSessionId ?? this.host.state().sessionId,
+      save: (pending, counter) => this.host.persist({ pendingTurns: pending, pendingTurn: undefined, turnCounter: counter }),
+      flush: () => this.flushNow(),
+      post: (turn) => this.host.postHostEvents([{ sourceId: `turn:${turn.turnKey}`, kind: "turn_settled", payload: { turnKey: turn.turnKey, outcome: turn.outcome } }]),
+      endsTurn: () => {
+        const path = this.forwarder.files()[0]?.path;
+        return path ? transcriptEndsTurn(path) : true;
+      },
+      sleep,
+      isStopped: () => this.halted,
+      onError: (error) => host.reportError("turn report", error),
+    });
     this.delivery = new InputDelivery({
       setState: host.setInputState,
       capture: () => capturePane(this.tmux),
+      turnRunning: () => this.turnRunning(),
       paste: (text) => pasteIntoPane(this.tmux, text),
       pressEnter: () => pressEnter(this.tmux),
       sleep,
@@ -102,7 +122,12 @@ export class ClaudeDriver implements HarnessDriver {
       setState: host.setInputState,
       decide: (requestId, decision, by, extras) => this.broker.decide(requestId, decision, by, extras),
       capture: () => capturePane(this.tmux),
-      sendEscape: () => pressEscape(this.tmux),
+      // Claude's Stop hook does not fire for an interrupted turn, so the interrupt is where that turn ends.
+      sendEscape: async () => {
+        const running = await this.turnRunning();
+        await pressEscape(this.tmux);
+        if (running) this.turns.record("interrupted");
+      },
       setMode: (change) => this.setMode(change),
       postEvents: (events) => host.postHostEvents(events),
     });
@@ -119,6 +144,7 @@ export class ClaudeDriver implements HarnessDriver {
       permission: (payload, signal) => this.broker.hold(payload, signal),
       stopped: () => {
         this.host.requestUpload();
+        this.turns.record("completed");
         if (this.waiting) this.host.wake();
       },
       sessionStarted: (payload) => {
@@ -169,6 +195,22 @@ export class ClaudeDriver implements HarnessDriver {
     return this.forwarder.tick();
   }
 
+  /** The turns waiting to be reported. A state saved by an earlier build holds one, as `pendingTurn`. */
+  private pendingTurns(): PendingTurn[] {
+    const state = this.host.state();
+    return state.pendingTurns ?? (state.pendingTurn ? [state.pendingTurn] : []);
+  }
+
+  /** Forwards what is written so far and keeps the forwarder running. True when all of it reached the server. */
+  async flushNow(): Promise<boolean> {
+    for (let attempt = 0; attempt < FLUSH_ATTEMPTS; attempt++) {
+      if (this.halted) return false;
+      if (await this.forwarder.tick()) return true;
+      await sleep(FLUSH_RETRY_MS);
+    }
+    return false;
+  }
+
   pollMs(): number {
     return this.waiting ? QUEUED_POLL_MS : IDLE_POLL_MS;
   }
@@ -185,6 +227,7 @@ export class ClaudeDriver implements HarnessDriver {
     await this.guarded("mode watch", () => this.watchMode());
     await this.guarded("control actions", () => this.controls.tick(inputs.filter((i): i is ControlInput => i.kind !== "message")));
     if (!this.caughtUp) return;
+    if (this.turns.hasPending()) void this.turns.drain();
     await this.guarded("input delivery", () => this.delivery.tick(inputs.filter((i): i is PendingInput => i.kind === "message")));
   }
 

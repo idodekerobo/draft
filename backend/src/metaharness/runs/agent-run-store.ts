@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ACTIVE_AGENT_RUN_STATUSES, AGENT_RUN_KINDS, AGENT_RUN_SYSTEM_REASONS, executionProblem, isNativeTool, parseAgentEventId, parseAgentRunId, parseContextVersionId, parseHostId, parseInstructionFileId, parseIsoTimestamp, parseScheduledTaskId, parseSkillId, parseConnectionId, parseUserId, parseWorkspaceId, type AgentRunKind, type AgentRunSpec } from "draft-core/run-spec";
-import { DRAFT_TOOLS, type AnyDraftToolPermission } from "draft-core/tools";
+import { callerRun, DRAFT_TOOLS, requestingRunOf, type AnyDraftToolPermission } from "draft-core/tools";
 import { isAdapterId, isHarnessId, type AdapterId, type HarnessId } from "draft-core/harnesses";
+import { recordError } from "../../errors/record-error";
+import { allowOncePer } from "../../errors/throttle";
 import { recordAgentQueryLog, type AgentQueryLogCommand } from "../../observability/record-query-log";
 import type { AgentRunRow } from "../../types/tables";
 import type { ToolCallRecord } from "../tools/invoke-tool";
@@ -152,7 +154,8 @@ export async function saveAgentRunSpec(client: SupabaseClient, spec: AgentRunSpe
 /** Turns a saved row back into the spec. Throws if the row holds something the spec does not allow. */
 export function specFromRow(row: AgentRunRow): AgentRunSpec {
   if (!(AGENT_RUN_KINDS as ReadonlyArray<string>).includes(row.kind)) throw new Error(`Unknown run kind: ${row.kind}`);
-  if (!isHarnessId(row.harness)) throw new Error(`Unknown harness: ${row.harness}`);
+  // pi runs Home in Draft's backend and is not a harness a person can pick, so it has no HarnessId.
+  if (!isHarnessId(row.harness) && row.harness !== "pi") throw new Error(`Unknown harness: ${row.harness}`);
   const continuation = row.continuation == null ? undefined : continuationSchema.parse(row.continuation);
   return {
     id: parseAgentRunId(row.id),
@@ -164,7 +167,7 @@ export function specFromRow(row: AgentRunRow): AgentRunSpec {
     toolset: toolsetSchema.parse(row.toolset),
     computer: computerSchema.parse(row.computer),
     ...(continuation ? { continuation } : {}),
-    harness: row.harness,
+    harness: row.harness as HarnessId,
     model: row.model,
     reasoningEffort: row.reasoning_effort ?? null,
     instructions: row.instructions,
@@ -187,27 +190,56 @@ export async function loadActiveAgentRunSpec(client: SupabaseClient, runId: stri
  * Saves the audit row for a call. A run's calls go to agent_run_tool_calls. A person's calls go to the
  * agent query log, as before, but only when they came in through an agent surface.
  */
-export function auditToDatabase(client: SupabaseClient, sessionId?: string): (record: ToolCallRecord) => Promise<void> {
+export function auditToDatabase(client: SupabaseClient, sessionId?: string, options: AuditOptions = {}): (record: ToolCallRecord) => Promise<void> {
+  const write = writeAudit(client, sessionId, options);
+  return async (record) => {
+    try {
+      await write(record);
+    } catch (error) {
+      // The caller still logs and ignores this, so the failure is recorded here, once a minute per tool.
+      if (allowOncePer(`audit:${record.toolName}`, AUDIT_ERROR_WINDOW_MS)) {
+        await recordError({ client, workspaceId: record.caller.workspaceId, agentRunId: callerRun(record.caller)?.id ?? null, operation: "audit", code: "tool_audit_failed", message: "A tool call's audit row could not be saved", detail: { tool: record.toolName }, error });
+      }
+      throw error;
+    }
+  };
+}
+
+const AUDIT_ERROR_WINDOW_MS = 60_000;
+
+/** `hostId`: the desktop host that vouched for the session. `surface`: which edge served a run's calls. */
+export interface AuditOptions {
+  hostId?: string;
+  surface?: "mcp" | "cli" | "app";
+}
+
+function writeAudit(client: SupabaseClient, sessionId: string | undefined, options: AuditOptions): (record: ToolCallRecord) => Promise<void> {
   return async (record) => {
     const { origin } = record.caller;
-    if (origin.kind === "person") {
-      if (origin.via !== "cli" && origin.via !== "mcp") return;
-      const command = origin.via === "mcp" ? `mcp.${record.toolName}` : record.toolName;
+    const run = callerRun(record.caller);
+    const requesting = requestingRunOf(record.caller);
+    if (origin.kind === "person" && !run) {
+      if (origin.via !== "cli" && origin.via !== "mcp" && !requesting) return;
+      const via = origin.via === "cli" ? "cli" : "mcp";
+      const command = via === "mcp" ? `mcp.${record.toolName}` : record.toolName;
       await recordAgentQueryLog(client, {
         workspaceId: record.caller.workspaceId,
         userId: origin.userId,
         command: command as AgentQueryLogCommand,
         argsJson: record.arguments,
         resultBytes: record.resultBytes,
-        surface: origin.via,
-        sessionId,
+        surface: via,
+        sessionId: sessionId ?? requesting?.sessionId ?? undefined,
+        agentRunId: requesting?.id ?? null,
+        origin: requesting || sessionId ? "draft_verified" : "external",
+        hostId: options.hostId ?? null,
         status: record.status,
         durationMs: record.durationMs,
         errorCode: record.errorCode,
       });
       return;
     }
-    const { run } = origin;
+    if (!run) return;
     const { error } = await client.from("agent_run_tool_calls").insert({
       workspace_id: run.workspaceId,
       agent_run_id: run.id,
@@ -217,6 +249,8 @@ export function auditToDatabase(client: SupabaseClient, sessionId?: string): (re
       result_summary: record.resultSummary,
       error_code: record.errorCode,
       duration_ms: record.durationMs,
+      acting_user_id: origin.kind === "person" ? origin.userId : null,
+      surface: options.surface ?? (origin.kind === "person" ? origin.via === "cli" ? "cli" : origin.via === "mcp" ? "mcp" : "app" : null),
     });
     if (error) throw error;
   };

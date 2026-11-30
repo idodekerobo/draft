@@ -15,6 +15,9 @@ export interface RecordAgentQueryLogInput {
   status?: "ok" | "conflict" | "refused" | "denied" | "invalid" | "error";
   durationMs?: number;
   errorCode?: string | null;
+  agentRunId?: string | null;
+  origin?: "external" | "draft_verified";
+  hostId?: string | null;
 }
 
 /** Best-effort: never blocks or fails the request it's called from. */
@@ -31,6 +34,9 @@ export async function recordAgentQueryLog(client: SupabaseClient, input: RecordA
       status: input.status ?? null,
       duration_ms: input.durationMs ?? null,
       error_code: input.errorCode ?? null,
+      ...(input.agentRunId ? { agent_run_id: input.agentRunId } : {}),
+      ...(input.origin ? { origin: input.origin } : {}),
+      ...(input.hostId ? { host_id: input.hostId } : {}),
     });
     if (error) console.error("recordAgentQueryLog: insert failed", error);
   } catch (err) {

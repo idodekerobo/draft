@@ -14,6 +14,12 @@ export const DRAFT_TOOLS = [
   { name: "sources.read", access: "read" },
   { name: "sessions.list", access: "read" },
   { name: "sessions.read", access: "read" },
+  { name: "sessions.start", access: "write" },
+  { name: "sessions.send", access: "write" },
+  { name: "sessions.inspect", access: "read" },
+  { name: "sessions.interrupt", access: "write" },
+  { name: "sessions.watch", access: "write" },
+  { name: "sessions.answer", access: "write" },
   { name: "skills.list", access: "read" },
   { name: "skills.read", access: "read" },
   { name: "skills.add", access: "write" },
@@ -41,11 +47,20 @@ export const DRAFT_TOOLS = [
   { name: "people.update", access: "write" },
   { name: "people.notify", access: "write" },
   { name: "people.notification_status", access: "read" },
-  { name: "people.approve", access: "write" },
-  { name: "people.reject", access: "write" },
+  // A tool that grants or removes access needs a person to confirm each call an agent makes on their behalf.
+  { name: "people.approve", access: "write", needsApproval: true },
+  { name: "people.reject", access: "write", needsApproval: true },
+  { name: "home.needs_you", access: "read" },
+  { name: "notifications.list", access: "read" },
+  { name: "notifications.done", access: "write" },
+  { name: "notifications.not_mine", access: "write" },
+  { name: "notifications.undo", access: "write" },
 ] as const;
 export type DraftToolName = (typeof DRAFT_TOOLS)[number]["name"];
 export type DraftToolAccess = (typeof DRAFT_TOOLS)[number]["access"];
+
+/** True for a tool that grants or removes access: an agent acting for a person may call it only after that person confirms the call. */
+export const toolNeedsApproval = (name: string): boolean => DRAFT_TOOLS.some((tool) => tool.name === name && "needsApproval" in tool && tool.needsApproval === true);
 
 export const isDraftToolName = (name: unknown): name is DraftToolName =>
   DRAFT_TOOLS.some((tool) => tool.name === name);
@@ -61,6 +76,12 @@ export interface DraftToolLimits {
   "sources.read": Record<string, never>;
   "sessions.list": Record<string, never>;
   "sessions.read": Record<string, never>;
+  "sessions.start": Record<string, never>;
+  "sessions.send": Record<string, never>;
+  "sessions.inspect": Record<string, never>;
+  "sessions.interrupt": Record<string, never>;
+  "sessions.watch": Record<string, never>;
+  "sessions.answer": Record<string, never>;
   "skills.list": Record<string, never>;
   "skills.read": Record<string, never>;
   "skills.add": Record<string, never>;
@@ -92,6 +113,11 @@ export interface DraftToolLimits {
   "people.notification_status": Record<string, never>;
   "people.approve": Record<string, never>;
   "people.reject": Record<string, never>;
+  "home.needs_you": Record<string, never>;
+  "notifications.list": Record<string, never>;
+  "notifications.done": Record<string, never>;
+  "notifications.not_mine": Record<string, never>;
+  "notifications.undo": Record<string, never>;
 }
 
 export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {
@@ -153,16 +179,31 @@ export type UserCallSurface = "mcp" | "cli" | "web_app" | "desktop_app" | "app";
 
 /** Where a call comes from: a signed-in person through one surface, or an agent run. */
 export type CallerOrigin =
-  | { kind: "person"; userId: UserId; via: UserCallSurface }
+  | {
+      kind: "person";
+      userId: UserId;
+      via: UserCallSurface;
+      /** The Draft run that uses this person's authority, such as Home's. Set only by `ownerRunCaller`. */
+      run?: AgentRunSpec;
+    }
   | { kind: "run"; run: AgentRunSpec };
 
 /** Who is calling a tool. Each surface proves this its own way, then hands the gateway this value. */
 export type ToolCaller = {
   workspaceId: WorkspaceId;
+  /** The person who confirmed this exact call on an approval card. Only the backend sets it, after the card is answered. */
+  approvedBy?: UserId;
   /** Whose private data the call may use. Null means the workspace's shared data only. A person is their own userId. */
   onBehalfOf: UserId | null;
   origin: CallerOrigin;
+  /** The Draft run this call is made for, proven by the edge. Used for attribution and spawn limits, not for run limits. */
+  requestingRun?: RequestingRun;
+  /** The Draft session this call is made from, proven by the edge. */
+  sessionId?: string;
 };
+
+/** A Draft run behind a call, and the session it belongs to when it has one. */
+export type RequestingRun = { id: string; sessionId: string | null };
 
 /** A caller whose origin is a signed-in person. */
 export type PersonCaller = ToolCaller & { origin: Extract<CallerOrigin, { kind: "person" }> };
@@ -175,6 +216,22 @@ export const ANY_RUN: ReadonlyArray<AllowedOrigin> = AGENT_RUN_KINDS;
 
 export const personCaller = (input: { userId: UserId; workspaceId: WorkspaceId; via: UserCallSurface }): ToolCaller =>
   ({ workspaceId: input.workspaceId, onBehalfOf: input.userId, origin: { kind: "person", userId: input.userId, via: input.via } });
+
+/**
+ * An agent run that acts with its owner's authority, as Home does. Tools check the owner's permissions as for a person,
+ * and the run's own limits, audit rows and attribution apply too. Only the backend builds this, from a run it started.
+ */
+export function ownerRunCaller(run: AgentRunSpec, via: UserCallSurface = "app", approvedBy?: UserId): ToolCaller {
+  if (!run.onBehalfOf) throw new Error("A run needs an owner to act with the owner's authority");
+  return { workspaceId: run.workspaceId, onBehalfOf: run.onBehalfOf, ...(approvedBy ? { approvedBy } : {}), origin: { kind: "person", userId: run.onBehalfOf, via, run } };
+}
+
+/** The run behind a call: a run's own, or the run an owner-run caller carries. Null for a person's own call. */
+export const callerRun = (caller: ToolCaller): AgentRunSpec | null => caller.origin.run ?? null;
+
+/** The run a call is made for: the one the edge proved, else the run an owner-run caller carries. */
+export const requestingRunOf = (caller: ToolCaller): RequestingRun | null =>
+  caller.requestingRun ?? (callerRun(caller) ? { id: callerRun(caller)!.id, sessionId: caller.sessionId ?? null } : null);
 
 export const runCaller = (run: AgentRunSpec): ToolCaller =>
   ({ workspaceId: run.workspaceId, onBehalfOf: run.onBehalfOf, origin: { kind: "run", run } });

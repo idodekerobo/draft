@@ -4,6 +4,7 @@ import { beginStartOperation, readStartOperation, saveStartOperation, type Sessi
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isTestedVersion } from "draft-core/harnesses";
+import { harnessForModelProvider } from "draft-core/model-provider";
 import { SessionStartScreen, prefillSessionStart, prependToDraft, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
 import { CodexSetupPanel } from "../connections/CodexSetupPanel";
@@ -113,6 +114,8 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
   const cloud = useMemo(() => ({ ...cloudStart, githubConnected, onConnectGithub: onOpenConnections }), [githubConnected, onOpenConnections]);
   const startScope = `${workspaceKey}:${startOptions?.userId ?? "unresolved"}`;
 
+  // The workspace's lab decides which harness a new session starts with. A failed read leaves Claude, the default.
+  const modelProvider = useQuery({ queryKey: ["model-provider", workspaceKey], queryFn: () => rpc.request.getModelProvider(), staleTime: 5 * 60_000 });
   const { track } = useAnalytics();
   const { sessions, refetch, isPending, isError } = useLiveSessions(liveSessionsApi, workspaceKey);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -271,7 +274,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
       onDeleted={onDeleted}
       resizable
     >
-      {selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
+      {selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach defaultHarness={harnessForModelProvider(modelProvider.data?.provider)} devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
     </SessionsLayout>
   );
 }

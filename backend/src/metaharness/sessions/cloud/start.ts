@@ -10,6 +10,7 @@ import { recordError } from "../../../errors/record-error";
 import { createAgentRun } from "../../runs/agent-run-store";
 import type { SandboxRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
+import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
 import { claudeCredentialRules } from "./claude-credential";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps } from "./launch";
 import type { CloudSeed, CloudStartInput } from "./parse-start";
@@ -20,7 +21,10 @@ import type { SeedSpec } from "../../../sandbox/host/config";
 /** The volume that holds the workspace and HOME, so a sleeping session keeps its files. */
 export const CLOUD_VOLUME_GB = 10;
 
-export type StartCloudSessionDeps = CloudSessionDeps;
+export type StartCloudSessionDeps = CloudSessionDeps & {
+  /** A session another session's agent started, already stored with its first message: its row is not created again. */
+  admittedSessionId?: string;
+};
 
 export type StartCloudSessionOutcome = { ok: true; sessionId: string } | { ok: false; status: 404 | 409 | 500 | 502; error: string };
 
@@ -60,7 +64,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   const { workspaceId, ownerUserId, seed } = input;
   const snapshots = snapshotStoreOf(deps);
   // A snapshot's session id is its object key's, so the upload sits under the session that starts from it.
-  const sessionId = seed.kind === "snapshot" ? seed.sessionId : input.startRequestId ?? newId();
+  const sessionId = deps.admittedSessionId ?? (seed.kind === "snapshot" ? seed.sessionId : input.startRequestId ?? newId());
   const runId = newId();
   const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
   if (input.firstMessage !== undefined) {
@@ -108,7 +112,10 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   try {
     ({ secret: claudeToken } = await resolveCredential(client, workspaceId, claudeCredentialRules));
   } catch (cause) {
-    if (cause instanceof CredentialError) return { ok: false, status: 409, error: "claude_not_connected" };
+    if (cause instanceof CredentialError) {
+      await reportCredentialFailure(client, workspaceId, cause);
+      return { ok: false, status: 409, error: "claude_not_connected" };
+    }
     await recordError({ client, workspaceId, operation: "session", code: "claude_credential_failed", message: "Reading the workspace's Claude Code login failed", error: cause });
     return { ok: false, status: 502, error: START_FAILED };
   }
@@ -132,7 +139,9 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       adapter_id: requireInteractiveAdapter(input.harness).id,
       status: "starting",
     };
-  if (input.firstMessage !== undefined) {
+  if (deps.admittedSessionId) {
+    // Its row and first message were stored when it was admitted.
+  } else if (input.firstMessage !== undefined) {
     try {
       const admitted = await createSessionAndQueueFirstMessage(client, sessionFields, input.deferFirstMessage ? null : input.firstMessage, fingerprint);
       if (!admitted.created && admitted.session.status !== "starting") return { ok: true, sessionId, launch: Promise.resolve({ ok: true, sessionId }) };
@@ -271,13 +280,13 @@ function repoName(gitRemote: string): string {
 }
 
 /** The list shows the repository name, the folder's name, or nothing for a chat that continues a routine run. */
-function folderNameOf(seed: CloudSeed): string | null {
+export function folderNameOf(seed: CloudSeed): string | null {
   if (seed.kind === "repo") return repoName(seed.gitRemote);
   return seed.kind === "snapshot" ? seed.folderName : null;
 }
 
 /** The seed as the session row keeps it. A repository keeps its branch only, since its remote has its own column. */
-function storedSeedOf(seed: CloudSeed): Record<string, unknown> {
+export function storedSeedOf(seed: CloudSeed): Record<string, unknown> {
   if (seed.kind === "repo") return { kind: "repo", branch: seed.branch };
   if (seed.kind === "snapshot") return { kind: "snapshot", storageKey: seed.storageKey };
   if (seed.kind === "empty") return { kind: "empty" };

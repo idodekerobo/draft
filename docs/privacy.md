@@ -14,6 +14,8 @@ Depending on the features you enable, the Draft deployment stores:
 - Source items from connected services and uploaded source material.
 - Coding-agent session metadata and captured transcript content.
 - Synthesis runs, statuses, bounded run bundles, and results.
+- Notifications: when Draft or an agent tells you something in the app, by email or in Slack, Draft stores the message (subject and text, and the HTML for an email) and the delivery status of each send, so you and the sender can look back at it. A private notification can be read only by its recipient and its sender. Draft does not track whether an email was opened. The message content stays stored with the notification.
+- A history of what happened in your workspace, such as source items added and notifications marked done or not yours. Some entries are private to one person, such as your own actions on your to-dos, and only that person can read them. The rest are visible to workspace members.
 - Encrypted provider credentials needed to connect integrations or run synthesis.
 
 The backend enforces workspace access in its authenticated routes and database policies. Do not connect a source unless you are comfortable with the resulting data being available to the workspace members authorized to access it.
@@ -31,6 +33,8 @@ The desktop and CLI keep local authentication state, project configuration, hook
 The local machine is not the canonical home of hosted workspace context. Clients request the current context from the deployment.
 
 ## Agent access
+
+Sessions that Home or another Draft session starts are ordinary sessions and are visible to your team, like any session you start. Home passes only the task to the new session, not your private context. A session started from your private Home shows its parent as "Started by Draft" to teammates, and the title of your Home is never shown on its children.
 
 The remote MCP server provides authenticated, read-only access to workspace context and shared skills for connected agents. MCP calls are resolved against the caller's team workspace and checked against workspace access. The CLI uses authenticated API calls to read the same workspace and can also write project-local setup files or upload sessions when those features are enabled.
 

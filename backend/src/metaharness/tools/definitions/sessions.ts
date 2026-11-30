@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { defineTool, refuse } from "../tool-registry";
+import { requestingRunOf, type ToolCaller } from "draft-core/tools";
+import { ControlRefusal, type ControlCaller } from "../../sessions/types";
+import type { SessionControl } from "../../sessions/control";
+import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
 import { requireUser } from "./shared";
 
 const LIST_DEFAULT_LIMIT = 50;
@@ -32,7 +35,32 @@ function normalizeDate(value: string | undefined): string | null | false {
   return Number.isNaN(date.getTime()) ? false : date.toISOString();
 }
 
-export function createSessionTools(client: SupabaseClient) {
+const AUDIT_TEXT_CHARS = 200;
+
+/** The caller as session control sees it: always an agent acting for its owner, whatever surface it came through. */
+function controlCaller(caller: ToolCaller, tool: string): ControlCaller {
+  const user = requireUser(caller, tool);
+  return { actor: "agent", workspaceId: user.workspaceId, userId: user.userId, requestingRun: requestingRunOf(caller), sessionId: caller.sessionId ?? null };
+}
+
+async function controlled(run: () => Promise<unknown>, summary?: string): Promise<ToolHandlerResult> {
+  try {
+    return { status: "ok", output: await run(), ...(summary ? { summary } : {}) };
+  } catch (error) {
+    if (error instanceof ControlRefusal) return refuse(error.code, error.message);
+    throw error;
+  }
+}
+
+export function createSessionTools(client: SupabaseClient, control?: SessionControl) {
+  let shared = control;
+  // Loaded on first use: the deployment settings are read only by a call that needs them.
+  const sessionControl = async (): Promise<SessionControl> => {
+    if (shared) return shared;
+    const [{ productionStartDeps }, { appUrl }, { createSessionControl }] = await Promise.all([import("../../sessions/cloud/deps"), import("../../../config"), import("../../sessions/control")]);
+    return (shared = createSessionControl({ client, startDeps: productionStartDeps, appUrl }));
+  };
+
   const list = defineTool({
     name: "sessions.list",
     mcp: true,
@@ -63,6 +91,8 @@ export function createSessionTools(client: SupabaseClient) {
         .eq("workspace_id", user.workspaceId)
         .eq("session_type", "interactive")
         .is("deleted_at", null)
+        // Another person's Home is dropped here, before the page limit.
+        .or(`is_home.eq.false,owner_user_id.eq.${user.userId}`)
         .order("started_at", { ascending: false })
         .order("id", { ascending: false });
       if (filters.provider) query = query.eq("harness", filters.provider);
@@ -96,14 +126,16 @@ export function createSessionTools(client: SupabaseClient) {
     handler: async ({ input, caller }) => {
       const user = requireUser(caller, "sessions.read");
       const { data: session, error: sessionError } = await client.from("sessions")
-        .select("id, harness, model, title, status, started_at, ended_at, end_reason, last_event_at, folder_name, git_remote, harness_version")
+        .select("id, harness, model, title, status, started_at, ended_at, end_reason, last_event_at, folder_name, git_remote, harness_version, is_home, owner_user_id")
         .eq("id", input.session_id)
         .eq("workspace_id", user.workspaceId)
         .eq("session_type", "interactive")
         .is("deleted_at", null)
         .maybeSingle();
       if (sessionError) throw new Error("App session read failed.");
-      if (!session) return refuse("session_not_found", "Draft app session not found.");
+      // A Home session is its owner's alone, and anyone else is told it does not exist.
+      const { is_home: isHome, owner_user_id: ownerUserId, ...visible } = (session ?? {}) as Record<string, unknown>;
+      if (!session || (isHome && ownerUserId !== user.userId)) return refuse("session_not_found", "Draft app session not found.");
 
       const after = input.after_seq ?? 0;
       const limit = input.limit ?? READ_MAX_LIMIT;
@@ -119,10 +151,105 @@ export function createSessionTools(client: SupabaseClient) {
       const page = rows.slice(0, limit);
       return {
         status: "ok" as const,
-        output: { session, events: page, next_after_seq: rows.length > limit ? page.at(-1)?.seq ?? null : null },
+        output: { session: visible, events: page, next_after_seq: rows.length > limit ? page.at(-1)?.seq ?? null : null },
       };
     },
   });
 
-  return [list, read];
+  const start = defineTool({
+    name: "sessions.start",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. If you start several, they work as a team: each is told who its teammates are and what they are doing, and can message them with sessions.send. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer (give a question's answer with sessions.answer once the person has told you what to say), so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
+    input: z.object({
+      task: z.string().min(1).max(10_000).describe("The full task. The new session sees nothing else."),
+      request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without starting twice."),
+      name: z.string().max(40).optional().describe("A short handle such as researcher or reviewer: lowercase letters, digits, - and _. Unique among the sessions you start. Defaults to agent-1, agent-2 and so on."),
+      title: z.string().max(200).optional().describe("A longer title shown in lists."),
+      harness: z.enum(["claude", "codex", "pi"]).optional().describe("The coding agent to run. Only claude can run as a started session today; the others are refused with a clear error, so this shape will not change when more are added. Defaults to claude."),
+      model: z.string().optional().describe("A model alias of the harness. Omit for the default."),
+      repo: z.string().optional().describe("A GitHub repository URL to start from. Needs branch."),
+      branch: z.string().optional().describe("The branch of repo to start from."),
+      network: z.enum(["restricted", "open"]).optional().describe("restricted (default) or open internet access."),
+      watch: z.boolean().optional().describe("Whether to be told when the reply is done. Defaults to yes for a Draft session."),
+    }),
+    auditArguments: (input) => ({ ...input, task: input.task.slice(0, AUDIT_TEXT_CHARS) }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).start(controlCaller(caller, "sessions.start"), {
+      task: input.task, requestId: input.request_id, name: input.name, title: input.title, harness: input.harness, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
+    })),
+  });
+
+  const send = defineTool({
+    name: "sessions.send",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Send a message to one of your owner's sessions: one you started, your lead, or a teammate. Give its name or session id. The recipient sees who it is from. It is delivered after the current reply unless steer is true; sleeping cloud sessions wake up. Set watch: true to be told when its reply to this message is done (Draft sessions only). Send only what you need and do not message back and forth in a loop.",
+    input: z.object({
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
+      text: z.string().min(1).max(10_000).describe("The message."),
+      request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without sending twice."),
+      steer: z.boolean().optional().describe("Put the message into the reply that is running instead of after it."),
+      watch: z.boolean().optional().describe("Be told when this session's reply to the message is done. Draft sessions only."),
+    }),
+    auditArguments: (input) => ({ ...input, text: input.text.slice(0, AUDIT_TEXT_CHARS) }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).send(controlCaller(caller, "sessions.send"), {
+      sessionId: input.session_id, text: input.text, requestId: input.request_id, steer: input.steer, watch: input.watch,
+    })),
+  });
+
+  const inspect = defineTool({
+    name: "sessions.inspect",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Check a session by name or id: running or idle, open approvals, its last reply, the sessions it started (children), its teammates (siblings) and what each is doing, url and last_reply_url. Give a person last_reply_url to show them the answer.",
+    input: z.object({ session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you.") }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).inspect(controlCaller(caller, "sessions.inspect"), { sessionId: input.session_id })),
+  });
+
+  const interrupt = defineTool({
+    name: "sessions.interrupt",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Stop a session's current work, by name or id. This also stops telling you about it. Use children: true to stop the sessions it started too.",
+    input: z.object({
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
+      request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without stopping twice."),
+      children: z.boolean().optional().describe("Also stop the sessions this one started."),
+    }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).interrupt(controlCaller(caller, "sessions.interrupt"), {
+      sessionId: input.session_id, requestId: input.request_id, children: input.children,
+    })),
+  });
+
+  const watch = defineTool({
+    name: "sessions.watch",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Be told when a session's reply to a message is done, by name or id. Only needed for sessions you did not start; sessions.start already watches, and sessions.send can watch with watch: true. Only available to Draft sessions.",
+    input: z.object({
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
+      input_id: z.string().uuid().optional().describe("The message to wait for. Defaults to the latest one."),
+    }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).watch(controlCaller(caller, "sessions.watch"), { sessionId: input.session_id, inputId: input.input_id })),
+  });
+
+  const answer = defineTool({
+    name: "sessions.answer",
+    mcp: true,
+    allowedOrigins: ["person"],
+    description: "Answer a question that one of your owner's sessions asked a person, when the person you work for has told you what to say. Only for questions: approving a tool or a plan is a person's decision, so ask the person or give them the session's url. Give the session by name or id, and request_id when it has more than one open request. Never guess an answer.",
+    input: z.object({
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
+      request_id: z.string().max(100).optional().describe("The open request to answer. Optional when the session has only one."),
+      answer: z.string().min(1).max(2_000).optional().describe("The answer in words, for a request with one question."),
+      answers: z.record(z.string(), z.union([z.string().max(2_000), z.array(z.string().max(2_000)).max(20)])).optional().describe("Answers by question key, for a request with several questions or choices."),
+      decline: z.boolean().optional().describe("Skip the question without answering it."),
+    }),
+    auditArguments: (input) => ({ ...input, answer: input.answer?.slice(0, AUDIT_TEXT_CHARS), answers: input.answers ? "[redacted]" : undefined }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).answer(controlCaller(caller, "sessions.answer"), {
+      sessionId: input.session_id, requestId: input.request_id, answer: input.answer, answers: input.answers, decline: input.decline,
+    })),
+  });
+
+  return [list, read, start, send, inspect, interrupt, watch, answer];
 }

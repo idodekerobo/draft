@@ -1,6 +1,9 @@
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
 import { RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
+import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../metaharness/sessions/cloud/login-failure";
+import { canReadParent } from "../metaharness/sessions/access";
+import { notifyWatches } from "../metaharness/sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
@@ -8,7 +11,7 @@ import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { parseCloudStart } from "../metaharness/sessions/cloud/parse-start";
 import { beginCloudSession } from "../metaharness/sessions/cloud/start";
-import { SLEEPABLE_STATUSES, sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
+import { sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
@@ -21,7 +24,7 @@ import { latestNativeTitle } from "draft-core/harnesses/claude/native-title";
 import type { SessionEventRow, SessionRow } from "../types/tables";
 import { loadDisplayNames } from "./session-display-names";
 import { failQueuedInputs, loadViewerInputs, matchConsumedInputs } from "./sessions-live-inputs";
-import { SESSION_COLUMNS, authorize, authorizeHostMember, authorizeHostSession, authorizeOwned, errorResponse, hostIdFor, knownDbError, loadOwnedSession, optionalString, readBody } from "./sessions-live-shared";
+import { SESSION_COLUMNS, authorize, authorizeHostMember, authorizeHostSession, authorizeOwned, errorResponse, denyForeignHome, hostIdFor, knownDbError, loadOwnedSession, optionalString, readBody } from "./sessions-live-shared";
 
 type WorkspaceRequest = Bun.BunRequest<"/workspaces/:id/live-sessions">;
 type SessionRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId">;
@@ -71,6 +74,8 @@ export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
     .eq("workspace_id", req.params.id)
     .eq("session_type", "interactive")
     .is("deleted_at", null)
+    // Home has its own screen. No Home session is listed, and dropping them before the limit keeps them from pushing out real sessions.
+    .eq("is_home", false)
     .order("started_at", { ascending: false })
     .limit(LIST_LIMIT);
   if (error) return errorResponse("sessions_lookup_failed", 500, error, req.params.id);
@@ -183,6 +188,18 @@ const LINK_COLUMNS = "id, title, folder_name";
 type SessionLink = Pick<SessionRow, "id" | "title" | "folder_name">;
 
 /** The session this one continues, and the one that continues it after a /clear. */
+/**
+ * Who started a session another session's agent started. Its parent's title shows only to someone who may read the
+ * parent: anyone else is told Draft started it, so a teammate cannot learn that a private Home exists.
+ */
+export async function loadSessionStartedBy(workspaceId: string, sessionId: string, viewerId: string) {
+  const { data, error } = await serviceClient.from("sessions").select("parent_session_id").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle<{ parent_session_id: string | null }>();
+  if (error) return { ok: false as const, error };
+  if (!data?.parent_session_id) return { ok: true as const, started_by: null };
+  const parent = await canReadParent(serviceClient, workspaceId, viewerId, data.parent_session_id);
+  return { ok: true as const, started_by: parent ? { id: parent.id, title: parent.title } : ({ started_by: "Draft" } as const) };
+}
+
 export async function loadSessionLinks(workspaceId: string, session: SessionRow) {
   const previous = session.previous_session_id
     ? serviceClient.from("sessions").select(LINK_COLUMNS).eq("id", session.previous_session_id).eq("workspace_id", workspaceId).is("deleted_at", null).maybeSingle<SessionLink>()
@@ -207,7 +224,7 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   const limit = Math.min(MAX_EVENTS_PAGE, Math.max(1, Number(params.get("limit")) || EVENTS_PAGE_SIZE));
 
   const [denied, { data: session, error: sessionError }, { data: events, error: eventsError }, viewerInputs] = await Promise.all([
-    caller.kind === "user" ? authorize(workspaceId, caller.userId) : null,
+    caller.kind === "user" ? authorize(workspaceId, caller.userId).then((denied) => denied ?? denyForeignHome(workspaceId, sessionId, caller.userId)) : null,
     serviceClient.from("sessions").select(SESSION_COLUMNS).eq("id", sessionId).eq("workspace_id", workspaceId).is("deleted_at", null).maybeSingle<SessionRow>(),
     serviceClient
       .from("session_events")
@@ -226,13 +243,15 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   if (!viewerInputs.ok) return errorResponse("inputs_lookup_failed", 500, viewerInputs.error, workspaceId, sessionId);
 
   const rows = (events ?? []) as Partial<SessionEventRow>[];
-  const [links, authors, recent, files] = await Promise.all([
+  const [links, authors, recent, files, startedBy] = await Promise.all([
     loadSessionLinks(workspaceId, session),
     loadTurnAuthors(workspaceId, sessionId, rows),
     loadRecentAuthors(workspaceId, sessionId),
     loadTurnAttachments(workspaceId, sessionId, rows),
+    loadSessionStartedBy(workspaceId, sessionId, viewerId),
   ]);
   if (links instanceof Response) return links;
+  if (!startedBy.ok) return errorResponse("session_lookup_failed", 500, startedBy.error, workspaceId, sessionId);
   if (!authors.ok) return errorResponse("inputs_lookup_failed", 500, authors.error, workspaceId, sessionId);
   if (!files.ok) return errorResponse("inputs_lookup_failed", 500, files.error, workspaceId, sessionId);
   if (!recent.ok) return errorResponse("inputs_lookup_failed", 500, recent.error, workspaceId, sessionId);
@@ -252,13 +271,14 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
     if (e.kind !== "user_message") return e;
     const authorId = authors.bySeq.get(e.seq as number) ?? null;
     const attachments = files.bySeq.get(e.seq as number);
-    return { ...e, author_user_id: authorId, author_name: authorId ? (names.users.get(authorId) ?? null) : null, ...(attachments ? { attachments } : {}) };
+    const source = authors.sourceBySeq.get(e.seq as number);
+    return { ...e, author_user_id: authorId, author_name: source ? "Draft" : authorId ? (names.users.get(authorId) ?? null) : null, ...(attachments ? { attachments } : {}), ...(source ? { source } : {}) };
   });
   // The name saved with a waiting message is from send time. The current one wins.
   const inputs = viewerInputs.inputs.map((i) => ({ ...i, author_name: names.users.get(i.author_user_id) ?? i.author_name }));
   const authorList = recent.rows.map((r) => ({ seq: r.consumed_seq, author_user_id: r.author_user_id, author_name: names.users.get(r.author_user_id) ?? null }));
   return Response.json({
-    session: { ...session, owner_name: names.users.get(session.owner_user_id) ?? null, mine: session.owner_user_id === viewerId, ...links },
+    session: { ...session, owner_name: names.users.get(session.owner_user_id) ?? null, mine: session.owner_user_id === viewerId, ...links, started_by: startedBy.started_by },
     viewer: { id: viewerId, name: names.users.get(viewerId) ?? "A teammate" },
     events: withAuthors,
     inputs,
@@ -283,21 +303,30 @@ export async function loadRecentAuthors(workspaceId: string, sessionId: string) 
   return { ok: true as const, rows: (data ?? []) as { consumed_seq: number; author_user_id: string }[] };
 }
 
+/** Where a message came from when Draft wrote it: the result of a session the reader asked to watch. */
+export type TurnSource = import("draft-core/live-sessions").MessageSource;
+
 /** Who sent each user turn that came through Draft, by event seq. A turn typed in the terminal has no entry. */
 export async function loadTurnAuthors(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[]) {
   const seqs = events.filter((e) => e.kind === "user_message").map((e) => e.seq as number);
   const bySeq = new Map<number, string>();
-  if (seqs.length === 0) return { ok: true as const, bySeq };
+  const sourceBySeq = new Map<number, TurnSource>();
+  if (seqs.length === 0) return { ok: true as const, bySeq, sourceBySeq };
   const { data, error } = await serviceClient
     .from("session_inputs")
-    .select("consumed_seq, author_user_id")
+    .select("consumed_seq, author_user_id, payload")
     .eq("session_id", sessionId)
     .eq("workspace_id", workspaceId)
     .eq("kind", "message")
     .in("consumed_seq", seqs);
   if (error) return { ok: false as const, error };
-  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string }[]) bySeq.set(row.consumed_seq, row.author_user_id);
-  return { ok: true as const, bySeq };
+  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string; payload: { source?: Record<string, unknown> } }[]) {
+    bySeq.set(row.consumed_seq, row.author_user_id);
+    const source = row.payload?.source;
+    if ((source?.type === "watch_result" || source?.type === "watch_waiting") && typeof source.childSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: source.type, childSessionId: source.childSessionId });
+    else if (source?.type === "peer_message" && typeof source.fromSessionId === "string" && typeof source.fromName === "string") sourceBySeq.set(row.consumed_seq, { type: "peer_message", fromSessionId: source.fromSessionId, fromName: source.fromName });
+  }
+  return { ok: true as const, bySeq, sourceBySeq };
 }
 
 function firstLine(text: string): string {
@@ -344,6 +373,9 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
     .flatMap((line) => eventsForAdapter(adapter.id, line))
     .map((event) => ({ source_id: event.sourceId, kind: event.kind, payload: stripNul(event.payload) }));
 
+  // A cloud session runs on the workspace's login. When Claude says it stopped working, the person who saved it is told.
+  if (caller.kind === "cloud_host" && owned.session.harness === "claude" && claudeLoginFailed(incoming)) void reportCloudSessionLoginFailure(serviceClient, workspaceId, sessionId);
+
   const firstPrompt = events.find((e) => e.kind === "user_message" && !(e.payload as { agent_id?: string }).agent_id);
   let lastSeq = owned.session.last_seq;
   let inserted = 0;
@@ -359,6 +391,7 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
     }
     ({ last_seq: lastSeq, inserted } = data as { last_seq: number; inserted: number });
     if (inserted > 0 && firstPrompt) await matchConsumedInputs(workspaceId, sessionId, owned.session.last_seq, lastSeq);
+    if (inserted > 0 && events.some((event) => event.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
   } else if (owned.session.host_id !== hostId) {
     return errorResponse("foreign_host", 403);
   }
@@ -457,6 +490,7 @@ export const END = withHostAuth<EndRequest>(async (req, caller) => {
     .neq("status", "ended");
   if (error) return errorResponse("session_end_failed", 500, error, workspaceId, sessionId);
   await failQueuedInputs(sessionId, reason === "cleared" ? "session_cleared" : "session_ended");
+  notifyWatches(workspaceId, sessionId);
   if (caller.kind === "cloud_host") {
     const closed = await closeCloudRun(caller.runId, reason);
     if (!closed.ok) return errorResponse("run_close_failed", 500, closed.error, workspaceId, sessionId);
@@ -480,7 +514,9 @@ async function closeCloudRun(runId: string, reason: string): Promise<{ ok: true 
 
 /**
  * The cloud host says its session is idle and it is stopping. A waiting input refuses the sleep (409 inputs_pending),
- * and the run stays active so the host can deliver it. Otherwise the run succeeds and the session sleeps.
+ * and the run stays active so the host can deliver it. Otherwise the run succeeds and the session sleeps, in one
+ * transaction. A repeat from the same run after the commit answers 200 again, which is how a host that lost the
+ * response finds out; the run, not the session's status, decides.
  */
 export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
@@ -493,9 +529,6 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
   const target = hostIdFor(caller, optionalString(parsed.body.hostId, 200));
   if (!target.ok) return target.response;
 
-  const status = owned.session.status;
-  if (!SLEEPABLE_STATUSES.includes(status)) return errorResponse(status === "ended" ? "session_ended" : "session_sleeping", 409);
-
   const outcome = await sleepCloudSession(
     { workspaceId, sessionId, runId: caller.runId },
     { client: serviceClient, wake: (session) => wakeCloudSession(session, productionStartDeps()) },
@@ -505,6 +538,8 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
       return Response.json({ ok: true, status: "sleeping" });
     case "inputs_pending":
       return errorResponse("inputs_pending", 409);
+    case "session_ended":
+      return errorResponse("session_ended", 409);
     case "session_changed":
       return errorResponse("session_changed", 409);
     case "failed":

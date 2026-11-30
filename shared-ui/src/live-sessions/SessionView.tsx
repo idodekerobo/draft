@@ -56,9 +56,24 @@ const COPIED_MS = 1_500;
 
 const prefersReducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
+/** How the session view looks and acts as the Home thread: Draft's agent, in the owner's own session, beside Needs you. */
+export interface HomeThreadOptions {
+  /** Where the model picker goes in the message box. */
+  modelControl?: ReactNode;
+  /** Shown above the message box, such as why Draft cannot reply. */
+  notice?: ReactNode;
+  /** Prompts offered to someone who has not said anything yet. Choosing one sends it. */
+  suggestions?: readonly string[];
+  /** Called with the newest event's seq, so the page can show an unread dot on a tab. */
+  onSeq?: (seq: number) => void;
+  placeholder?: string;
+}
+
 interface SessionViewProps {
   api: LiveSessionsApi;
   sessionId: string;
+  /** Show the session as the Home thread: no header, link or team strip, and Draft's own states. */
+  home?: HomeThreadOptions;
   /** The "Sessions" crumb, for apps where the list is not always beside the session. */
   back?: ReactNode;
   menuItems?: (session: LiveSession) => SessionMenuItem[];
@@ -163,6 +178,11 @@ function LinkedSession({ link, onOpenSession, lead }: { link: LiveSessionLink; o
 function SessionLinks({ session, onOpenSession }: { session: LiveSession; onOpenSession?: (id: string) => void }) {
   return (
     <>
+      {session.started_by && (
+        <p className="ui-muted ui-session__notice">
+          {"id" in session.started_by ? <>Started by {onOpenSession ? <button type="button" className="ui-link" onClick={() => onOpenSession((session.started_by as { id: string }).id)}>{sessionTitle({ title: session.started_by.title, folder_name: null })}</button> : sessionTitle({ title: session.started_by.title, folder_name: null })}</> : "Started by Draft"}
+        </p>
+      )}
       {session.previous_session && <LinkedSession lead="Continues from" link={session.previous_session} onOpenSession={onOpenSession} />}
       {session.next_session && <LinkedSession lead="This conversation was cleared. Continued in" link={session.next_session} onOpenSession={onOpenSession} />}
     </>
@@ -189,7 +209,12 @@ export function SessionView(props: SessionViewProps) {
     <DataBoundary
       key={props.sessionId}
       fallback={<SessionPlaceholder back={props.back} />}
-      errorMessage="Could not load this session."
+      errorFallback={(retry) => (
+        <div className="ui-session-error" role="alert">
+          <p className="ui-session-error__text">Could not load this session.</p>
+          <button type="button" className="ui-btn" onClick={retry}>Try again</button>
+        </div>
+      )}
       renderError={(error) => (error instanceof SessionNotFoundError ? <SessionNoAccess back={props.back} note={props.noAccessNote} /> : null)}
     >
       <LoadedSession {...props} />
@@ -205,6 +230,7 @@ function LoadedSession(props: SessionViewProps) {
 function SessionContents({
   api,
   sessionId,
+  home,
   back,
   menuItems,
   onDeleted,
@@ -488,10 +514,11 @@ function SessionContents({
   const sendMessage = useCallback(
     async (text: string, files?: AttachmentInfo[]) => {
       await agentChange.current;
-      if (canAnswer && !sleeping) await skipQuestions();
+      await agentChange.current;
+      if (!home && canAnswer && !sleeping) await skipQuestions();
       return files?.length ? inputs.send(text, files) : inputs.send(text);
     },
-    [canAnswer, sleeping, skipQuestions, inputs],
+    [home, canAnswer, sleeping, skipQuestions, inputs],
   );
   const modes = harnessModes(session.harness ?? "claude", session.model);
   const permissionSwitch = useSwitching(session.permission_mode);
@@ -638,9 +665,19 @@ function SessionContents({
   const readOnly = session.session_type === "routine";
   const running = !readOnly && (session.status === "live" || session.status === "starting");
   const banner = sessionBanner(session, devOnly);
+  const lastSeq = session.last_seq ?? 0;
+  useEffect(() => {
+    if (home?.onSeq) home.onSeq(lastSeq);
+  }, [home, lastSeq]);
+  const welcomeOnly = Boolean(home?.suggestions?.length) && logItems.filter((item) => item.type === "user").length === 0;
   return (
     <AttachmentLinksProvider value={attachmentLinks}>
-    <div className="ui-session">
+    <div className={home ? "ui-session ui-session--home" : "ui-session"}>
+      {home ? (
+        <header className="ui-session__header ui-session__header--home">
+          <h2 className="ui-session__title">Draft</h2>
+        </header>
+      ) : (
       <header className="ui-session__header">
         <Crumbs back={back}>
           <div className="ui-session__heading">
@@ -668,12 +705,13 @@ function SessionContents({
           <SessionMenu items={menu.itemsFor(session)} onSelect={menu.choose} />
         </div>
       </header>
+      )}
       {menu.dialog}
       {stream.updateError && <p className="ui-muted ui-session__notice" role="status">{stream.updateError} <button type="button" className="ui-link" onClick={() => void refresh()}>Retry</button></p>}
-      {banner && <p className={`ui-session__banner ui-session__banner--${session.status === "host_offline" ? "offline" : "warning"}`} role="status">{banner}</p>}
-      <SessionLinks session={session} onOpenSession={onOpenSession} />
-      <CloudStartNoticeView session={session} />
-      {session.mine && session.status === "ended" && ["start_failed", "launch_failed", "host_failed", "seed_failed"].includes(session.end_reason ?? "") && onStartAgain && <p className="ui-session__notice"><button type="button" className="ui-link" onClick={() => onStartAgain(session, waiting.find((input) => input.mine)?.text ?? "")}>Start again</button></p>}
+      {!home && banner && <p className={`ui-session__banner ui-session__banner--${session.status === "host_offline" ? "offline" : "warning"}`} role="status">{banner}</p>}
+      {!home && <SessionLinks session={session} onOpenSession={onOpenSession} />}
+      {!home && <CloudStartNoticeView session={session} />}
+      {!home && session.mine && session.status === "ended" && ["start_failed", "launch_failed", "host_failed", "seed_failed"].includes(session.end_reason ?? "") && onStartAgain && <p className="ui-session__notice"><button type="button" className="ui-link" onClick={() => onStartAgain(session, waiting.find((input) => input.mine)?.text ?? "")}>Start again</button></p>}
       {actionError && <p className="ui-error ui-session__notice" role="alert">{actionError}</p>}
       {toolsNotice && (session.status === "live" || session.status === "starting") && <p className="ui-muted ui-session__notice" role="status">{toolsNotice}</p>}
       {notice && <p className="ui-error ui-session__notice" role="alert">{notice}</p>}
@@ -700,6 +738,7 @@ function SessionContents({
               onDismissPrompt={blockedByPrompt ? dismissPrompt : undefined}
               onSkipQuestions={awake && openQuestions.length > 0 ? () => void skipQuestions() : undefined}
               linkFor={shareBaseUrl ? linkFor : undefined}
+              onOpenSession={onOpenSession}
               highlightSeq={highlightSeq}
             />
           </DisclosureState.Provider>
@@ -711,7 +750,15 @@ function SessionContents({
       )}
       <div className="ui-session__footer">
         <div className="ui-session__column">
-          {session.status !== "ended" && <TeamStrip members={team} onShow={showAgent} />}
+          {!home && session.status !== "ended" && <TeamStrip members={team} onShow={showAgent} />}
+          {home?.notice && <div className="ui-session__notice ui-session__home-notice" role="status">{home.notice}</div>}
+          {home && welcomeOnly && !readOnly && (
+            <div className="ui-session__suggestions" role="group" aria-label="Things you can ask">
+              {home.suggestions!.map((prompt) => (
+                <button key={prompt} type="button" className="ui-session__suggestion" onClick={() => void sendMessage(prompt).catch(() => {})}>{prompt}</button>
+              ))}
+            </div>
+          )}
           {readOnly ? (
             <p className="ui-muted ui-session__notice">This run follows its routine on its own. It cannot take messages.</p>
           ) : (
@@ -726,7 +773,7 @@ function SessionContents({
                   <ApprovalPanel key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} explainsDenial={hasTerminal} sleeping={sleeping} onDecide={(requestId, response) => api.decideApproval(sessionId, requestId, response)} />
                 ),
               )}
-            <SessionComposer {...inputs} send={sendMessage} attachments={takesFiles ? attachments : undefined} modeControl={modeControl} onCycleMode={modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={agentControl} onResume={canResume || resuming || (resumeError && session.mine && !isDraftCloudSession(session)) ? resume : undefined} />
+            <SessionComposer {...inputs} send={sendMessage} onStop={home && running && approvals.length === 0 ? () => void stop() : undefined} stopping={stopping} attachments={takesFiles ? attachments : undefined} modeControl={home ? undefined : modeControl} onCycleMode={!home && modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={home ? home.modelControl : agentControl} placeholder={home?.placeholder} onResume={canResume || resuming || (resumeError && session.mine && !isDraftCloudSession(session)) ? resume : undefined} />
             </>
           )}
         </div>

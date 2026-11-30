@@ -15,6 +15,12 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "sources.read": "sources read",
   "sessions.list": "sessions list",
   "sessions.read": "sessions read",
+  "sessions.start": "sessions start",
+  "sessions.send": "sessions send",
+  "sessions.inspect": "sessions inspect",
+  "sessions.interrupt": "sessions interrupt",
+  "sessions.watch": "sessions watch",
+  "sessions.answer": "sessions answer",
   "skills.list": "skills list",
   "skills.read": "skills read",
   "skills.add": "skills add",
@@ -44,6 +50,11 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "people.notification_status": "people notification-status",
   "people.approve": "people approve",
   "people.reject": "people reject",
+  "home.needs_you": "home needs-you",
+  "notifications.list": "notifications list",
+  "notifications.done": "notifications done",
+  "notifications.not_mine": "notifications not-mine",
+  "notifications.undo": "notifications undo",
 };
 
 /**

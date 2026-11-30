@@ -10,11 +10,19 @@ create table agent_query_log (
   error_code    text,
   args_json     jsonb not null default '{}',
   result_bytes  int,
+  -- The Draft run behind the call, when one is proven.
+  agent_run_id  uuid references agent_runs(id) on delete set null,
+  -- 'draft_verified' when a Draft run or session made the call, 'external' otherwise; null on older rows.
+  origin        text check (origin in ('external', 'draft_verified')),
+  host_id       text,
   occurred_at   timestamptz not null default now()
 );
 
 create index agent_query_log_workspace_occurred_idx
   on agent_query_log (workspace_id, occurred_at);
+
+create index agent_query_log_run_idx
+  on agent_query_log (agent_run_id) where agent_run_id is not null;
 
 create index agent_query_log_session_occurred_idx
   on agent_query_log (session_id, occurred_at) where session_id is not null;

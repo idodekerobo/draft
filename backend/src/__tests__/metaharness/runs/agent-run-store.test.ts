@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SANDBOX_RUN_DIRECTORY, parseAgentEventId, sandboxComputer, sandboxExecution, parseAgentRunId, parseContextVersionId, parseIsoTimestamp, parseScheduledTaskId, parseConnectionId, parseUserId, parseWorkspaceId, type AgentRunSpec } from "draft-core/run-spec";
-import { personCaller, runCaller } from "draft-core/tools";
+import { ownerRunCaller, personCaller, runCaller } from "draft-core/tools";
 import { auditToDatabase, createAgentRun, specFromRow } from "../../../metaharness/runs/agent-run-store";
 import type { ToolCallRecord } from "../../../metaharness/tools/invoke-tool";
 import type { AgentRunRow } from "../../../types/tables";
@@ -180,8 +180,36 @@ describe("audit rows", () => {
     const { client, inserts } = fakeClient();
     await auditToDatabase(client)({ ...base, caller: user("mcp") } as ToolCallRecord);
     expect(inserts).toEqual([
-      { table: "agent_query_log", row: { workspace_id: "22222222-2222-4222-8222-222222222222", user_id: "33333333-3333-4333-8333-333333333333", command: "mcp.context.read", surface: "mcp", status: "ok", duration_ms: 3, error_code: null, args_json: { dimensions: ["memory"] }, result_bytes: 42 } },
+      { table: "agent_query_log", row: { workspace_id: "22222222-2222-4222-8222-222222222222", user_id: "33333333-3333-4333-8333-333333333333", command: "mcp.context.read", surface: "mcp", status: "ok", duration_ms: 3, error_code: null, args_json: { dimensions: ["memory"] }, result_bytes: 42, origin: "external" } },
     ]);
+  });
+
+  it("marks a call made for a Draft run as draft_verified and records the run, session and host", async () => {
+    const { client, inserts } = fakeClient();
+    const caller = { ...user("mcp"), requestingRun: { id: "44444444-4444-4444-8444-444444444444", sessionId: "55555555-5555-4555-8555-555555555555" } };
+    await auditToDatabase(client, undefined, { hostId: "host-1" })({ ...base, caller } as ToolCallRecord);
+    expect(inserts[0]!.row).toMatchObject({ agent_run_id: "44444444-4444-4444-8444-444444444444", session_id: "55555555-5555-4555-8555-555555555555", origin: "draft_verified", host_id: "host-1" });
+  });
+
+  it("marks a session-verified call without a run as draft_verified", async () => {
+    const { client, inserts } = fakeClient();
+    await auditToDatabase(client, "55555555-5555-4555-8555-555555555555")({ ...base, caller: user("mcp") } as ToolCallRecord);
+    expect(inserts[0]!.row).toMatchObject({ origin: "draft_verified" });
+    expect(inserts[0]!.row).not.toHaveProperty("agent_run_id");
+  });
+
+  it("audits an app call that is made for a Draft run, which it skipped before", async () => {
+    const { client, inserts } = fakeClient();
+    const caller = { ...user("app"), requestingRun: { id: "44444444-4444-4444-8444-444444444444", sessionId: null } };
+    await auditToDatabase(client)({ ...base, caller } as ToolCallRecord);
+    expect(inserts[0]).toMatchObject({ table: "agent_query_log", row: { origin: "draft_verified", surface: "mcp" } });
+  });
+
+  it("records the acting user and the surface on a run's call", async () => {
+    const { client, inserts } = fakeClient();
+    const owned: AgentRunSpec = { ...spec, onBehalfOf: parseUserId("99999999-9999-4999-8999-999999999999") };
+    await auditToDatabase(client, undefined, { surface: "mcp" })({ ...base, caller: ownerRunCaller(owned) } as ToolCallRecord);
+    expect(inserts[0]).toMatchObject({ table: "agent_run_tool_calls", row: { surface: "mcp", acting_user_id: owned.onBehalfOf } });
   });
 
   it("uses the plain command name for the CLI and writes nothing for the app", async () => {

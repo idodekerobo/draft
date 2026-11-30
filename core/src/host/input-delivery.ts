@@ -21,7 +21,7 @@ export interface PendingInput {
   delivered_text: string;
   /** The files of the message, each with a link to fetch it. */
   attachments?: PendingAttachment[];
-  /** Set when the sender asked to join the turn that is running. */
+  /** `steer: true` joins the turn that is running. `steer: false` (a watch result) waits until no turn runs. */
   payload?: { steer?: boolean };
 }
 
@@ -29,6 +29,8 @@ export interface DeliveryDeps {
   /** Returns false when the input was no longer in one of the `from` states. */
   setState(id: string, from: Array<"queued" | "delivering">, to: "queued" | "delivering" | "failed" | "uncertain", reason?: InputBlockReason | InputFailReason): Promise<boolean>;
   capture(): Promise<string>;
+  /** True while the harness is in a turn. A driver that cannot tell leaves it out. */
+  turnRunning?(): Promise<boolean>;
   paste(text: string): Promise<void>;
   pressEnter(): Promise<void>;
   sleep(ms: number): Promise<void>;
@@ -82,6 +84,10 @@ export class InputDelivery {
         const state = classifyPane(await this.deps.capture());
         if (state !== "ready") {
           await this.report(next.id, BLOCK_REASONS[state]);
+          return;
+        }
+        if (next.payload?.steer === false && (await this.deps.turnRunning?.())) {
+          await this.report(next.id, "turn_running");
           return;
         }
         const taken = await this.deps.setState(next.id, ["queued"], "delivering");

@@ -31,6 +31,9 @@ export async function wakeIfUndelivered(
   wake: (session: CloudSessionRef) => Promise<unknown>,
 ): Promise<boolean> {
   if (!(await hasUndeliveredInputs(client, session))) return false;
-  await wake(session);
+  const result = await wake(session);
+  if (result && typeof result === "object" && "status" in result && result.status === "failed") {
+    throw new Error("Cloud session wake failed");
+  }
   return true;
 }

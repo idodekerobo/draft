@@ -11,7 +11,7 @@ import type { SessionViewQuery, SessionViewResponse } from "draft-core/live-sess
 //   webview.requests  — bun calls → renderer responds
 //   webview.messages  — bun sends fire-and-forget → renderer handles
 
-import type { IntegrationActions, RunDetail, StepRunTranscript, SynthesisRunsPage } from "draft-shared-ui";
+import type { ActResult, DecideResult, IntegrationActions, NeedsYou, NotificationAction, RunDetail, StepRunTranscript, SynthesisRunsPage } from "draft-shared-ui";
 import type { RPCSchema } from "electrobun/bun";
 
 export interface SessionMcpStatus {
@@ -286,6 +286,18 @@ export type AppRPCType = {
       /** The web app origin, which the renderer cannot read from the environment. */
       getWebAppUrl: { params: void; response: string };
 
+      /** The AI lab the workspace picked for Draft's agent, and whether the caller may change it. Throws when there is no workspace. */
+      getModelProvider: { params: void; response: { provider: string; canEdit: boolean; providers: Array<{ id: string; label: string; enabled: boolean }> } };
+
+      /** The person's own Home session, made on first use, and whether Draft can reply now. */
+      getHomeSession: { params: void; response: { id: string; model: string | null; canReply: boolean } };
+
+      /** The models the person can pick for Home. */
+      getHomeModels: { params: void; response: Array<{ id: string; name: string }> };
+
+      /** Changes the workspace's AI lab. Throws when the caller is not an admin. */
+      setModelProvider: { params: { provider: string }; response: void };
+
       /** Rich connection status for all intelligence tools and input sources, plus firefliesConnections for the Settings list view. */
       getConnectedApps: { params: void; response: ConnectedAppsStatus };
 
@@ -538,12 +550,20 @@ export type AppRPCType = {
       getAgentDefaults: { params: { harness: string }; response: { model: string | null; modelLabel: string | null; effort: string | null } };
 
       /** The workspace's newest runs, 50 at a time; `before` is the last shown run's cursor. Includes upcoming routines on the first page; request failures reject. */
-      getWorkspaceRuns: { params: { before?: string } | void; response: SynthesisRunsPage };
+      getWorkspaceRuns: { params: { before?: string; mine?: boolean } | void; response: SynthesisRunsPage };
 
       /** One run of a routine or of synthesis, with its steps. Request failures reject. */
       getRunDetail: { params: { runId: string }; response: RunDetail };
       /** What one step run did, as plain lines. Request failures reject. */
       getRunTranscript: { params: { runId: string }; response: StepRunTranscript };
+
+      /** What needs the signed-in person now. Request failures reject. */
+      getNeedsYou: { params: void; response: NeedsYou };
+      /** Marks one notification done or not mine, or undoes that. A refusal comes back as `ok: false`. */
+      actOnNotification: { params: { id: string; action: NotificationAction }; response: ActResult };
+
+      /** Approves or rejects a person Draft found. A refusal comes back as `ok: false`. */
+      decidePerson: { params: { personId: string; decision: "approve" | "reject" }; response: DecideResult };
 
       startBrowserSignIn: { params: void; response: ActionResult };
       cancelBrowserSignIn: { params: void; response: ActionResult };

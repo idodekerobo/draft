@@ -51,6 +51,8 @@ create table agent_runs (
   usage_json               jsonb,
   -- A step run points at the run of its routine. step_key names the step; result_json is the step's structured output.
   parent_run_id            uuid,
+  -- When this run put its cloud session to sleep (sleep_cloud_session). A repeat of the request from the run reads it.
+  sleep_committed_at       timestamptz,
   step_key                 text,
   result_json              jsonb,
   -- What a step run works on: { key, type, ... }. A retry of a failed step run has the same key.

@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CredentialRules } from "draft-core/harnesses/types";
+import { recordError } from "../errors/record-error";
+import { clearCredentialAttention } from "../notify/senders/product/credential-attention";
+import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-credential";
 import { CURRENT_CREDENTIAL_KEY_VERSION, CredentialError, decryptCredentialPayload, encryptCredentialPayload } from "./crypto";
 
 /** The columns of a credentials row that the status check and the decrypt need. */
@@ -16,12 +19,17 @@ const SECRET_COLUMNS = "id, status, expires_at, encrypted_payload, encryption_ke
 
 /** The secret of a credentials row. Throws a `CredentialError` when the row is revoked, expired or not active. */
 export function secretFromRow(row: CredentialSecretRow, name: string): string {
-  if (row.status === "revoked") throw new CredentialError(`${name} ${row.id} has been revoked`, "revoked");
+  if (row.status === "revoked") throw new CredentialError(`${name} ${row.id} has been revoked`, "revoked", row.id);
   if (row.status === "expired" || (row.expires_at !== null && new Date(row.expires_at).getTime() <= Date.now())) {
-    throw new CredentialError(`${name} ${row.id} has expired`, "expired");
+    throw new CredentialError(`${name} ${row.id} has expired`, "expired", row.id);
   }
-  if (row.status !== "active") throw new CredentialError(`${name} ${row.id} has unexpected status "${row.status}"`, "missing");
-  return decryptCredentialPayload(row.encrypted_payload, row.encryption_key_version);
+  if (row.status !== "active") throw new CredentialError(`${name} ${row.id} has unexpected status "${row.status}"`, "missing", row.id);
+  try {
+    return decryptCredentialPayload(row.encrypted_payload, row.encryption_key_version);
+  } catch (cause) {
+    if (cause instanceof CredentialError && !cause.credentialId) cause.credentialId = row.id;
+    throw cause;
+  }
 }
 
 async function loadRow(client: SupabaseClient, workspaceId: string, rules: CredentialRules): Promise<CredentialSecretRow | null> {
@@ -35,26 +43,22 @@ export async function credentialStatus(client: SupabaseClient, workspaceId: stri
   return (await loadRow(client, workspaceId, rules))?.status ?? null;
 }
 
-/** Saves a new login for the workspace, replacing an earlier one. Returns the credential id. */
+/** Saves the login for the workspace in one statement, so two saves at once leave one row. Returns the credential id and makes `userId` its owner. */
 export async function saveCredential(client: SupabaseClient, workspaceId: string, rules: CredentialRules, secret: string, userId: string): Promise<string> {
   const encrypted = encryptCredentialPayload(secret, CURRENT_CREDENTIAL_KEY_VERSION);
-  const existing = await loadRow(client, workspaceId, rules);
-  if (existing) {
-    const { error } = await client
-      .from("credentials")
-      .update({ encrypted_payload: encrypted, encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION, status: "active", lease_run_id: null, lease_expires_at: null })
-      .eq("id", existing.id)
-      .eq("workspace_id", workspaceId);
-    if (error) throw error;
-    return existing.id;
-  }
-  const { data, error } = await client
-    .from("credentials")
-    .insert({ workspace_id: workspaceId, provider: rules.provider, encrypted_payload: encrypted, encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION, status: "active", created_by_user_id: userId })
-    .select("id")
-    .single();
-  if (error || !data) throw error ?? new Error("credential insert returned no row");
-  return (data as { id: string }).id;
+  const { data, error } = await client.rpc("save_harness_credential", {
+    p_workspace_id: workspaceId,
+    p_provider: rules.provider,
+    p_encrypted_payload: encrypted,
+    p_key_version: CURRENT_CREDENTIAL_KEY_VERSION,
+    p_user_id: userId,
+  });
+  if (error || typeof data !== "string") throw error ?? new Error("credential save returned no id");
+  // A stale "login stopped working" notice must not outlive the fix, but a failure to close it must not fail the save.
+  await clearCredentialAttention(client, workspaceId, data).catch((cause) =>
+    recordError({ client, workspaceId, operation: "auth", code: "credential_notice_clear_failed", message: "Closing the login notice failed", detail: { credentialId: data }, error: cause }),
+  );
+  return data;
 }
 
 /** Reads the workspace's login. Throws a `CredentialError` when it is missing, revoked or expired. */
@@ -63,6 +67,10 @@ export async function resolveCredential(client: SupabaseClient, workspaceId: str
   if (!row) throw new CredentialError(`Workspace ${workspaceId} has no ${rules.label}`, "missing");
   return { credentialId: row.id, secret: secretFromRow(row, rules.label) };
 }
+
+/** Reads the workspace's login for model calls made by Draft itself, such as Home. Throws a `CredentialError` when it is missing, revoked or expired. */
+export const resolveModelCredential = (client: SupabaseClient, workspaceId: string): Promise<{ credentialId: string; secret: string }> =>
+  resolveCredential(client, workspaceId, claudeCredentialRules);
 
 /** Keeps the login a run sent back when the harness refreshed it. A file that is unreadable or unchanged is ignored. */
 export async function saveRefreshed(client: SupabaseClient, workspaceId: string, rules: CredentialRules, sentBack: unknown): Promise<boolean> {
