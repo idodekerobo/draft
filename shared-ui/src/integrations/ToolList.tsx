@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { CopyButton } from "../onboarding/components";
 import { ProviderLogo } from "./ProviderLogo";
 import { mcpSetupSnippets } from "./mcp";
@@ -22,7 +22,7 @@ export interface ManagePanel {
   render: (close: () => void) => ReactNode;
 }
 
-export function ConnectionRow({ tool, status, panel, connectedAction, managePanel, unavailableHint, startHere }: {
+export function ConnectionRow({ tool, status, panel, connectedAction, managePanel, unavailableHint, startHere, stateScope = "default" }: {
   tool: ToolEntry;
   /** Panel reachable once connected, for example Slack's channel picker. */
   managePanel?: ManagePanel;
@@ -34,8 +34,13 @@ export function ConnectionRow({ tool, status, panel, connectedAction, managePane
   /** Connect panel for this platform. Absent means the tool cannot be connected here. */
   panel?: (close: () => void) => ReactNode;
   unavailableHint?: string;
+  stateScope?: string;
 }) {
+  const openKey = `draft.connections.open.${stateScope}.${tool.id}`;
   const [open, setOpen] = useState(false);
+  const [restored, setRestored] = useState(false);
+  useEffect(() => { try { setOpen(sessionStorage.getItem(openKey) === "1"); } catch {} finally { setRestored(true); } }, [openKey]);
+  useEffect(() => { if (!restored) return; try { if (open) sessionStorage.setItem(openKey, "1"); else sessionStorage.removeItem(openKey); } catch {} }, [openKey, open, restored]);
   const actionRef = useRef<HTMLSpanElement>(null);
   // The row's buttons can change on close (Connect becomes Disconnect), so focus whichever is there next frame.
   const close = () => {
@@ -115,7 +120,7 @@ export function AgentConnectionRow({ name, prompt, mcpUrl, lastUsedAt }: { name:
   );
 }
 
-export function ToolList({ platform, groups, statuses, agentPrompt, agentLastUsedAt, mcpUrl, panels, connectedActions = {}, managePanels = {}, unavailableHint, startHere, searchable = false }: {
+export function ToolList({ platform, groups, statuses, agentPrompt, agentLastUsedAt, mcpUrl, panels, connectedActions = {}, managePanels = {}, unavailableHint, startHere, searchable = false, stateScope = "default" }: {
   platform: Platform;
   groups?: ToolGroup[];
   statuses: Partial<Record<ToolId, ToolStatus>>;
@@ -130,9 +135,14 @@ export function ToolList({ platform, groups, statuses, agentPrompt, agentLastUse
   unavailableHint?: string;
   startHere?: ToolId;
   searchable?: boolean;
+  stateScope?: string;
 }) {
   const searchId = useId();
+  const queryKey = `draft.connections.search.${stateScope}.${platform}`;
   const [query, setQuery] = useState("");
+  const [restored, setRestored] = useState(false);
+  useEffect(() => { try { setQuery(sessionStorage.getItem(queryKey) ?? ""); } catch {} finally { setRestored(true); } }, [queryKey]);
+  useEffect(() => { if (!restored) return; try { if (query) sessionStorage.setItem(queryKey, query); else sessionStorage.removeItem(queryKey); } catch {} }, [queryKey, query, restored]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const grouped = useMemo(() => filterToolGroups(groupTools(toolsForPlatform(platform, groups), statuses), normalizedQuery), [platform, groups, statuses, normalizedQuery]);
   return (
@@ -148,7 +158,7 @@ export function ToolList({ platform, groups, statuses, agentPrompt, agentLastUse
           <ul className="ui-rows">
             {tools.map((tool) => tool.id === "claude-code"
               ? <AgentConnectionRow key={tool.id} name={tool.name} prompt={agentPrompt} mcpUrl={mcpUrl} lastUsedAt={agentLastUsedAt} />
-              : <ConnectionRow key={tool.id} tool={tool} status={statuses[tool.id] ?? { state: "disconnected" }} panel={panels[tool.id]} connectedAction={connectedActions[tool.id]} managePanel={managePanels[tool.id]} unavailableHint={unavailableHint} startHere={tool.id === startHere} />)}
+              : <ConnectionRow key={tool.id} tool={tool} status={statuses[tool.id] ?? { state: "disconnected" }} panel={panels[tool.id]} connectedAction={connectedActions[tool.id]} managePanel={managePanels[tool.id]} unavailableHint={unavailableHint} startHere={tool.id === startHere} stateScope={stateScope} />)}
           </ul>
         </section>
       ))}

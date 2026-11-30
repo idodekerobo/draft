@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useIntegrationActions } from "./IntegrationActionsContext";
 import type { IntegrationDetail } from "../types";
 import { SlackChannelPicker } from "./SlackChannelPicker";
@@ -11,6 +11,7 @@ interface SlackConnectPanelProps {
   onMembershipUpdated?: () => void | Promise<void>;
   classPrefix: "onboarding" | "app-row" | "ui-panel";
   mode?: "connect" | "manage";
+  stateKey?: string;
 }
 
 export function SlackConnectPanel({
@@ -19,6 +20,7 @@ export function SlackConnectPanel({
   onMembershipUpdated,
   classPrefix,
   mode = "connect",
+  stateKey = "default",
 }: SlackConnectPanelProps) {
   const { track, getSlackManifestUrl, openUrl, connectSlack, updateSlackChannels } = useIntegrationActions();
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -31,6 +33,23 @@ export function SlackConnectPanel({
     channelId: string;
     operation: "join" | "leave";
   }>>([]);
+  const savedStateKey = `draft.connections.slack.${stateKey}.${mode}`;
+  const [restored, setRestored] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(savedStateKey) ?? "null") as { step?: number; channelIds?: string[] } | null;
+      if (saved) {
+        setStep(saved.step === 1 ? 1 : 2);
+        if (Array.isArray(saved.channelIds)) setChannelIds(saved.channelIds.filter((id): id is string => typeof id === "string"));
+      }
+    } catch {} finally { setRestored(true); }
+  }, [savedStateKey]);
+
+  useEffect(() => {
+    if (!restored) return;
+    try { sessionStorage.setItem(savedStateKey, JSON.stringify({ step, channelIds })); } catch {}
+  }, [savedStateKey, restored, step, channelIds]);
 
   async function openManifest() {
     const result = await getSlackManifestUrl();
@@ -56,6 +75,7 @@ export function SlackConnectPanel({
       setBotToken("");
       setAppToken("");
       setStep(1);
+      try { sessionStorage.removeItem(savedStateKey); } catch {}
       await onConnected();
     } catch {
       setError("Could not connect Slack. Try again.");

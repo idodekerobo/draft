@@ -122,13 +122,13 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
     "google-drive": () => <GoogleConnectPanel product="drive" hasGmail={hasGmailConnection(connections.connections)} needsReconnect={baseStatuses["google-drive"]?.state === "error"} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={driveFolders.reload}>{baseStatuses["google-drive"]?.state === "error" && allowDisconnect && <DisconnectButton provider="google_drive" />}</GoogleConnectPanel>,
     linear: (close) => <LinearConnectPanel detail={undefined} classPrefix="ui-panel" onConnected={async () => { await refresh(); close(); }} />,
     github: (close) => <GithubPanel onDone={close} />,
-    slack: (close) => <SlackConnectPanel detail={slackDetail} mode="connect" classPrefix="ui-panel" onMembershipUpdated={async () => { await refresh(); }} onConnected={async () => { await refresh(); close(); }} />,
+    slack: (close) => <SlackConnectPanel detail={slackDetail} mode="connect" stateKey={workspaceId} classPrefix="ui-panel" onMembershipUpdated={async () => { await refresh(); }} onConnected={async () => { await refresh(); close(); }} />,
     "coding-sessions": () => sessionsPanel(),
   };
   const managePanels: Partial<Record<ToolId, ManagePanel>> = {
     "google-drive": { label: "Edit", render: () => <DriveFoldersPanel state={driveFolders} /> },
     "coding-sessions": { label: "View repos", render: () => sessionsPanel() },
-    slack: { label: "Manage channels", render: () => <SlackConnectPanel detail={slackDetail} mode="manage" classPrefix="ui-panel" onMembershipUpdated={async () => { await refresh(); }} onConnected={async () => { await refresh(); }} /> },
+    slack: { label: "Manage channels", render: () => <SlackConnectPanel detail={slackDetail} mode="manage" stateKey={workspaceId} classPrefix="ui-panel" onMembershipUpdated={async () => { await refresh(); }} onConnected={async () => { await refresh(); }} /> },
   };
 
   if (only) {
@@ -156,6 +156,7 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
       } : {}}
       unavailableHint={unavailableHint}
       searchable
+      stateScope={workspaceId}
     />
   );
 }
