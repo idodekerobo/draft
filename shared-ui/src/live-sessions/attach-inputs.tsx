@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "draft-core/live-sessions";
 import type { AttachmentsState } from "./useAttachments";
 
@@ -14,6 +14,21 @@ export function useAttachInputs(attachments: AttachmentsState | undefined): {
   picker: ReactNode;
 } {
   const fileRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") { setOpen(false); triggerRef.current?.focus(); }
+    }
+    function outside(event: PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node) && !triggerRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener("keydown", dismiss);
+    document.addEventListener("pointerdown", outside);
+    return () => { document.removeEventListener("keydown", dismiss); document.removeEventListener("pointerdown", outside); };
+  }, [open]);
   return {
     formProps: {
       onDragOver(event) {
@@ -35,7 +50,10 @@ export function useAttachInputs(attachments: AttachmentsState | undefined): {
     picker: attachments ? (
       <>
         <input ref={fileRef} type="file" multiple className="ui-visually-hidden" tabIndex={-1} onChange={(event) => { attachments.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
-        <button type="button" className="ui-btn" disabled={attachments.full} title={attachments.full ? `You can attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files per message.` : "Attach files"} onClick={() => fileRef.current?.click()}>Attach files</button>
+        <span className="ui-attach-menu-anchor">
+          <button ref={triggerRef} type="button" className="ui-btn ui-attach-trigger" aria-label="Attach files" aria-haspopup="menu" aria-expanded={open} disabled={attachments.full} title={attachments.full ? `You can attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files per message.` : "Attach files"} onClick={() => setOpen((value) => !value)}><span aria-hidden="true" /></button>
+          {open && <div ref={menuRef} className="ui-attach-menu" role="menu"><button type="button" role="menuitem" onClick={() => { setOpen(false); fileRef.current?.click(); }}>Attach file</button></div>}
+        </span>
       </>
     ) : null,
   };
