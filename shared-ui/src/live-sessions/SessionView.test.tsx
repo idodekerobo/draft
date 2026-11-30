@@ -6,6 +6,7 @@ import { SessionView } from "./SessionView";
 import { messageDomId } from "./share-links";
 import { SessionNotFoundError, type LiveSession, type LiveSessionEvent, type LiveSessionsApi } from "./types";
 import type { LiveTextChunk } from "draft-core/live-sessions";
+import { clearDraft } from "./drafts";
 
 afterEach(cleanup);
 
@@ -63,6 +64,51 @@ const api: LiveSessionsApi = {
 };
 
 describe("SessionView", () => {
+  for (const harness of ["claude", "codex"] as const) {
+    it(`acknowledges cancellation and restores the text for ${harness}`, async () => {
+      const waiting = { id: "cancel-1", author_user_id: "u9", author_name: "Dev", text: "queued text", state: "queued" as const, reason: "composer_busy", created_at: new Date().toISOString(), updated_at: "", mine: true };
+      let finish!: () => void;
+      const request = new Promise<void>((resolve) => { finish = resolve; });
+      let cancelled = false;
+      const actOnInput = mock(async () => { await request; cancelled = true; });
+      const testApi = { ...api, actOnInput, fetchEvents: async () => ({ viewer, session: { ...session, harness }, events: [], inputs: cancelled ? [] : [waiting] }) };
+      clearDraft("s1");
+      render(<SessionView api={testApi} sessionId="s1" />);
+      const composer = await screen.findByRole("textbox", { name: /Message to/ });
+      fireEvent.change(composer, { target: { value: "existing draft" } });
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+      expect(screen.getByText("Cancelling…")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect((composer as HTMLTextAreaElement).value).toBe("existing draft");
+      await act(async () => finish());
+      await waitFor(() => expect((composer as HTMLTextAreaElement).value).toBe("queued text\n\nexisting draft"));
+      expect(actOnInput).toHaveBeenCalledTimes(1);
+      clearDraft("s1");
+    });
+  }
+
+  it("shows an error when cancellation loses the race", async () => {
+    const waiting = { id: "cancel-2", author_user_id: "u9", author_name: "Dev", text: "queued text", state: "queued" as const, reason: null, created_at: new Date().toISOString(), updated_at: "", mine: true };
+    clearDraft("s1");
+    render(<SessionView api={{ ...api, actOnInput: async () => { throw new Error("input_not_actionable"); }, fetchEvents: async () => ({ viewer, session, events: [], inputs: [waiting] }) }} sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("may already have been sent");
+    expect((screen.getByRole("textbox", { name: /Message to/ }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("acknowledges Send now while its request is in flight", async () => {
+    const waiting = { id: "steer-1", author_user_id: "u9", author_name: "Dev", text: "queued text", state: "queued" as const, reason: "composer_busy", created_at: new Date().toISOString(), updated_at: "", mine: true };
+    let finish!: () => void;
+    const request = new Promise<void>((resolve) => { finish = resolve; });
+    const actOnInput = mock(async () => { await request; });
+    render(<SessionView api={{ ...api, actOnInput, fetchEvents: async () => ({ viewer, session: { ...session, harness: "codex" }, events: [], inputs: [waiting] }) }} sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send now" }));
+    expect(screen.getByText("Sending…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    await act(async () => finish());
+    expect(await screen.findByText("Send requested")).toBeTruthy();
+    expect(actOnInput).toHaveBeenCalledTimes(1);
+  });
   it("shows a breadcrumb with the clean title, no folder above the message box, and right-aligned human messages", async () => {
     const { container } = render(<SessionView api={api} sessionId="s1" back={<a href="/sessions">Sessions</a>} />);
     expect((await screen.findByRole("heading", { name: "fix login" })).textContent).toBe("fix login");

@@ -732,8 +732,12 @@ function SessionContents({
               viewerName={viewer.name}
               viewerIsOwner={session.mine ?? false}
               harness={session.harness}
-              onSteer={interactiveAdapterFor(session.harness ?? "claude")?.capabilities.steer ? (inputId) => void inputs.act(inputId, "steer").catch(() => {}) : undefined}
-              onCancel={(inputId) => void inputs.act(inputId, "cancel").catch(() => {})}
+              onSteer={interactiveAdapterFor(session.harness ?? "claude")?.capabilities.steer ? (inputId) => inputs.act(inputId, "steer") : undefined}
+              onCancel={async (inputId) => {
+                const input = inputs.inputs.find((item) => item.id === inputId);
+                await inputs.act(inputId, "cancel");
+                if (input) prependToDraft(sessionId, [input.text]);
+              }}
               onShowRequest={() => document.querySelector<HTMLElement>(".ui-approval button")?.focus()}
               onDismissPrompt={blockedByPrompt ? dismissPrompt : undefined}
               onSkipQuestions={awake && openQuestions.length > 0 ? () => void skipQuestions() : undefined}

@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { AgentPanel } from "./agent-transcript";
 import { Disclosure } from "./view-state";
 import { cachedMarkdown } from "./markdown-cache";
@@ -52,8 +52,26 @@ const SLOW_SEND_MS = 10_000;
 const SLOW_TICK_MS = 1_000;
 
 /** Looks like a sent message. A line under it shows only when the message is blocked or has waited long. */
-function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt }: { item: Extract<StreamItem, { type: "pending" }>; mine: boolean; harness: string; onSteer?: (inputId: string) => void; onCancel?: (inputId: string) => void; onShowRequest?: () => void; onSkipQuestions?: () => void; onDismissPrompt?: () => void }) {
+function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt }: { item: Extract<StreamItem, { type: "pending" }>; mine: boolean; harness: string; onSteer?: (inputId: string) => void | Promise<void>; onCancel?: (inputId: string) => void | Promise<void>; onShowRequest?: () => void; onSkipQuestions?: () => void; onDismissPrompt?: () => void }) {
   const { input } = item;
+  const [action, setAction] = useState<"steer" | "cancel" | "requested" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  async function act(kind: "steer" | "cancel", callback: (id: string) => void | Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setAction(kind);
+    setError(null);
+    try {
+      await callback(input.id);
+      setAction(kind === "steer" ? "requested" : "cancel");
+    } catch {
+      setAction(null);
+      setError(kind === "cancel" ? "Could not cancel. The message may already have been sent." : "Could not send now. Try again.");
+    } finally {
+      inFlight.current = false;
+    }
+  }
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), SLOW_TICK_MS);
@@ -66,9 +84,11 @@ function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, 
       {input.text && <p className="ui-stream__bubble">{input.text}</p>}
       <AttachmentChips attachments={input.attachments} />
       {showNote && <span className="ui-muted ui-stream__pending-note" role="status">{inputStatusLine(input, item.ownerName, now, item.hostWait, harness)}</span>}
-      {onSteer && input.mine && input.state === "queued" && input.reason === "composer_busy" && (
-        <ActionLink onClick={() => onSteer(input.id)}>Send now</ActionLink>
+      {onSteer && input.mine && input.state === "queued" && input.reason === "composer_busy" && !action && (
+        <ActionLink onClick={() => void act("steer", onSteer)}>Send now</ActionLink>
       )}
+      {action && <span className="ui-muted ui-stream__pending-note" role="status">{action === "steer" ? "Sending…" : action === "cancel" ? "Cancelling…" : "Send requested"}</span>}
+      {error && <span className="ui-error" role="alert">{error}</span>}
       {onSkipQuestions && input.state === "queued" && input.reason === "question_prompt" && (
         <ActionLink onClick={onSkipQuestions}>Send now</ActionLink>
       )}
@@ -78,14 +98,14 @@ function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, 
       {onShowRequest && input.state === "queued" && input.reason === "permission_prompt" && (
         <ActionLink onClick={onShowRequest}>Review it</ActionLink>
       )}
-      {onCancel && input.mine && input.state === "queued" && (
-        <ActionLink onClick={() => onCancel(input.id)}>Cancel</ActionLink>
+      {onCancel && input.mine && input.state === "queued" && (action === null || action === "requested") && (
+        <ActionLink onClick={() => void act("cancel", onCancel)}>Cancel</ActionLink>
       )}
     </>
   );
 }
 
-function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSession, mine, ownerName, hostName, viewerId, linkFor, harness, onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt }: { item: StreamItem; allItems?: StreamItem[]; waitingSessions?: ReadonlySet<string>; onOpenSession?: (sessionId: string) => void; mine: boolean; ownerName: string; hostName: string | null; viewerId?: string; linkFor?: (seq: number) => string; harness: string; onSteer?: (inputId: string) => void; onCancel?: (inputId: string) => void; onShowRequest?: () => void; onSkipQuestions?: () => void; onDismissPrompt?: () => void }) {
+function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSession, mine, ownerName, hostName, viewerId, linkFor, harness, onSteer, onCancel, onShowRequest, onSkipQuestions, onDismissPrompt }: { item: StreamItem; allItems?: StreamItem[]; waitingSessions?: ReadonlySet<string>; onOpenSession?: (sessionId: string) => void; mine: boolean; ownerName: string; hostName: string | null; viewerId?: string; linkFor?: (seq: number) => string; harness: string; onSteer?: (inputId: string) => void | Promise<void>; onCancel?: (inputId: string) => void | Promise<void>; onShowRequest?: () => void; onSkipQuestions?: () => void; onDismissPrompt?: () => void }) {
   switch (item.type) {
     case "user":
       if (item.agentId) {
@@ -269,8 +289,8 @@ const StreamList = memo(function StreamList({
   /** The agent that runs the session, for the wording of a waiting message. */
   harness?: string;
   /** Puts a waiting message into the running turn. Without it, the Send now action is hidden. */
-  onSteer?: (inputId: string) => void;
-  onCancel?: (inputId: string) => void;
+  onSteer?: (inputId: string) => void | Promise<void>;
+  onCancel?: (inputId: string) => void | Promise<void>;
   onShowRequest?: () => void;
   onSkipQuestions?: () => void;
   onDismissPrompt?: () => void;
