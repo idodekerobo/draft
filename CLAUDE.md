@@ -20,6 +20,7 @@ Key routing rules:
 - Seeding/demo data, testing a migration, running against staging, switching Supabase env → invoke staging-env
 
 ## Writing Code
+- For backend errors, use the central `recordError` helper whenever possible so failures are persisted in the `errors` table with useful, sanitized context. Do not log secrets, signed URLs, credentials, or user file contents.
 - Comments on SQL files that explain the data model or functions are fine
 - For source code, only leave comments for code that is unituitive from the code itself. When you do, you should keep them clean/concise trying not to exceed 3 lines.
 - `// TODO:` comments are acceptable for future work or items that need to be picked up later.
