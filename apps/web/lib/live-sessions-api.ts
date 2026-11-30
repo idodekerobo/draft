@@ -53,9 +53,20 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
     uploadAttachment: async (sessionId, file) => {
       const created = await post<{ attachment: { id: string }; uploadUrl: string }>(`${base}/${sessionId}/attachments`, { name: file.name, size: file.size });
       // The file goes straight to storage on the link the server signed, so its bytes never pass through the API.
-      const stored = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
-      if (!stored.ok) throw new Error("attachment_upload_failed");
-      return (await post<{ attachment: AttachmentInfo }>(`${base}/${sessionId}/attachments/${created.attachment.id}/complete`, {})).attachment;
+      try {
+        const stored = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file });
+        if (!stored.ok) {
+          const detail = (await stored.text().catch(() => "")).slice(0, 500);
+          console.error("[session-attachment] upload failed", { sessionId, attachmentId: created.attachment.id, stage: "storage_put", status: stored.status, detail, name: file.name, size: file.size });
+          throw new Error("attachment_upload_failed");
+        }
+        return (await post<{ attachment: AttachmentInfo }>(`${base}/${sessionId}/attachments/${created.attachment.id}/complete`, {})).attachment;
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== "attachment_upload_failed") {
+          console.error("[session-attachment] upload request failed", { sessionId, attachmentId: created.attachment.id, stage: "storage_put", error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200), name: file.name, size: file.size });
+        }
+        throw error;
+      }
     },
     attachmentUrl: async (sessionId, attachmentId) => (await fetchLive<{ url: string }>(`${base}/${sessionId}/attachments/${encodeURIComponent(attachmentId)}/url`)).url,
     actOnInput: (sessionId, inputId, action) => post(`${base}/${sessionId}/inputs/${inputId}`, { action }),
