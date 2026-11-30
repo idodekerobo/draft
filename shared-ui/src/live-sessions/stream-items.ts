@@ -76,7 +76,7 @@ function delegatedFrom(name: string, result: { text: string; isError: boolean },
 
 export type DelegatedStatus = "running" | "waiting" | "finished" | "failed" | "unclear";
 
-const RESULT_STATUS = /^\[Result from session ".*?"(?: \(id [^)]*\))? — (completed|interrupted|failed to start|failed|ended|uncertain|unknown)\]/s;
+const RESULT_STATUS = /^\[Result from session "[\s\S]*?"(?: \(id [^)]*\))? — (completed|interrupted|failed to start|failed|ended|uncertain|unknown)\]/;
 
 /** Running until a result message for the session shows up in the thread, then finished or failed. Waiting is for an open approval. */
 export function delegatedStatus(items: StreamItem[], sessionId: string, waiting: ReadonlySet<string> = new Set()): DelegatedStatus {

@@ -20,9 +20,9 @@ function describeSource(source: NonNullable<Extract<StreamItem, { type: "user" }
     case "peer_message":
       return { who: `message from ${source.fromName}`, body: withoutOpen.replace(/^\[From "[^\n]*?" \(session [^)]*\)\] /, "") };
     case "watch_waiting":
-      return { who: "a session it started is waiting for a person", body: withoutOpen.replace(/^\[Session "[^\n]*?" is waiting for a person — (.*?)\] /s, "$1. ") };
+      return { who: "a session it started is waiting for a person", body: withoutOpen.replace(/^\[Session "[^\n]*?" is waiting for a person — ([\s\S]*?)\] /, "$1. ") };
     default:
-      return { who: "result from a session it started", body: withoutOpen.replace(/^\[Result from session "[^\n]*?"(?: \(id [^)]*\))? — (.*?)\]\s*/s, "") || withoutOpen };
+      return { who: "result from a session it started", body: withoutOpen.replace(/^\[Result from session "[^\n]*?"(?: \(id [^)]*\))? — ([\s\S]*?)\]\s*/, "") || withoutOpen };
   }
 }
 
