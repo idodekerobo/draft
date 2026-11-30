@@ -26,7 +26,7 @@ export function GetStartedChecklist({ facts, onOpenConnections, onOpenRoutines }
         {steps.map((step) => (
           <li key={step.id} className="ui-activity-row ui-home-row">
             <div className="ui-activity-row__text ui-home-checklist__text">
-              <span className="ui-home-checklist__label"><span className={`ui-home-checklist__circle${step.done ? " ui-home-checklist__circle--done" : ""}`} aria-hidden="true">{step.done ? "✓" : ""}</span>{step.label}<span className="ui-visually-hidden">{step.done ? " (done)" : " (not done)"}</span></span>
+              <span className="ui-home-checklist__label"><span className={`ui-home-checklist__circle${step.done ? " ui-home-checklist__circle--done" : ""}`} aria-hidden="true">{step.done ? "✓" : ""}</span><span>{step.label}<span className="ui-visually-hidden">{step.done ? " (done)" : " (not done)"}</span></span></span>
             </div>
             <div className="ui-home-row__actions">
               {step.action && !step.done && <button type="button" className="ui-btn" onClick={step.action.run}>{step.action.label}</button>}
