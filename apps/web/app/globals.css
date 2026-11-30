@@ -7,6 +7,7 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 button, a, [role="button"] { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 
 html, body { min-height: 100%; }
+html, body, #__next { min-height: 100%; }
 
 body {
   margin: 0;

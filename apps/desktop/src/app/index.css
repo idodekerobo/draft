@@ -115,6 +115,7 @@ button {
   flex-shrink: 0;
   overflow: hidden;
   position: relative;
+  min-height: 0;
 }
 
 /* Subtle grain texture — adds tactile depth without visible texture at normal viewing distance */
