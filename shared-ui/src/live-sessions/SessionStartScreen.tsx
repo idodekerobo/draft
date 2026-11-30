@@ -641,7 +641,7 @@ export function SessionStartScreen({
               ref={inputRef}
               id="start-message"
               className="ui-composer__input"
-              rows={2}
+              rows={1}
               autoFocus
               placeholder="Describe a task to start a new session…"
               value={text}
