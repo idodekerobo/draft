@@ -27,8 +27,8 @@ export interface DraftApi {
   runRoutine?(id: string): Promise<RoutineRunOutcome>;
   /** A run of a routine or of synthesis, with its steps. */
   getRunDetail?(runId: string): Promise<RunDetail>;
-  /** What one step run did, as plain lines. */
-  getRunTranscript?(runId: string): Promise<StepRunTranscript>;
+  /** A page of a step run's transcript. */
+  getRunTranscript?(runId: string, cursor?: number): Promise<StepRunTranscript>;
   getRoutineSlackChannels?(): Promise<Array<{ id: string; name: string }>>;
   getRoutineGithubRepos?(): Promise<string[]>;
 }

@@ -53,6 +53,7 @@ export interface RunDetail {
 
 /** Shape of GET /workspaces/:id/runs/:runId/transcript. */
 export interface StepRunTranscript {
-  lines: string[];
-  truncated: boolean;
+  events: import("draft-core/live-sessions").LiveSessionEvent[];
+  nextCursor: number | null;
+  unreadable: boolean;
 }

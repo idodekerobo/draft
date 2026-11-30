@@ -1148,10 +1148,10 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         return fetchServerJSON<RunDetail>(`workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}`);
       },
 
-      getRunTranscript: async ({ runId }) => {
+      getRunTranscript: async ({ runId, cursor }) => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) throw new Error("No workspace yet");
-        return fetchServerJSON<StepRunTranscript>(`workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/transcript`);
+        return fetchServerJSON<StepRunTranscript>(`workspaces/${workspaceId}/runs/${encodeURIComponent(runId)}/transcript${cursor === undefined ? "" : `?cursor=${cursor}`}`);
       },
 
       getNeedsYou: async () => {

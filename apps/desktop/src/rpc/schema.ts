@@ -556,7 +556,7 @@ export type AppRPCType = {
       /** One run of a routine or of synthesis, with its steps. Request failures reject. */
       getRunDetail: { params: { runId: string }; response: RunDetail };
       /** What one step run did, as plain lines. Request failures reject. */
-      getRunTranscript: { params: { runId: string }; response: StepRunTranscript };
+      getRunTranscript: { params: { runId: string; cursor?: number }; response: StepRunTranscript };
 
       /** What needs the signed-in person now. Request failures reject. */
       getNeedsYou: { params: void; response: NeedsYou };

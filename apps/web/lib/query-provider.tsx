@@ -83,7 +83,7 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
     },
     getRoutineGithubRepos: async () => (await apiFetch<{ repos: string[] }>(`/workspaces/${workspaceId}/routine-repositories`)).repos,
     getRunDetail: (runId) => apiFetch<RunDetail>(`/workspaces/${workspaceId}/runs/${runId}`),
-    getRunTranscript: (runId) => apiFetch<StepRunTranscript>(`/workspaces/${workspaceId}/runs/${runId}/transcript`),
+    getRunTranscript: (runId, cursor) => apiFetch<StepRunTranscript>(`/workspaces/${workspaceId}/runs/${runId}/transcript${cursor === undefined ? "" : `?cursor=${cursor}`}`),
     getRoutineRuns: async (id, before) => (await apiFetch<{ runs: RoutineRun[] }>(`/workspaces/${workspaceId}/schedules/${id}/runs${before ? `?before=${encodeURIComponent(before)}` : ""}`)).runs,
   };
   return <DraftQueryProvider api={api} track={track}>{children}</DraftQueryProvider>;
