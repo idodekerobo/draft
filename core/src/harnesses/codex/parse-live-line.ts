@@ -43,47 +43,49 @@ function clip(text: string, max: number): { text: string; truncated?: true } {
   return text.length <= max ? { text } : { text: text.slice(0, max), truncated: true };
 }
 
-function toolInput(input: unknown): { input: unknown; input_truncated?: true } {
+function toolInput(input: unknown, max = TOOL_FIELD_MAX_CHARS): { input: unknown; input_truncated?: true } {
   const json = JSON.stringify(input ?? {});
-  return json.length <= TOOL_FIELD_MAX_CHARS ? { input } : { input: json.slice(0, TOOL_FIELD_MAX_CHARS), input_truncated: true };
+  return json.length <= max ? { input } : { input: json.slice(0, max), input_truncated: true };
 }
 
-function toolResult(toolUseId: string, content: string, isError: boolean): Pending {
-  const result = clip(content, TOOL_FIELD_MAX_CHARS);
+function toolResult(toolUseId: string, content: string, isError: boolean, max = TOOL_FIELD_MAX_CHARS): Pending {
+  const result = clip(content, max);
   return { kind: "tool_result", payload: { tool_use_id: toolUseId, content: result.text, is_error: isError, ...(result.truncated ? { truncated: true } : {}) } };
 }
 
-export function itemEvents(item: CodexItem): Pending[] {
+export function itemEvents(item: CodexItem, full = false): Pending[] {
+  const textMax = full ? Infinity : TEXT_MAX_CHARS;
+  const toolMax = full ? Infinity : TOOL_FIELD_MAX_CHARS;
   const id = item.id ?? "";
   switch (item.type) {
     case "userMessage": {
       const text = stripPasteWrapper((item.content ?? []).map((part) => (typeof part === "string" || part.type !== "text" ? "" : (part.text ?? ""))).filter(Boolean).join("\n").trim());
-      return text ? [{ kind: "user_message", payload: clip(text, TEXT_MAX_CHARS) }] : [];
+      return text ? [{ kind: "user_message", payload: clip(text, textMax) }] : [];
     }
     case "agentMessage":
     case "plan":
-      return item.text?.trim() ? [{ kind: "assistant_text", payload: clip(item.text.trim(), TEXT_MAX_CHARS) }] : [];
+      return item.text?.trim() ? [{ kind: "assistant_text", payload: clip(item.text.trim(), textMax) }] : [];
     case "reasoning": {
       const text = [...(item.summary ?? []), ...(item.content ?? []).filter((part): part is string => typeof part === "string")].join("\n").trim();
-      return text ? [{ kind: "thinking", payload: clip(text, TEXT_MAX_CHARS) }] : [];
+      return text ? [{ kind: "thinking", payload: clip(text, textMax) }] : [];
     }
     case "commandExecution":
       return [
-        { kind: "tool_use", payload: { tool_use_id: id, name: "command", ...toolInput({ command: item.command, cwd: item.cwd }) } },
-        toolResult(id, item.aggregatedOutput ?? (item.status === "declined" ? "Declined" : ""), item.status === "failed" || item.status === "declined" || (item.exitCode != null && item.exitCode !== 0)),
+        { kind: "tool_use", payload: { tool_use_id: id, name: "command", ...toolInput({ command: item.command, cwd: item.cwd }, toolMax) } },
+        toolResult(id, item.aggregatedOutput ?? (item.status === "declined" ? "Declined" : ""), item.status === "failed" || item.status === "declined" || (item.exitCode != null && item.exitCode !== 0), toolMax),
       ];
     case "fileChange":
       return [
-        { kind: "tool_use", payload: { tool_use_id: id, name: "file_change", ...toolInput({ changes: (item.changes ?? []).map((change) => ({ path: change.path, kind: change.kind?.type })) }) } },
-        toolResult(id, item.status ?? "", item.status === "failed" || item.status === "declined"),
+        { kind: "tool_use", payload: { tool_use_id: id, name: "file_change", ...toolInput({ changes: (item.changes ?? []).map((change) => ({ path: change.path, kind: change.kind?.type })) }, toolMax) } },
+        toolResult(id, item.status ?? "", item.status === "failed" || item.status === "declined", toolMax),
       ];
     case "mcpToolCall":
     case "dynamicToolCall": {
       const name = item.type === "mcpToolCall" ? `${item.server}.${item.tool}` : [item.namespace, item.tool].filter(Boolean).join(".");
       const content = item.error?.message ?? (item.result ? JSON.stringify(item.result.content ?? []) : "");
       return [
-        { kind: "tool_use", payload: { tool_use_id: id, name, ...toolInput(item.arguments) } },
-        toolResult(id, content, item.status === "failed" || item.success === false || !!item.error),
+        { kind: "tool_use", payload: { tool_use_id: id, name, ...toolInput(item.arguments, toolMax) } },
+        toolResult(id, content, item.status === "failed" || item.success === false || !!item.error, toolMax),
       ];
     }
     default:

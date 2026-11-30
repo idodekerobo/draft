@@ -79,7 +79,7 @@ function attributesOf(raw: string): Record<string, string> {
  * Reads the messages another agent sent, one per wrapper block. An idle notice carries JSON, whose
  * `result` is what the agent reports. Any other body is shown as written.
  */
-function parseAgentMessages(text: string): Array<Record<string, unknown>> {
+function parseAgentMessages(text: string, max: number): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = [];
   for (const [, , rawAttributes, rawBody] of text.matchAll(AGENT_BLOCK)) {
     const attributes = attributesOf(rawAttributes!);
@@ -105,7 +105,7 @@ function parseAgentMessages(text: string): Array<Record<string, unknown>> {
       type,
       ...(attributes.color ? { color: attributes.color } : {}),
       ...(attributes.summary ? { summary: attributes.summary } : {}),
-      text: clip(body, TEXT_MAX_CHARS).text,
+      text: clip(body, max).text,
     });
   }
   return out;
@@ -122,16 +122,16 @@ function unindentReport(body: string): string {
  * The agent messages a line carries, or none. A structured `peer` origin is read first. Without one,
  * the wrapper tag is read. A line a person typed never counts.
  */
-function agentMessagesOf(text: string, origin: LineOrigin | null | undefined): Array<Record<string, unknown>> {
+function agentMessagesOf(text: string, origin: LineOrigin | null | undefined, max: number): Array<Record<string, unknown>> {
   if (origin?.kind === "human") return [];
   if (origin?.kind === "peer") {
     const from = origin.name || origin.from;
     const body = origin.handback ? origin.handbackReportText : origin.body;
     if (from && typeof body === "string") {
-      return [{ from, type: origin.handback ? "handback" : "message", text: clip(body.trim(), TEXT_MAX_CHARS).text }];
+      return [{ from, type: origin.handback ? "handback" : "message", text: clip(body.trim(), max).text }];
     }
   }
-  return AGENT_LINE.test(text) ? parseAgentMessages(text) : [];
+  return AGENT_LINE.test(text) ? parseAgentMessages(text, max) : [];
 }
 
 function pushAgentNotes(
@@ -163,17 +163,19 @@ function textOf(content: string | ContentBlock[] | undefined): string {
     .join("\n");
 }
 
-function toolInput(input: unknown): { input: unknown; input_truncated?: true } {
+function toolInput(input: unknown, max = TOOL_FIELD_MAX_CHARS): { input: unknown; input_truncated?: true } {
   const json = JSON.stringify(input ?? {});
-  if (json.length <= TOOL_FIELD_MAX_CHARS) return { input };
-  return { input: json.slice(0, TOOL_FIELD_MAX_CHARS), input_truncated: true };
+  if (json.length <= max) return { input };
+  return { input: json.slice(0, max), input_truncated: true };
 }
 
 /**
  * Maps one raw Claude Code JSONL line to the session events it shows. Sub-agent
  * transcripts pass their agent id; their lines are all marked as side chains.
  */
-export function parseLiveLine(line: LiveLineInput, agentId: string | null = agentIdFromFile(line.stream)): ParsedLiveEvent[] {
+export function parseLiveLine(line: LiveLineInput, agentId: string | null = agentIdFromFile(line.stream), full = false): ParsedLiveEvent[] {
+  const textMax = full ? Infinity : TEXT_MAX_CHARS;
+  const toolMax = full ? Infinity : TOOL_FIELD_MAX_CHARS;
   let parsed: LiveJsonlLine;
   try {
     parsed = JSON.parse(line.raw);
@@ -198,7 +200,7 @@ export function parseLiveLine(line: LiveLineInput, agentId: string | null = agen
     return [{ sourceId: base, kind: "session_note", payload: { ...common, text: "Agent " + notification[2], agent_lifecycle: { id: notification[1], state: "idle", isError: notification[2] === "failed" } } }];
   }
   if (origin?.kind === "peer") {
-    pushAgentNotes(out, common, agentMessagesOf(typeof body === "string" ? body : "", origin));
+    pushAgentNotes(out, common, agentMessagesOf(typeof body === "string" ? body : "", origin, textMax));
     if (origin.handback && origin.from && out[0]) out[0].payload.agent_lifecycle = { id: origin.from, state: "idle", isError: false };
     return out.map((event, index) => ({ sourceId: index === 0 ? base : `${base}#${index}`, ...event }));
   }
@@ -208,32 +210,32 @@ export function parseLiveLine(line: LiveLineInput, agentId: string | null = agen
   } else if (parsed.type === "attachment" && parsed.attachment?.type === "queued_command" && typeof parsed.attachment.prompt === "string") {
     // A message sent while Claude was mid-turn is logged as this attachment, never as a user line.
     const text = stripPasteWrapper(parsed.attachment.prompt.trim());
-    const agentMessages = agentMessagesOf(text, parsed.attachment.origin);
+    const agentMessages = agentMessagesOf(text, parsed.attachment.origin, textMax);
     if (agentMessages.length > 0) pushAgentNotes(out, common, agentMessages);
-    else if (text && !HARNESS_WRAPPER.test(text)) out.push({ kind: "user_message", payload: { ...common, ...clip(text, TEXT_MAX_CHARS) } });
+    else if (text && !HARNESS_WRAPPER.test(text)) out.push({ kind: "user_message", payload: { ...common, ...clip(text, textMax) } });
   } else if (parsed.type === "user" && parsed.message?.role === "user") {
     const content = parsed.message.content;
     if (typeof content === "string") {
       const text = stripPasteWrapper(content.trim());
       const output = LOCAL_COMMAND_OUTPUT.exec(text);
-      const agentMessages = agentMessagesOf(text, parsed.origin);
+      const agentMessages = agentMessagesOf(text, parsed.origin, textMax);
       if (agentMessages.length > 0) {
         pushAgentNotes(out, common, agentMessages);
       } else if (output) {
         const note = output[2]!.replace(ANSI, "").trim();
-        if (note) out.push({ kind: "session_note", payload: { ...common, text: clip(note, TEXT_MAX_CHARS).text } });
+        if (note) out.push({ kind: "session_note", payload: { ...common, text: clip(note, textMax).text } });
       } else if (INTERRUPT_MARKER.test(text)) {
         out.push({ kind: "session_note", payload: { ...common, text } });
       } else if (text && !HARNESS_WRAPPER.test(text)) {
-        out.push({ kind: "user_message", payload: { ...common, ...clip(text, TEXT_MAX_CHARS) } });
+        out.push({ kind: "user_message", payload: { ...common, ...clip(text, textMax) } });
       }
     } else if (Array.isArray(content)) {
       const text = stripPasteWrapper(textOf(content.filter((b) => b.type === "text" || b.type === "image")).trim());
       if (INTERRUPT_MARKER.test(text)) out.push({ kind: "session_note", payload: { ...common, text } });
-      else if (text && !HARNESS_WRAPPER.test(text)) out.push({ kind: "user_message", payload: { ...common, ...clip(text, TEXT_MAX_CHARS) } });
+      else if (text && !HARNESS_WRAPPER.test(text)) out.push({ kind: "user_message", payload: { ...common, ...clip(text, textMax) } });
       for (const block of content) {
         if (block.type !== "tool_result") continue;
-        const result = clip(textOf(block.content), TOOL_FIELD_MAX_CHARS);
+        const result = clip(textOf(block.content), toolMax);
         const metadata = parsed.toolUseResult;
         const agentResult = metadata?.agentId ? { id: metadata.agentId, async: metadata.isAsync === true, model: metadata.resolvedModel ?? null } : null;
         const resumed = !block.is_error && metadata?.success === true ? metadata.resumedAgentId : null;
@@ -246,11 +248,11 @@ export function parseLiveLine(line: LiveLineInput, agentId: string | null = agen
   } else if (parsed.type === "assistant" && parsed.message?.role === "assistant" && Array.isArray(parsed.message.content)) {
     for (const block of parsed.message.content) {
       if (block.type === "text" && block.text?.trim()) {
-        out.push({ kind: "assistant_text", payload: { ...common, ...clip(block.text.trim(), TEXT_MAX_CHARS) } });
+        out.push({ kind: "assistant_text", payload: { ...common, ...clip(block.text.trim(), textMax) } });
       } else if (block.type === "thinking" && block.thinking?.trim()) {
-        out.push({ kind: "thinking", payload: { ...common, ...clip(block.thinking.trim(), TEXT_MAX_CHARS) } });
+        out.push({ kind: "thinking", payload: { ...common, ...clip(block.thinking.trim(), textMax) } });
       } else if (block.type === "tool_use") {
-        out.push({ kind: "tool_use", payload: { ...common, tool_use_id: block.id ?? null, name: block.name ?? "unknown", ...toolInput(block.input) } });
+        out.push({ kind: "tool_use", payload: { ...common, tool_use_id: block.id ?? null, name: block.name ?? "unknown", ...toolInput(block.input, toolMax) } });
       }
     }
   }
