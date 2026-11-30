@@ -39,6 +39,9 @@ export default {
     exitOnLastWindowClosed: false,
   },
   build: {
+    // macOS copying can emit source-file events for this media and retrigger builds.
+    // Restart desktop dev after changing the video or poster.
+    watchIgnore: ["**/assets/multiplayer-coding-demo.mp4", "**/assets/multiplayer-coding-demo-poster.jpg"],
     bun: {
       entrypoint: "src/index.ts",
       define: {
