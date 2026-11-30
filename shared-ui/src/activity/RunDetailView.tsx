@@ -79,7 +79,7 @@ function Transcript({ workspaceId, runId, full = false, onOpen }: { workspaceId:
     <div role="region" aria-label="Transcript" className={full ? "ui-run__transcript-full" : "ui-run__transcript-view"}>
       {unreadable && <p className="ui-muted">Some transcript entries could not be displayed.</p>}
       {events[0]?.kind !== "user_message" && <p className="ui-muted">Prompt unavailable for this run.</p>}
-      <div className={full ? undefined : "ui-run__transcript-preview"} inert={!full || undefined} aria-hidden={full ? undefined : true}><SessionStream idPrefix={`step-${runId}-`} ownerName="Prompt" settled showEmpty={false} items={full ? items : items.slice(0, 5)} /></div>
+      <div className={full ? undefined : "ui-run__transcript-preview"} tabIndex={full ? undefined : 0} role={full ? undefined : "region"} aria-label={full ? undefined : "Transcript preview"}><SessionStream idPrefix={`step-${runId}-`} ownerName="Prompt" settled showEmpty={false} items={items} /></div>
       {full && transcript.hasNextPage && <button type="button" className="ui-link" disabled={transcript.isFetchingNextPage} onClick={() => void transcript.fetchNextPage()}>{transcript.isFetchingNextPage ? "Loading…" : "Load more"}</button>}
       {full && transcript.isFetchNextPageError && <p className="ui-error" role="alert">Could not load more. Try again.</p>}
       {!full && <button type="button" className="ui-link ui-run__open-transcript" onClick={(event) => onOpen?.(event.currentTarget)}>Open full transcript</button>}
@@ -200,6 +200,10 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
       <div className="ui-run__overview">
         <p className="ui-run__status"><span className={`ui-dot ui-dot--${state.dot}`} aria-hidden="true" />{meta}</p>
         {detail.status === "failed" || detail.status === "stale" ? <FailureNotice detail={detail} /> : detail.summary && <p className="ui-run__summary">{detail.summary}</p>}
+        <dl className="ui-run__totals">
+          <dt>Documents changed</dt>
+          <dd>{detail.documentsChanged.length > 0 ? detail.documentsChanged.join(", ") : IN_PROGRESS.has(detail.status) ? "None yet" : "None"}</dd>
+        </dl>
         {usage && <details className="ui-run__usage"><summary>Usage</summary><p>{usage}</p></details>}
       </div>
       {detail.steps.length === 0 ? (
@@ -209,10 +213,6 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
           {detail.steps.map((step, index) => <Step key={step.key} step={step} index={index} workspaceId={workspaceId} suspended={!!selected} onOpen={(run, name, trigger) => { returnFocus.current = trigger; setSelected({ run, name }); }} />)}
         </ol>
       )}
-      <dl className="ui-run__totals">
-        <dt>Documents changed</dt>
-        <dd>{detail.documentsChanged.length > 0 ? detail.documentsChanged.join(", ") : IN_PROGRESS.has(detail.status) ? "None yet" : "None"}</dd>
-      </dl>
     </section>
     </>
   );

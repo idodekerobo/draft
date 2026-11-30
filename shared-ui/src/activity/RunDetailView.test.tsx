@@ -111,6 +111,8 @@ test("shows the tokens for the whole run, and the documents it changed", async (
   renderView({ getRunDetail: async () => run({ documentsChanged: ["a.md", "b.md"] }) });
   await screen.findByText("Documents changed");
   expect(screen.getByText("a.md, b.md")).toBeTruthy();
+  expect(screen.getByText("Documents changed").compareDocumentPosition(screen.getByText("Usage")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Usage").compareDocumentPosition(screen.getByRole("list", { name: "Steps" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(screen.getByText("Usage"));
   expect(screen.getByText(/2,000 tokens in, 340 out/)).toBeTruthy();
 });
@@ -128,6 +130,7 @@ test("shows a transcript preview, opens the full transcript and loads more", asy
   renderView({ getRunDetail: async () => run({ steps: [{ key: "capture", status: "done", runs: [stepRun({ hasTranscript: true })] }] }), getRunTranscript });
   await screen.findByText("I read the sources.");
   expect(screen.getByText("Summarize these sources")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Transcript preview" }).getAttribute("tabindex")).toBe("0");
   fireEvent.click(screen.getByRole("button", { name: "Open full transcript" }));
   await screen.findByRole("heading", { name: "Capture" });
   fireEvent.click(screen.getByRole("button", { name: "Load more" }));

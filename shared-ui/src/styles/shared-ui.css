@@ -380,7 +380,7 @@
 .ui-run__notice p { margin: 0; }
 .ui-run__notice-title { margin-bottom: 4px !important; color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 600; }
 .ui-run__steps { list-style: none; margin: 0 0 24px 24px; padding: 0; }
-.ui-run__totals { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px; margin: 0 0 0 24px; padding: 20px 0; border-top: 1px solid var(--color-border); font-size: var(--font-size-secondary); }
+.ui-run__totals { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px; margin: 16px 0 0; font-size: var(--font-size-secondary); }
 .ui-run__totals dt { color: var(--color-text-secondary); }
 .ui-run__totals dd { margin: 0; color: var(--color-text-primary); overflow-wrap: anywhere; }
 .ui-run-step { padding: 16px 0; }
@@ -399,7 +399,7 @@
 .ui-run-step__run-label { color: var(--color-text-primary); font-weight: 500; overflow-wrap: anywhere; }
 .ui-run-step__run-failure { color: var(--color-text-primary); }
 .ui-run__transcript-view { margin: 12px 0 4px; padding: 16px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-elevated); }
-.ui-run__transcript-preview { max-height: 280px; overflow: hidden; }
+.ui-run__transcript-preview { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
 .ui-run__open-transcript { margin-top: 12px; }
 .ui-run__transcript-full { max-width: 650px; margin: 24px auto; }
 .ui-run-step__chevron { color: var(--color-text-secondary); font-size: 18px; text-align: center; }
