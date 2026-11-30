@@ -24,7 +24,7 @@ function SessionsSection({ selectedId, children }: { selectedId: string | null; 
     <SessionsLayout sessions={sessions} loading={isPending} failed={isError} selectedId={selectedId} api={api} onDeleted={(id) => {
         void refetch();
         if (id === selectedId) router.push("/sessions");
-      }} onSelect={(id) => {
+      }} onNew={() => { markInAppNavigation(); router.push("/sessions"); }} onSelect={(id) => {
         markInAppNavigation();
         router.push(`/sessions/${id}`);
       }}>
