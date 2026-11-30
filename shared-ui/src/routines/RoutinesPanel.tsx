@@ -2,7 +2,7 @@
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { HarnessId } from "draft-core/harnesses";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { DataBoundary } from "../query/DataBoundary";
 import { useDraftApi } from "../query/api";
 import { routineRunsQueryOptions, routinesQueryOptions } from "../query/options";
@@ -137,9 +137,12 @@ function RoutinesList({ workspaceId, onReconnect, onOpenRun, renderAgentSetup, i
   const { canEdit, agents, connectedProviders, gmailConnected } = data;
   // One-time routines are not listed here; the backend leaves them out by default too.
   const routines = data.routines.filter((routine) => routine.kind !== "once");
+  const stateKey = `draft.routines.${workspaceId}`;
+  const readState = () => { try { return typeof window === "undefined" ? {} : JSON.parse(sessionStorage.getItem(stateKey) ?? "{}"); } catch { return {}; } };
   const [filter, setFilter] = useState<RoutineFilter>("all");
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useState<string | null>(initialOpenId ?? null);
+  const [restored, setRestored] = useState(false);
   const [creating, setCreating] = useState(false);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   // The control a dialog opened from, so focus can go back to it on close.
@@ -153,6 +156,21 @@ function RoutinesList({ workspaceId, onReconnect, onOpenRun, renderAgentSetup, i
   const counts = countRoutines(routines);
   const visible = filterRoutines(routines, filter, search);
   const open = routines.find((routine) => routine.id === openId) ?? null;
+
+  useEffect(() => {
+    if (restored) return;
+    if (!initialOpenId) {
+      const saved = readState();
+      if (FILTERS.some(([value]) => value === saved.filter)) setFilter(saved.filter);
+      if (typeof saved.search === "string") setSearch(saved.search);
+      if (typeof saved.openId === "string" && routines.some((routine) => routine.id === saved.openId)) setOpenId(saved.openId);
+    }
+    setRestored(true);
+  }, [stateKey, initialOpenId, routines, restored]);
+  useEffect(() => {
+    if (!restored) return;
+    try { sessionStorage.setItem(stateKey, JSON.stringify({ filter, search, openId })); } catch {}
+  }, [stateKey, filter, search, openId, restored]);
 
   function setPendingFor(id: string, isPending: boolean) {
     setPending((current) => {

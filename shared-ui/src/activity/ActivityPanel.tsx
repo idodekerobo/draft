@@ -59,7 +59,9 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
   const [running, setRunning] = useState<string | null>(null);
   const [focusAfterCancel, setFocusAfterCancel] = useState<string | null>(null);
   // The run whose steps are open, and the run whose button takes focus when they close.
+  const detailKey = `draft.activity.detail.${workspaceId}`;
   const [stepsOf, setStepsOf] = useState<string | null>(null);
+  const [detailRestored, setDetailRestored] = useState(false);
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const cancelButtons = useRef(new Map<string, HTMLButtonElement>());
   const upcomingHeading = useRef<HTMLHeadingElement>(null);
@@ -69,6 +71,9 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
   // Polling may shift a run between pages; show it once.
   const runs = [...new Map(data.pages.flatMap((page) => page.runs).map((run) => [run.id, run])).values()];
   const history = [...new Map(data.pages.flatMap((page) => page.events ?? []).map((entry) => [entry.id, entry])).values()].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+  useEffect(() => { try { const saved = sessionStorage.getItem(detailKey); if (saved) setStepsOf(saved); } catch {} finally { setDetailRestored(true); } }, [detailKey]);
+  useEffect(() => { if (!detailRestored) return; try { if (stepsOf) sessionStorage.setItem(detailKey, stepsOf); else sessionStorage.removeItem(detailKey); } catch {} }, [detailKey, stepsOf, detailRestored]);
 
   useEffect(() => {
     if (focusAfterCancel === null) return;
@@ -169,6 +174,9 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
 
 export function ActivityPanel(props: ActivityProps) {
   const [mine, setMine] = useState(false);
+  const [filterRestored, setFilterRestored] = useState(false);
+  useEffect(() => { try { setMine(sessionStorage.getItem(`draft.activity.mine.${props.workspaceId}`) === "1"); } catch {} finally { setFilterRestored(true); } }, [props.workspaceId]);
+  useEffect(() => { if (!filterRestored) return; try { sessionStorage.setItem(`draft.activity.mine.${props.workspaceId}`, mine ? "1" : "0"); } catch {} }, [props.workspaceId, mine, filterRestored]);
   return (
     <>
       <h1 className="ui-page__title">Activity</h1>

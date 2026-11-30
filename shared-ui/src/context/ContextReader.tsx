@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { parseFrontmatterFields, type ContextFileEntry } from "./context-files";
 import { renderMarkdown } from "./markdown";
 
@@ -18,13 +18,16 @@ function metaLine(entry: ContextFileEntry, snapshotCreatedAt: string | null): st
 }
 
 /** Read-only context: dimension list, then the selected document. Log entries stay desktop-only for now. */
-export function ContextReader({ entries, snapshotCreatedAt, onSelect }: {
+export function ContextReader({ entries, snapshotCreatedAt, onSelect, stateKey = "default" }: {
   entries: ContextFileEntry[];
   snapshotCreatedAt: string | null;
   onSelect?: (entry: ContextFileEntry) => void;
+  stateKey?: string;
 }) {
   const readable = useMemo(() => entries.filter((entry) => entry.kind !== "log"), [entries]);
+  const storageKey = `draft.context.selected.${stateKey}`;
   const [selectedPath, setSelectedPath] = useState(readable[0]?.relativePath ?? "");
+  useEffect(() => { try { const saved = sessionStorage.getItem(storageKey); if (saved && readable.some((entry) => entry.relativePath === saved)) setSelectedPath(saved); } catch {} }, [storageKey, readable]);
   const [raw, setRaw] = useState(false);
   const selected = readable.find((entry) => entry.relativePath === selectedPath) ?? readable[0];
   const html = useMemo(() => (selected ? renderMarkdown(selected.content) : ""), [selected]);
@@ -37,6 +40,7 @@ export function ContextReader({ entries, snapshotCreatedAt, onSelect }: {
 
   function select(entry: ContextFileEntry) {
     setSelectedPath(entry.relativePath);
+    try { sessionStorage.setItem(storageKey, entry.relativePath); } catch {}
     setRaw(false);
     onSelect?.(entry);
   }

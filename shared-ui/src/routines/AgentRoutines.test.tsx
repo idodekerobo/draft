@@ -8,7 +8,7 @@ import { RoutineError, toRoutineError } from "./errors";
 import { RoutinesPanel } from "./RoutinesPanel";
 import type { CreateRoutineInput, Routine, RoutineAgentStatus, RoutineRun, RoutineRunOutcome, RoutinesResponse } from "./types";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); sessionStorage.clear(); });
 
 function agentRoutine(overrides: Partial<Routine> = {}): Routine {
   return {

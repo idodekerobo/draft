@@ -7,7 +7,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { toast } from "../toast";
 import type { UpcomingRoutine, SynthesisRunSummary } from "./ActivityList";
 
-afterEach(() => { cleanup(); mock.restore(); });
+afterEach(() => { cleanup(); mock.restore(); sessionStorage.clear(); });
 
 const run = (index: number): SynthesisRunSummary => ({
   id: `run-${index}`, kind: "routine", sessionId: `s-${index}`, routineTitle: `Routine ${index}`, status: "succeeded", outcome: null,

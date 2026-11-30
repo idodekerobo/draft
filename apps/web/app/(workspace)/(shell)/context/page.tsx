@@ -25,7 +25,7 @@ function ContextBody() {
       </div>
     );
   }
-  return <ContextReader entries={entries} snapshotCreatedAt={snapshot.createdAt} />;
+  return <ContextReader entries={entries} snapshotCreatedAt={snapshot.createdAt} stateKey={workspaceId} />;
 }
 
 export default function ContextPage() {
