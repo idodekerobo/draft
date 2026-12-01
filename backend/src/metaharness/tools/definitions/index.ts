@@ -10,8 +10,9 @@ import { createIntegrationTools } from "./integrations";
 import { createActivityTools } from "./activity";
 import { createSessionTools } from "./sessions";
 import { createHomeTools } from "./home";
+import { createWorkspaceTools } from "./workspace";
 
 /** Every tool the Draft gateway serves. A new tool is added here and to DRAFT_TOOLS in core. */
 export function createDraftToolRegistry(client: SupabaseClient): ToolRegistry {
-  return new ToolRegistry([...createContextTools(client), ...createSourceTools(client), ...createSessionTools(client), ...createSkillTools(client), ...createRoutineTools(client), ...createPeopleTools(client), ...createGithubTools(client), ...createIntegrationTools(client), ...createActivityTools(client), ...createHomeTools(client)]);
+  return new ToolRegistry([...createContextTools(client), ...createSourceTools(client), ...createSessionTools(client), ...createSkillTools(client), ...createRoutineTools(client), ...createPeopleTools(client), ...createGithubTools(client), ...createIntegrationTools(client), ...createActivityTools(client), ...createHomeTools(client), ...createWorkspaceTools(client)]);
 }

@@ -38,6 +38,7 @@ export const DRAFT_TOOLS = [
   { name: "connections.join", access: "write" },
   { name: "connections.leave", access: "write" },
   { name: "activity.list", access: "read" },
+  { name: "workspace.invite_link", access: "write" },
   { name: "connections.read", access: "read" },
   { name: "connections.search", access: "read" },
   { name: "connections.post", access: "write" },
@@ -100,6 +101,7 @@ export interface DraftToolLimits {
   "connections.join": Record<string, never>;
   "connections.leave": Record<string, never>;
   "activity.list": Record<string, never>;
+  "workspace.invite_link": Record<string, never>;
   "connections.read": Record<string, never>;
   "connections.search": Record<string, never>;
   /** Slack is the only provider that posts today, so `channels` is a Slack channel id or name. */

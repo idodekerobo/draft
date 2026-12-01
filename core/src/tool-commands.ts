@@ -42,6 +42,7 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "connections.search": "connections search",
   "connections.post": "connections post",
   "activity.list": "activity list",
+  "workspace.invite_link": "workspace invite-link",
   "github.credential": null,
   "people.find": "people find",
   "people.create": "people create",
