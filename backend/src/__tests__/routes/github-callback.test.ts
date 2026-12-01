@@ -13,11 +13,13 @@ process.env.GITHUB_APP_WEBHOOK_SECRET = "webhook-secret";
 const realClientInstanceModule = { ...(await import("../../ingestion/github/client-instance")) };
 const realUpsertModule = { ...(await import("../../ingestion/upsert-source-item")) };
 const realDbClientModule = { ...(await import("../../db/client")) };
+const realInstallerModule = { ...(await import("../../people/github-installer")) };
 
 function restoreRealModules() {
   mock.module("../../ingestion/github/client-instance", () => realClientInstanceModule);
   mock.module("../../ingestion/upsert-source-item", () => realUpsertModule);
   mock.module("../../db/client", () => realDbClientModule);
+  mock.module("../../people/github-installer", () => realInstallerModule);
 }
 
 function callbackUrl(params: Record<string, string>): string {
@@ -320,6 +322,83 @@ describe("GET /workspaces/github/callback", () => {
       workspaceId: "ws-1",
       errorMessage: "Something went wrong connecting GitHub.",
     });
+  });
+
+  it("records the login when the app is installed on a personal account", async () => {
+    const code = createInstallSession("ws-1", "user-1");
+    const recorded: Array<Record<string, unknown>> = [];
+    mockPreflight();
+    mock.module("../../ingestion/github/client-instance", () => ({
+      githubClient: {
+        verifyInstallation: async () => ({ accountLogin: "octocat", accountId: 7, accountType: "User", suspendedAt: null }),
+      },
+    }));
+    mock.module("../../ingestion/upsert-source-item", () => ({
+      upsertConnection: async () => ({ id: "conn-1" }),
+    }));
+    mock.module("../../people/github-installer", () => ({
+      recordGithubInstaller: async (_client: unknown, input: Record<string, unknown>) => {
+        recorded.push(input);
+      },
+    }));
+
+    const { GET } = await import("../../routes/github-callback");
+    const response = await GET(new Request(callbackUrl({ installation_id: "555", setup_action: "install", state: code })));
+
+    expect(response.status).toBe(200);
+    expect(recorded).toEqual([{ workspaceId: "ws-1", userId: "user-1", login: "octocat", connectionId: "conn-1" }]);
+    expect(getInstallSession(code)).toEqual({ status: "connected", workspaceId: "ws-1", userId: "user-1" });
+  });
+
+  it("leaves the login off an organization install", async () => {
+    const code = createInstallSession("ws-1", "user-1");
+    let recorded = false;
+    mockPreflight();
+    mock.module("../../ingestion/github/client-instance", () => ({
+      githubClient: {
+        verifyInstallation: async () => ({ accountLogin: "acme", accountId: 42, accountType: "Organization", suspendedAt: null }),
+      },
+    }));
+    mock.module("../../ingestion/upsert-source-item", () => ({
+      upsertConnection: async () => ({ id: "conn-1" }),
+    }));
+    mock.module("../../people/github-installer", () => ({
+      recordGithubInstaller: async () => {
+        recorded = true;
+      },
+    }));
+
+    const { GET } = await import("../../routes/github-callback");
+    const response = await GET(new Request(callbackUrl({ installation_id: "555", setup_action: "install", state: code })));
+
+    expect(response.status).toBe(200);
+    expect(recorded).toBe(false);
+    expect(getInstallSession(code).status).toBe("connected");
+  });
+
+  it("keeps the connection when recording the login fails", async () => {
+    const code = createInstallSession("ws-1", "user-1");
+    mockPreflight();
+    mock.module("../../ingestion/github/client-instance", () => ({
+      githubClient: {
+        verifyInstallation: async () => ({ accountLogin: "octocat", accountId: 7, accountType: "User", suspendedAt: null }),
+      },
+    }));
+    mock.module("../../ingestion/upsert-source-item", () => ({
+      upsertConnection: async () => ({ id: "conn-1" }),
+    }));
+    mock.module("../../people/github-installer", () => ({
+      recordGithubInstaller: async () => {
+        throw new Error("people down");
+      },
+    }));
+
+    const { GET } = await import("../../routes/github-callback");
+    const response = await GET(new Request(callbackUrl({ installation_id: "555", setup_action: "install", state: code })));
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("GitHub connected.");
+    expect(getInstallSession(code).status).toBe("connected");
   });
 
   it("returns 400 without touching the store when state is missing", async () => {

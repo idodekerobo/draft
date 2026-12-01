@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { resetInstallSessionStore } from "../../auth/github-install-store";
+import { getInstallSession, resetInstallSessionStore } from "../../auth/github-install-store";
 
 // Set before the dynamic imports below, since workspace-access.ts imports
 // db/client.ts, whose module-load-time loadConfig() call needs these
@@ -67,6 +67,7 @@ describe("github-install routes", () => {
     expect(body.installUrl).toBe(
       `https://github.com/apps/draft-context-test/installations/new?state=${body.code}`,
     );
+    expect(getInstallSession(body.code)).toEqual({ status: "pending", workspaceId: "ws-1", userId: "user-1" });
   });
 
   it("createPOST returns the access-denied response when workspace access is denied", async () => {

@@ -8,14 +8,15 @@ export interface GithubInstallSessionResult {
 
 interface PendingInstallSession {
   workspaceId: string;
+  userId?: string;
   createdAt: number;
   result?: GithubInstallSessionResult;
 }
 
 export type InstallSessionState =
-  | { status: "pending"; workspaceId: string }
+  | { status: "pending"; workspaceId: string; userId?: string }
   | { status: "expired_or_unknown" }
-  | { status: "connected" | "error"; workspaceId: string; errorCode?: string; errorMessage?: string };
+  | { status: "connected" | "error"; workspaceId: string; userId?: string; errorCode?: string; errorMessage?: string };
 
 const TTL_MS = 5 * 60 * 1000;
 let now = () => Date.now();
@@ -32,12 +33,12 @@ function sweepExpired(): void {
 // as pairing-store.ts: replace with shared storage/redis before scaling
 // horizontally. 128-bit code (vs. pairing's ~40-bit) since this poll route
 // has no second-factor approval step gating it the way pairing does.
-export function createInstallSession(workspaceId: string): string {
+export function createInstallSession(workspaceId: string, userId?: string): string {
   sweepExpired();
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = randomBytes(16).toString("hex");
     if (!pending.has(code)) {
-      pending.set(code, { workspaceId, createdAt: now() });
+      pending.set(code, { workspaceId, ...(userId ? { userId } : {}), createdAt: now() });
       return code;
     }
   }
@@ -63,10 +64,12 @@ export function getInstallSession(code: string): InstallSessionState {
   sweepExpired();
   const entry = pending.get(code);
   if (!entry) return { status: "expired_or_unknown" };
-  if (!entry.result) return { status: "pending", workspaceId: entry.workspaceId };
+  const user = entry.userId ? { userId: entry.userId } : {};
+  if (!entry.result) return { status: "pending", workspaceId: entry.workspaceId, ...user };
   return {
     status: entry.result.status,
     workspaceId: entry.workspaceId,
+    ...user,
     ...(entry.result.errorCode ? { errorCode: entry.result.errorCode } : {}),
     ...(entry.result.errorMessage ? { errorMessage: entry.result.errorMessage } : {}),
   };

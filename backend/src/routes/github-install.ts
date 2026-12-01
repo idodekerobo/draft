@@ -11,7 +11,7 @@ export const createPOST = withAuth<CreateInstallSessionRequest>(async (req, call
   if (denied) return denied;
 
   const config = loadConfig();
-  const code = createInstallSession(req.params.id);
+  const code = createInstallSession(req.params.id, caller.userId);
   return Response.json({
     code,
     installUrl: `https://github.com/apps/${config.githubAppSlug}/installations/new?state=${code}`,

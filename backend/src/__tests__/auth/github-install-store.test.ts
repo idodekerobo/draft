@@ -14,6 +14,13 @@ describe("github install store", () => {
     resetInstallSessionStore(() => time);
   });
 
+  it("remembers who started the install", () => {
+    const code = createInstallSession("ws-1", "user-1");
+    expect(getInstallSession(code)).toEqual({ status: "pending", workspaceId: "ws-1", userId: "user-1" });
+    resolveInstallSession(code, { status: "connected" });
+    expect(getInstallSession(code)).toEqual({ status: "connected", workspaceId: "ws-1", userId: "user-1" });
+  });
+
   it("keeps a connected result readable through the full TTL", () => {
     const code = createInstallSession("ws-1");
     expect(getInstallSession(code)).toEqual({ status: "pending", workspaceId: "ws-1" });

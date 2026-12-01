@@ -8,6 +8,8 @@ let rpcResults: RpcResult[] = [];
 let rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 let synthesisError: Error | null = null;
 let synthesisCalls: Array<{ id: string }> = [];
+let memberSyncError: Error | null = null;
+let memberSyncCalls: string[] = [];
 
 mock.module("../../auth/withAuth", () => ({
   withAuth: (handler: (req: Request, caller: { userId: string }) => Response | Promise<Response>) =>
@@ -32,6 +34,16 @@ mock.module(REGISTER_SYNTHESIS, () => ({
   },
 }));
 
+const SYNC_MEMBERS = "../../people/sync-members";
+const realSyncMembers = { ...(await import(SYNC_MEMBERS)) };
+afterAll(() => { mock.module(SYNC_MEMBERS, () => realSyncMembers); });
+mock.module(SYNC_MEMBERS, () => ({
+  syncMembers: async (_client: unknown, workspaceId: string) => {
+    memberSyncCalls.push(workspaceId);
+    if (memberSyncError) throw memberSyncError;
+  },
+}));
+
 const { POST } = await import("../../routes/organizations");
 
 function request(body: unknown): Request {
@@ -47,6 +59,8 @@ beforeEach(() => {
   rpcCalls = [];
   synthesisError = null;
   synthesisCalls = [];
+  memberSyncError = null;
+  memberSyncCalls = [];
 });
 
 describe("POST /organizations", () => {
@@ -64,6 +78,7 @@ describe("POST /organizations", () => {
       p_workspace_slug: "acme-robotics",
     });
     expect(synthesisCalls).toEqual([{ id: "workspace-1" }]);
+    expect(memberSyncCalls).toEqual(["workspace-1"]);
   });
 
   it("rejects a missing, empty or oversized name", async () => {
@@ -82,6 +97,7 @@ describe("POST /organizations", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "already_in_organization" });
     expect(synthesisCalls).toHaveLength(0);
+    expect(memberSyncCalls).toHaveLength(0);
   });
 
   it("retries with a suffixed slug when the slug is taken", async () => {
@@ -124,5 +140,16 @@ describe("POST /organizations", () => {
     const response = await POST(request({ name: "Acme" }));
 
     expect(response.status).toBe(201);
+    expect(memberSyncCalls).toEqual(["workspace-1"]);
+  });
+
+  it("still returns 201 when seeding the member fails", async () => {
+    rpcResults = [{ data: CREATED, error: null }];
+    memberSyncError = new Error("people down");
+
+    const response = await POST(request({ name: "Acme" }));
+
+    expect(response.status).toBe(201);
+    expect(memberSyncCalls).toEqual(["workspace-1"]);
   });
 });
