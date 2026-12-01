@@ -60,11 +60,20 @@ describe("createGoogleConnectSession", () => {
     expect(response.status).toBe(200);
   });
 
-  it("remembers which product the sign-in was started for", async () => {
+  it("remembers which products the sign-in was started for", async () => {
     const db = createFakeDb();
-    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client }, "google_drive");
+    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client }, ["google_drive"]);
     const { code } = (await response.json()) as { code: string };
-    expect(getGoogleOAuthSession(code)).toMatchObject({ status: "pending", product: "google_drive" });
+    expect(getGoogleOAuthSession(code)).toMatchObject({ status: "pending", products: ["google_drive"] });
+  });
+
+  it("asks Google only for the chosen products", async () => {
+    const db = createFakeDb();
+    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client }, ["gmail", "google_drive"]);
+    const { authUrl } = (await response.json()) as { authUrl: string };
+    const scopes = new URL(authUrl).searchParams.get("scope") ?? "";
+    expect(scopes).toContain("gmail.readonly");
+    expect(scopes).toContain("auth/drive");
   });
 
   it("ignores a teammate's Gmail connection", async () => {

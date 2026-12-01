@@ -276,3 +276,38 @@ describe("draft connections join without --channel, in a terminal", () => {
     } finally { t.restore(); }
   });
 });
+
+describe("Google Drive folders", () => {
+  it("prints each folder's result and exits non-zero when one failed", async () => {
+    backend.state.toolOutputs["connections.join"] = () => ({
+      provider: "google_drive",
+      results: [
+        { id: "f1", status: "synced", name: "Plans" },
+        { id: "f2", status: "failed", code: "drive_not_a_folder", message: "That id is not a folder or shared drive." },
+      ],
+      summary: "1 of 2 folders synced, 1 failed. See each result's message.",
+    });
+    const result = await run(["join", "--provider", "google-drive", "--folder", "f1,f2"]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("synced  Plans");
+    expect(result.stdout).toContain("f2: That id is not a folder or shared drive.");
+    expect(result.stdout).toContain("1 of 2 folders synced");
+    expect(toolBodies("connections.join")).toEqual([{ provider: "google_drive", folders: ["f1", "f2"] }]);
+  });
+
+  it("lists the folders you could sync, with who syncs them", async () => {
+    backend.state.toolOutputs["connections.list"] = () => ({
+      connections: [{
+        provider: "google_drive", label: "Google Drive", status: "connected", connectedByYou: true, ingests: "files", triggers: [], abilities: [],
+        connect: { cli: "draft connections connect --provider google", mcp: "" },
+        folders: [{ id: "f1", name: "Plans", synced: false }, { id: "f2", name: "Team", synced: true, syncedBy: "ana@x.com" }],
+        nextCursor: null,
+      }],
+    });
+    const result = await run(["list", "--provider", "google-drive", "--available"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("Plans  f1  not synced");
+    expect(result.stdout).toContain("synced by ana@x.com");
+    expect(result.stdout).toContain("draft connections join --provider google-drive --folder");
+  });
+});

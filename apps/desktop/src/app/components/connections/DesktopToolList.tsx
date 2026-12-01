@@ -13,6 +13,7 @@ import {
   SlackConnectPanel,
   ToolList,
   gmailToolStatus,
+  googleToolStatus,
   mcpUrl,
   toolStatusesFromConnections,
   type ManagePanel,
@@ -39,6 +40,7 @@ export function desktopToolStatuses(apps: ConnectedAppsStatus): Partial<Record<T
   ];
   return {
     ...toolStatusesFromConnections(personal, team),
+    google: googleToolStatus([...apps.gmailConnections, ...(apps.driveConnections ?? [])], null),
     gmail: gmailToolStatus(apps.gmailConnections),
     "google-drive": driveToolStatus(apps.driveConnections ?? [], null),
   };
@@ -69,21 +71,35 @@ function DisconnectButton({ source, accountKind, onDone }: { source: Source; acc
   );
 }
 
-export function DesktopToolList({ apps, refresh, groups, allowManage = false, startHere }: {
+export function DesktopToolList({ apps, refresh, groups, onboarding = false, allowManage = false, startHere }: {
   apps: ConnectedAppsStatus;
   refresh: () => Promise<boolean>;
   groups?: ToolGroup[];
+  /** Onboarding lists one Google row. Connections lists Gmail and Google Drive apart. */
+  onboarding?: boolean;
   /** Connections page: show Disconnect and manage actions on connected rows. */
   allowManage?: boolean;
   startHere?: ToolId;
 }) {
   const driveFolders = useSyncedGoogleDriveFolders(hasDriveConnection(apps.driveConnections ?? []));
-  const statuses = { ...desktopToolStatuses(apps), "google-drive": driveToolStatus(apps.driveConnections ?? [], driveFolders.status === "ready" ? driveFolders.folders.length : null) };
+  const folderCount = driveFolders.status === "ready" ? driveFolders.folders.length : null;
+  const googleRows = [...apps.gmailConnections, ...(apps.driveConnections ?? [])];
+  const statuses = { ...desktopToolStatuses(apps), google: googleToolStatus(googleRows, folderCount), "google-drive": driveToolStatus(apps.driveConnections ?? [], folderCount) };
   const reload = async () => { await refresh(); };
   const connectedAndClose = (close: () => void) => async () => { await refresh(); close(); };
   const panels: Partial<Record<ToolId, (close: () => void) => ReactNode>> = {
     fireflies: (close) => <FirefliesConnectPanel detail={apps.integrations.fireflies} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={close} />,
     granola: (close) => <GranolaConnectPanel detail={apps.integrations.granola} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={close} />,
+    google: () => (
+      <GoogleConnectPanel
+        product="google"
+        needsReconnect={statuses.google.state === "error"}
+        reconnectProducts={[...(hasGmailConnection(apps.gmailConnections) ? ["gmail" as const] : []), ...(hasDriveConnection(apps.driveConnections ?? []) ? ["google_drive" as const] : [])]}
+        classPrefix="ui-panel"
+        onStatusRefresh={refresh}
+        onDone={driveFolders.reload}
+      />
+    ),
     gmail: (close) => {
       const needsReconnect = gmailToolStatus(apps.gmailConnections).state === "error";
       return (
@@ -98,10 +114,14 @@ export function DesktopToolList({ apps, refresh, groups, allowManage = false, st
     github: (close) => <GithubConnectPanel detail={apps.integrations.github} classPrefix="ui-panel" onConnected={connectedAndClose(close)} />,
   };
 
-  const managePanels: Partial<Record<ToolId, ManagePanel>> = allowManage ? {
+  const driveConnected = hasDriveConnection(apps.driveConnections ?? []);
+  const managePanels: Partial<Record<ToolId, ManagePanel>> = {
+    ...(driveConnected ? { google: { label: "Drive folders", render: () => <DriveFoldersPanel state={driveFolders} /> } } : {}),
+    ...(allowManage ? {
     "google-drive": { label: "Edit", render: () => <DriveFoldersPanel state={driveFolders} /> },
     slack: { label: "Manage channels", render: () => <SlackConnectPanel detail={apps.integrations.slack} mode="manage" classPrefix="ui-panel" onMembershipUpdated={reload} onConnected={reload} /> },
-  } : {};
+    } : {}),
+  };
 
   const connectedActions: Partial<Record<ToolId, ReactNode>> = allowManage ? {
     fireflies: <DisconnectButton source="fireflies" onDone={refresh} />,
@@ -117,6 +137,7 @@ export function DesktopToolList({ apps, refresh, groups, allowManage = false, st
     <ToolList
       platform="desktop"
       groups={groups}
+      surface={onboarding ? "onboarding" : "connections"}
       statuses={statuses}
       agentPrompt={AGENT_SETUP_PROMPT}
       agentLastUsedAt={apps.agentLastUsedAt}

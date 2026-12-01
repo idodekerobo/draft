@@ -372,13 +372,26 @@ async function runChannelChange(args: string[], verb: "join" | "leave", deps: Ch
   return finishChannelChange(command, json, verb, provider, { channels }, deps);
 }
 
+/** One line per Drive folder, so a person sees which worked and which did not. */
+function printFolderResults(results: Array<Record<string, unknown>>, summary: unknown): void {
+  for (const entry of results) {
+    const name = String(entry.name ?? entry.id);
+    if (entry.status === "failed") console.log(`${red("failed")}  ${name}: ${String(entry.message ?? entry.code ?? "did not work")}`);
+    else console.log(`${entry.status === "synced" ? "synced" : "stopped"}  ${name}`);
+  }
+  if (typeof summary === "string") console.log(summary);
+}
+
 async function finishChannelChange(command: string, json: boolean, verb: "join" | "leave", provider: ServiceCliProvider, scope: { channels: string[] } | { folders: string[] }, deps: ChannelChangeDeps): Promise<number> {
   const result = await deps.callTool(`connections.${verb}`, { provider: toBackendProvider(provider), ...scope });
   if (!result.ok) return toolFailure(command, json, result);
   const output = record(result.output) ?? {};
+  const results = Array.isArray(output.results) ? output.results.map((raw) => record(raw) ?? {}) : null;
   if (json) printJsonLine(output);
+  else if (results) printFolderResults(results, output.summary);
   else console.log(typeof output.message === "string" ? output.message : verb === "join" ? "Joined." : "Left.");
-  return Array.isArray(output.failed) && output.failed.length > 0 ? EXIT_OPERATIONAL_ERROR : EXIT_SUCCESS;
+  const anyFailed = (Array.isArray(output.failed) && output.failed.length > 0) || (results?.some((entry) => entry.status === "failed") ?? false);
+  return anyFailed ? EXIT_OPERATIONAL_ERROR : EXIT_SUCCESS;
 }
 
 export const runConnectionsJoin = (args: string[], deps: ChannelChangeDeps = defaultChangeDeps) => runChannelChange(args, "join", deps);

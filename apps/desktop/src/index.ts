@@ -641,14 +641,14 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         }
       },
 
-      startGoogleConnect: async ({ product }) => {
+      startGoogleConnect: async ({ products }) => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) return { ok: false, error: "Sign in to Draft Cloud first." };
         try {
           const body = await fetchServerJSON<{ code: string; authUrl: string }>(`workspaces/${workspaceId}/google/connect-sessions`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ product }),
+            body: JSON.stringify({ products }),
           });
           return { ok: true, ...body };
         } catch (err) {

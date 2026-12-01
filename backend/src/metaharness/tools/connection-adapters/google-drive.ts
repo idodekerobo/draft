@@ -315,25 +315,44 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
       };
   }
 
+  const DRIVE_FOLDER_ERRORS: Record<string, string> = {
+    drive_not_connected: "Google Drive is not connected. Connect Google first.",
+    google_reconnect_required: "Google ended Draft's access. Reconnect Google, then try again.",
+    drive_not_a_folder: "That id is not a folder or shared drive.",
+    not_folder_owner: "Only the person who added this folder can stop syncing it.",
+    not_found: "No synced folder has that id. connections.list shows the synced folder ids.",
+    drive_folder_already_synced: "A teammate already syncs this folder.",
+  };
   const folderDeps: DriveFoldersDependencies = { db: client, driveAccess: deps.driveAccess ?? ((db, workspaceId, userId) => driveAccessFor(db, workspaceId, userId, { settings, fetchImpl: deps.fetch ?? fetch, now })), now };
-  async function folderResult(response: Response): Promise<ToolHandlerResult> {
-    const body = await response.json() as Record<string, unknown>;
-    return response.ok ? { status: "ok", output: { provider: "google_drive", ...body } }
-      : refuse(String(body.error ?? "drive_folders_failed"), String(body.message ?? body.error ?? "The Drive folder operation failed."));
-  }
   async function changeFolders(caller: ToolCaller, input: ScopeInput, joining: boolean): Promise<ToolHandlerResult> {
     if (!caller.onBehalfOf || caller.origin.kind !== "person") return refuse("person_required", "Only a signed-in person can change synced Drive folders.");
     if (!input.folders?.length || input.channels) return refuse("invalid_input", "Google Drive needs folders: Google folder ids to join, or synced folder ids to leave.");
-    const changed: unknown[] = [];
+    // Try every folder so one failure does not hide the rest. The caller reads each outcome.
+    const results: Array<Record<string, unknown>> = [];
     for (const id of input.folders) {
       const response = joining
         ? await addDriveFolder(caller.workspaceId, caller.onBehalfOf, { googleFolderId: id }, folderDeps)
         : await removeDriveFolder(caller.workspaceId, caller.onBehalfOf, id, folderDeps);
-      const result = await folderResult(response);
-      if (result.status !== "ok") return result;
-      changed.push(result.output);
+      const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+      if (response.ok) {
+        const folder = body.folder as Record<string, unknown> | undefined;
+        results.push(joining
+          ? { id, status: "synced", name: folder?.name, syncedFolderId: folder?.id }
+          : { id, status: "stopped" });
+      } else {
+        results.push({ id, status: "failed", code: String(body.error ?? "drive_folders_failed"), message: String(body.message ?? DRIVE_FOLDER_ERRORS[String(body.error)] ?? "The Drive folder operation failed.") });
+      }
     }
-    return { status: "ok", output: { provider: "google_drive", changed } };
+    const failed = results.filter((result) => result.status === "failed").length;
+    const done = joining ? "synced" : "stopped";
+    return {
+      status: "ok",
+      output: {
+        provider: "google_drive",
+        results,
+        summary: `${results.length - failed} of ${results.length} folders ${done}${failed ? `, ${failed} failed. See each result's message.` : "."}`,
+      },
+    };
   }
   async function browse(caller: ToolCaller, input: BrowseInput) {
     if (!caller.onBehalfOf) return { ok: false as const, code: "person_required", error: "Drive browsing needs a person's own login." };
@@ -370,7 +389,13 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
       const response = await listDriveFolders(caller.workspaceId, caller.onBehalfOf, folderDeps);
       const body = await response.json() as Record<string, unknown>;
       if (!response.ok) return { foldersError: body.error };
-      return { folders: (body.folders as Record<string, unknown>[]).map(f => ({ id: f.id, name: f.name, folderKind: f.folder_kind, googleFolderId: f.google_folder_id })), lastSuccessAt: body.last_success_at, reauthRequired: body.reauth_required };
+      const folders = (body.folders as Record<string, unknown>[]).map(f => ({ id: f.id, name: f.name, folderKind: f.folder_kind, googleFolderId: f.google_folder_id }));
+      return {
+        folders,
+        lastSuccessAt: body.last_success_at,
+        reauthRequired: body.reauth_required,
+        ...(folders.length === 0 ? { nextStep: 'Drive is connected but syncs nothing yet. Call connections.list with provider "google_drive" and available: true to see the folders, then connections.join with provider "google_drive" and folders set to the ids the person picks. Ask them which first.' } : {}),
+      };
     },
     audit: (_verb, input) => ({ provider: "google_drive", ...input, cursor: redactCursor(input.cursor as string | undefined) }),
   };

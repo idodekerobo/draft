@@ -130,7 +130,7 @@ export function WorkspaceProvider({ identity: initialIdentity, children }: { ide
       },
       startGoogleConnect: async (input) => {
         try {
-          const body = await apiFetch<{ code: string; authUrl: string }>(`/workspaces/${workspaceId}/google/connect-sessions`, { method: "POST", body: JSON.stringify({ product: input?.product }) });
+          const body = await apiFetch<{ code: string; authUrl: string }>(`/workspaces/${workspaceId}/google/connect-sessions`, { method: "POST", body: JSON.stringify({ products: input?.products }) });
           return { ok: true, ...body };
         } catch (error) {
           return { ok: false, error: error instanceof ApiError ? error.code : undefined };

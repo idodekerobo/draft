@@ -67,7 +67,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       cursor: z.string().min(1).optional().describe("With available: the nextCursor of the previous page."),
     }),
     providerOf: (input) => input.provider,
-    description: "The workspace's connections (GitHub, Slack, Linear, Fireflies, Granola, Claude Code): whether each is connected, what it brings in, which routine triggers and abilities it unlocks, how to connect it, and what you may do with it. `actions` lists each verb you may call with the fields it takes. For Slack, `channels` lists the channels the bot has joined. To see every public channel, pass provider \"slack\" and available: true: each channel has id, name, memberCount and joined, biggest first, and `nextCursor` (pass it as cursor for the next page) is null on the last page. Add query to search by name. Then connections.join, connections.read and connections.post take an id or #name.",
+    description: "The workspace's connections (GitHub, Slack, Linear, Fireflies, Granola, Claude Code): whether each is connected, what it brings in, which routine triggers and abilities it unlocks, how to connect it, and what you may do with it. `actions` lists each verb you may call with the fields it takes. For Slack, `channels` lists the channels the bot has joined. For Google Drive, available: true lists the folders and shared drives you could sync (id, name, synced), and the plain list shows the folders you sync. To see every public channel, pass provider \"slack\" and available: true: each channel has id, name, memberCount and joined, biggest first, and `nextCursor` (pass it as cursor for the next page) is null on the last page. Add query to search by name. Then connections.join, connections.read and connections.post take an id or #name.",
     handler: async ({ caller, input }) => {
       const browsing = input.available === true;
       if (!browsing && (input.query !== undefined || input.limit !== undefined || input.cursor !== undefined)) {
@@ -117,7 +117,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   const connect = defineTool({
     name: "connections.connect", mcp: true, allowedOrigins: ["person"],
     input: z.object({ provider: z.enum(INTEGRATION_PROVIDERS) }),
-    description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels.",
+    description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels. For Google (Gmail and Google Drive), once it is connected, Drive syncs nothing until the person picks folders: call connections.list with provider \"google_drive\" and available: true, ask which folders they want, then call connections.join.",
     handler: async ({ caller, input }) => {
       const user = requireUser(caller, "connections.connect");
       const result = await createConnectRequest(client, { workspaceId: user.workspaceId, userId: user.userId, provider: input.provider, via: user.via === "cli" || user.via === "mcp" ? user.via : "http" });
@@ -134,7 +134,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   const join = defineTool({
     name: "connections.join", mcp: true, allowedOrigins: ["person"],
     input: z.object(scopeFields),
-    description: "Have a connected provider join channels: Slack's bot joins public channels, so Draft reads them and a routine can post in them. It changes only the channels you name, and says which it joined, which it was already in, and which failed. To see every public channel, call connections.list with provider \"slack\" and available: true.",
+    description: "Have a connected provider join channels: Slack's bot joins public channels, so Draft reads them and a routine can post in them. It changes only the channels you name, and says which it joined, which it was already in, and which failed. To see every public channel, call connections.list with provider \"slack\" and available: true. For Google Drive, pass folders (ids from connections.list with provider \"google_drive\" and available: true): Draft syncs each folder into company context. Every folder gets its own result (synced or failed, with a reason). Tell the person which worked and which failed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("join", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
@@ -144,7 +144,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   const leave = defineTool({
     name: "connections.leave", mcp: true, allowedOrigins: ["person"],
     input: z.object(scopeFields),
-    description: "Have a connected provider leave channels: Slack's bot leaves public channels and Draft stops reading them. Messages Draft already read stay. It changes only the channels you name, and says which it left and which it was not in.",
+    description: "Have a connected provider leave channels: Slack's bot leaves public channels and Draft stops reading them. Messages Draft already read stay. It changes only the channels you name, and says which it left and which it was not in. For Google Drive, pass folders (the synced folder ids from connections.list): Draft stops syncing each one and keeps what it already stored. Every folder gets its own result. Tell the person which worked and which failed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("leave", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);

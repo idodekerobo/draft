@@ -6,21 +6,22 @@ export interface GoogleOAuthSessionResult {
   errorMessage?: string;
 }
 
-/** The one Google product a sign-in was started for. Unset when it was started for Google as a whole. */
+/** A Google product a sign-in can ask for. */
 export type GoogleConnectProduct = "gmail" | "google_drive";
 
 interface PendingGoogleOAuthSession {
   workspaceId: string;
   userId: string;
   codeVerifier: string;
-  product?: GoogleConnectProduct;
+  /** The products the sign-in was started for. Unset when it was started for Google as a whole. */
+  products?: GoogleConnectProduct[];
   createdAt: number;
   result?: GoogleOAuthSessionResult;
 }
 
 export type GoogleOAuthSessionState =
   | { status: "expired_or_unknown" }
-  | { status: "pending"; workspaceId: string; userId: string; codeVerifier: string; product?: GoogleConnectProduct }
+  | { status: "pending"; workspaceId: string; userId: string; codeVerifier: string; products?: GoogleConnectProduct[] }
   | {
       status: "connected" | "error";
       workspaceId: string;
@@ -42,12 +43,12 @@ function sweepExpired(): void {
 
 // Process-local like github-install-store.ts: replace with shared storage
 // before scaling the backend horizontally.
-export function createGoogleOAuthSession(workspaceId: string, userId: string, codeVerifier: string, product?: GoogleConnectProduct): string {
+export function createGoogleOAuthSession(workspaceId: string, userId: string, codeVerifier: string, products?: GoogleConnectProduct[]): string {
   sweepExpired();
   for (let attempt = 0; attempt < 10; attempt++) {
     const state = randomBytes(16).toString("hex");
     if (!pending.has(state)) {
-      pending.set(state, { workspaceId, userId, codeVerifier, createdAt: now(), ...(product ? { product } : {}) });
+      pending.set(state, { workspaceId, userId, codeVerifier, createdAt: now(), ...(products?.length ? { products } : {}) });
       return state;
     }
   }
@@ -73,7 +74,7 @@ export function getGoogleOAuthSession(state: string): GoogleOAuthSessionState {
       workspaceId: entry.workspaceId,
       userId: entry.userId,
       codeVerifier: entry.codeVerifier,
-      ...(entry.product ? { product: entry.product } : {}),
+      ...(entry.products ? { products: entry.products } : {}),
     };
   }
   return {

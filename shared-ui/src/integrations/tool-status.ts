@@ -88,3 +88,17 @@ export function driveToolStatus(raw: unknown[], syncedFolderCount: number | null
   if (syncedFolderCount === 0) return { state: "pending", detail: "Choose folders", linked: true };
   return { state: "connected", detail: `Connected · ${syncedFolderCount} synced ${syncedFolderCount === 1 ? "folder" : "folders"}` };
 }
+
+/** The single Google row in onboarding: connected when either product is, and it asks for folders until some are chosen. */
+export function googleToolStatus(raw: unknown[], syncedFolderCount: number | null): ToolStatus {
+  const hasGmail = hasGmailConnection(raw);
+  const hasDrive = hasDriveConnection(raw);
+  if (!hasGmail && !hasDrive) return { state: "disconnected" };
+  const parts = [hasGmail ? gmailToolStatus(raw) : null, hasDrive ? driveToolStatus(raw, syncedFolderCount) : null].filter((status): status is ToolStatus => status !== null);
+  if (parts.some((status) => status.state === "error")) return { state: "error", detail: "Reconnect needed" };
+  if (parts.some((status) => status.linked)) return { state: "pending", detail: "Choose Drive folders", linked: true };
+  if (parts.some((status) => status.state === "pending")) return { state: "pending", detail: "Waiting for Google" };
+  const names = hasGmail && hasDrive ? "Gmail and Drive" : hasGmail ? "Gmail" : "Drive";
+  const folders = hasDrive && syncedFolderCount ? ` · ${syncedFolderCount} synced ${syncedFolderCount === 1 ? "folder" : "folders"}` : "";
+  return { state: "connected", detail: `Connected · ${names}${folders}` };
+}

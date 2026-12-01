@@ -1274,8 +1274,7 @@
 .ui-approval__reason { display: grid; gap: var(--space-1); }
 .ui-approval__status { margin: 0; font-size: var(--font-size-secondary); }
 .ui-approval .ui-btn { touch-action: manipulation; }
-.ui-approval { max-height: min(60vh, 60dvh); overflow-y: auto; overscroll-behavior: contain; }
-.ui-approval__actions:last-child { position: sticky; bottom: calc(-1 * var(--space-3)); padding: var(--space-2) 0; background: var(--color-bg-elevated); }
+.ui-session__scroll .ui-approval { margin-top: var(--space-4); }
 .ui-kbd { margin-left: 4px; padding: 0 5px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); font: inherit; font-size: var(--font-size-small); color: var(--color-text-secondary); }
 .ui-plan { display: grid; }
 .ui-plan__body { max-height: min(40vh, 40dvh); overflow-y: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-surface); font-size: var(--font-size-secondary); }
@@ -1524,3 +1523,14 @@
 @media (prefers-reduced-motion: reduce) { .ui-skeleton { animation: none; } }
 .ui-session__home-notice { margin: 0 0 8px; }
 .ui-home-row__fresh { margin-left: 8px; padding: 1px 6px; border-radius: 999px; background: var(--color-accent-fill); color: var(--color-bg-elevated); font-size: 11px; font-weight: 500; vertical-align: middle; }
+.ui-panel__options { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); min-width: 0; }
+.ui-panel__options > legend { padding: 0; margin-bottom: var(--space-2); float: left; width: 100%; }
+.ui-panel__options > legend + .ui-panel__option { clear: both; }
+.ui-panel__option { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3); cursor: pointer; touch-action: manipulation; }
+.ui-panel__option + .ui-panel__option { border-top: 1px solid var(--color-border); }
+.ui-panel__option input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--color-accent-fill); }
+.ui-panel__option input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ui-panel__option-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.ui-panel__option-name { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 500; }
+.ui-panel__option-text small { color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: 1.45; }
+.ui-panel__options:disabled .ui-panel__option { cursor: default; opacity: 0.6; }

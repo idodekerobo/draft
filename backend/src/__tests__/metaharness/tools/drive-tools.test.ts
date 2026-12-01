@@ -248,14 +248,25 @@ describe("Drive connection folders", () => {
   });
   it("uses the shared folder services to join, describe and leave", async () => {
     const { db, call, audits } = foldersSetup();
-    expect(await call("connections.join", { folders: ["folder-1"] })).toMatchObject({ status: "ok" });
+    expect(await call("connections.join", { folders: ["folder-1"] })).toMatchObject({ status: "ok", output: { results: [{ id: "folder-1", status: "synced", name: "Plans" }] } });
     const stored = db.tables.synced_google_drive_folders![0]!;
     expect(stored).toMatchObject({ google_folder_id: "folder-1", connection_id: "conn-asker", name: "Plans" });
     const list = await call("connections.list", {}) as any;
     expect(list.output.connections[0].folders).toEqual([expect.objectContaining({ id: stored.id, googleFolderId: "folder-1" })]);
-    expect(await call("connections.leave", { folders: [String(stored.id)] })).toMatchObject({ status: "ok" });
+    expect(await call("connections.leave", { folders: [String(stored.id)] })).toMatchObject({ status: "ok", output: { results: [{ status: "stopped" }] } });
     expect(db.tables.synced_google_drive_folders).toEqual([]);
     expect(audits[0].arguments).toMatchObject({ provider: "google_drive", folders: ["folder-1"] });
+  });
+  it("reports each folder's outcome and keeps going after a failure", async () => {
+    const { db, call } = foldersSetup();
+    const reply = await call("connections.leave", { folders: ["missing-id", "also-missing"] }) as any;
+    expect(reply.status).toBe("ok");
+    expect(reply.output.results).toEqual([
+      expect.objectContaining({ id: "missing-id", status: "failed", code: "not_found" }),
+      expect.objectContaining({ id: "also-missing", status: "failed", code: "not_found" }),
+    ]);
+    expect(reply.output.summary).toContain("0 of 2");
+    expect(db.tables.synced_google_drive_folders ?? []).toEqual([]);
   });
   it("refuses Slack fields on Drive reads and folder changes", async () => {
     const { call } = foldersSetup();

@@ -118,7 +118,16 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
   const modelProvider = useQuery({ queryKey: ["model-provider", workspaceKey], queryFn: () => rpc.request.getModelProvider(), staleTime: 5 * 60_000 });
   const { track } = useAnalytics();
   const { sessions, refetch, isPending, isError } = useLiveSessions(liveSessionsApi, workspaceKey);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedSessionKey = `draft.sessions.selected.${workspaceKey}`;
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    try { return window.sessionStorage.getItem(selectedSessionKey); } catch { return null; }
+  });
+  useEffect(() => {
+    try {
+      if (selectedId) window.sessionStorage.setItem(selectedSessionKey, selectedId);
+      else window.sessionStorage.removeItem(selectedSessionKey);
+    } catch {}
+  }, [selectedId, selectedSessionKey]);
   const [startedId, setStartedId] = useState<string | null>(null);
   const hostedIds = useHostedSessionIds();
   const [notice, setNotice] = useState<string | null>(null);

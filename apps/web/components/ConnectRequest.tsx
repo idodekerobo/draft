@@ -25,7 +25,7 @@ const TOOL_BY_PROVIDER: Partial<Record<Provider, ToolId>> = {
   fireflies: "fireflies",
   granola: "granola",
   claude_session: "coding-sessions",
-  google: "gmail",
+  google: "google",
 };
 const POLL_MS = 3_000;
 

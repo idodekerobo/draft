@@ -250,14 +250,26 @@ describe("handleGoogleCallback", () => {
 
     const gmailDb = seedDb();
     const gmailDeps = makeDeps(gmailDb, { exchangeCode: both() });
-    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", "gmail")), gmailDeps);
+    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", ["gmail"])), gmailDeps);
     expect(gmailDb.tables.connections!.find((row) => row.provider === "google_drive")!.status).toBe("revoked");
     expect(gmailDb.tables.connections!.find((row) => row.provider === "gmail")!.status).toBe("active");
     expect(gmailDeps.registerDriveSyncTask).not.toHaveBeenCalled();
 
     const driveDb = seedDb();
-    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", "google_drive")), makeDeps(driveDb, { exchangeCode: both() }));
+    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", ["google_drive"])), makeDeps(driveDb, { exchangeCode: both() }));
     expect(driveDb.tables.connections!.find((row) => row.provider === "google_drive")!.status).toBe("active");
+  });
+
+  it("brings back a disconnected Drive when the sign-in asked for Gmail and Drive", async () => {
+    const db = createFakeDb({
+      connections: [
+        { id: "conn-2", workspace_id: "ws-1", provider: "google_drive", connection_key: "sub-1", connected_by_user_id: "user-1", status: "revoked" },
+      ],
+    });
+    const exchangeCode = mock(async () => tokens({ scopes: ["openid", "email", GMAIL_READONLY_SCOPE, DRIVE_READONLY_SCOPE] }));
+    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", ["gmail", "google_drive"])), makeDeps(db, { exchangeCode }));
+    expect(db.tables.connections!.find((row) => row.provider === "google_drive")!.status).toBe("active");
+    expect(db.tables.connections!.find((row) => row.provider === "gmail")!.status).toBe("active");
   });
 
   it("refuses a Google account a teammate already connected for Drive", async () => {

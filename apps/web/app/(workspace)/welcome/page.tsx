@@ -71,7 +71,7 @@ function JoinerWelcome({ entries }: { entries: ContextFileEntry[] }) {
     <JoinerFlow
       orgName={orgName}
       entries={entries}
-      toolList={<WebToolList groups={["meetings", "agent", "team"]} />}
+      toolList={<WebToolList onboarding groups={["meetings", "agent", "team", "google"]} />}
       track={track}
       onFinish={(destination) => void finish(destination)}
       error={error}
@@ -127,7 +127,7 @@ function CreatorWelcome() {
 
   return (
     <FirstUserFlow
-      toolList={<WebToolList groups={["team", "meetings"]} unavailableHint="Needs the Draft desktop app." />}
+      toolList={<WebToolList onboarding groups={["team", "meetings", "google"]} unavailableHint="Needs the Draft desktop app." />}
       hasSource={hasSource}
       readingSources={readingSources}
       entries={entries}
