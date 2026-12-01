@@ -66,7 +66,7 @@ Then, with an id or #name from the list:
 `;
 }
 
-const SEARCH_HELP = `Usage: draft connections search --provider <provider> --query <text> [--since <date>] [--until <date>] [--limit <n>] [--cursor <cursor>] [--json]
+const SEARCH_HELP = `Usage: draft connections search --provider <provider> [--query <text>] [--content <notes|transcript|title>] [--since <date>] [--until <date>] [--limit <n>] [--cursor <cursor>] [--json]
 
 Searches a connected provider live and prints one line per result: date, title, a snippet and its id.
 Providers that support it are listed under "you can" by \`draft connections list\`. Read a result with
@@ -77,17 +77,20 @@ Slack has no live search. Messages Draft stored are searched with \`draft source
 
 Flags:
   --provider <provider>  The provider to search (required)
-  --query <text>         What to look for (required). Each provider says which syntax it takes
+  --query <text>         What to look for. Required for Gmail and Google Drive. Omit it for recent Fireflies or Granola meetings
+  --content <kind>       Fireflies and Granola, with --query: notes, transcript, or title. Omit it for recent meetings
   --since <date>         Only items on or after this ISO date
   --until <date>         Only items before this ISO date
-  --limit <n>            How many results, 1 to 50 (default 20)
+  --limit <n>            How many results, 1 to 50 (default 20). Granola allows at most 30
   --cursor <cursor>      The cursor of the previous page
   --file-id <id>         Google Drive: only inside this file
   --include-history      Google Drive: also search older versions
   --json                 Print the tool's output as JSON
 
-Example:
+Examples:
   draft connections search --provider <provider> --query 'quarterly plan' --since 2026-10-01 --limit 10
+  draft connections search --provider fireflies --limit 10
+  draft connections search --provider granola --query 'roadmap' --content notes
 `;
 
 export function integrationsSubcommandHelp(subcommand: string, provider?: string): string | null {
@@ -219,7 +222,7 @@ Examples:
   draft connections leave --provider slack --channel '#eng,#ops'
 `;
     case "read":
-      return `Usage: draft connections read --provider <provider> [--channel <channel> [--limit <n>]] [--message-id <id> | --thread-id <id>] [--file-id <id>] [--json]
+      return `Usage: draft connections read --provider <provider> [--channel <channel> [--limit <n>]] [--message-id <id> | --thread-id <id>] [--file-id <id>] [--meeting-id <id> [--content <notes|transcript>]] [--json]
 
 Reads from a connected provider. Each provider takes its own flags, and refuses a call that lacks them.
 \`draft connections list\` shows what each provider takes.
@@ -228,6 +231,7 @@ Slack: --channel is a channel id or #name the bot has joined (\`draft connection
 shows them). Read before you post, and do not repeat a message already sent.
 Gmail: --message-id or --thread-id, from \`draft connections search\`. Add --attachment-id to download one attachment.
 Google Drive: --file-id, from \`draft connections search\`. Add --version or --as-of to pick a version.
+Fireflies and Granola: --meeting-id, from \`draft connections search\`. --content is notes (default) or transcript. Granola transcripts also take --from-time.
 
 Flags:
   --provider <provider>  The provider to read from (required)
@@ -241,7 +245,10 @@ Flags:
   --as-of <time>         Google Drive: the version current at this ISO time
   --include versions     Google Drive: also list the file's stored versions
   --max-bytes <n>        Gmail and Google Drive: how many bytes to return at a time
-  --cursor <cursor>      Gmail and Google Drive: the cursor of the previous page. A page that has more ends with a "More:" line
+  --meeting-id <id>      Fireflies and Granola: one meeting
+  --content <kind>       Fireflies and Granola: notes (default) or transcript
+  --from-time <time>     Granola transcript: a passage startTime from search
+  --cursor <cursor>      The cursor of the previous page. A page that has more ends with a "More:" line
   --json                 Print the tool's output as JSON
 
 Examples:

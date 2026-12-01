@@ -125,6 +125,9 @@ const READ_FLAGS: FlagTable = {
   "--include": ["include", "versions"],
   "--max-bytes": ["maxBytes", "int"],
   "--cursor": ["cursor", "string"],
+  "--meeting-id": ["meetingId", "string"],
+  "--content": ["content", "string"],
+  "--from-time": ["fromTime", "string"],
 };
 
 const SEARCH_FLAGS: FlagTable = {
@@ -134,6 +137,7 @@ const SEARCH_FLAGS: FlagTable = {
   "--limit": ["limit", "int"],
   "--cursor": ["cursor", "string"],
   "--file-id": ["fileId", "string"],
+  "--content": ["content", "string"],
 };
 
 /** Turns the flags given into tool fields, or says what is wrong with one. */
@@ -215,7 +219,7 @@ export async function runConnectionsSearch(args: string[]): Promise<number> {
   if (parsed.error) return usage(command, json, parsed.error);
   const provider = requireProvider(command, json, parsed);
   if (typeof provider === "number") return provider;
-  if (!parsed.values["--query"]) return usage(command, json, "--query is required");
+  if (!parsed.values["--query"] && provider !== "fireflies" && provider !== "granola") return usage(command, json, "--query is required");
   const fields = readFields(parsed, SEARCH_FLAGS);
   if (typeof fields === "string") return usage(command, json, fields);
   if (fields.limit !== undefined && (fields.limit as number) > 50) return usage(command, json, "--limit must be a whole number from 1 to 50");
