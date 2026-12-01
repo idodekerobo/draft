@@ -25,6 +25,8 @@ export interface IntegrationToolDeps {
   slackChannels?: SlackChannelDeps;
   gmail?: ConnectionAdapterDeps["gmail"];
   drive?: ConnectionAdapterDeps["drive"];
+  fireflies?: ConnectionAdapterDeps["fireflies"];
+  granola?: ConnectionAdapterDeps["granola"];
   /** Tests add providers here. */
   adapters?: ReadonlyArray<ConnectionAdapter>;
 }
@@ -41,10 +43,10 @@ function grantedProviders(caller: ToolCaller, tool: string): Set<string> {
 }
 
 export function createIntegrationTools(client: SupabaseClient, deps: IntegrationToolDeps = {}) {
-  const adapters = createConnectionAdapters(client, { slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, extra: deps.adapters });
+  const adapters = createConnectionAdapters(client, { slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, fireflies: deps.fireflies, granola: deps.granola, extra: deps.adapters });
   const adapterOf = (provider: string) => adapters.find((adapter) => adapter.provider === provider);
   const rowAdapters = (row: string) => adapters.filter((adapter) => (adapter.row ?? adapter.provider) === row);
-  const providersWith = (has: (adapter: ConnectionAdapter) => boolean) => adapters.filter(has).map((adapter) => adapter.provider).join(", ");
+  const providersWith = (has: (adapter: ConnectionAdapter) => boolean) => [...new Set(adapters.filter(has).map((adapter) => adapter.provider))].join(", ");
   const providersWithVerb = (verb: ConnectionVerb) => providersWith((adapter) => adapter.actions.some((action) => action.verb === verb));
   const unsupported = (provider: string, verb: ConnectionVerb) => refuse("unsupported_action", `${provider} does not support ${verb}. Providers that do: ${providersWithVerb(verb)}.`);
 
@@ -213,11 +215,14 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       version: z.string().min(1).optional().describe("Google Drive: a version id of the file."),
       asOf: z.string().min(1).optional().describe("Google Drive: the version that was current at this ISO time."),
       include: z.array(z.enum(["versions"])).optional().describe("Google Drive: [\"versions\"] also lists the file's stored versions."),
-      maxBytes: z.number().int().min(1).optional().describe("Gmail and Google Drive: how many bytes of text or data to return at a time."),
-      cursor: z.string().min(1).optional().describe("Gmail and Google Drive: the nextCursor of the previous page, to read the rest."),
+      maxBytes: z.number().int().min(1).optional().describe("How many bytes of text or data to return at a time."),
+      cursor: z.string().min(1).optional().describe("The nextCursor of the previous page, to read the rest."),
+      meetingId: z.string().min(1).optional().describe("Fireflies and Granola: the meeting id from connections.search."),
+      content: z.enum(["notes", "transcript"]).optional().describe("Fireflies and Granola: notes (default) or transcript. title is only for search."),
+      fromTime: z.string().min(1).optional().describe("Granola transcript: a passage startTime from connections.search, to start reading there."),
     }),
     providerOf: (input) => input.provider,
-    description: "Read from a connected provider. Slack: recent messages of a channel (channel). Gmail: one message or thread found with connections.search (messageId or threadId), or an attachment (messageId and attachmentId). Google Drive: a stored file (fileId). connections.list shows each provider's verbs and fields. Read before posting and do not repeat a message already sent.",
+    description: "Read from a connected provider. Slack: recent messages of a channel (channel). Gmail: one message or thread found with connections.search (messageId or threadId), or an attachment (messageId and attachmentId). Google Drive: a stored file (fileId). Fireflies and Granola: one meeting (meetingId) as notes or a transcript (content). connections.list shows each provider's verbs and fields. Read before posting and do not repeat a message already sent.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("read", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
@@ -230,17 +235,18 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     name: "connections.search", mcp: true,
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
-      query: z.string().min(1).max(500).describe("Words to look for. Gmail takes Gmail search syntax (from:, subject:, has:attachment): cal meeting needs both words, \"cal meeting\" the phrase."),
+      query: z.string().min(1).max(500).optional().describe("Words to look for. Required for Gmail and Google Drive. Omit it for recent Fireflies or Granola meetings. Gmail takes Gmail search syntax (from:, subject:, has:attachment): cal meeting needs both words, \"cal meeting\" the phrase."),
       since: z.string().min(1).optional().describe("Only items on or after this ISO date."),
       until: z.string().min(1).optional().describe("Only items before this ISO date."),
-      limit: z.number().int().min(1).max(50).optional().describe("How many results, up to 50. Default 20."),
+      limit: z.number().int().min(1).max(50).optional().describe("How many results, up to 50. Default 20. Granola allows at most 30."),
       cursor: z.string().min(1).optional().describe("The nextCursor of the previous page."),
       fileId: z.string().min(1).optional().describe("Google Drive: only inside this file."),
       includeHistory: z.boolean().optional().describe("Google Drive: also search older versions, not only the latest."),
+      content: z.enum(["notes", "transcript", "title"]).optional().describe("Fireflies and Granola, with a query: which text to search. Recent meetings omit this. Granola defaults to notes. Fireflies defaults to title."),
     }),
     providerOf: (input) => input.provider,
-    description: "Search a connected provider live. Answers { provider, results: [{ id, title, snippet, date, ... }], nextCursor }; pass nextCursor back as cursor for the next page. Providers that support it: see `actions` in connections.list. Then connections.read takes a result's id. For Slack messages Draft already stored, use sources.search with provider slack.",
-    auditArguments: (input) => adapterOf(input.provider)?.audit?.("search", input) ?? { provider: input.provider, queryBytes: Buffer.byteLength(input.query, "utf8") },
+    description: "Search a connected provider live. Answers { provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }; pass nextCursor back as cursor for the next page. Gmail and Google Drive need query. Fireflies and Granola omit query to list recent meetings, and take content (notes, transcript, or title) when query is set. Providers that support it: see actions in connections.list. Then connections.read takes a result's id. For Slack messages Draft already stored, use sources.search with provider slack. A routine cannot search Fireflies or Granola.",
+    auditArguments: (input) => adapterOf(input.provider)?.audit?.("search", input) ?? { provider: input.provider, queryBytes: input.query ? Buffer.byteLength(input.query, "utf8") : 0 },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
       if (adapter?.search) {

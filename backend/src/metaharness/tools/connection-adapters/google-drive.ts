@@ -168,6 +168,7 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
 
   async function read(caller: ToolCaller, input: ReadInput): Promise<ToolHandlerResult> {
       const workspaceId = callerWorkspaceId(caller);
+      if (input.meetingId || input.fromTime || input.content) return refuse("invalid_input", "Google Drive read takes fileId. It does not take meetingId, content, or fromTime.");
       if (!input.fileId || input.channel || input.messageId || input.threadId || input.attachmentId) return refuse("invalid_input", "Google Drive read needs fileId, with optional version, asOf, include, maxBytes and cursor.");
       if (input.maxBytes !== undefined && (input.maxBytes < 1024 || input.maxBytes > 262144)) return refuse("invalid_input", "Drive maxBytes must be between 1024 and 262144.");
       const wantsVersion = input.version !== undefined && input.version !== "latest";
@@ -264,6 +265,7 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
   }
 
   async function search(caller: ToolCaller, input: SearchInput): Promise<ToolHandlerResult> {
+      if (input.content) return refuse("invalid_input", "Google Drive search does not take content. Pass query, fileId, or both.");
       if (!input.query && !input.fileId) return refuse("invalid_input", "Pass query, file_id or both.");
       const after = input.since === undefined ? null : isoTime(input.since);
       const before = input.until === undefined ? null : isoTime(input.until);

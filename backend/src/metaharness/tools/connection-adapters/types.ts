@@ -20,6 +20,8 @@ export interface AdapterContext {
 }
 
 /** Every field `connections.read` takes. Each is for one provider, and that provider refuses a call that lacks what it needs. */
+export type MeetingContent = "notes" | "transcript" | "title";
+
 export interface ReadInput {
   channel?: string;
   limit?: number;
@@ -32,16 +34,25 @@ export interface ReadInput {
   include?: string[];
   maxBytes?: number;
   cursor?: string;
+  /** Fireflies and Granola: the meeting id from connections.search. */
+  meetingId?: string;
+  /** notes or transcript. Fireflies and Granola default to notes. */
+  content?: MeetingContent;
+  /** Granola transcript: start at this time, a passage startTime from search. */
+  fromTime?: string;
 }
 
 export interface SearchInput {
-  query: string;
+  /** Required for Gmail and Google Drive. Omitted for a recent Fireflies or Granola meeting list. */
+  query?: string;
   since?: string;
   until?: string;
   limit?: number;
   cursor?: string;
   fileId?: string;
   includeHistory?: boolean;
+  /** Fireflies and Granola, and only together with query: notes, transcript, or title. */
+  content?: MeetingContent;
 }
 
 export interface PostInput {

@@ -101,6 +101,8 @@ export function createGmailAdapter(client: SupabaseClient, deps: GmailDeps = {})
   }
 
   async function search(caller: ToolCaller, input: SearchInput): Promise<ToolHandlerResult> {
+    if (!input.query) return refuse("invalid_input", "Gmail search needs a query.");
+    if (input.content) return refuse("invalid_input", "Gmail search does not take content.");
     const terms = [input.query];
     for (const [operator, value] of [["after", input.since], ["before", input.until]] as const) {
       if (value === undefined) continue;
@@ -149,6 +151,7 @@ export function createGmailAdapter(client: SupabaseClient, deps: GmailDeps = {})
   }
 
   async function readMessages(caller: ToolCaller, input: ReadInput): Promise<ToolHandlerResult> {
+    if (input.meetingId || input.fromTime || input.content) return refuse("invalid_input", "Gmail read takes messageId or threadId. It does not take meetingId, content, or fromTime.");
     const id = input.messageId ?? input.threadId;
     if (!id || (input.messageId && input.threadId)) return refuse("invalid_input", "Gmail read needs exactly one of messageId or threadId.");
     const cursorId = input.messageId ? `message:${id}` : `thread:${id}`;
