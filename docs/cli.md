@@ -736,17 +736,33 @@ exact command for the next page.
 draft connections search --provider <provider> --query 'quarterly plan' --since 2026-10-01 --limit 10
 draft connections search --provider <provider> --query 'quarterly plan' --cursor '<cursor>'
 draft connections search --provider <provider> --query 'quarterly plan' --json
+draft connections search --provider fireflies --limit 10
+draft connections search --provider granola --query 'roadmap' --content transcript
+draft connections read --provider fireflies --meeting-id <id> --content notes
 ```
 
-- **Flags:** `--query` (required), `--since` and `--until` (ISO dates),
-  `--limit` (1 to 50, default 20), `--cursor`. Google Drive also takes
-  `--file-id` (only inside that file) and `--include-history` (older versions).
+- **Flags:** `--query` (required for Gmail and Google Drive; omit it to list
+  recent Fireflies or Granola meetings), `--content` (`notes`, `transcript`,
+  or `title`, and only with a query), `--since` and `--until` (ISO dates),
+  `--limit` (1 to 50, default 20; Granola allows at most 30), `--cursor`.
+  Google Drive also takes `--file-id` (only inside that file) and
+  `--include-history` (older versions).
+- **Meetings:** `draft connections search --provider fireflies` lists your
+  recent meetings. Add `--query` and `--content title` or `--content transcript`
+  to search. Fireflies cannot search summaries. Granola defaults `--content`
+  to `notes` and refuses `title`. A date-only `--until` is midnight UTC for
+  Granola, so it leaves out meetings later that day. Fireflies dates filter
+  when the transcript was created, not when the meeting started. A meeting
+  can be missing from Granola until its summary exists.
 - **Providers:** `list` shows which providers can search. Slack has no live
   search. Messages Draft stored are searched with `draft sources search --provider slack`.
+  A routine cannot search Fireflies or Granola. A person uses their own connection.
 - **`read`** takes each provider's own flags: `--channel` and `--limit` for
   Slack; `--message-id`, `--thread-id` and `--attachment-id` for Gmail;
-  `--file-id`, `--version`, `--as-of` and `--include versions` for Google Drive.
-  `--max-bytes` and `--cursor` page through long text. A provider refuses a
+  `--file-id`, `--version`, `--as-of` and `--include versions` for Google Drive;
+  `--meeting-id` and `--content notes|transcript` for Fireflies and Granola.
+  A Granola transcript also takes `--from-time`, a passage `startTime` from
+  search. `--max-bytes` and `--cursor` page through long text. A provider refuses a
   call that lacks what it needs, and says what it needs.
 - **`join` and `leave`** take `--folder <ids>` (comma separated) for a provider
   that syncs folders, in place of `--channel`.

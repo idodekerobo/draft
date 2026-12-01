@@ -156,8 +156,8 @@ Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`,
 | `connections.disconnect` | `{ provider, accountKind?, confirm? }` | Disconnect a provider you connected. Without `confirm` it answers `{ status: "confirmation_required", stops, message }` and changes nothing. With `confirm: true` it disconnects. |
 | `connections.join` | `{ provider, channels?, folders? }` | Slack: have the bot join public channels (`channels`), by id or `#name`. It changes only the channels you name and answers which it joined (`changed`), which it was already in (`unchanged`) and which failed (`failed`). A provider that syncs folders takes `folders`. People only. |
 | `connections.leave` | `{ provider, channels?, folders? }` | Slack: have the bot leave public channels, by id or `#name`. Draft stops reading them, and messages it already read stay. Answers `changed`, `unchanged` and `failed` like join. People only. |
-| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, version?, asOf?, include?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). `connections.list` shows what each provider takes. |
-| `connections.search` | `{ provider, query, since?, until?, limit?, cursor?, fileId?, includeHistory? }` | Search a provider that supports it. Answers `{ provider, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. A run needs a `connections.search` permission for the provider. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
+| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, version?, asOf?, include?, meetingId?, content?, fromTime?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
+| `connections.search` | `{ provider, query?, content?, since?, until?, limit?, cursor?, fileId?, includeHistory? }` | Search a provider that supports it. Answers `{ provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. Gmail and Google Drive need `query`. Fireflies and Granola omit `query` to list recent meetings, and take `content` (`notes`, `transcript`, or `title`) when `query` is set. A routine cannot search Fireflies or Granola. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
 | `connections.post` | `{ provider, channel, text }` | Post a message through a connected provider. Slack today. Draft adds an attribution line. |
 
 Your agent never sees your keys: you enter them on the Draft page the link opens. Every refusal names what would have worked, such as the channels the bot has joined.
@@ -214,6 +214,31 @@ A routine can use these only when its owner turns on **Read my Gmail** (`canRead
 | `gmail_not_found` | The message or attachment does not exist, or you cannot open it. |
 | `gmail_rate_limited` | Gmail is limiting requests. Try again in a minute. |
 | `attachment_too_large` | The attachment is over 10 MB. |
+
+### Meetings
+
+Fireflies and Granola are providers of the same `connections.search` and `connections.read` tools. Pass `provider: "fireflies"` or `provider: "granola"`. Each call uses the signed-in person's own connection and returns the provider's answer live. Nothing is stored, and no audio or video URL is returned. A routine cannot call these, even when `connections.list` shows the verbs to a person. Connect first with `connections.connect`.
+
+A Granola workspace key is not a substitute for the person's own key. Granola's API also needs a Business or Enterprise plan, and a key created for "Notes by ID" cannot list recent meetings.
+
+| Call | Input | Purpose |
+| --- | --- | --- |
+| `connections.search` | `{ provider, since?, until?, limit?, cursor? }` | Recent meetings. Omit `query` and `content`. `limit` is 1 to 50 (default 20); Granola refuses more than 30. Returns `content: null`, `results` (`id`, `title`, `date`, empty `snippet`) and `nextCursor`. |
+| `connections.search` | `{ provider, query, content?, since?, until?, limit?, cursor? }` | Search. Granola defaults `content` to `notes` and refuses `title`. Fireflies defaults `content` to `title` and refuses `notes`, because it cannot search summaries. Transcript search on Granola also returns up to two `passages`, each `{ text, startTime }`. The response includes the `content` actually used. |
+| `connections.read` | `{ provider, meetingId, content?, fromTime?, maxBytes?, cursor? }` | One meeting. `content` defaults to `notes`. `title` is refused. `fromTime` is only for a Granola transcript, and it is a passage `startTime` from search. Text is paged with `maxBytes` (default 32 KB) and `nextCursor`. |
+
+`since` and `until` are ISO dates. A date-only Granola `until` is midnight UTC at the start of that day, so it leaves out meetings later that day. Fireflies dates filter when the transcript was created, not when the meeting started. Granola can omit a meeting from both the recent list and search until its summary exists. A Granola page can include `incomplete: true` when the provider has not finished the search.
+
+| Code | Meaning |
+| --- | --- |
+| `not_connected` | You have not connected that provider yourself. Connect it, then retry. |
+| `reconnect_required` | The saved key stopped working. Connect it again. |
+| `meeting_requires_person` | A routine called it, or the call does not act for a person. |
+| `invalid_input` | A field this provider does not take, such as `content` on a recent list, Fireflies `notes` search, Granola `title` search, or `fromTime` on notes. |
+| `invalid_cursor` | The cursor was not returned for this request. Pass `nextCursor` from the previous page. |
+| `not_found` | That meeting does not exist, or its Granola summary is not ready yet. |
+| `transcript_unavailable` | A Granola admin has turned this access off. |
+| `rate_limited` | The provider is limiting requests. Try again in a minute. |
 
 ### Skills and people
 

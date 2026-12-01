@@ -3,9 +3,26 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { GoogleOAuthSettings } from "../../config";
 import { describeGoogleError, googleRequest, readGoogleError, type GoogleRequestOptions } from "./request";
 
+export const EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email";
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+/** Full mailbox access: read, send, and delete. The readonly scope still marks Gmail as connected. */
+export const GMAIL_SCOPE = "https://mail.google.com/";
 export const DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
-const REQUESTED_SCOPES = ["openid", "email", GMAIL_READONLY_SCOPE, DRIVE_READONLY_SCOPE];
+/** Full Drive access. This is the scope whose consent-screen description is "all of your Google Drive files". */
+export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
+export const DOCUMENTS_SCOPE = "https://www.googleapis.com/auth/documents";
+export const SPREADSHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+export const PRESENTATIONS_SCOPE = "https://www.googleapis.com/auth/presentations";
+const REQUESTED_SCOPES = [
+  "openid",
+  EMAIL_SCOPE,
+  GMAIL_READONLY_SCOPE,
+  DOCUMENTS_SCOPE,
+  DRIVE_SCOPE,
+  GMAIL_SCOPE,
+  SPREADSHEETS_SCOPE,
+  PRESENTATIONS_SCOPE,
+];
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";

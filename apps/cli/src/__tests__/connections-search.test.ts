@@ -57,6 +57,22 @@ describe("draft connections search", () => {
     expect(toolBodies("connections.search")).toEqual([]);
   });
 
+  it("lists recent Fireflies meetings without a query and forwards meeting flags", async () => {
+    backend.state.toolOutputs["connections.search"] = () => ({ provider: "fireflies", content: null, results: [{ id: "ff-1", title: "Standup", snippet: "", date: "2026-11-20" }], nextCursor: null });
+    const listed = await run(["search", "--provider", "fireflies", "--limit", "5"]);
+    expect(listed.exitCode).toBe(0);
+    expect(toolBodies("connections.search")).toEqual([{ provider: "fireflies", limit: 5 }]);
+    backend.state.requests.length = 0;
+    backend.state.toolOutputs["connections.search"] = () => ({ provider: "granola", content: "transcript", results: [], nextCursor: null });
+    await run(["search", "--provider", "granola", "--query", "roadmap", "--content", "transcript"]);
+    expect(toolBodies("connections.search")).toEqual([{ provider: "granola", query: "roadmap", content: "transcript" }]);
+    backend.state.requests.length = 0;
+    backend.state.toolOutputs["connections.read"] = () => ({ provider: "fireflies", meetingId: "ff-1", content: "notes", text: "Shipped it." });
+    const read = await run(["read", "--provider", "fireflies", "--meeting-id", "ff-1", "--content", "notes"]);
+    expect(read.exitCode).toBe(0);
+    expect(toolBodies("connections.read")).toEqual([{ provider: "fireflies", meetingId: "ff-1", content: "notes" }]);
+  });
+
   it("shows the tool's refusal", async () => {
     backend.state.toolOutputs["connections.search"] = () => ({ __refusal: { code: "unsupported_action", message: "slack does not support search." } });
     const result = await run(["search", "--provider", "slack", "--query", "x"]);

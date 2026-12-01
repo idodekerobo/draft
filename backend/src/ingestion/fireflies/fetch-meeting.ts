@@ -169,8 +169,9 @@ export async function listRecentFirefliesTranscriptIds(apiToken: string, limit: 
 export async function fetchFirefliesMeeting(
   apiToken: string,
   meetingId: string,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<FirefliesMeetingData> {
-  const response = await fetch(FIREFLIES_GRAPHQL_URL, {
+  const response = await fetchImpl(FIREFLIES_GRAPHQL_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -237,4 +238,125 @@ export async function fetchFirefliesMeeting(
     outline: transcript.summary?.outline ?? undefined,
     sentences,
   };
+}
+
+export class FirefliesApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "FirefliesApiError";
+  }
+}
+
+export interface FirefliesTranscriptListItem {
+  id: string;
+  title: string;
+  date: string;
+}
+
+const TRANSCRIPT_LIST_QUERY = `
+  query Transcripts($keyword: String, $scope: String, $fromDate: DateTime, $toDate: DateTime, $limit: Int, $skip: Int) {
+    transcripts(keyword: $keyword, scope: $scope, fromDate: $fromDate, toDate: $toDate, limit: $limit, skip: $skip) {
+      id
+      title
+      date
+    }
+  }
+`;
+
+const TRANSCRIPT_NOTES_QUERY = `
+  query TranscriptNotes($meetingId: String!) {
+    transcript(id: $meetingId) {
+      id
+      title
+      date
+      summary { short_summary overview action_items outline }
+    }
+  }
+`;
+
+const TRANSCRIPT_TEXT_QUERY = `
+  query TranscriptText($meetingId: String!) {
+    transcript(id: $meetingId) {
+      id
+      title
+      date
+      sentences { speaker_name text }
+    }
+  }
+`;
+
+async function firefliesGraphQL(
+  apiToken: string,
+  query: string,
+  variables: Record<string, unknown>,
+  fetchImpl: typeof fetch,
+): Promise<unknown> {
+  const response = await fetchImpl(FIREFLIES_GRAPHQL_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiToken}` },
+    body: JSON.stringify({ query, variables }),
+  });
+  if (!response.ok) throw new FirefliesApiError(`Fireflies API request failed with status ${response.status}`, response.status);
+  const payload = (await response.json()) as { data?: unknown; errors?: { message: string }[] };
+  if (payload.errors && payload.errors.length > 0) {
+    throw new FirefliesApiError("Fireflies API returned errors", response.status);
+  }
+  return payload.data;
+}
+
+/** Recent or keyword-matched transcripts. The query asks for id, title and date only. */
+export async function listFirefliesTranscripts(
+  apiToken: string,
+  options: { keyword?: string; scope?: "title" | "sentences"; fromDate?: string; toDate?: string; limit: number; skip: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<FirefliesTranscriptListItem[]> {
+  const data = await firefliesGraphQL(apiToken, TRANSCRIPT_LIST_QUERY, {
+    keyword: options.keyword ?? null,
+    scope: options.keyword ? options.scope ?? "title" : null,
+    fromDate: options.fromDate ?? null,
+    toDate: options.toDate ?? null,
+    limit: options.limit,
+    skip: options.skip,
+  }, fetchImpl) as { transcripts?: { id?: string; title?: string | null; date?: number | string }[] };
+  return (data.transcripts ?? []).filter((item) => item.id).map((item) => ({
+    id: item.id!,
+    title: item.title ?? "Untitled meeting",
+    date: item.date === undefined || item.date === "" ? "" : toIsoDate(item.date),
+  }));
+}
+
+/** One meeting's summary fields, without its sentences. */
+export async function fetchFirefliesNotes(
+  apiToken: string,
+  meetingId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; title: string; date: string; text: string } | null> {
+  const data = await firefliesGraphQL(apiToken, TRANSCRIPT_NOTES_QUERY, { meetingId }, fetchImpl) as {
+    transcript?: FirefliesGraphQLTranscript | null;
+  };
+  const transcript = data.transcript;
+  if (!transcript) return null;
+  const text = [transcript.summary?.short_summary, transcript.summary?.overview, transcript.summary?.action_items, transcript.summary?.outline]
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .join("\n\n");
+  return { id: transcript.id ?? meetingId, title: transcript.title ?? "Untitled meeting", date: meetingDate(transcript.date), text };
+}
+
+function meetingDate(date: number | string | undefined): string {
+  return date === undefined || date === "" ? "" : toIsoDate(date);
+}
+
+/** One meeting's spoken lines, without its summary. */
+export async function fetchFirefliesTranscriptText(
+  apiToken: string,
+  meetingId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; title: string; date: string; text: string } | null> {
+  const data = await firefliesGraphQL(apiToken, TRANSCRIPT_TEXT_QUERY, { meetingId }, fetchImpl) as {
+    transcript?: FirefliesGraphQLTranscript | null;
+  };
+  const transcript = data.transcript;
+  if (!transcript) return null;
+  const text = (transcript.sentences ?? []).map((sentence) => `${sentence.speaker_name ?? "Unknown speaker"}: ${sentence.text ?? ""}`).join("\n");
+  return { id: transcript.id ?? meetingId, title: transcript.title ?? "Untitled meeting", date: meetingDate(transcript.date), text };
 }

@@ -4,7 +4,7 @@ import { googleOAuthSettings, type GoogleOAuthSettings } from "../config";
 import { CURRENT_CREDENTIAL_KEY_VERSION, encryptCredentialPayload } from "../credentials/crypto";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
-import { DRIVE_READONLY_SCOPE, exchangeGoogleCode, GMAIL_READONLY_SCOPE, GoogleOAuthError, verifyGoogleIdToken } from "../ingestion/google/oauth";
+import { DRIVE_READONLY_SCOPE, DRIVE_SCOPE, exchangeGoogleCode, GMAIL_READONLY_SCOPE, GMAIL_SCOPE, GoogleOAuthError, verifyGoogleIdToken } from "../ingestion/google/oauth";
 import { registerDriveSyncTask } from "../ingestion/google-drive/register-task";
 import { upsertConnection } from "../ingestion/upsert-source-item";
 import { oauthResultResponse } from "./oauth-result-page";
@@ -38,8 +38,8 @@ const defaultDependencies: GoogleCallbackDependencies = {
 
 // Each granted Google product gets its own connection; all share one credential row.
 const PRODUCTS = [
-  { provider: "gmail", scope: GMAIL_READONLY_SCOPE, label: "Gmail", noun: "mailbox", codePrefix: "gmail", teammateCode: "gmail_mailbox_already_connected" },
-  { provider: "google_drive", scope: DRIVE_READONLY_SCOPE, label: "Google Drive", noun: "Google account", codePrefix: "drive", teammateCode: "drive_account_already_connected" },
+  { provider: "gmail", scopes: [GMAIL_READONLY_SCOPE, GMAIL_SCOPE], label: "Gmail", noun: "mailbox", codePrefix: "gmail", teammateCode: "gmail_mailbox_already_connected" },
+  { provider: "google_drive", scopes: [DRIVE_READONLY_SCOPE, DRIVE_SCOPE], label: "Google Drive", noun: "Google account", codePrefix: "drive", teammateCode: "drive_account_already_connected" },
 ] as const;
 
 class ConnectRejected extends Error {
@@ -86,7 +86,7 @@ export async function handleGoogleCallback(
     if (!tokens.refreshToken || !tokens.idToken) {
       throw new ConnectRejected("google_no_refresh_token", "Google did not return a refresh token. Try connecting again.");
     }
-    const scoped = PRODUCTS.filter((product) => tokens.scopes.includes(product.scope));
+    const scoped = PRODUCTS.filter((product) => product.scopes.some((scope) => tokens.scopes.includes(scope)));
     if (scoped.length === 0) {
       throw new ConnectRejected("google_scope_missing", "Gmail or Google Drive access was not granted. Allow at least one and try again.");
     }
@@ -186,7 +186,7 @@ export async function handleGoogleCallback(
     return oauthResultResponse({
       kind: "success",
       heading: `${granted.map((product) => product.label).join(" and ")} connected`,
-      message: "Draft has read-only access. You can return to Draft now.",
+      message: "Google access is connected. You can return to Draft now.",
       next: { heading: "What happens next", message: next },
     });
   } catch (error) {

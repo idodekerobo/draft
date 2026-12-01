@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createDriveAdapter, type DriveToolDeps } from "./google-drive";
+import { createFirefliesAdapter, type FirefliesDeps } from "./fireflies";
 import { createGmailAdapter, type GmailDeps } from "./gmail";
+import { createGranolaAdapter, type GranolaDeps } from "./granola";
 import { createSlackAdapter, type SlackChannelDeps, type SlackDeps } from "./slack";
 import type { ConnectionAdapter } from "./types";
 
@@ -11,16 +13,20 @@ export interface ConnectionAdapterDeps {
   slackChannels?: Partial<SlackChannelDeps>;
   gmail?: GmailDeps;
   drive?: DriveToolDeps;
-  /** Tests add providers here. */
+  fireflies?: FirefliesDeps;
+  granola?: GranolaDeps;
+  /** Tests add providers here. A test adapter is found before a built-in with the same name. */
   extra?: ReadonlyArray<ConnectionAdapter>;
 }
 
 /** Every provider the connections.* tools can answer for. A new provider is one file and one line here. */
 export function createConnectionAdapters(client: SupabaseClient, deps: ConnectionAdapterDeps = {}): ConnectionAdapter[] {
   return [
+    ...(deps.extra ?? []),
     createSlackAdapter(client, deps.slack, deps.slackChannels),
     createGmailAdapter(client, deps.gmail),
     createDriveAdapter(client, deps.drive),
-    ...(deps.extra ?? []),
+    createFirefliesAdapter(client, deps.fireflies),
+    createGranolaAdapter(client, deps.granola),
   ];
 }

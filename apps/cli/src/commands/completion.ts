@@ -46,8 +46,8 @@ _draft_completion() {
       connections:join) flags="--provider --channel --folder --json" ;;
       connections:leave) flags="--provider --channel --folder --json" ;;
       connections:disconnect) flags="--provider --yes --json --workspace-key" ;;
-      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --include --max-bytes --cursor --json" ;;
-      connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --json" ;;
+      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --include --max-bytes --cursor --meeting-id --content --from-time --json" ;;
+      connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --json" ;;
       connections:post) flags="--provider --channel --text --json" ;;
       activity:list) flags="--cursor --json" ;;
       workspace:invite-link) flags="--json" ;;
@@ -264,9 +264,9 @@ _draft() {
           elif [[ \$words[3] == 'leave' ]]; then
             _arguments '--provider[The provider]:provider:(${serviceNames})' '--channel[Channels to leave]:channels:' '--folder[Drive: folders to stop syncing]:folders:' '--json[Print as JSON]'
           elif [[ \$words[3] == 'read' ]]; then
-            _arguments '--provider[The provider to read from]:provider:(${serviceNames})' '--channel[The channel to read]:channel:' '--limit[How many messages]:limit:' '--message-id[Gmail: message to read]:id:' '--thread-id[Gmail: thread to read]:id:' '--attachment-id[Gmail: attachment to read]:id:' '--file-id[Drive: file to read]:id:' '--version[Drive: version to read]:version:' '--as-of[Drive: version at this time]:date:' '--include[Drive: include versions]:include:' '--max-bytes[Maximum bytes to read]:bytes:' '--cursor[The next page]:cursor:' '--json[Print as JSON]'
+            _arguments '--provider[The provider to read from]:provider:(${serviceNames})' '--channel[The channel to read]:channel:' '--limit[How many messages]:limit:' '--message-id[Gmail: message to read]:id:' '--thread-id[Gmail: thread to read]:id:' '--attachment-id[Gmail: attachment to read]:id:' '--file-id[Drive: file to read]:id:' '--version[Drive: version to read]:version:' '--as-of[Drive: version at this time]:date:' '--include[Drive: include versions]:include:' '--max-bytes[Maximum bytes to read]:bytes:' '--meeting-id[Fireflies or Granola: one meeting]:id:' '--content[notes or transcript]:content:(notes transcript)' '--from-time[Granola transcript: start at this time]:time:' '--cursor[The next page]:cursor:' '--json[Print as JSON]'
           elif [[ \$words[3] == 'search' ]]; then
-            _arguments '--provider[The provider to search]:provider:(${serviceNames})' '--query[What to look for]:query:' '--since[Only items on or after this date]:date:' '--until[Only items before this date]:date:' '--limit[How many results]:limit:' '--cursor[The next page]:cursor:' '--file-id[Drive: only inside this file]:id:' '--include-history[Drive: also search older versions]' '--json[Print as JSON]'
+            _arguments '--provider[The provider to search]:provider:(${serviceNames})' '--query[What to look for]:query:' '--content[notes, transcript, or title]:content:(notes transcript title)' '--since[Only items on or after this date]:date:' '--until[Only items before this date]:date:' '--limit[How many results]:limit:' '--cursor[The next page]:cursor:' '--file-id[Drive: only inside this file]:id:' '--include-history[Drive: also search older versions]' '--json[Print as JSON]'
           elif [[ \$words[3] == 'post' ]]; then
             _arguments '--provider[The provider to post through]:provider:(${serviceNames})' '--channel[The channel to post in]:channel:' '--text[The message]:text:' '--json[Print as JSON]'
           fi
