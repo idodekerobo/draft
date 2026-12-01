@@ -4,6 +4,7 @@ import { GithubClientError } from "../ingestion/github/client";
 import { upsertConnection } from "../ingestion/upsert-source-item";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
+import { recordGithubInstaller } from "../people/github-installer";
 
 const RETURN_TO_DRAFT_HTML = (message: string) =>
   `<!doctype html><html><body><p>${message}</p><p>You can close this tab and return to Draft.</p></body></html>`;
@@ -95,7 +96,7 @@ export async function GET(request: Request): Promise<Response> {
 
     const installation = await githubClient.verifyInstallation(installationId);
 
-    await upsertConnection(serviceClient, {
+    const connection = await upsertConnection(serviceClient, {
       workspace_id: session.workspaceId,
       provider: "github",
       connection_key: installationId,
@@ -103,7 +104,27 @@ export async function GET(request: Request): Promise<Response> {
       display_name: installation.accountLogin,
       external_account_id: String(installation.accountId),
       credential_id: null,
+      connected_by_user_id: session.userId ?? null,
     });
+
+    // An organization install names the company, not the person who clicked Connect.
+    if (installation.accountType === "User" && session.userId) {
+      try {
+        await recordGithubInstaller(serviceClient, {
+          workspaceId: session.workspaceId,
+          userId: session.userId,
+          login: installation.accountLogin,
+          connectionId: connection.id,
+        });
+      } catch (error) {
+        recordRouteError({
+          workspaceId: session.workspaceId,
+          operation: "ingestion",
+          errorCode: "github_identity_failed",
+          error,
+        });
+      }
+    }
 
     resolveInstallSession(code, { status: "connected" });
     return new Response(RETURN_TO_DRAFT_HTML("GitHub connected."), {

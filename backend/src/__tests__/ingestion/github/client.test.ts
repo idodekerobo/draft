@@ -156,7 +156,18 @@ describe("GithubClient.verifyInstallation", () => {
     );
     const client = new GithubClient({ appId: "1", privateKeyPem, fetch: fn });
     const info = await client.verifyInstallation("install-1");
-    expect(info).toEqual({ accountLogin: "acme", accountId: 42, suspendedAt: null });
+    expect(info).toEqual({ accountLogin: "acme", accountId: 42, accountType: null, suspendedAt: null });
+  });
+
+  it("keeps a personal or organization account type", async () => {
+    const personal = fakeFetch(() => jsonResponse(200, { account: { login: "octocat", id: 7, type: "User" }, suspended_at: null }));
+    const organization = fakeFetch(() => jsonResponse(200, { account: { login: "acme", id: 42, type: "Organization" }, suspended_at: null }));
+
+    const personalInfo = await new GithubClient({ appId: "1", privateKeyPem, fetch: personal.fn }).verifyInstallation("install-1");
+    const organizationInfo = await new GithubClient({ appId: "1", privateKeyPem, fetch: organization.fn }).verifyInstallation("install-2");
+
+    expect(personalInfo.accountType).toBe("User");
+    expect(organizationInfo.accountType).toBe("Organization");
   });
 
   it("classifies a spoofed/nonexistent installation id as gone", async () => {

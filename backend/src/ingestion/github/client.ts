@@ -23,6 +23,8 @@ interface CachedToken {
 export interface InstallationInfo {
   accountLogin: string;
   accountId: number;
+  /** "User" is a personal account. "Organization" is a company account. Anything else is left unset. */
+  accountType: "User" | "Organization" | null;
   suspendedAt: string | null;
 }
 
@@ -215,12 +217,13 @@ export class GithubClient {
     }
 
     const body = (await res.json()) as {
-      account: { login: string; id: number };
+      account: { login: string; id: number; type?: string };
       suspended_at: string | null;
     };
     return {
       accountLogin: body.account.login,
       accountId: body.account.id,
+      accountType: body.account.type === "User" || body.account.type === "Organization" ? body.account.type : null,
       suspendedAt: body.suspended_at,
     };
   }
