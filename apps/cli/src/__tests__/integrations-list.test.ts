@@ -286,7 +286,7 @@ describe("connections help and completion", () => {
     expect(result.stdout).toContain("connections post --provider <provider>");
     expect(result.stdout).toContain("connections join --provider <provider>");
     expect(result.stdout).toContain("connections leave --provider <provider>");
-    expect(result.stdout).toContain("Connect github, slack, linear, fireflies, granola, or claude-code");
+    expect(result.stdout).toContain("Connect google (for drive and gmail), github, slack, linear, fireflies, granola, or claude-code");
   });
 
   it("lists every integrations subcommand with a pointer to per-command help", async () => {
