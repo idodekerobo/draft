@@ -14,7 +14,7 @@ const { handleGoogleCallback } = await import("../../routes/google-callback");
 const { createGoogleOAuthSession, getGoogleOAuthSession, resetGoogleOAuthSessionStore } = await import(
   "../../auth/google-oauth-state-store"
 );
-const { DRIVE_READONLY_SCOPE, GMAIL_READONLY_SCOPE, GoogleOAuthError } = await import("../../ingestion/google/oauth");
+const { DRIVE_READONLY_SCOPE, DRIVE_SCOPE, GMAIL_READONLY_SCOPE, GoogleOAuthError } = await import("../../ingestion/google/oauth");
 const { decryptCredentialPayload } = await import("../../credentials/crypto");
 const { createFakeDb } = await import("./fake-db");
 
@@ -164,6 +164,17 @@ describe("handleGoogleCallback", () => {
 
     expect(getGoogleOAuthSession(state)).toMatchObject({ status: "error", errorCode: "google_scope_missing" });
     expect(db.tables.connections).toHaveLength(0);
+  });
+
+  it("connects Google Drive from the full Drive scope", async () => {
+    const db = createFakeDb();
+    const state = createGoogleOAuthSession("ws-1", "user-1", "v");
+    const deps = makeDeps(db, { exchangeCode: mock(async () => tokens({ scopes: ["openid", DRIVE_SCOPE] })) });
+
+    const response = await handleGoogleCallback(request(state), deps);
+
+    expect(await response.text()).toContain("Google Drive connected");
+    expect(db.tables.connections!.map((row) => row.provider)).toEqual(["google_drive"]);
   });
 
   it("connects Google Drive alone and registers its sync task", async () => {

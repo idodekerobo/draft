@@ -2,13 +2,18 @@ import { describe, expect, it } from "bun:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
   buildGoogleAuthUrl,
+  DOCUMENTS_SCOPE,
+  DRIVE_SCOPE,
+  EMAIL_SCOPE,
   exchangeGoogleCode,
-  DRIVE_READONLY_SCOPE,
   GMAIL_READONLY_SCOPE,
+  GMAIL_SCOPE,
   GoogleOAuthError,
   generatePkcePair,
+  PRESENTATIONS_SCOPE,
   refreshGoogleAccessToken,
   revokeGoogleToken,
+  SPREADSHEETS_SCOPE,
   verifyGoogleIdToken,
 } from "../../ingestion/google/oauth";
 import { createHash } from "node:crypto";
@@ -35,9 +40,18 @@ describe("buildGoogleAuthUrl", () => {
     expect(url.searchParams.get("login_hint")).toBe("me@x.com");
   });
 
-  it("requests exactly the Gmail and Google Drive read-only scopes", () => {
+  it("requests the scopes registered on the Google consent screen", () => {
     const url = new URL(buildGoogleAuthUrl(settings, { state: "s", codeChallenge: "c" }));
-    expect(url.searchParams.get("scope")?.split(" ")).toEqual(["openid", "email", GMAIL_READONLY_SCOPE, DRIVE_READONLY_SCOPE]);
+    expect(url.searchParams.get("scope")?.split(" ")).toEqual([
+      "openid",
+      EMAIL_SCOPE,
+      GMAIL_READONLY_SCOPE,
+      DOCUMENTS_SCOPE,
+      DRIVE_SCOPE,
+      GMAIL_SCOPE,
+      SPREADSHEETS_SCOPE,
+      PRESENTATIONS_SCOPE,
+    ]);
   });
 
   it("omits login_hint when unknown", () => {
