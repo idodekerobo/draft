@@ -1,5 +1,5 @@
 import { readCliAuthState, writeCliAuthState, type AuthState } from "draft-core/auth-state";
-import { alreadyOnboardedView, isOnboardingOutcome, needsTeamView, type OnboardingView } from "draft-core/onboarding";
+import { alreadyOnboardedView, needsTeamView, type OnboardingView } from "draft-core/onboarding";
 import { refreshIdentity } from "../cloud-client.ts";
 import { clearLocalOnboarding, readLocalOnboarding, writeLocalOnboarding, type LocalOnboarding } from "../onboarding-file.ts";
 import { getCliRuntimeConfig } from "../runtime-config.ts";
@@ -12,26 +12,26 @@ export function onboardingHelp(): string {
   return `Usage: draft onboarding <start|status|resume|cancel> [flags]
 
 Sets up a hosted Draft account from the terminal and keeps the same progress
-when you continue in the browser. Ready means the account, team and selected
-prerequisites are in place. It does not mean a routine has run.
+when you continue in the browser. Ready means the company, the General team,
+and the workspace exist. It does not mean a source is connected or a routine
+has run.
 
 If this account is already signed in and already in a team, status and start
 return already_onboarded and do not open another setup. A signed-in account
-with no team returns select_team.
+with no company returns select_team. Guess the company name, show it, and
+send --team-name only after the person agrees.
 
 With --json, follow the message field. It says what is true and the exact
 next command. The exit code does not.
 
 Flags:
   --json                         Print one JSON object
-  --outcome <name>               Repeatable. meeting-follow-ups, teammate-handoff, or gtm-routine
-  --no-outcome                   Finish account and team access without a first outcome
-  --team-name <name>             Create a team with this name
+  --team-name <name>             Company name, sent once after the person agrees. Creates the company, a General team, and the workspace together
   --invite <token-or-url>        Join the team this invite opens
   --reissue                      Ask for a new sign-in link
 
 Examples:
-  draft onboarding start --json --outcome meeting-follow-ups --team-name "Acme"
+  draft onboarding start --json --team-name "Acme"
   draft onboarding status --json
   draft onboarding resume --json
   draft onboarding cancel --json
@@ -41,8 +41,6 @@ Examples:
 interface Parsed {
   verb: Verb;
   json: boolean;
-  outcomes: string[];
-  noOutcome: boolean;
   teamName: string | null;
   invite: string | null;
   reissue: boolean;
@@ -50,7 +48,7 @@ interface Parsed {
 }
 
 function parse(args: string[]): Parsed {
-  const parsed: Parsed = { verb: "status", json: false, outcomes: [], noOutcome: false, teamName: null, invite: null, reissue: false };
+  const parsed: Parsed = { verb: "status", json: false, teamName: null, invite: null, reissue: false };
   const verb = args[0];
   if (verb !== "start" && verb !== "status" && verb !== "resume" && verb !== "cancel") {
     return { ...parsed, error: "expected start, status, resume or cancel" };
@@ -59,15 +57,11 @@ function parse(args: string[]): Parsed {
   for (let i = 1; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--json") parsed.json = true;
-    else if (arg === "--no-outcome") parsed.noOutcome = true;
     else if (arg === "--reissue") parsed.reissue = true;
-    else if (arg === "--outcome") parsed.outcomes.push(args[++i] ?? "");
     else if (arg === "--team-name") parsed.teamName = args[++i] ?? "";
     else if (arg === "--invite") parsed.invite = args[++i] ?? "";
     else return { ...parsed, error: `unexpected argument: ${arg}` };
   }
-  if (parsed.outcomes.some((outcome) => !isOnboardingOutcome(outcome))) return { ...parsed, error: "unknown --outcome" };
-  if (parsed.noOutcome && parsed.outcomes.length) return { ...parsed, error: "use --no-outcome or --outcome, not both" };
   if (parsed.teamName && parsed.invite) return { ...parsed, error: "use --team-name or --invite, not both" };
   if (!parsed.teamName && parsed.verb === "start" && args.includes("--team-name")) return { ...parsed, error: "--team-name needs a value" };
   return parsed;
@@ -219,7 +213,7 @@ export async function runOnboarding(args: string[]): Promise<number> {
   if (!path) return fail(json, "no_setup", "No setup is in progress on this machine, and this command is not signed in. Run draft onboarding start --json.");
 
   const body = parsed.verb === "start"
-    ? { setupId: local?.setupId, outcomes: parsed.outcomes, noOutcome: parsed.noOutcome, teamName: parsed.teamName, invite: parsed.invite }
+    ? { setupId: local?.setupId, teamName: parsed.teamName, invite: parsed.invite }
     : parsed.verb === "resume" ? { reissue: parsed.reissue } : {};
   const response = await api(path, { method: parsed.verb === "status" ? "GET" : "POST", body: parsed.verb === "status" ? undefined : JSON.stringify(body) }, local);
   const payload = await response.json().catch(() => ({})) as OnboardingView & { continuationUrl?: string; error?: string; message?: string };

@@ -2,13 +2,11 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import {
   alreadyOnboardedView,
   ONBOARDING_RESUME_COMMAND,
-  isOnboardingOutcome,
-  type OnboardingOutcome,
   type OnboardingView,
 } from "draft-core/onboarding";
 import { formatConfirmCode } from "draft-core/device-pairing";
 import { createPairing, dropPairingAttempt, pairingForAttempt } from "../auth/pairing-store";
-import { resolveReadiness, type MeetingImportFacts, type MembershipFacts } from "./readiness";
+import { resolveReadiness, type MembershipFacts } from "./readiness";
 
 const CAPABILITY_TTL_MS = 24 * 60 * 60 * 1000;
 const ANONYMOUS_LIMIT = 30;
@@ -19,7 +17,6 @@ export interface OnboardingSetup {
   userId: string | null;
   capabilityHash: string | null;
   capabilityExpiresAt: string | null;
-  outcomes: OnboardingOutcome[] | null;
   teamIntent: "create" | "join" | null;
   teamName: string | null;
   inviteToken: string | null;
@@ -48,8 +45,6 @@ export interface OnboardingCaller {
 
 export interface StartInput extends OnboardingCaller {
   setupId?: string | null;
-  outcomes?: OnboardingOutcome[] | null;
-  noOutcome?: boolean;
   teamName?: string | null;
   inviteToken?: string | null;
 }
@@ -72,9 +67,6 @@ export interface OnboardingDeps {
   acceptInvite(userId: string, token: string): Promise<{ workspaceId: string | null } | { error: string }>;
   readIdentity(userId: string, workspaceId: string): Promise<"ok" | "conflict" | "missing">;
   syncIdentity(userId: string, workspaceId: string): Promise<"ok" | "conflict" | "missing">;
-  meetingConnection(workspaceId: string, userId: string): Promise<{ provider: "fireflies" | "granola"; status: "connected" | "pending" } | null>;
-  meetingImport(workspaceId: string, userId: string): Promise<MeetingImportFacts | null>;
-  runMeetingImport(workspaceId: string, userId: string): Promise<MeetingImportFacts>;
   markCompleted(userId: string, at: string): Promise<void>;
 }
 
@@ -90,7 +82,6 @@ function viewOf(setup: OnboardingSetup, resolved: Pick<OnboardingView, "status" 
     ...resolved,
     resumeCommand: ONBOARDING_RESUME_COMMAND,
     version: setup.version,
-    outcomes: setup.outcomes,
     teamIntent: setup.teamIntent,
   };
 }
@@ -141,25 +132,14 @@ export function createOnboardingService(deps: OnboardingDeps) {
     const claimed = Boolean(setup.userId);
     let membership: MembershipFacts | null = null;
     let identity: "ok" | "conflict" | "missing" = "missing";
-    let meetingConnection: Awaited<ReturnType<OnboardingDeps["meetingConnection"]>> = null;
-    let meetingImport: MeetingImportFacts | null = null;
     if (access === "owner" && caller.userId) {
       membership = await deps.loadMembership(caller.userId);
-      if (membership?.workspaceId) {
-        identity = await deps.readIdentity(caller.userId, membership.workspaceId);
-        if (setup.outcomes?.includes("meeting-follow-ups")) {
-          meetingConnection = await deps.meetingConnection(membership.workspaceId, caller.userId);
-          meetingImport = await deps.meetingImport(membership.workspaceId, caller.userId);
-        }
-      }
+      if (membership?.workspaceId) identity = await deps.readIdentity(caller.userId, membership.workspaceId);
     }
     const resolved = resolveReadiness({
-      outcomes: setup.outcomes,
       teamIntent: setup.teamIntent,
       membership: access === "owner" ? membership : null,
       identity,
-      meetingConnection,
-      meetingImport,
       cancelled: false,
       claimed: access === "capability" ? false : claimed,
       authenticated: access === "capability" ? false : authenticated,
@@ -183,10 +163,45 @@ export function createOnboardingService(deps: OnboardingDeps) {
     return { ok: true, view: viewOf(setup, resolved) };
   }
 
+  /** One company name creates the company, the General team, and the workspace together. */
+  async function ensureCreated(setup: OnboardingSetup, userId: string | null): Promise<OnboardingSetup | ReturnType<typeof failed>> {
+    if (!userId || setup.userId !== userId) return setup;
+    const membership = await deps.loadMembership(userId);
+    if (membership?.workspaceId) {
+      if (!setup.workspaceId) {
+        const saved = await save(setup, { workspaceId: membership.workspaceId });
+        if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
+        return saved;
+      }
+      if (setup.workspaceId !== membership.workspaceId) {
+        return failed(409, "membership_conflict", "This account is already in a different team. Onboarding will not switch teams. Run draft auth whoami --json and use that workspace.");
+      }
+      return setup;
+    }
+    if (setup.teamIntent === "create" && setup.teamName) {
+      const created = await deps.createTeam(userId, setup.teamName);
+      const workspaceId = "workspaceId" in created ? created.workspaceId : (await deps.loadMembership(userId))?.workspaceId;
+      if (!workspaceId) {
+        return created && "error" in created && created.error === "create_failed"
+          ? failed(500, "create_failed", "Could not create the company. Run draft onboarding resume --json to try the same company name again.")
+          : failed(409, "membership_conflict", "This account is already in a different team. Onboarding will not switch teams. Run draft auth whoami --json and use that workspace.");
+      }
+      const saved = await save(setup, { workspaceId });
+      if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
+      return saved;
+    }
+    if (setup.teamIntent === "join" && setup.inviteToken) {
+      const joined = await deps.acceptInvite(userId, setup.inviteToken);
+      if ("error" in joined) return failed(409, joined.error, "Could not join that team. Check the invite token or URL, then run draft onboarding start --json --invite <token-or-url> again.");
+      const saved = await save(setup, { workspaceId: joined.workspaceId });
+      if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
+      return saved;
+    }
+    return setup;
+  }
+
   async function start(input: StartInput): Promise<OnboardingResult> {
     const now = deps.now();
-    const outcomes = input.noOutcome ? [] : input.outcomes && input.outcomes.length ? input.outcomes : null;
-    if (outcomes?.some((outcome) => !isOnboardingOutcome(outcome))) return failed(400, "invalid_outcome", "Unknown outcome. Use meeting-follow-ups, teammate-handoff, or gtm-routine.");
     if (input.teamName && input.inviteToken) return failed(400, "invalid_team", "Pass --team-name or --invite, not both.");
 
     let existing: OnboardingSetup | null = null;
@@ -195,10 +210,9 @@ export function createOnboardingService(deps: OnboardingDeps) {
     if (existing && !existing.cancelledAt && !existing.finishedAt) {
       const access = canSee(existing, input, now);
       if (access === "denied") return failed(404, "not_found", "That setup does not exist or belongs to another account.");
-      const conflict = intentConflict(existing, outcomes, input.teamName ?? null, input.inviteToken ?? null);
-      if (conflict) return failed(409, "intent_conflict", "This setup already has a different team or outcome. Run draft onboarding cancel --json, then draft onboarding start --json with the team and outcome you want.");
+      const conflict = intentConflict(existing, input.teamName ?? null, input.inviteToken ?? null);
+      if (conflict) return failed(409, "intent_conflict", "This setup already has a different company name or invite. Run draft onboarding cancel --json, then draft onboarding start --json with the name or invite you want.");
       const patch: Partial<OnboardingSetup> = {};
-      if (existing.outcomes === null && outcomes) patch.outcomes = outcomes;
       if (!existing.teamIntent && input.teamName) {
         patch.teamIntent = "create";
         patch.teamName = input.teamName;
@@ -209,7 +223,9 @@ export function createOnboardingService(deps: OnboardingDeps) {
       }
       const saved = Object.keys(patch).length ? await save(existing, patch) : existing;
       if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
-      return describe(saved, input, false);
+      const created = await ensureCreated(saved, input.userId);
+      if ("ok" in created) return created;
+      return describe(created, input, false);
     }
 
     if (input.userId) {
@@ -231,7 +247,6 @@ export function createOnboardingService(deps: OnboardingDeps) {
       userId: input.userId,
       capabilityHash: input.userId ? null : hashCapability(capability),
       capabilityExpiresAt: input.userId ? null : new Date(now.getTime() + CAPABILITY_TTL_MS).toISOString(),
-      outcomes,
       teamIntent: input.inviteToken ? "join" : input.teamName ? "create" : null,
       teamName: input.teamName ?? null,
       inviteToken: input.inviteToken ?? null,
@@ -250,7 +265,9 @@ export function createOnboardingService(deps: OnboardingDeps) {
       return failed(409, "conflict", "A setup already exists for this account. Run draft onboarding status --json and follow its message.");
     }
     if (inserted === "conflict") return failed(409, "conflict", "Could not start setup. Run draft onboarding status --json and follow its message.");
-    const described = await describe(inserted, { userId: input.userId, capability }, false);
+    const created = await ensureCreated(inserted, input.userId);
+    if ("ok" in created) return created;
+    const described = await describe(created, { userId: input.userId, capability }, false);
     if (!described.ok || input.userId) return described;
     return { ...described, continuationUrl: `${deps.appUrl}/onboarding/continue?token=${encodeURIComponent(capability)}` };
   }
@@ -317,38 +334,13 @@ export function createOnboardingService(deps: OnboardingDeps) {
 
     if (!input.userId) return describe(setup, input, false);
 
-    const membership = await deps.loadMembership(input.userId);
-    if (!membership?.workspaceId && setup.teamIntent === "create" && setup.teamName) {
-      const created = await deps.createTeam(input.userId, setup.teamName);
-      if ("error" in created && created.error === "create_failed") return failed(500, "create_failed", "Could not create the team. Run draft onboarding resume --json to try again.");
-      const after = await deps.loadMembership(input.userId);
-      if (!after?.workspaceId) return failed(409, "membership_conflict", "This account is already in a different team. Onboarding will not switch teams. Run draft auth whoami --json and use that workspace.");
-      if (setup.workspaceId && setup.workspaceId !== after.workspaceId) {
-        return failed(409, "membership_conflict", "This account is already in a different team. Onboarding will not switch teams. Run draft auth whoami --json and use that workspace.");
-      }
-      const saved = await save(setup, { workspaceId: after.workspaceId });
-      if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
-      setup = saved;
-    } else if (!membership?.workspaceId && setup.teamIntent === "join" && setup.inviteToken) {
-      const joined = await deps.acceptInvite(input.userId, setup.inviteToken);
-      if ("error" in joined) return failed(409, joined.error, "Could not join that team. Check the invite token or URL, then run draft onboarding start --json --invite <token-or-url> again.");
-      const saved = await save(setup, { workspaceId: joined.workspaceId });
-      if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
-      setup = saved;
-    } else if (membership?.workspaceId && !setup.workspaceId) {
-      const saved = await save(setup, { workspaceId: membership.workspaceId });
-      if (saved === "conflict") return failed(409, "conflict", "The setup changed while this command ran. Run draft onboarding status --json and follow its message.");
-      setup = saved;
-    }
+    const ensured = await ensureCreated(setup, input.userId);
+    if ("ok" in ensured) return ensured;
+    setup = ensured;
 
     if (setup.workspaceId) await deps.syncIdentity(input.userId, setup.workspaceId);
     const described = await describe(setup, input, false);
     if (!described.ok) return described;
-    if (described.view.code === "import_meetings" || described.view.code === "import_failed") {
-      const workspaceId = setup.workspaceId ?? membership?.workspaceId;
-      if (workspaceId) await deps.runMeetingImport(workspaceId, input.userId);
-      return describe(setup, input, false);
-    }
     if (described.view.code === "identity_pending" && setup.workspaceId) {
       await deps.syncIdentity(input.userId, setup.workspaceId);
       return describe(setup, input, false);
@@ -385,21 +377,16 @@ export function createOnboardingService(deps: OnboardingDeps) {
 
 function blank(setup: OnboardingSetup, caller: OnboardingCaller, identity: "ok" | "conflict" | "missing") {
   return {
-    outcomes: setup.outcomes,
     teamIntent: setup.teamIntent,
     membership: null,
     identity,
-    meetingConnection: null,
-    meetingImport: null,
     cancelled: Boolean(setup.cancelledAt),
     claimed: Boolean(setup.userId),
     authenticated: Boolean(caller.userId),
   };
 }
 
-function intentConflict(setup: OnboardingSetup, outcomes: OnboardingOutcome[] | null, teamName: string | null, inviteToken: string | null): boolean {
-  if (setup.outcomes && outcomes && setup.outcomes.join() !== outcomes.join()) return true;
-  if (setup.outcomes && outcomes === null && setup.outcomes.length === 0) return false;
+function intentConflict(setup: OnboardingSetup, teamName: string | null, inviteToken: string | null): boolean {
   if (setup.teamIntent === "create" && inviteToken) return true;
   if (setup.teamIntent === "join" && teamName) return true;
   if (setup.teamIntent === "create" && teamName && setup.teamName !== teamName) return true;

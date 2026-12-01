@@ -1,8 +1,5 @@
 // Shared onboarding words for the CLI and the web app.
-// Ready means the prerequisites are true. It does not mean a routine ran.
-
-export const ONBOARDING_OUTCOMES = ["meeting-follow-ups", "teammate-handoff", "gtm-routine"] as const;
-export type OnboardingOutcome = (typeof ONBOARDING_OUTCOMES)[number];
+// Ready means the account and company exist. It does not mean a routine ran.
 
 export type OnboardingProgress = "ready" | "action_required" | "pending" | "failed";
 
@@ -31,13 +28,16 @@ export interface OnboardingView {
   nextAction?: OnboardingNextAction;
   resumeCommand: string;
   version: number;
-  outcomes: OnboardingOutcome[] | null;
   teamIntent: "create" | "join" | null;
   /** Set when this account already has a team, so clients do not start another setup. */
   workspaceId?: string;
 }
 
 export const ONBOARDING_RESUME_COMMAND = "draft onboarding resume --json";
+
+/** The one name the web form collects. The team is always created as General. */
+export const COMPANY_NAME_MESSAGE =
+  "This account is signed in and has no company yet. Guess a company name from who this person is: their name, their email domain, and what they have said about their company. Show them that one name and wait until they agree or change it. Then send it once on draft onboarding start --json --team-name \"<agreed name>\". The flag is called --team-name, and the value is the company name. The web page asks for that same name under Company name. That one call creates the company, a team named General, and a workspace with the company name. Do not ask for a separate team name or workspace name, and do not create them as separate calls. To join an existing company, use --invite instead of --team-name. Do not ask them to sign in again.";
 
 /** An account that already has a team. Clients must not open another setup. */
 export function alreadyOnboardedView(workspaceId: string): OnboardingView {
@@ -52,7 +52,6 @@ export function alreadyOnboardedView(workspaceId: string): OnboardingView {
     ],
     resumeCommand: "draft auth whoami --json",
     version: 0,
-    outcomes: null,
     teamIntent: null,
     workspaceId,
   };
@@ -64,19 +63,14 @@ export function needsTeamView(): OnboardingView {
     setupId: "",
     status: "action_required",
     code: "select_team",
-    message: "This account is already signed in and is not in a team yet. Do not ask the person to sign in again. Run draft onboarding start --json --team-name \"<name>\" or draft onboarding start --json --invite <token-or-url>.",
+    message: COMPANY_NAME_MESSAGE,
     steps: [
       { id: "account", state: "done" },
       { id: "team", state: "pending" },
     ],
-    nextAction: { action: "select_team", command: 'draft onboarding start --json --team-name "<name>"' },
+    nextAction: { action: "select_team", command: "draft onboarding start --json --team-name \"<agreed name>\"" },
     resumeCommand: ONBOARDING_RESUME_COMMAND,
     version: 0,
-    outcomes: null,
     teamIntent: null,
   };
-}
-
-export function isOnboardingOutcome(value: string): value is OnboardingOutcome {
-  return (ONBOARDING_OUTCOMES as readonly string[]).includes(value);
 }

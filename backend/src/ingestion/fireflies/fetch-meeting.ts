@@ -144,28 +144,6 @@ export async function fetchFirefliesAccountIdentity(apiToken: string): Promise<F
   };
 }
 
-const RECENT_TRANSCRIPTS_QUERY = `
-  query RecentTranscripts($limit: Int) {
-    transcripts(limit: $limit) { id }
-  }
-`;
-
-/** Ids only. The onboarding import then uses ingestFirefliesMeeting, which does not enqueue follow-ups. */
-export async function listRecentFirefliesTranscriptIds(apiToken: string, limit: number): Promise<string[]> {
-  const response = await fetch(FIREFLIES_GRAPHQL_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiToken}` },
-    body: JSON.stringify({ query: RECENT_TRANSCRIPTS_QUERY, variables: { limit } }),
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(`Fireflies API request failed listing transcripts: ${response.status} ${body}`);
-  }
-  const payload = (await response.json()) as { data?: { transcripts?: Array<{ id?: string }> }; errors?: { message: string }[] };
-  if (payload.errors?.length) throw new Error(`Fireflies API returned errors listing transcripts: ${payload.errors.map((error) => error.message).join("; ")}`);
-  return (payload.data?.transcripts ?? []).map((transcript) => transcript.id).filter((id): id is string => Boolean(id));
-}
-
 export async function fetchFirefliesMeeting(
   apiToken: string,
   meetingId: string,

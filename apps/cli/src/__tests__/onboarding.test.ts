@@ -22,7 +22,6 @@ describe("draft onboarding", () => {
             steps: [{ id: "account", state: "pending" }],
             resumeCommand: "draft onboarding resume --json",
             version: 1,
-            outcomes: [],
             teamIntent: null,
             continuationUrl: "https://app.example/onboarding/continue?token=secret-token",
           });
@@ -35,7 +34,6 @@ describe("draft onboarding", () => {
             steps: [{ id: "account", state: "pending" }],
             resumeCommand: "draft onboarding resume --json",
             version: 1,
-            outcomes: [],
             teamIntent: null,
           });
         }
@@ -43,7 +41,7 @@ describe("draft onboarding", () => {
       },
     });
     const apiUrl = `http://127.0.0.1:${server.port}`;
-    const started = await runCli(["onboarding", "start", "--json", "--no-outcome"], { home, apiUrl });
+    const started = await runCli(["onboarding", "start", "--json"], { home, apiUrl });
     expect(started.exitCode).toBe(0);
     expect(started.stdout).toContain("secret-token");
 
@@ -75,7 +73,6 @@ describe("draft onboarding", () => {
             steps: [{ id: "team", state: "done", detail: "ws-1" }],
             resumeCommand: "draft auth whoami --json",
             version: 0,
-            outcomes: null,
             teamIntent: null,
             workspaceId: "ws-1",
           });
@@ -92,7 +89,7 @@ describe("draft onboarding", () => {
     expect(status.stdout).toContain("ws-1");
     expect(existsSync(join(home, ".draft", "personal", "cli-onboarding.json"))).toBe(false);
 
-    const started = await runCli(["onboarding", "start", "--json", "--outcome", "meeting-follow-ups"], { home, apiUrl });
+    const started = await runCli(["onboarding", "start", "--json"], { home, apiUrl });
     expect(started.exitCode).toBe(0);
     expect(started.stdout).toContain("already_onboarded");
     expect(started.stdout).toContain("Do not run draft onboarding start");
@@ -117,7 +114,9 @@ describe("draft onboarding", () => {
     const status = await runCli(["onboarding", "status", "--json"], { home, apiUrl: `http://127.0.0.1:${server.port}` });
     expect(status.exitCode).toBe(0);
     expect(status.stdout).toContain("select_team");
-    expect(status.stdout).toContain("already signed in and is not in a team");
+    expect(status.stdout).toContain("has no company yet");
+    expect(status.stdout).toContain("Guess a company name");
+    expect(status.stdout).toContain("wait until they agree");
     expect(status.stdout).toContain("draft onboarding start --json --team-name");
   });
 });

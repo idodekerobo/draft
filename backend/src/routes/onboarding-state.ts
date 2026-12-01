@@ -1,4 +1,3 @@
-import { isOnboardingOutcome, type OnboardingOutcome } from "draft-core/onboarding";
 import { withCors } from "../auth/with-cors";
 import { verifyRequest } from "../auth/verify";
 import { productionOnboarding } from "../onboarding/production";
@@ -28,12 +27,6 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-function outcomesOf(body: Record<string, unknown>): OnboardingOutcome[] | null {
-  if (!Array.isArray(body.outcomes)) return null;
-  const outcomes = body.outcomes.filter((item): item is OnboardingOutcome => typeof item === "string" && isOnboardingOutcome(item));
-  return outcomes;
-}
-
 export const startPOST = withCors(async (req: Request) => {
   const body = await readJson(req);
   const caller = await callerOf(req);
@@ -41,8 +34,6 @@ export const startPOST = withCors(async (req: Request) => {
   const result = await productionOnboarding().start({
     ...caller,
     setupId: typeof body.setupId === "string" ? body.setupId : null,
-    outcomes: outcomesOf(body),
-    noOutcome: body.noOutcome === true,
     teamName: typeof body.teamName === "string" ? body.teamName : null,
     inviteToken: invite,
   });
