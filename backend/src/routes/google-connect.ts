@@ -21,7 +21,7 @@ export async function createGoogleConnectSession(
   workspaceId: string,
   userId: string,
   deps: GoogleConnectDependencies = defaultDependencies,
-  product?: GoogleConnectProduct,
+  products?: GoogleConnectProduct[],
 ): Promise<Response> {
   const settings = deps.settings();
   if (!settings) return Response.json({ error: "google_oauth_not_configured" }, { status: 503 });
@@ -52,10 +52,10 @@ export async function createGoogleConnectSession(
     .maybeSingle<{ email: string | null }>();
 
   const { verifier, challenge } = generatePkcePair();
-  const state = createGoogleOAuthSession(workspaceId, userId, verifier, product);
+  const state = createGoogleOAuthSession(workspaceId, userId, verifier, products);
   return Response.json({
     code: state,
-    authUrl: buildGoogleAuthUrl(settings, { state, codeChallenge: challenge, loginHint: user?.email }),
+    authUrl: buildGoogleAuthUrl(settings, { state, codeChallenge: challenge, loginHint: user?.email, products }),
   });
 }
 
@@ -76,15 +76,25 @@ export function pollGoogleConnectSession(workspaceId: string, userId: string, co
   });
 }
 
+const isProduct = (value: unknown): value is GoogleConnectProduct => value === "gmail" || value === "google_drive";
+
+/** Reads `products` (a list) or the older single `product`. Neither means Google as a whole. */
+function parseProducts(body: { product?: unknown; products?: unknown } | null): GoogleConnectProduct[] | undefined | "invalid" {
+  if (body?.products !== undefined) {
+    if (!Array.isArray(body.products) || body.products.length === 0 || !body.products.every(isProduct)) return "invalid";
+    return [...new Set(body.products)];
+  }
+  if (body?.product === undefined) return undefined;
+  return isProduct(body.product) ? [body.product] : "invalid";
+}
+
 export const createPOST = withAuth<CreateSessionRequest>(async (req, caller) => {
   const denied = await assertWorkspaceAccess(req.params.id, caller.userId);
   if (denied) return denied;
-  const body = (await req.json().catch(() => null)) as { product?: unknown } | null;
-  const product = body?.product;
-  if (product !== undefined && product !== "gmail" && product !== "google_drive") {
-    return Response.json({ error: "invalid_product" }, { status: 400 });
-  }
-  return createGoogleConnectSession(req.params.id, caller.userId, defaultDependencies, product);
+  const body = (await req.json().catch(() => null)) as { product?: unknown; products?: unknown } | null;
+  const products = parseProducts(body);
+  if (products === "invalid") return Response.json({ error: "invalid_product" }, { status: 400 });
+  return createGoogleConnectSession(req.params.id, caller.userId, defaultDependencies, products);
 });
 
 export const pollGET = withAuth<PollSessionRequest>(async (req, caller) => {

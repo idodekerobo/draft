@@ -13,16 +13,19 @@ export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 export const DOCUMENTS_SCOPE = "https://www.googleapis.com/auth/documents";
 export const SPREADSHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 export const PRESENTATIONS_SCOPE = "https://www.googleapis.com/auth/presentations";
-const REQUESTED_SCOPES = [
-  "openid",
-  EMAIL_SCOPE,
-  GMAIL_READONLY_SCOPE,
-  DOCUMENTS_SCOPE,
-  DRIVE_SCOPE,
-  GMAIL_SCOPE,
-  SPREADSHEETS_SCOPE,
-  PRESENTATIONS_SCOPE,
-];
+const IDENTITY_SCOPES = ["openid", EMAIL_SCOPE];
+const PRODUCT_SCOPES = {
+  gmail: [GMAIL_READONLY_SCOPE, GMAIL_SCOPE],
+  google_drive: [DOCUMENTS_SCOPE, DRIVE_SCOPE, SPREADSHEETS_SCOPE, PRESENTATIONS_SCOPE],
+} as const;
+export type GoogleProduct = keyof typeof PRODUCT_SCOPES;
+const ALL_PRODUCTS = Object.keys(PRODUCT_SCOPES) as GoogleProduct[];
+
+/** Sign-in scopes for the named products, or for every product when none are named. */
+function requestedScopes(products?: readonly GoogleProduct[]): string[] {
+  const named = products?.length ? products : ALL_PRODUCTS;
+  return [...IDENTITY_SCOPES, ...named.flatMap((product) => PRODUCT_SCOPES[product])];
+}
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -63,13 +66,13 @@ export function generatePkcePair(): { verifier: string; challenge: string } {
 // offline + consent force Google to return a refresh token on every connect.
 export function buildGoogleAuthUrl(
   settings: GoogleOAuthSettings,
-  input: { state: string; codeChallenge: string; loginHint?: string | null },
+  input: { state: string; codeChallenge: string; loginHint?: string | null; products?: readonly GoogleProduct[] },
 ): string {
   const params = new URLSearchParams({
     client_id: settings.clientId,
     redirect_uri: settings.redirectUri,
     response_type: "code",
-    scope: REQUESTED_SCOPES.join(" "),
+    scope: requestedScopes(input.products).join(" "),
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",

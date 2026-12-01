@@ -104,9 +104,9 @@ export async function handleGoogleCallback(
     >[];
     const live = all.filter((row) => row.status !== "revoked");
     // Google returns every scope granted before, so a Gmail sign-in carries Drive too. A product the
-    // person disconnected comes back only when this sign-in was for it, or for Google as a whole.
+    // person disconnected comes back only when this sign-in asked for it, or for Google as a whole.
     const granted = scoped.filter((product) =>
-      !session.product || session.product === product.provider ||
+      !session.products || session.products.includes(product.provider) ||
       !all.some((row) => row.provider === product.provider && row.connection_key === identity.sub && row.status === "revoked"));
     if (granted.length === 0) {
       throw new ConnectRejected("google_scope_missing", "Gmail or Google Drive access was not granted. Allow at least one and try again.");
