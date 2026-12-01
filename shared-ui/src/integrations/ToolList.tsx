@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { CopyButton } from "../onboarding/components";
 import { ProviderLogo } from "./ProviderLogo";
 import { mcpSetupSnippets } from "./mcp";
-import { filterToolGroups, groupTools, toolsForPlatform, type Platform, type ToolEntry, type ToolGroup, type ToolId, type ToolState, type ToolStatus } from "./registry";
+import { filterToolGroups, groupTools, toolsForPlatform, type Platform, type ToolEntry, type ToolGroup, type ToolId, type ToolState, type ToolStatus, type ToolSurface } from "./registry";
 
 const DEFAULT_STATUS_TEXT: Record<ToolState, string> = {
   connected: "Connected",
@@ -120,9 +120,11 @@ export function AgentConnectionRow({ name, prompt, mcpUrl, lastUsedAt }: { name:
   );
 }
 
-export function ToolList({ platform, groups, statuses, agentPrompt, agentLastUsedAt, mcpUrl, panels, connectedActions = {}, managePanels = {}, unavailableHint, startHere, searchable = false, stateScope = "default" }: {
+export function ToolList({ platform, groups, surface, statuses, agentPrompt, agentLastUsedAt, mcpUrl, panels, connectedActions = {}, managePanels = {}, unavailableHint, startHere, searchable = false, stateScope = "default" }: {
   platform: Platform;
   groups?: ToolGroup[];
+  /** Onboarding lists pass "onboarding". Connections is the default. */
+  surface?: ToolSurface;
   statuses: Partial<Record<ToolId, ToolStatus>>;
   /** AGENT_SETUP_PROMPT from integrations/agent-prompt.ts. */
   agentPrompt: string;
@@ -144,7 +146,7 @@ export function ToolList({ platform, groups, statuses, agentPrompt, agentLastUse
   useEffect(() => { try { setQuery(sessionStorage.getItem(queryKey) ?? ""); } catch {} finally { setRestored(true); } }, [queryKey]);
   useEffect(() => { if (!restored) return; try { if (query) sessionStorage.setItem(queryKey, query); else sessionStorage.removeItem(queryKey); } catch {} }, [queryKey, query, restored]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  const grouped = useMemo(() => filterToolGroups(groupTools(toolsForPlatform(platform, groups), statuses), normalizedQuery), [platform, groups, statuses, normalizedQuery]);
+  const grouped = useMemo(() => filterToolGroups(groupTools(toolsForPlatform(platform, groups, surface), statuses), normalizedQuery), [platform, groups, surface, statuses, normalizedQuery]);
   return (
     <div className="ui-tool-list">
       {searchable && <div className="ui-tool-list__search-label">

@@ -19,4 +19,13 @@ describe("groupTools", () => {
     const sections = groupTools(toolsForPlatform("desktop", ["team", "meetings"]), {});
     expect(sections.map((s) => s.section)).toEqual(["sources"]);
   });
+
+  test("Connections lists Gmail and Google Drive, and onboarding lists one Google row", () => {
+    const ids = (surface?: "onboarding" | "connections") => toolsForPlatform("web", undefined, surface).map((tool) => tool.id);
+    expect(ids()).toEqual(expect.arrayContaining(["gmail", "google-drive"]));
+    expect(ids()).not.toContain("google");
+    expect(ids("onboarding")).toContain("google");
+    expect(ids("onboarding")).not.toContain("gmail");
+    expect(ids("onboarding")).not.toContain("google-drive");
+  });
 });

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { filterToolGroups, groupTools, TOOL_REGISTRY, type ToolStatus } from "./registry";
+import { filterToolGroups, groupTools, toolsForPlatform, type ToolId, type ToolStatus } from "./registry";
 
-const statuses: Partial<Record<(typeof TOOL_REGISTRY)[number]["id"], ToolStatus>> = {};
-const grouped = groupTools(TOOL_REGISTRY, statuses);
+const statuses: Partial<Record<ToolId, ToolStatus>> = {};
+const grouped = groupTools(toolsForPlatform("web"), statuses);
 
 describe("connection search", () => {
   test("matches provider names case-insensitively and trims whitespace", () => {

@@ -168,7 +168,7 @@ export function DesktopOnboarding({ files, loading, reloadFiles, onComplete }: {
       <JoinerFlow
         orgName="your team"
         entries={files}
-        toolList={<WithCodex><DesktopToolList apps={apps} refresh={refresh} groups={["meetings", "agent", "team"]} /></WithCodex>}
+        toolList={<WithCodex><DesktopToolList apps={apps} refresh={refresh} onboarding groups={["meetings", "agent", "team", "google"]} /></WithCodex>}
         track={track}
         onFinish={(destination) => void finish(destination)}
         error={error}
@@ -178,7 +178,7 @@ export function DesktopOnboarding({ files, loading, reloadFiles, onComplete }: {
 
   return (
     <FirstUserFlow
-      toolList={<DesktopToolList apps={apps} refresh={refresh} groups={["team", "meetings"]} startHere="slack" />}
+      toolList={<DesktopToolList apps={apps} refresh={refresh} onboarding groups={["team", "meetings", "google"]} startHere="slack" />}
       agentsStep={DESKTOP_AGENTS_STEP}
       hasSource={hasSource}
       readingSources={readingSources(apps, folderImported)}

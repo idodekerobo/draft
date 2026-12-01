@@ -7,6 +7,7 @@ import {
   FirefliesConnectPanel,
   GithubConnectPanel,
   GoogleConnectPanel,
+  googleToolStatus,
   DriveFoldersPanel,
   driveToolStatus,
   hasDriveConnection,
@@ -79,7 +80,7 @@ function GithubPanel({ onDone }: { onDone: () => void }) {
 const DEFAULT_UNAVAILABLE_HINT = "Ask your admin to connect this in the Draft desktop app.";
 
 /** Web connects every hosted tool and coding sessions. */
-function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { groups?: ToolGroup[]; allowDisconnect: boolean; unavailableHint: string; only?: ToolId }) {
+function WebToolListBody({ groups, onboarding, allowDisconnect, unavailableHint, only }: { groups?: ToolGroup[]; onboarding: boolean; allowDisconnect: boolean; unavailableHint: string; only?: ToolId }) {
   const { workspaceId } = useWorkspace();
   const { data: connections } = useSuspenseQuery(connectionsQueryOptions(workspaceId, apiFetch));
   const reposQuery = useQuery(sessionReposQueryOptions(workspaceId, apiFetch));
@@ -91,7 +92,8 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
   const baseStatuses = webToolStatuses(connections.connections);
   const driveFolders = useSyncedGoogleDriveFolders(hasDriveConnection(connections.connections));
   const sessionsOn = baseStatuses["coding-sessions"]?.state === "connected";
-  const statuses = { ...baseStatuses, "google-drive": driveToolStatus(connections.connections, driveFolders.status === "ready" ? driveFolders.folders.length : null), "coding-sessions": codingSessionsStatus(sessionsOn, sessionRepos) };
+  const folderCount = driveFolders.status === "ready" ? driveFolders.folders.length : null;
+  const statuses = { ...baseStatuses, google: googleToolStatus(connections.connections, folderCount), "google-drive": driveToolStatus(connections.connections, folderCount), "coding-sessions": codingSessionsStatus(sessionsOn, sessionRepos) };
   const refresh = () => reloadConnections();
   const slackRow = (connections.connections as Array<{ provider?: string; channel_ids?: string[] }>).find((row) => row.provider === "slack");
   const slackDetail = slackRow
@@ -111,6 +113,16 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
   const panels: Partial<Record<ToolId, (close: () => void) => ReactNode>> = {
     fireflies: (close) => <FirefliesConnectPanel detail={undefined} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={close} />,
     granola: (close) => <GranolaConnectPanel detail={undefined} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={close} />,
+    google: () => (
+      <GoogleConnectPanel
+        product="google"
+        needsReconnect={statuses.google.state === "error"}
+        reconnectProducts={[...(hasGmailConnection(connections.connections) ? ["gmail" as const] : []), ...(hasDriveConnection(connections.connections) ? ["google_drive" as const] : [])]}
+        classPrefix="ui-panel"
+        onStatusRefresh={refresh}
+        onDone={driveFolders.reload}
+      />
+    ),
     gmail: (close) => {
       const needsReconnect = baseStatuses.gmail?.state === "error";
       return (
@@ -126,6 +138,7 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
     "coding-sessions": () => sessionsPanel(),
   };
   const managePanels: Partial<Record<ToolId, ManagePanel>> = {
+    ...(hasDriveConnection(connections.connections) ? { google: { label: "Drive folders", render: () => <DriveFoldersPanel state={driveFolders} /> } } : {}),
     "google-drive": { label: "Edit", render: () => <DriveFoldersPanel state={driveFolders} /> },
     "coding-sessions": { label: "View repos", render: () => sessionsPanel() },
     slack: { label: "Manage channels", render: () => <SlackConnectPanel detail={slackDetail} mode="manage" stateKey={workspaceId} classPrefix="ui-panel" onMembershipUpdated={async () => { await refresh(); }} onConnected={async () => { await refresh(); }} /> },
@@ -140,6 +153,7 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
     <ToolList
       platform="web"
       groups={groups}
+      surface={onboarding ? "onboarding" : "connections"}
       statuses={statuses}
       agentPrompt={AGENT_SETUP_PROMPT}
       agentLastUsedAt={connections.agent?.last_used_at ?? null}
@@ -162,10 +176,10 @@ function WebToolListBody({ groups, allowDisconnect, unavailableHint, only }: { g
 }
 
 /** `only` renders one provider's connect panel without the tool list, for single-purpose pages. */
-export function WebToolList({ groups, allowDisconnect = false, unavailableHint = DEFAULT_UNAVAILABLE_HINT, only }: { groups?: ToolGroup[]; allowDisconnect?: boolean; unavailableHint?: string; only?: ToolId }) {
+export function WebToolList({ groups, onboarding = false, allowDisconnect = false, unavailableHint = DEFAULT_UNAVAILABLE_HINT, only }: { groups?: ToolGroup[]; onboarding?: boolean; allowDisconnect?: boolean; unavailableHint?: string; only?: ToolId }) {
   return (
     <DataBoundary fallback={<p className="ui-muted" role="status">Loading connections…</p>} errorMessage="Could not load your connections.">
-      <WebToolListBody groups={groups} allowDisconnect={allowDisconnect} unavailableHint={unavailableHint} only={only} />
+      <WebToolListBody groups={groups} onboarding={onboarding} allowDisconnect={allowDisconnect} unavailableHint={unavailableHint} only={only} />
     </DataBoundary>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { driveToolStatus, gmailToolStatus, hasDriveConnection, hasGmailConnection, toolStatusesFromConnections } from "./tool-status";
+import { driveToolStatus, gmailToolStatus, googleToolStatus, hasDriveConnection, hasGmailConnection, toolStatusesFromConnections } from "./tool-status";
 
 describe("toolStatusesFromConnections", () => {
   test("personal tools use only the caller's own connection", () => {
@@ -65,5 +65,27 @@ describe("driveToolStatus", () => {
     expect(driveToolStatus([{ provider: "google_drive", status: "degraded" }], 2)).toEqual({ state: "error", detail: "Reconnect needed" });
     expect(driveToolStatus([{ provider: "gmail", status: "active" }], null)).toEqual({ state: "disconnected" });
     expect(hasDriveConnection([{ provider: "google_drive", status: "revoked" }])).toBe(false);
+  });
+});
+
+describe("googleToolStatus", () => {
+  const gmail = { provider: "gmail", status: "active", display_name: "me@x.com" };
+  const drive = { provider: "google_drive", status: "active" };
+
+  test("is disconnected until Gmail or Drive is connected", () => {
+    expect(googleToolStatus([], null)).toEqual({ state: "disconnected" });
+  });
+
+  test("asks for Drive folders until some are chosen", () => {
+    expect(googleToolStatus([gmail, drive], 0)).toEqual({ state: "pending", detail: "Choose Drive folders", linked: true });
+  });
+
+  test("names what is connected, with the folder count", () => {
+    expect(googleToolStatus([gmail, drive], 2)).toEqual({ state: "connected", detail: "Connected · Gmail and Drive · 2 synced folders" });
+    expect(googleToolStatus([gmail], null)).toEqual({ state: "connected", detail: "Connected · Gmail" });
+  });
+
+  test("needs a reconnect when either product does", () => {
+    expect(googleToolStatus([gmail, { ...drive, status: "degraded" }], 1)).toEqual({ state: "error", detail: "Reconnect needed" });
   });
 });

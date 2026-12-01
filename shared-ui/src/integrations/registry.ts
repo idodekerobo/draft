@@ -1,7 +1,9 @@
 export type Platform = "web" | "desktop";
-export type ToolId = "fireflies" | "granola" | "gmail" | "google-drive" | "claude-code" | "slack" | "github" | "linear" | "coding-sessions";
+export type ToolId = "fireflies" | "granola" | "google" | "gmail" | "google-drive" | "claude-code" | "slack" | "github" | "linear" | "coding-sessions";
 /** "sessions" is omitted from the onboarding group lists, which keep their current tools. */
-export type ToolGroup = "meetings" | "email" | "agent" | "team" | "sessions";
+export type ToolGroup = "meetings" | "email" | "google" | "agent" | "team" | "sessions";
+/** Where a list shows. Onboarding offers one Google row. Connections lists Gmail and Google Drive apart. */
+export type ToolSurface = "onboarding" | "connections";
 /** Page headings. Data flowing into Draft, and Draft feeding an agent. */
 export type ToolSection = "sources" | "agent";
 
@@ -14,24 +16,27 @@ export interface ToolEntry {
   platforms: Platform[];
   /** Higher sorts first among tools with the same status. */
   popularity: number;
+  /** Shown on this surface only. Absent means both. */
+  surface?: ToolSurface;
 }
 
 export const TOOL_REGISTRY: ToolEntry[] = [
   { id: "fireflies", name: "Fireflies", description: "Meeting notes from your Fireflies account", group: "meetings", scope: "personal", platforms: ["web", "desktop"], popularity: 80 },
   { id: "granola", name: "Granola", description: "Meeting notes from your Granola account", group: "meetings", scope: "personal", platforms: ["web", "desktop"], popularity: 60 },
-  { id: "gmail", name: "Gmail", description: "Your agent can search it. Nothing stored.", group: "email", scope: "personal", platforms: ["web", "desktop"], popularity: 75 },
+  { id: "google", name: "Google", description: "Gmail for your agent, Drive folders for team context", group: "google", scope: "personal", platforms: ["web", "desktop"], popularity: 95, surface: "onboarding" },
+  { id: "gmail", name: "Gmail", description: "Your agent can search it. Nothing stored.", group: "email", scope: "personal", platforms: ["web", "desktop"], popularity: 75, surface: "connections" },
   { id: "claude-code", name: "Claude Code, Codex or Cursor", description: "Gives your agent your team's context", group: "agent", scope: "personal", platforms: ["web", "desktop"], popularity: 100 },
   { id: "slack", name: "Slack", description: "Reads the channels you choose", group: "team", scope: "workspace", platforms: ["web", "desktop"], popularity: 100 },
   { id: "github", name: "GitHub", description: "Reads pull requests and commits", group: "team", scope: "workspace", platforms: ["web", "desktop"], popularity: 90 },
-  { id: "google-drive", name: "Google Drive", description: "Syncs the folders you choose into company context", group: "team", scope: "personal", platforms: ["web", "desktop"], popularity: 80 },
+  { id: "google-drive", name: "Google Drive", description: "Syncs the folders you choose into company context", group: "team", scope: "personal", platforms: ["web", "desktop"], popularity: 80, surface: "connections" },
   { id: "linear", name: "Linear", description: "Reads issues and projects", group: "team", scope: "workspace", platforms: ["web", "desktop"], popularity: 70 },
   { id: "coding-sessions", name: "Coding sessions", description: "Captures finished Claude Code sessions from your repos", group: "sessions", scope: "workspace", platforms: ["web"], popularity: 50 },
 ];
 
-const GROUP_ORDER: ToolGroup[] = ["meetings", "email", "agent", "team", "sessions"];
+const GROUP_ORDER: ToolGroup[] = ["meetings", "email", "google", "agent", "team", "sessions"];
 
 export const SECTIONS: Array<{ id: ToolSection; label: string; groups: ToolGroup[] }> = [
-  { id: "sources", label: "Sources", groups: ["meetings", "email", "team", "sessions"] },
+  { id: "sources", label: "Sources", groups: ["meetings", "email", "google", "team", "sessions"] },
   { id: "agent", label: "Use Draft in your agent", groups: ["agent"] },
 ];
 
@@ -45,8 +50,8 @@ export interface ToolStatus {
   linked?: boolean;
 }
 
-export function toolsForPlatform(platform: Platform, groups: ToolGroup[] = GROUP_ORDER): ToolEntry[] {
-  return TOOL_REGISTRY.filter((tool) => tool.platforms.includes(platform) && groups.includes(tool.group));
+export function toolsForPlatform(platform: Platform, groups: ToolGroup[] = GROUP_ORDER, surface: ToolSurface = "connections"): ToolEntry[] {
+  return TOOL_REGISTRY.filter((tool) => tool.platforms.includes(platform) && groups.includes(tool.group) && (!tool.surface || tool.surface === surface));
 }
 
 /** Groups tools under the page sections. Within a section, connected tools come first, then by popularity. */
@@ -64,6 +69,7 @@ const TOOL_ALIASES: Partial<Record<ToolId, string[]>> = {
   "claude-code": ["claude", "codex", "cursor", "agent"],
   "coding-sessions": ["sessions", "terminal"],
   github: ["gh"],
+  google: ["gmail", "drive", "email", "docs"],
   gmail: ["google", "email"],
   "google-drive": ["drive", "docs", "sheets", "slides"],
 };
