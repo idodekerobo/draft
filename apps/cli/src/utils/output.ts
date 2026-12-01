@@ -26,6 +26,7 @@ export function printHelp(): void {
     ["auth login",                 "Sign in via device pairing"],
     ["auth logout",                "Sign out and clear local credentials"],
     ["auth whoami",                "Show the current signed-in identity"],
+    ["onboarding start|status|resume|cancel", "Set up Draft from the terminal and resume in the browser"],
     ["context list",               "List available context dimensions"],
     ["context read --dimension <name>", "Print one or more context dimensions"],
     ["context read --all",         "Print every context dimension"],
