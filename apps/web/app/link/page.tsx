@@ -34,9 +34,9 @@ function PairingPanel({ title, description, children }: {
 export default async function LinkPage({
   searchParams,
 }: {
-  searchParams: Promise<{ code?: string }>;
+  searchParams: Promise<{ code?: string; setup?: string }>;
 }) {
-  const { code } = await searchParams;
+  const { code, setup } = await searchParams;
   if (!code)
     return (
       <PairingPanel
@@ -51,10 +51,11 @@ export default async function LinkPage({
   if (user) {
     const result = await getServerIdentity();
     // No company yet: create one first, then come back here to approve.
-    if (result.state === "ok" && !result.identity.organization_id) {
+    if (result.state === "ok" && !result.identity.organization_id && !setup) {
       redirect(createOrgPath("desktop", `/link?code=${encodeURIComponent(code)}`));
     }
   }
+  const next = `/link?code=${encodeURIComponent(code)}${setup ? `&setup=${encodeURIComponent(setup)}` : ""}`;
   return (
     <PairingPanel
       title="Connect Draft"
@@ -64,10 +65,10 @@ export default async function LinkPage({
     >
       <div className="pairing-panel__actions">
         {user ? (
-          <ApprovePairing code={code} />
+          <ApprovePairing code={code} setup={setup} />
         ) : (
           <AuthForm
-            next={`/link?code=${encodeURIComponent(code)}`}
+            next={next}
             initialMode="login"
             allowSignup
           />

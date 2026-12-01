@@ -25,7 +25,7 @@ async function accessToken(): Promise<string | null> {
   return session?.access_token ?? null;
 }
 
-export function ApprovePairing({ code }: { code: string }) {
+export function ApprovePairing({ code, setup }: { code: string; setup?: string }) {
   const [info, setInfo] = useState<SignInInfo | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [confirmInput, setConfirmInput] = useState("");
@@ -69,7 +69,7 @@ export function ApprovePairing({ code }: { code: string }) {
   }
 
   if (phase.kind === "done")
-    return <p>Your device is signed in. Return to the Draft app to continue setup. You can close this window.</p>;
+    return <p>{setup ? "Your device is signed in. Return to the terminal and run draft onboarding resume." : "Your device is signed in. Return to the Draft app to continue setup. You can close this window."}</p>;
   if (phase.kind === "loading") return <p>Loading sign-in request…</p>;
   if (phase.kind === "invalid") return <p className="error">{INVALID_MESSAGE}</p>;
   if (phase.kind === "failed") return <p className="error">{phase.message}</p>;
