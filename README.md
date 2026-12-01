@@ -140,7 +140,9 @@ Draft gives agents two ways to reach the same hosted company brain:
 - **MCP** — register `https://api.draftai.us/mcp` in Claude Code, Codex, or another MCP-compatible agent. The first connection opens Draft's OAuth sign-in and consent flow. Agents can then query context and shared skills during a session.
 - **CLI** — install `draft`, run `draft auth login`, and use `draft context read --all` or `draft skills read <name>`. Run `draft add <tool> --dir <path>` when an agent should discover Draft through a project's `CLAUDE.md` or `AGENTS.md`.
 
-MCP is read-only and workspace-scoped: it never accepts a workspace ID from the agent, and access is resolved from the authenticated user's team. For the exact MCP configuration, available tools, and self-hosted setup, see the [MCP and agent connections guide](./docs/mcp.md).
+MCP is workspace-scoped: it never accepts a workspace ID from the agent, and access is resolved from the authenticated user's team. For the exact MCP configuration, available tools, and self-hosted setup, see the [MCP and agent connections guide](./docs/mcp.md).
+
+Use `draft workspace invite-link` to get a reusable invite link for a teammate the person has approved.
 
 ## CLI
 

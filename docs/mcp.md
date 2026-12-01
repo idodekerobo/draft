@@ -10,6 +10,12 @@ Sign-in asks for the `read` and `write` OAuth scopes. Your agent works in your t
 
 ## Tools
 
+### Workspace
+
+| Tool | Input | Purpose |
+| --- | --- | --- |
+| `workspace.invite_link` | `{}` | Get or create the reusable workspace invite link. It expires after 30 days. Share it only with a teammate the person has approved. |
+
 ### Context and sources
 
 | Tool | Purpose |

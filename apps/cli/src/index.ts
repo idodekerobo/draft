@@ -5,6 +5,7 @@ import { printHelp, red } from "./utils/output.ts";
 import { reportUnexpectedIntegrationFailure } from "./integrations/safe-output.ts";
 
 import { runActivity } from "./commands/activity.ts";
+import { runWorkspace } from "./commands/workspace.ts";
 import { runHome, runNotifications } from "./commands/home.ts";
 import { runAdd } from "./commands/add.ts";
 import { runAuth } from "./commands/auth.ts";
@@ -56,6 +57,9 @@ if (command === "--version" || command === "-v") {
       break;
     case "activity":
       process.exitCode = await runActivity(rest);
+      break;
+    case "workspace":
+      process.exitCode = await runWorkspace(rest);
       break;
     case "home":
       process.exitCode = await runHome(rest);

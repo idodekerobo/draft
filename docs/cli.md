@@ -245,6 +245,7 @@ The other step fields are `model` (default: the agent's default), `fanOut` (`{"o
 | Command | What it does |
 | --- | --- |
 | `draft people find [name] [--me] [--email <address>] [--status <s>]` | Find people. It never prints emails or ids of other systems |
+| `draft workspace invite-link [--json]` | Get or create the reusable workspace invite link. Share it only with a teammate the person has approved; links expire after 30 days. |
 | `draft people create <name> [--email <a>] [--slack <id>] [--quote <why>] [--force]` | Add a teammate. An admin's addition is active, anyone else's waits for approval |
 | `draft people update <id or name> --provider <p> ...` | Record, correct or remove a way to recognise a person (below) |
 | `draft people pending` | Who is waiting for approval |

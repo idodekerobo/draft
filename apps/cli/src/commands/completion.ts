@@ -34,7 +34,7 @@ _draft_completion() {
   local cur prev commands flags
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
-  commands="add auth context people routines activity home notifications sources sessions skills connections update uninstall completion"
+  commands="add auth context people routines activity workspace home notifications sources sessions skills connections update uninstall completion"
 
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
@@ -50,6 +50,7 @@ _draft_completion() {
       connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --json" ;;
       connections:post) flags="--provider --channel --text --json" ;;
       activity:list) flags="--cursor --json" ;;
+      workspace:invite-link) flags="--json" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
       sessions:read) flags="--after-seq --limit --json" ;;
       sessions:start) flags="--name --harness --title --repo --branch --model --network --request-id --json --help" ;;
@@ -156,6 +157,7 @@ _draft() {
         'people:Find, add and message the people in the workspace'
         'routines:Manage routines'
         'activity:What the workspace agents have run'
+        'workspace:Get a workspace invite link'
         'sources:Search and read cross-provider source evidence'
         'sessions:Manage coding session capture'
         'skills:Discover and manage the company skill marketplace'
@@ -197,6 +199,10 @@ _draft() {
           ;;
         activity)
           local subcmds=('list:What the workspace agents have run')
+          _describe 'subcommand' subcmds
+          ;;
+        workspace)
+          local subcmds=('invite-link:Get the reusable workspace invite link')
           _describe 'subcommand' subcmds
           ;;
         routines)
