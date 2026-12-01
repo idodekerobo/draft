@@ -16,9 +16,9 @@ Draft has a server, a workspace on that server, and clients that talk to it.
 
 **The clients** are three apps that read and manage the workspace through the server's API. None of them keeps its own copy of the company brain.
 
-- **Web app** (`apps/web`): sign-up, invites, and device pairing, plus browsing context, activity, connections, and routines in the browser.
-- **Desktop app** (`apps/desktop`): the same workspace views in a native app. It also connects the workspace's data sources (Slack, GitHub, Linear, Fireflies, Granola, Claude Code) and can read a local folder to seed a workspace.
-- **CLI** (`apps/cli`): scriptable access for reading context and skills, managing routines and viewing runs, connecting sources (`draft connections connect --provider <provider>`), and reading and posting in connected Slack channels, exporting context, and setting up agent connections, including session capture that uploads local coding-agent sessions when enabled.
+- **CLI** (`apps/cli`): the easiest way to set up hosted Draft from a computer. `draft onboarding` keeps the same progress as the web app. It is also scriptable access for reading context and skills, managing routines and viewing runs, connecting sources (`draft connections connect --provider <provider>`), reading and posting in connected Slack channels, exporting context, and setting up agent connections, including session capture that uploads local coding-agent sessions when enabled.
+- **Web app** (`apps/web`): the same onboarding, plus sign-up, invites, and device pairing, and browsing context, activity, connections, and routines in the browser. A person or a computer-use agent can continue a CLI setup here.
+- **Desktop app** (`apps/desktop`): optional. The same workspace views in a native app. It also connects the workspace's data sources (Slack, GitHub, Linear, Fireflies, Granola, Claude Code) and can read a local folder to seed a workspace.
 
 Agents can attach through two supported paths: the remote MCP server for in-session context reads and managing routines, or the CLI for setup, scripts, context/skill reads, and routine management. Project-local hooks remain available for coding-session capture. These connection surfaces are intentionally evolving, but the authenticated workspace and API are the stable source of truth.
 
@@ -57,7 +57,7 @@ Connected sources can arrive through provider webhooks, provider APIs, or a loca
 
 ## Hosted Draft
 
-Hosted Draft provides the web app, API, Supabase project, and Fly sandbox infrastructure for you. Sign up at [draftai.us](https://draftai.us), download the desktop app, sign in, and create or join a team workspace.
+Hosted Draft provides the web app, API, Supabase project, and Fly sandbox infrastructure for you. The usual start on a computer is the CLI: install it, run `draft onboarding start --help`, and continue in the browser when the command prints a link. If the account is already signed in and already in a team, `draft onboarding status --json` returns `already_onboarded` and does not start another setup. You can also sign up at [draftai.us](https://draftai.us) and create or join a team in the web app. The desktop app is optional. See [the CLI](./cli.md#onboarding).
 
 ## Self-hosting
 
