@@ -9,6 +9,7 @@ import { runWorkspace } from "./commands/workspace.ts";
 import { runHome, runNotifications } from "./commands/home.ts";
 import { runAdd } from "./commands/add.ts";
 import { runAuth } from "./commands/auth.ts";
+import { runOnboarding } from "./commands/onboarding.ts";
 import { runContext } from "./commands/context.ts";
 import { runIntegrations } from "./commands/integrations.ts";
 import { runPeople } from "./commands/people.ts";
@@ -42,6 +43,9 @@ if (command === "--version" || command === "-v") {
       break;
     case "auth":
       process.exitCode = await runAuth(rest);
+      break;
+    case "onboarding":
+      process.exitCode = await runOnboarding(rest);
       break;
     case "context":
       process.exitCode = await runContext(rest);

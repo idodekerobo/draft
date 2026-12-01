@@ -1,8 +1,11 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { FlowShell } from "draft-shared-ui";
+import type { OnboardingView } from "draft-core/onboarding";
 import { CreateOrgForm } from "@/components/CreateOrgForm";
+import { API_URL } from "@/lib/config";
 import { safeNext } from "@/lib/safe-redirect";
-import { getServerIdentity } from "@/lib/server-identity";
+import { getServerAccessToken, getServerIdentity } from "@/lib/server-identity";
 import { createOrgPath, parseSignupSource } from "@/lib/signup-source";
 
 export default async function CreateOrganization({
@@ -29,6 +32,24 @@ export default async function CreateOrganization({
   }
 
   const { identity } = result;
+  const continuation = (await cookies()).get("draft_onboarding")?.value;
+  if (continuation && !identity.organization_id) {
+    const access = await getServerAccessToken();
+    if (access) {
+      try {
+        const response = await fetch(`${API_URL}/onboarding/session`, {
+          headers: { authorization: `Bearer ${access}`, "x-draft-onboarding-capability": continuation },
+          cache: "no-store",
+        });
+        if (response.ok) {
+          const view = (await response.json()) as OnboardingView;
+          if (view.teamIntent === "join") redirect("/onboarding");
+        }
+      } catch {
+        // The create form remains available when the setup cannot be read.
+      }
+    }
+  }
   if (identity.organization_id && identity.workspace_id) redirect(destination);
   if (identity.organization_id) {
     return (

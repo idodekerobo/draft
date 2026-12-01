@@ -5,6 +5,7 @@
   "exports": {
     "./config":               "./src/config.ts",
     "./auth-state":           "./src/auth-state.ts",
+    "./onboarding":           "./src/onboarding.ts",
     "./device-pairing":       "./src/device-pairing.ts",
     "./github-install-poll":  "./src/github-install-poll.ts",
     "./exec":                 "./src/exec.ts",

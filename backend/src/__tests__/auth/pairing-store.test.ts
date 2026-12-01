@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { approvePairing, checkPairingConfirm, consumePairing, createPairing, pairingInfo, resetPairingStore } from "../../auth/pairing-store";
+import { approvePairing, checkPairingConfirm, consumePairing, createPairing, pairingForAttempt, pairingInfo, resetPairingStore } from "../../auth/pairing-store";
 
 describe("pairing store", () => {
   let time = 1000;
@@ -34,5 +34,11 @@ describe("pairing confirmation code", () => {
   it("tells the approval page which app asked, and when", () => {
     const { code } = createPairing({ client: "Draft CLI 0.10.5" });
     expect(pairingInfo(code)).toEqual({ client: "Draft CLI 0.10.5", requestedAt: new Date(1000).toISOString() });
+  });
+  it("keeps the pairing bearer off the public attempt id", () => {
+    const { code, attemptId } = createPairing({ setupId: "setup-1" });
+    expect(pairingInfo(code)?.client).toBe(null);
+    expect(pairingForAttempt(attemptId)?.code).toBe(code);
+    expect(JSON.stringify(pairingInfo(code))).not.toContain(code);
   });
 });

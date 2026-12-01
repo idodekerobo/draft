@@ -1,7 +1,8 @@
 import { withAuth } from "./withAuth";
 import { serviceClient, publishableClient } from "../db/client";
 import { mintDeviceSession } from "./mint-device-session";
-import { approvePairing, checkPairingConfirm, consumePairing, createPairing, pairingInfo } from "./pairing-store";
+import { approvePairing, checkPairingConfirm, consumePairing, createPairing, pairingInfo, pairingSetupId } from "./pairing-store";
+import { productionOnboarding } from "../onboarding/production";
 
 type LinkCodeRequest = Bun.BunRequest<"/link/:code">;
 type LinkInfoRequest = Bun.BunRequest<"/link/:code/info">;
@@ -42,6 +43,11 @@ export const approvePOST = withAuth<LinkApproveRequest>(async (req, caller) => {
   const checked = checkPairingConfirm(req.params.code, typeof body.confirm_code === "string" ? body.confirm_code : undefined);
   if (checked === "wrong_code") return Response.json({ error: "wrong_code" }, { status: 400 });
   if (checked === "expired_or_unknown") return Response.json({ error: "expired_or_unknown" }, { status: 404 });
+  const setupId = pairingSetupId(req.params.code);
+  if (setupId) {
+    const gate = await productionOnboarding().assertPairingApproval(setupId, caller.userId);
+    if (!gate.ok) return Response.json({ error: gate.error }, { status: 409 });
+  }
   const tokens = await mintDeviceSession(caller.userId, { admin: serviceClient, anon: publishableClient });
   if (!tokens) return Response.json({ error: "session_mint_failed" }, { status: 500 });
   const ok = approvePairing(req.params.code, tokens);

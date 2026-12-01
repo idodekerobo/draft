@@ -46,6 +46,29 @@ With `--json` (for example, when an agent runs it for you), it prints one line f
 {"status":"action_required","action":"sign_in","url":"https://app.draftai.us/link?code=…","confirmCode":"K7M-4QX","expiresInSeconds":300}
 ~~~
 
+## Onboarding
+
+`draft onboarding` is the hosted setup path from a terminal. The same progress opens in the web app, and either client can resume it. Desktop is optional. There is no MCP onboarding tool: an MCP-only agent finishes account and team setup in the web app, then uses authenticated MCP.
+
+~~~bash
+draft onboarding start --json --outcome meeting-follow-ups --team-name "Acme"
+draft onboarding status --json
+draft onboarding resume --json
+draft onboarding cancel --json
+~~~
+
+`start` accepts repeatable `--outcome meeting-follow-ups`, `--outcome teammate-handoff`, and `--outcome gtm-routine`, or `--no-outcome`. `--team-name` and `--invite` are mutually exclusive. The invite may be the token or the invite URL.
+
+The first `start` prints a browser continuation URL once. `resume` prints a sign-in URL and a short code when the terminal is not signed in yet. Later `status` output leaves those secrets out. Open the link, sign in, and type the code. Then run `resume` again. `ready`, `action_required`, and `pending` exit 0. `failed` exits 1.
+
+Every JSON object includes `message`. That sentence says what is true and the exact next command, so an agent can follow it without this repository. The exit code only says whether the command could answer. Errors use the same `message` field.
+
+`ready` means the account, team, and the selected outcome's prerequisites are in place. With `--no-outcome`, that is access to the intended team. With meeting follow-ups, a Fireflies or Granola connection also has to be usable, including an explicit report when no recent meeting could be imported. `ready` does not mean a routine ran or a message was sent.
+
+A second `start` with a different team name or invite returns `intent_conflict`. Cancel the setup before starting another. `draft auth login` remains the sign-in command outside this flow.
+
+If the signed-in account already has a team and there is no unfinished setup, `status` and `start` return `already_onboarded` with `workspaceId`. They do not open another setup or ask for sign-in again. `start --team-name` or `start --invite` then returns `membership_conflict`. A signed-in account with no team returns `select_team`. `status` and `resume` with no local setup file check the signed-in account, so a new terminal does not have to start over.
+
 ## Context
 
 ~~~bash

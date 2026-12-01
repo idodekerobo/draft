@@ -14,6 +14,7 @@ import * as googleDriveFolders from "./google-drive-folders";
 import * as health from "./health";
 import * as mePrivacy from "./me-privacy";
 import * as onboarding from "./onboarding";
+import * as onboardingState from "./onboarding-state";
 import * as organizations from "./organizations";
 import * as userTools from "./user-tools";
 import * as runs from "./runs";
@@ -58,6 +59,12 @@ export const routes = {
   "/waitlist": { POST: waitlist.POST },
   "/waitlist/profile": { POST: waitlist.PROFILE_POST },
   "/onboarding-complete": { POST: onboarding.POST, OPTIONS },
+  "/onboarding/start": { POST: onboardingState.startPOST, OPTIONS },
+  "/onboarding/current": { GET: onboardingState.currentGET, OPTIONS },
+  "/onboarding/session": { GET: onboardingState.sessionGET, OPTIONS },
+  "/onboarding/:id": { GET: onboardingState.statusGET, OPTIONS },
+  "/onboarding/:id/resume": { POST: onboardingState.resumePOST, OPTIONS },
+  "/onboarding/:id/cancel": { POST: onboardingState.cancelPOST, OPTIONS },
   "/organizations": { POST: withCors(organizations.POST), OPTIONS },
   "/me/privacy": { PATCH: withCors(mePrivacy.PATCH), OPTIONS },
   "/workspaces/:id/tools": { GET: withCors(userTools.toolsGET), OPTIONS },

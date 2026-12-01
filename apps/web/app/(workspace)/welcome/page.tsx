@@ -20,7 +20,10 @@ import { AgentsDownloadActions } from "@/components/AgentsDownloadActions";
 import { DesktopNudge } from "@/components/DesktopNudge";
 import { WebToolList } from "@/components/WebToolList";
 import { useAnalytics } from "@/lib/analytics/AnalyticsProvider";
+import { ApiError } from "@/lib/api-error";
 import { apiFetch } from "@/lib/api";
+import { OnboardingContinuation } from "@/components/OnboardingContinuation";
+import type { OnboardingView } from "draft-core/onboarding";
 import { connectionsQueryOptions, contextQueryOptions } from "@/lib/queries";
 import { loadModelProvider, saveModelProvider } from "@/lib/model-provider";
 import { webToolStatuses } from "@/lib/tool-statuses";
@@ -150,12 +153,27 @@ function WelcomeWithContext() {
   return cohort === "joiner" ? <JoinerWelcome entries={entries} /> : <CreatorWelcome />;
 }
 
-export default function WelcomePage() {
+function SharedWelcome() {
+  const [view, setView] = useState<OnboardingView | null | "none">("none");
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    apiFetch<OnboardingView>("/onboarding/current")
+      .then((body) => setView(body))
+      .catch((error: unknown) => {
+        if (!(error instanceof ApiError) || error.status !== 404) setView(null);
+      })
+      .finally(() => setChecked(true));
+  }, []);
+  if (!checked) return <FlowShell><p className="ui-muted" role="status">Loading your team&apos;s context…</p></FlowShell>;
+  if (view && view !== "none" && view.code !== "finished") return <OnboardingContinuation initial={view} signedIn />;
   const loading = <FlowShell><p className="ui-muted" role="status">Loading your team&apos;s context…</p></FlowShell>;
-  // A failed context fetch still lets people finish onboarding, as before.
   return (
     <DataBoundary fallback={loading} errorFallback={<JoinerWelcome entries={[]} />}>
       <WelcomeWithContext />
     </DataBoundary>
   );
+}
+
+export default function WelcomePage() {
+  return <SharedWelcome />;
 }
