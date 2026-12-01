@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { generatePairingCode } from "./generate-token";
 
 export interface PairingTokens {
@@ -14,6 +14,8 @@ interface PendingPairing {
   confirmCode: string;
   client: string | null;
   wrongAttempts: number;
+  attemptId: string;
+  setupId: string | null;
 }
 const TTL_MS = 5 * 60 * 1000;
 const MAX_WRONG_ATTEMPTS = 5;
@@ -28,15 +30,38 @@ const sameCode = (a: string, b: string) => {
 };
 
 // Intentionally process-local for only one long lived server. Replace with shared storage/redis before scaling horizontally.
-export function createPairing(options: { client?: string | null } = {}): { code: string; confirmCode: string } {
+export function createPairing(options: { client?: string | null; setupId?: string | null } = {}): { code: string; confirmCode: string; attemptId: string } {
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = generatePairingCode();
     if (pending.has(code)) continue;
     const confirmCode = generatePairingCode(6);
-    pending.set(code, { createdAt: now(), confirmCode, client: options.client ?? null, wrongAttempts: 0 });
-    return { code, confirmCode };
+    const attemptId = randomUUID();
+    pending.set(code, { createdAt: now(), confirmCode, client: options.client ?? null, wrongAttempts: 0, attemptId, setupId: options.setupId ?? null });
+    return { code, confirmCode, attemptId };
   }
   throw new Error("unable_to_allocate_pairing_code");
+}
+
+/** The bearer code for an onboarding attempt, for the process that issued it. Status responses must not call this. */
+export function pairingForAttempt(attemptId: string): { code: string; confirmCode: string; expiresAt: string; setupId: string | null } | null {
+  for (const [code, entry] of pending) {
+    if (entry.attemptId !== attemptId) continue;
+    if (now() - entry.createdAt >= TTL_MS || entry.tokens) return null;
+    return { code, confirmCode: entry.confirmCode, expiresAt: new Date(entry.createdAt + TTL_MS).toISOString(), setupId: entry.setupId };
+  }
+  return null;
+}
+
+export function pairingSetupId(code: string): string | null {
+  const entry = pending.get(code);
+  if (!entry || now() - entry.createdAt >= TTL_MS) return null;
+  return entry.setupId;
+}
+
+export function dropPairingAttempt(attemptId: string): void {
+  for (const [code, entry] of pending) {
+    if (entry.attemptId === attemptId) pending.delete(code);
+  }
 }
 
 /** What the approval page shows about the sign-in it is approving. */

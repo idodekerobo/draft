@@ -72,39 +72,18 @@ export async function resolveGET(req: InviteTokenRequest): Promise<Response> {
 }
 
 export const acceptPOST = withAuth<InviteAcceptRequest>(async (req, caller) => {
-  const { data: invite, error: lookupError } = await serviceClient.from("invites")
-    .select("id, organization_id, team_id, status, expires_at").eq("token", req.params.token).maybeSingle();
-  if (lookupError) return Response.json({ error: "lookup_failed" }, { status: 500 });
-  if (!invite) return Response.json({ error: "not_found" }, { status: 404 });
-  if (invite.status !== "active") return Response.json({ error: invite.status }, { status: 410 });
-  if (new Date(invite.expires_at).getTime() <= Date.now()) { await expire(invite.id); return Response.json({ error: "expired" }, { status: 410 }); }
-
-  const { data: existing, error: existingError } = await serviceClient
-    .from("users").select("organization_id").eq("id", caller.userId).maybeSingle();
-  if (existingError || !existing) {
-    console.error("invite accept: users row missing for authenticated caller", {
-      userId: caller.userId,
-      inviteId: invite.id,
-      error: existingError?.message,
-    });
+  const { data, error } = await serviceClient.rpc("accept_workspace_invite", {
+    p_user_id: caller.userId,
+    p_token: req.params.token,
+  });
+  if (error) {
+    if (error.message.includes("invite_not_found")) return Response.json({ error: "not_found" }, { status: 404 });
+    if (error.message.includes("invite_expired")) return Response.json({ error: "expired" }, { status: 410 });
+    if (error.message.includes("invite_inactive")) return Response.json({ error: "revoked" }, { status: 410 });
+    if (error.message.includes("membership_conflict")) return Response.json({ error: "already_in_another_organization" }, { status: 409 });
+    console.error("invite accept failed", { userId: caller.userId, error: error.message });
     return Response.json({ error: "accept_failed" }, { status: 500 });
   }
-  if (existing.organization_id && existing.organization_id !== invite.organization_id) {
-    return Response.json({ error: "already_in_another_organization" }, { status: 409 });
-  }
-
-  const { data: updated, error } = await serviceClient.from("users")
-    .update({ organization_id: invite.organization_id, primary_team_id: invite.team_id, status: "active" })
-    .eq("id", caller.userId)
-    .select("id");
-  if (error || !updated || updated.length === 0) {
-    // Supabase returns an empty array when an update matches no rows.
-    console.error("invite accept: update affected zero rows", {
-      userId: caller.userId,
-      inviteId: invite.id,
-      error: error?.message,
-    });
-    return Response.json({ error: "accept_failed" }, { status: 500 });
-  }
-  return Response.json({ organization_id: invite.organization_id, team_id: invite.team_id });
+  const membership = data as { organization_id: string; team_id: string };
+  return Response.json({ organization_id: membership.organization_id, team_id: membership.team_id });
 });
