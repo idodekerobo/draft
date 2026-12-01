@@ -286,7 +286,10 @@ describe("SessionView", () => {
     ];
     const decideApproval = mock(async () => ({ ok: true as const }));
     render(<SessionView api={{ ...api, decideApproval, fetchEvents: async () => ({ viewer, session, events, inputs: [] }) }} sessionId="s1" />);
-    expect(await screen.findByRole("group", { name: "Permission request: Bash" })).toBeTruthy();
+    const request = await screen.findByRole("group", { name: "Permission request: Bash" });
+    expect(request.closest(".ui-session__scroll")).not.toBeNull();
+    expect(request.closest(".ui-session__footer")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Message to Maya's session" }).closest(".ui-session__footer")).not.toBeNull();
     expect(screen.queryByRole("group", { name: "Permission request: Write" })).toBeNull();
     expect(screen.getByText(/Allowed by Dev/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
@@ -298,7 +301,9 @@ describe("SessionView", () => {
     const open = [{ seq: 1, source_id: "a", kind: "permission_request" as const, payload: { requestId: "q1", kind: "question" as const, name: "AskUserQuestion", questions: [question] }, created_at: "2026-10-27T10:00:00Z" }];
     const decideApproval = mock(async () => ({ ok: true as const }));
     const view = render(<SessionView api={{ ...api, decideApproval, fetchEvents: async () => ({ viewer, session, events: open, inputs: [] }) }} sessionId="s1" />);
-    await screen.findByRole("group", { name: "Question from Claude" });
+    const questionCard = await screen.findByRole("group", { name: "Question from Claude" });
+    expect(questionCard.closest(".ui-session__scroll")).not.toBeNull();
+    expect(questionCard.closest(".ui-session__footer")).toBeNull();
     expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "B" }));
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));

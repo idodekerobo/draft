@@ -747,6 +747,16 @@ function SessionContents({
             />
           </DisclosureState.Provider>
           </AgentTranscripts.Provider>
+          {!readOnly && session.status !== "ended" &&
+            approvals.map((approval) =>
+              approval.kind === "plan" && approval.plan ? (
+                <PlanCard key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} sleeping={sleeping} onDecide={(requestId, response) => api.decideApproval(sessionId, requestId, response)} />
+              ) : approval.kind === "question" && approval.questions.length > 0 ? (
+                <QuestionCard key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} hasTerminal={hasTerminal} sleeping={sleeping} onSkip={skipRequest} onAnswer={(requestId, answers) => api.decideApproval(sessionId, requestId, { decision: "allow", answers })} />
+              ) : (
+                <ApprovalPanel key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} explainsDenial={hasTerminal} sleeping={sleeping} onDecide={(requestId, response) => api.decideApproval(sessionId, requestId, response)} />
+              ),
+            )}
         </div>
       </div>
       {(!isAtBottom || history?.focused) && (
@@ -766,19 +776,7 @@ function SessionContents({
           {readOnly ? (
             <p className="ui-muted ui-session__notice">This run follows its routine on its own. It cannot take messages.</p>
           ) : (
-            <>
-            {session.status !== "ended" &&
-              approvals.map((approval) =>
-                approval.kind === "plan" && approval.plan ? (
-                  <PlanCard key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} sleeping={sleeping} onDecide={(requestId, response) => api.decideApproval(sessionId, requestId, response)} />
-                ) : approval.kind === "question" && approval.questions.length > 0 ? (
-                  <QuestionCard key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} hasTerminal={hasTerminal} sleeping={sleeping} onSkip={skipRequest} onAnswer={(requestId, answers) => api.decideApproval(sessionId, requestId, { decision: "allow", answers })} />
-                ) : (
-                  <ApprovalPanel key={approval.requestId} approval={approval} hostName={hostName} agent={agentName} explainsDenial={hasTerminal} sleeping={sleeping} onDecide={(requestId, response) => api.decideApproval(sessionId, requestId, response)} />
-                ),
-              )}
             <SessionComposer {...inputs} send={sendMessage} onStop={home && running && approvals.length === 0 ? () => void stop() : undefined} stopping={stopping} attachments={takesFiles ? attachments : undefined} modeControl={home ? undefined : modeControl} onCycleMode={!home && modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={home ? home.modelControl : agentControl} placeholder={home?.placeholder} onResume={canResume || resuming || (resumeError && session.mine && !isDraftCloudSession(session)) ? resume : undefined} />
-            </>
           )}
         </div>
       </div>
