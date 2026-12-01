@@ -42,9 +42,6 @@ function service(repo: OnboardingDeps["repo"], extras: Partial<OnboardingDeps> =
     acceptInvite: async () => ({ error: "join_failed" }),
     readIdentity: async () => "ok",
     syncIdentity: async () => "ok",
-    meetingConnection: async () => null,
-    meetingImport: async () => null,
-    runMeetingImport: async () => ({ status: "empty", imported: 0, errors: [] }),
     markCompleted: async () => {},
     ...extras,
   };
@@ -57,7 +54,7 @@ describe("onboarding service", () => {
   it("returns the continuation secret once and hides it from later status", async () => {
     const { repo } = memoryRepo();
     const onboarding = service(repo);
-    const started = await onboarding.start({ userId: null, capability: null, noOutcome: true });
+    const started = await onboarding.start({ userId: null, capability: null });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
     expect(started.continuationUrl).toContain("token=");
@@ -72,7 +69,7 @@ describe("onboarding service", () => {
   it("refuses to attach a setup to a different account", async () => {
     const { repo } = memoryRepo();
     const onboarding = service(repo);
-    const started = await onboarding.start({ userId: null, capability: null, noOutcome: true });
+    const started = await onboarding.start({ userId: null, capability: null });
     if (!started.ok) throw new Error("start failed");
     const token = new URL(started.continuationUrl!).searchParams.get("token")!;
     const claimed = await onboarding.resume({ setupId: started.view.setupId, userId: "user-a", capability: token });
@@ -91,7 +88,7 @@ describe("onboarding service", () => {
         return { error: "already_in_organization" };
       },
     });
-    const started = await onboarding.start({ userId: "user-a", capability: null, noOutcome: true, teamName: "Acme" });
+    const started = await onboarding.start({ userId: "user-a", capability: null, teamName: "Acme" });
     if (!started.ok) throw new Error("start failed");
     const resumed = await onboarding.resume({ setupId: started.view.setupId, userId: "user-a", capability: null });
     expect(resumed.ok).toBe(true);
@@ -100,12 +97,35 @@ describe("onboarding service", () => {
     expect(resumed.view.message).toContain("already finished");
   });
 
+  it("creates the company, General team, and workspace from one signed-in start", async () => {
+    const { rows, repo } = memoryRepo();
+    const names: string[] = [];
+    let membership = { organizationId: null as string | null, teamId: null as string | null, workspaceId: null as string | null };
+    const onboarding = service(repo, {
+      loadMembership: async () => membership,
+      createTeam: async (_userId, name) => {
+        names.push(name);
+        membership = { organizationId: "org", teamId: "general", workspaceId: "ws-1" };
+        return { workspaceId: "ws-1" };
+      },
+    });
+    const started = await onboarding.start({ userId: "user-a", capability: null, teamName: "Acme" });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    expect(names).toEqual(["Acme"]);
+    expect(rows[0]?.workspaceId).toBe("ws-1");
+    expect(started.view.code).toBe("ready");
+    expect(started.view.message).toContain("created together");
+    expect(started.view.message).toContain("Do not create the company, team, or workspace again");
+    expect(started.view.message).not.toContain("--outcome");
+  });
+
   it("reports an existing team instead of opening another setup", async () => {
     const { rows, repo } = memoryRepo();
     const onboarding = service(repo, {
       loadMembership: async () => ({ organizationId: "org", teamId: "team", workspaceId: "ws-1" }),
     });
-    const started = await onboarding.start({ userId: "user-a", capability: null, outcomes: ["meeting-follow-ups"] });
+    const started = await onboarding.start({ userId: "user-a", capability: null });
     expect(started.ok).toBe(true);
     if (!started.ok) return;
     expect(started.view.code).toBe("already_onboarded");
@@ -122,7 +142,7 @@ describe("onboarding service", () => {
   it("does not let a cancelled setup approve a later pairing", async () => {
     const { repo } = memoryRepo();
     const onboarding = service(repo);
-    const started = await onboarding.start({ userId: null, capability: null, noOutcome: true });
+    const started = await onboarding.start({ userId: null, capability: null });
     if (!started.ok) throw new Error("start failed");
     const token = new URL(started.continuationUrl!).searchParams.get("token")!;
     await onboarding.resume({ setupId: started.view.setupId, userId: null, capability: token });

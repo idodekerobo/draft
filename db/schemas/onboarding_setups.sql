@@ -7,8 +7,7 @@ create table public.onboarding_setups (
   user_id uuid references public.users(id) on delete cascade,
   capability_hash text,
   capability_expires_at timestamptz,
-  outcomes text[],
-  team_intent text check (team_intent is null or team_intent in ('create', 'join')),
+  team_intent text check (team_intent is null or team_intent in ('create', 'join'));
   team_name text,
   invite_token text,
   workspace_id uuid references public.workspaces(id),
@@ -20,11 +19,7 @@ create table public.onboarding_setups (
   decisions jsonb not null default '{}'::jsonb,
   operation_refs jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint onboarding_setups_outcomes_known check (
-    outcomes is null
-    or outcomes <@ array['meeting-follow-ups', 'teammate-handoff', 'gtm-routine']::text[]
-  )
+  updated_at timestamptz not null default now()
 );
 
 create unique index onboarding_setups_one_active_per_user

@@ -2,12 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { resolveReadiness, type ReadinessFacts } from "../../onboarding/readiness";
 
 const base = (overrides: Partial<ReadinessFacts> = {}): ReadinessFacts => ({
-  outcomes: [],
   teamIntent: "create",
   membership: { organizationId: "org", teamId: "team", workspaceId: "ws" },
   identity: "ok",
-  meetingConnection: null,
-  meetingImport: null,
   cancelled: false,
   claimed: true,
   authenticated: true,
@@ -15,34 +12,25 @@ const base = (overrides: Partial<ReadinessFacts> = {}): ReadinessFacts => ({
 });
 
 describe("onboarding readiness", () => {
-  it("asks for an outcome before sign-in", () => {
-    const choice = resolveReadiness(base({ outcomes: null, authenticated: false, claimed: false, membership: null }));
-    expect(choice.code).toBe("choose_outcomes");
-    expect(choice.message).toContain("draft onboarding start --json");
+  it("asks for sign-in before the company name", () => {
+    const choice = resolveReadiness(base({ authenticated: false, claimed: false, membership: null, teamIntent: null }));
+    expect(choice.code).toBe("sign_in");
+    expect(choice.message).toContain("draft onboarding resume --json");
   });
 
-  it("is ready for an explicit no-outcome setup once the team is verified", () => {
-    expect(resolveReadiness(base()).status).toBe("ready");
+  it("asks the agent to confirm a company name before creating one", () => {
+    const choice = resolveReadiness(base({ membership: null, teamIntent: null }));
+    expect(choice.code).toBe("select_team");
+    expect(choice.message).toContain("Guess a company name");
+    expect(choice.message).toContain("wait until they agree");
+    expect(choice.message).toContain("team named General");
   });
 
-  it("does not treat a pending connection as ready", () => {
-    const result = resolveReadiness(base({
-      outcomes: ["meeting-follow-ups"],
-      meetingConnection: { provider: "granola", status: "pending" },
-    }));
-    expect(result.status).toBe("pending");
-    expect(result.code).toBe("provider_pending");
-    expect(result.message).toContain("Do not start another connection");
-  });
-
-  it("keeps an empty meeting import visible and ready", () => {
-    const result = resolveReadiness(base({
-      outcomes: ["meeting-follow-ups"],
-      meetingConnection: { provider: "fireflies", status: "connected" },
-      meetingImport: { status: "empty", imported: 0, errors: [] },
-    }));
+  it("is ready once the company and identity are in place", () => {
+    const result = resolveReadiness(base());
     expect(result.status).toBe("ready");
-    expect(result.steps.find((step) => step.id === "meetings")?.detail).toBe("no accessible meetings");
+    expect(result.message).toContain("Do not create the company, team, or workspace again");
+    expect(result.message).not.toContain("--outcome");
   });
 
   it("fails a different confirmed identity instead of overwriting it", () => {
