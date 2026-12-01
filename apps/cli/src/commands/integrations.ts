@@ -145,7 +145,24 @@ interface ToolIntegration {
   channelsError?: string;
   available?: { channels: Array<{ id: string; name: string; memberCount: number; joined: boolean }>; nextCursor: string | null };
   availableError?: string;
+  /** Google Drive: the folders you sync. With --available, the folders you could sync, plus nextCursor. */
+  folders?: DriveFolderItem[];
+  nextCursor?: string | null;
+  foldersError?: string;
 }
+
+interface DriveFolderItem {
+  id: string;
+  name: string;
+  googleFolderId?: string;
+  folderKind?: string;
+  synced?: boolean;
+  syncedByYou?: boolean;
+  syncedBy?: string | null;
+}
+
+/** The provider as the CLI spells it in a command. */
+const cliProviderName = (provider: string) => (provider === "google_drive" ? "google-drive" : provider);
 
 interface ListFlags {
   available: boolean;
@@ -166,7 +183,32 @@ function readToolIntegrations(output: unknown): ToolIntegration[] | null {
   return Array.isArray(list) ? (list as ToolIntegration[]) : null;
 }
 
+function renderDriveFolders(item: ToolIntegration, flags: ListFlags): string[] {
+  const provider = cliProviderName(item.provider);
+  if (item.availableError) return [`  folders you could sync: ${item.availableError}`];
+  const folders = item.folders ?? [];
+  if (flags.available) {
+    const lines = [`  folders you could sync${flags.query ? ` (matching "${flags.query}")` : ""}:`];
+    if (folders.length === 0) lines.push("    none");
+    const width = Math.max(0, ...folders.map((folder) => folder.name.length));
+    for (const folder of folders) {
+      const state = folder.syncedByYou ? "synced by you" : folder.synced ? `synced by ${folder.syncedBy ?? "a teammate"}` : "not synced";
+      lines.push(`    ${folder.name.padEnd(width)}  ${folder.id}  ${state}`);
+    }
+    if (item.nextCursor) {
+      const next = ["draft connections list", `--provider ${provider}`, "--available", flags.query ? `--query '${flags.query}'` : null, flags.limit ? `--limit ${flags.limit}` : null, `--cursor '${item.nextCursor}'`].filter(Boolean).join(" ");
+      lines.push(`    More: ${next}`);
+    }
+    lines.push(`    Sync some: draft connections join --provider ${provider} --folder <id>,<id>`);
+    return lines;
+  }
+  if (item.status === "not_connected" || item.foldersError) return [];
+  if (folders.length === 0) return [`  synced folders: none yet. Nothing syncs until you choose. See your folders: draft connections list --provider ${provider} --available`];
+  return [`  synced folders: ${folders.map((folder) => folder.name).join(", ")}`];
+}
+
 function renderAvailable(item: ToolIntegration, flags: ListFlags): string[] {
+  if (item.provider === "google_drive") return renderDriveFolders(item, flags);
   if (item.availableError) return [`  every public channel: ${item.availableError}`];
   if (!item.available) return [];
   const { channels, nextCursor } = item.available;
@@ -194,7 +236,7 @@ function renderIntegrations(items: ToolIntegration[], flags: ListFlags = { avail
     if (item.channelsError) lines.push(`  channels: ${item.channelsError}`);
     lines.push(...renderAvailable(item, flags));
     const verbs = (item.actions ?? []).map((action) => action.verb).filter((verb) => verb !== "connect");
-    if (verbs.length > 0) lines.push(`  you can: ${verbs.map((verb) => `draft connections ${verb} --provider ${item.provider}`).join(", ")}`);
+    if (verbs.length > 0) lines.push(`  you can: ${verbs.map((verb) => `draft connections ${verb} --provider ${cliProviderName(item.provider)}`).join(", ")}`);
     if (item.status === "needs_reconnect" || item.status === "not_connected") lines.push(`  connect: ${item.connect.cli}`);
     return lines.join("\n");
   }).join("\n\n");
@@ -217,7 +259,7 @@ async function runIntegrationsList(args: string[]): Promise<number> {
   if (parsed.error || problem) return usageError(command, json, problem ?? "unexpected argument");
   if (cursor.rest.filter((arg) => arg === "--available").length > 1) return usageError(command, json, "--available was given twice");
   if (!available && (query.value !== undefined || limit.value !== undefined || cursor.value !== undefined)) return usageError(command, json, "--query, --limit and --cursor go with --available");
-  if (available && !provider.provider) return usageError(command, json, "--available needs --provider slack");
+  if (available && !provider.provider) return usageError(command, json, "--available needs --provider slack or --provider google-drive");
   const limitNumber = limit.value === undefined ? undefined : Number(limit.value);
   if (limitNumber !== undefined && (!Number.isInteger(limitNumber) || limitNumber < 1 || limitNumber > 100)) return usageError(command, json, "--limit must be a whole number from 1 to 100");
   const flags: ListFlags = { available, query: query.value, limit: limitNumber, cursor: cursor.value };
