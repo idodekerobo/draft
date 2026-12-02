@@ -93,6 +93,7 @@ export function validateRunnerManifest(value: unknown, checks: ManifestChecks): 
     if (!adapter) throw new Error("run manifest: adapterId is unknown");
     if (adapter.harness !== harness) throw new Error("run manifest: adapterId does not run this harness");
     if (!adapter.targets.includes("sandbox")) throw new Error("run manifest: adapterId cannot run in a sandbox");
+    if (adapter.kind !== "routine") throw new Error("run manifest: adapterId is not a routine adapter");
   }
   if (top.model !== null && (typeof top.model !== "string" || !MODEL_PATTERN.test(top.model))) throw new Error("run manifest: model is invalid");
   if (top.reasoningEffort !== undefined && !(REASONING_EFFORTS as ReadonlyArray<unknown>).includes(top.reasoningEffort)) throw new Error("run manifest: reasoningEffort is invalid");

@@ -1,6 +1,7 @@
 import { DEFAULT_HARNESS_ID, harnessModes, adapterSupportsTarget, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel, type HarnessId } from "draft-core/harnesses";
 import { sessionIdOfSnapshotKey } from "./snapshot-seed";
 import { validateSessionMessage } from "draft-core/live-sessions";
+import { cloudCredentialSupported } from "./harness-credentials";
 import { isStartId } from "./session-start";
 
 const MAX_REMOTE_CHARS = 500;
@@ -46,7 +47,7 @@ export function parseCloudStart(body: Record<string, unknown>, owner: { workspac
   const harness = body.harness ?? DEFAULT_HARNESS_ID;
   if (!isHarnessId(harness)) return refuse("harness_not_supported");
   const adapter = interactiveAdapterFor(harness);
-  if (!adapter || !adapterSupportsTarget(adapter, "sandbox")) return refuse("harness_not_supported");
+  if (!adapter || !adapterSupportsTarget(adapter, "sandbox") || !cloudCredentialSupported(harness)) return refuse("harness_not_supported");
 
   const model = body.model ?? null;
   if (typeof model !== "string" && model !== null) return refuse("unknown_model");

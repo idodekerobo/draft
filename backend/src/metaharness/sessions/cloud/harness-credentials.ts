@@ -20,6 +20,9 @@ const SUPPORT: Readonly<Record<string, CloudCredentialSupport>> = {
   claude: { rules: claudeCredentialRules, envVar: "CLAUDE_CODE_OAUTH_TOKEN", notConnectedCode: "claude_not_connected", failedCode: "claude_credential_failed" },
 };
 
+/** True when a cloud session can use the workspace's login for this harness. */
+export const cloudCredentialSupported = (harness: string): boolean => harness in SUPPORT;
+
 export type CloudCredentialReservation =
   | { ok: true; envVar: string; secret: string }
   | { ok: false; kind: "unsupported" }

@@ -27,9 +27,10 @@ describe("adapter registry", () => {
     expect(() => requireInteractiveAdapter(undefined)).toThrow("No adapter");
   });
 
-  it("keeps Codex off the sandbox for live sessions, and Claude on it", () => {
+  it("runs Claude and Codex live sessions in a sandbox, and neither on the backend", () => {
     expect(adapterSupportsTarget(requireAdapter("claude-terminal"), "sandbox")).toBe(true);
-    expect(adapterSupportsTarget(requireAdapter("codex-app-server"), "sandbox")).toBe(false);
+    expect(adapterSupportsTarget(requireAdapter("codex-app-server"), "sandbox")).toBe(true);
+    expect(adapterSupportsTarget(requireAdapter("codex-app-server"), "backend")).toBe(false);
     expect(adapterSupportsTarget(requireAdapter("claude-terminal"), "backend")).toBe(false);
   });
 

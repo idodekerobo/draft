@@ -112,7 +112,7 @@ describe("agent run store", () => {
 
   it("refuses to save a spec whose adapter cannot run on its target", async () => {
     const { client, inserts } = fakeClient();
-    await expect(createAgentRun(client, { spec: { ...spec, execution: { target: { type: "sandbox" }, adapterId: "codex-app-server" } }, idempotencyKey: "k-bad" })).rejects.toThrow("cannot run on a sandbox target");
+    await expect(createAgentRun(client, { spec: { ...spec, execution: { target: { type: "host" }, adapterId: "codex-exec" } }, idempotencyKey: "k-bad" })).rejects.toThrow("cannot run on a host target");
     await expect(createAgentRun(client, { spec: { ...spec, execution: sandboxExecution("claude-print") }, idempotencyKey: "k-bad2" })).rejects.toThrow("does not run harness codex");
     expect(inserts).toEqual([]);
   });

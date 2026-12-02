@@ -107,8 +107,8 @@ describe("execution combinations", () => {
     expect(check("claude", "claude-terminal", host, { type: "none" })).toBeNull();
   });
 
-  it("refuses a target the adapter does not support, such as Codex live sessions in a sandbox", () => {
-    expect(check("codex", "codex-app-server", { type: "sandbox" }, sandboxPolicy)).toContain("cannot run on a sandbox target");
+  it("refuses a target the adapter does not support, such as a Codex routine on a host", () => {
+    expect(check("codex", "codex-exec", host, hostComputer)).toContain("cannot run on a host target");
     expect(check("claude", "claude-print", host, hostComputer)).toContain("cannot run on a host target");
     expect(check("claude", "claude-terminal", { type: "backend", packageVersion: "1" }, sandboxPolicy)).toContain("cannot run on a backend target");
   });
@@ -152,7 +152,7 @@ describe("execution combinations", () => {
     expect(allowed.sort()).toEqual([
       "claude-print|sandbox|none", "claude-print|sandbox|sandbox",
       "claude-terminal|host|host_computer", "claude-terminal|host|none", "claude-terminal|sandbox|none", "claude-terminal|sandbox|sandbox",
-      "codex-app-server|host|host_computer", "codex-app-server|host|none",
+      "codex-app-server|host|host_computer", "codex-app-server|host|none", "codex-app-server|sandbox|none", "codex-app-server|sandbox|sandbox",
       "codex-exec|sandbox|none", "codex-exec|sandbox|sandbox",
       "pi-durable-sdk|backend|none", "pi-durable-sdk|backend|sandbox",
     ]);
