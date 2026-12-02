@@ -10,13 +10,14 @@ import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { parseCloudStart } from "../metaharness/sessions/cloud/parse-start";
+import { cloudCredentialSupported } from "../metaharness/sessions/cloud/harness-credentials";
 import { beginCloudSession } from "../metaharness/sessions/cloud/start";
 import { sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
 import { checkpointCloudLogin, renewCloudLease } from "../metaharness/sessions/cloud/harness-credentials";
 import { LOGIN_LEASE_HEADER } from "draft-core/host/login-lease";
-import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
+import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, HARNESSES, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
 import { EVENTS_PAGE_SIZE, splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
 import { loadTurnAttachments } from "../metaharness/sessions/features/attachments/load";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
@@ -729,4 +730,15 @@ export const RAW_DOWNLOAD_URLS = withHostAuth<RawDownloadRequest>(async (req, ca
     downloads.push({ file, signedUrl: data.signedUrl });
   }
   return Response.json({ ok: true, downloads });
+});
+
+/** The harnesses a cloud session can start on in this deployment, so a client offers only those. */
+export const CLOUD_HARNESSES = withAuth<WorkspaceRequest>(async (req, caller) => {
+  const denied = await authorize(req.params.id, caller.userId);
+  if (denied) return denied;
+  const harnesses = HARNESSES.map((harness) => harness.id).filter((id) => {
+    const adapter = interactiveAdapterFor(id);
+    return !!adapter && adapterSupportsTarget(adapter, "sandbox") && cloudCredentialSupported(id);
+  });
+  return Response.json({ ok: true, harnesses });
 });

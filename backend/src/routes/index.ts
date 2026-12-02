@@ -103,6 +103,7 @@ export const routes = {
   "/workspaces/:id/sessions/search": { GET: sessionsSearch.GET },
   "/workspaces/:id/sessions/:sessionId": { GET: sessions.READ },
   "/live-session-titles/:sessionId": { GET: withCors(sessionsLiveTitle.TITLE), OPTIONS },
+  "/workspaces/:id/live-sessions/cloud-harnesses": { GET: withCors(sessionsLive.CLOUD_HARNESSES), OPTIONS },
   "/workspaces/:id/live-sessions": { GET: withCors(sessionsLive.LIST), POST: withCors(sessionsLive.CREATE), OPTIONS },
   "/workspaces/:id/live-sessions/seed-upload": { POST: withCors(sessionsLiveSeed.SEED_UPLOAD), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId": { DELETE: withCors(sessionsLive.DELETE), OPTIONS },

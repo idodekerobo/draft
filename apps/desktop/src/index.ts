@@ -61,6 +61,7 @@ import {
   setLiveSessionMode,
   stopLiveSession,
   startLiveSessionRequest,
+  cloudSessionHarnesses,
   uploadLiveSessionSnapshot,
 } from "./main/live-session-api";
 import {
@@ -951,6 +952,8 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       },
 
       startLiveSession: (params) => startLiveSessionRequest(params, (local) => withDesktopMcp(() => startLiveSession(local))),
+
+      getCloudSessionHarnesses: async () => ({ harnesses: await cloudSessionHarnesses() }),
 
       listSessionEnvFiles: ({ folderPath }) => listLiveSessionEnvFiles(folderPath),
       snapshotFolderSize: ({ folderPath }) => liveSessionSnapshotSize(folderPath),

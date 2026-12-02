@@ -594,7 +594,7 @@ function SessionContents({
         />
       )}
       {modes.approval.length > 0 && (
-        <ModeMenu label="Approvals" showLabel options={modes.approval} value={session.approval_mode ?? null} switchingTo={approvalSwitch.target || null} onSelect={(approvalMode) => changeMode({ approvalMode })} />
+        <ModeMenu label="Approvals" showLabel options={session.execution_target === "sandbox" ? modes.approval.filter((option) => option.value !== "full-access") : modes.approval} value={session.approval_mode ?? null} switchingTo={approvalSwitch.target || null} onSelect={(approvalMode) => changeMode({ approvalMode })} />
       )}
       {modeError && <p className="ui-error ui-mode__error" role="alert">{modeError}</p>}
     </>
