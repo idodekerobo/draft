@@ -22,6 +22,18 @@ describe("recording a finished run", () => {
     expect(call!.p_payload_json).toEqual({ runId: RUN, kind: "synthesis", status: "failed", outcome: null, stepCounts: { succeeded: 2, failed: 1 } });
   });
 
+  it("names the run as the actor, and the person it ran for", async () => {
+    const { db, client } = setup({ agent_runs: [{ id: RUN, workspace_id: WS, scheduled_task_id: null }] });
+    await recordRunResult(client, { id: RUN, kind: "synthesis", workspace_id: WS, status: "succeeded", outcome: "changed", on_behalf_of_user_id: "user-1" });
+    expect(appended(db)[0]).toMatchObject({ p_actor_kind: "agent", p_actor_person_id: "person-1" });
+  });
+
+  it("names no person when the run acted for no one", async () => {
+    const { db, client } = setup({ agent_runs: [{ id: RUN, workspace_id: WS, scheduled_task_id: null }] });
+    await recordRunResult(client, { id: RUN, kind: "synthesis", workspace_id: WS, status: "succeeded", outcome: "changed", on_behalf_of_user_id: null });
+    expect(appended(db)[0]).toMatchObject({ p_actor_kind: "agent", p_actor_person_id: null });
+  });
+
   it("makes a private routine's row private to its owner's person", async () => {
     const { db, client } = setup({
       agent_runs: [{ id: RUN, workspace_id: WS, scheduled_task_id: "task-1" }],

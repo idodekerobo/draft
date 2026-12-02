@@ -67,6 +67,10 @@ export interface ActivityEvent {
   summary: string;
   occurredAt: string;
   visibility: "shared" | "private";
+  /** Who acted: a person, an agent run (agentRunId), or the system. */
+  actorKind: "person" | "agent" | "system";
+  actorPersonId: string | null;
+  agentRunId: string | null;
 }
 
 export interface ActivityPage {
@@ -288,8 +292,8 @@ const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notificati
 const HISTORY_LIMIT = 100;
 
 /**
- * Notification history from workspace events. A private event is returned only when the viewer is its audience,
- * so the filter lives here and not in the caller. Without a viewer person, only shared events are returned.
+ * Notification history from workspace events. A private event is returned only when the viewer is its audience
+ * or its actor, so the filter lives here and not in the caller. Without a viewer person, only shared events are returned.
  */
 async function listHistory(client: SupabaseClient, workspaceId: string, viewerId: string | null, window: { newerThan: string | null; olderThan: string | null }): Promise<ActivityEvent[]> {
   let personId: string | null = null;
@@ -300,15 +304,16 @@ async function listHistory(client: SupabaseClient, workspaceId: string, viewerId
   }
   let query = client
     .from("workspace_events")
-    .select("id, event_type, summary, occurred_at, visibility, audience_person_id")
+    .select("id, event_type, summary, occurred_at, visibility, audience_person_id, actor_kind, actor_person_id, agent_run_id")
     .eq("workspace_id", workspaceId)
     .in("event_type", HISTORY_TYPES);
-  query = personId ? query.or(`visibility.eq.shared,audience_person_id.eq.${personId}`) : query.eq("visibility", "shared");
+  query = personId ? query.or(`visibility.eq.shared,audience_person_id.eq.${personId},actor_person_id.eq.${personId}`) : query.eq("visibility", "shared");
   if (window.newerThan) query = query.gte("occurred_at", window.newerThan);
   if (window.olderThan) query = query.lt("occurred_at", window.olderThan);
   const { data, error } = await query.order("occurred_at", { ascending: false }).limit(HISTORY_LIMIT);
   if (error) throw error;
-  return ((data ?? []) as Array<{ id: string; event_type: string; summary: string; occurred_at: string; visibility: "shared" | "private" }>).map((row) => ({
+  return ((data ?? []) as Array<{ id: string; event_type: string; summary: string; occurred_at: string; visibility: "shared" | "private"; actor_kind: ActivityEvent["actorKind"]; actor_person_id: string | null; agent_run_id: string | null }>).map((row) => ({
     id: row.id, type: row.event_type, summary: row.summary, occurredAt: row.occurred_at, visibility: row.visibility,
+    actorKind: row.actor_kind, actorPersonId: row.actor_person_id, agentRunId: row.agent_run_id,
   }));
 }
