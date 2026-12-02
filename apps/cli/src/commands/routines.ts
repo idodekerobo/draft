@@ -831,7 +831,9 @@ const STEPS_SECTION = `Steps:
     key          Names the step: lowercase letters, digits and underscores. Unique in the list.
     prompt       What the step does. Or use promptFile.
     promptFile   A file with the prompt, read relative to the steps file (or to here for --steps).
-    model        A model of the routine's agent. Default: the agent's default model.
+    harness      The agent this step runs on, such as claude or codex. Default: the routine's agent.
+    model        A model of the step's agent. Default: that agent's default model.
+    effort       A reasoning effort the step's model accepts. Default: the routine's effort on the routine's agent, else the model's default.
     fanOut       {"over":"none"} runs once (default). {"over":"context_documents","filter":"all_stable"} runs for each document.
     inputsFrom   Keys of earlier steps whose answers this step reads.
   --prompt stays required: it is the goal of the whole routine, and the steps do the work.

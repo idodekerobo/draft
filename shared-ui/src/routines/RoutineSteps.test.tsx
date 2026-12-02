@@ -83,6 +83,18 @@ describe("the context update routine", () => {
 });
 
 describe("a custom routine's steps", () => {
+  it("lets each step pick its own agent, and stores no agent for a step that uses the routine's", async () => {
+    const { updateRoutine } = open(custom([step("collect", "Collect."), step("write_up", "Write up.", { inputsFrom: ["collect"] })]));
+    const d = await dialog();
+    fireEvent.click(d.getByRole("button", { name: "Agent and model for step 2, write_up" }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /Codex/ }));
+    fireEvent.click(d.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(updateRoutine).toHaveBeenCalled());
+    const sent = (updateRoutine.mock.calls[0] as unknown as [string, { steps: RoutineStepEdit[] }])[1].steps;
+    expect(sent[0]!.harness).toBeUndefined();
+    expect(sent[1]).toMatchObject({ harness: "codex", model: null, effort: null });
+  });
+
   it("runs as one agent until it is split, with a way to split it", async () => {
     open(custom());
     const d = await dialog();

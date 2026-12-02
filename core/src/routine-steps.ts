@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getHarness, isKnownModel, type HarnessId } from "./harnesses";
+import { getHarness, isEffortFor, isKnownModel, type HarnessId } from "./harnesses";
 import type { JsonSchema } from "./run-spec";
 import { DRAFT_TOOLS, type AnyDraftToolPermission } from "./tools";
 
@@ -16,8 +16,12 @@ export interface RoutineStep {
   /** "capture", "reconcile", "organize", or a custom key. Unique in the list. */
   key: string;
   prompt: string;
-  /** A model alias of the routine's harness. Null means the default for this step. */
+  /** The harness this step runs on. Null or left out means the routine's harness. */
+  harness?: string | null;
+  /** A model alias of the step's harness. Null means that harness's default model. */
   model: string | null;
+  /** A reasoning effort the step's model accepts. Null or left out means the routine's effort when the harness is the routine's, else the model's default. */
+  effort?: string | null;
   /**
    * Must be a subset of the routine's permissions, never wider. Left out, the step may use everything the routine may,
    * and no more.
@@ -65,7 +69,9 @@ const outputSchema = z.discriminatedUnion("type", [
 export const RoutineStepInput = z.object({
   key: z.string().regex(STEP_KEY_PATTERN).describe("Names the step. Lowercase letters, digits and underscores, starting with a letter, up to 32 characters. Unique in the list."),
   prompt: z.string().trim().min(1).max(STEP_PROMPT_MAX_CHARS).describe("What this step does. A self-contained brief: a step's run cannot see the other steps or the conversation, except the answers of steps listed in inputsFrom."),
-  model: z.string().min(1).max(80).nullable().default(null).describe("A model of the routine's agent, from routines.options. null (the default) uses the agent's default model."),
+  harness: z.string().min(1).max(40).nullish().describe("The agent (harness) this step runs on, from routines.options. null or left out uses the routine's agent."),
+  model: z.string().min(1).max(80).nullable().default(null).describe("A model of the step's agent, from routines.options. null (the default) uses that agent's default model."),
+  effort: z.string().min(1).max(20).nullish().describe("A reasoning effort the step's model accepts, from routines.options. null or left out uses the routine's effort on the routine's agent, else the model's default."),
   permissions: z.array(permissionSchema).max(40).optional().describe("Tools this step may use. It can only narrow the routine's own tools. Left out, the step may use all of them."),
   fanOut: fanOutSchema.default({ over: "none" }).describe("{over:'none'} runs the step once (the default). {over:'context_documents', filter:'all_stable'|'with_new_evidence'} runs it once for each document in the company context."),
   output: outputSchema.default({ type: "text" }).describe("{type:'text'} (the default) is a written answer the next step reads."),
@@ -115,7 +121,9 @@ export function resolveStepPermissions(step: Pick<RoutineStep, "permissions">, r
 export type StepsProblem =
   | { code: "invalid_shape" }
   | { code: "duplicate_key"; key: string }
+  | { code: "bad_harness"; key: string }
   | { code: "bad_model"; key: string }
+  | { code: "bad_effort"; key: string }
   | { code: "bad_input"; key: string }
   | { code: "too_large"; key: string }
   | { code: "fan_out_not_allowed"; key: string }
@@ -136,11 +144,13 @@ export function checkRoutineSteps(value: unknown, context: StepsContext): StepsC
   const parsed = RoutineStepsInput.safeParse(value);
   if (!parsed.success) return { ok: false, problem: { code: "invalid_shape" } };
   const steps = parsed.data as RoutineStep[];
-  const definition = getHarness(context.harness);
   const seen = new Set<string>();
   for (const step of steps) {
     if (seen.has(step.key)) return { ok: false, problem: { code: "duplicate_key", key: step.key } };
-    if (step.model !== null && (!definition || !isKnownModel(context.harness, step.model))) return { ok: false, problem: { code: "bad_model", key: step.key } };
+    const harness = step.harness ?? context.harness;
+    if (!getHarness(harness)) return { ok: false, problem: { code: "bad_harness", key: step.key } };
+    if (step.model !== null && !isKnownModel(harness, step.model)) return { ok: false, problem: { code: "bad_model", key: step.key } };
+    if (step.effort != null && !isEffortFor(harness, step.model, step.effort)) return { ok: false, problem: { code: "bad_effort", key: step.key } };
     if (step.inputsFrom?.some((key) => !seen.has(key))) return { ok: false, problem: { code: "bad_input", key: step.key } };
     if (step.fanOut.over === "source_batches" && !context.allowSourceBatches) return { ok: false, problem: { code: "fan_out_not_allowed", key: step.key } };
     if (step.output.type === "structured" && JSON.stringify(step.output.schema).length > STEP_SCHEMA_MAX_CHARS) return { ok: false, problem: { code: "too_large", key: step.key } };

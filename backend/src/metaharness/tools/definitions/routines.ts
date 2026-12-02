@@ -273,7 +273,9 @@ export function createRoutineTools(client: SupabaseClient) {
               step: {
                 key: "required. Unique in the list.",
                 prompt: "required. A self-contained brief for this step.",
-                model: "optional. A model alias of the routine's agent, from agents[].models. null or left out uses the agent's default.",
+                harness: "optional. The agent this step runs on, from agents[].harness. null or left out uses the routine's agent. A step on another agent uses that agent's default model and effort unless it names them.",
+                model: "optional. A model alias of the step's agent, from agents[].models. null or left out uses that agent's default.",
+                effort: "optional. A reasoning effort the step's model accepts, from agents[].models[].reasoningEfforts. null or left out uses the routine's effort on the routine's agent, else the model's default.",
                 fanOut: "optional. {over:'none'} runs once (default). {over:'context_documents', filter:'all_stable'|'with_new_evidence'} runs once for each document in the company context. A step cannot fan out over source batches.",
                 inputsFrom: "optional. Keys of earlier steps whose answers this step reads.",
                 allowPartial: "optional. true lets the routine go on when some runs of a fanned-out step fail, as long as one succeeds.",

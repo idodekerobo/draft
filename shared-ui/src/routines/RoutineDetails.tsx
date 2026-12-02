@@ -58,7 +58,7 @@ export function RoutineDetails({ workspaceId, routine, canEdit, onClose, onSave,
   useEffect(() => {
     if (!agent || toolsHarness.current === agent.harness) return;
     toolsHarness.current = agent.harness;
-    setSteps((current) => current.map((entry) => ({ ...entry, model: null })));
+    setSteps((current) => current.map((entry) => (entry.harness ? entry : { ...entry, model: null, effort: null })));
     const tools = agent.harness === original?.harness ? originalCapabilities.builtInTools : defaultRoutineBuiltInTools(agent.harness);
     setCapabilities((current) => ({ ...current, builtInTools: tools }));
   }, [agent, original, originalCapabilities]);

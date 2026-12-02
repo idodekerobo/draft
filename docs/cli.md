@@ -259,7 +259,7 @@ draft routines update <id> --clear-steps
 ]
 ~~~
 
-The other step fields are `model` (default: the agent's default), `fanOut` (`{"over":"none"}` runs once; `{"over":"context_documents","filter":"all_stable"}` runs once for each document in the company context), `inputsFrom`, `allowPartial` and `permissions`. `draft routines options` shows the limits. `--steps` and `--steps-file` replace the whole list on update, so read the routine with `draft routines list <id>`, change the list and send all of it. Use only one of `--steps`, `--steps-file` and `--clear-steps`. `list` shows each routine's step names, and `list <id>` shows every step with its prompt. The same fields work through the [MCP tools](./mcp.md#split-a-routine-into-steps).
+The other step fields are `harness` (the agent the step runs on; default: the routine's agent), `model` (a model of the step's agent; default: that agent's default), `effort` (a reasoning effort the model accepts), `fanOut` (`{"over":"none"}` runs once; `{"over":"context_documents","filter":"all_stable"}` runs once for each document in the company context), `inputsFrom`, `allowPartial` and `permissions`. `draft routines options` shows the limits. `--steps` and `--steps-file` replace the whole list on update, so read the routine with `draft routines list <id>`, change the list and send all of it. Use only one of `--steps`, `--steps-file` and `--clear-steps`. `list` shows each routine's step names, and `list <id>` shows every step with its prompt. The same fields work through the [MCP tools](./mcp.md#split-a-routine-into-steps).
 
 ## People
 

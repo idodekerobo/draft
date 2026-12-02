@@ -35,8 +35,12 @@ export type OpenRun = (sessionId: string, routine: Pick<Routine, "id" | "title">
 export interface RoutineStepEdit {
   key: string;
   prompt: string;
-  /** A model of the routine's agent; null for the default for this step. */
+  /** The agent this step runs on; null or left out for the routine's agent. */
+  harness?: string | null;
+  /** A model of the step's agent; null for that agent's default. */
   model: string | null;
+  /** A reasoning effort the step's model accepts; null or left out for the default. */
+  effort?: string | null;
   fanOut: { over: "none" } | { over: "context_documents"; filter: "with_new_evidence" | "all_stable" };
   output: { type: "text" } | { type: "structured"; schema: Record<string, unknown> };
   inputsFrom?: string[];

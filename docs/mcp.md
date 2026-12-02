@@ -95,7 +95,9 @@ A step needs only a `key` and a `prompt`:
 | --- | --- |
 | `key` | Names the step. Lowercase letters, digits and underscores, starting with a letter, up to 32 characters. Unique in the list. |
 | `prompt` | What the step does. A self-contained brief: the step's run cannot see the conversation or other steps, except those in `inputsFrom`. |
-| `model` | A model of the routine's agent, from `routines.options`. Default `null`: the agent's default model. |
+| `harness` | The agent this step runs on, from `routines.options`. Default `null`: the routine's agent. A step on another agent uses that agent's default model and effort unless it names them. |
+| `model` | A model of the step's agent, from `routines.options`. Default `null`: that agent's default model. |
+| `effort` | A reasoning effort the step's model accepts, from `agents[].models[].reasoningEfforts`. Default `null`: the routine's effort on the routine's agent, else the model's default. |
 | `fanOut` | `{"over":"none"}` runs the step once (default). `{"over":"context_documents","filter":"all_stable"}` or `"with_new_evidence"` runs it once for each document in the company context. |
 | `inputsFrom` | Keys of earlier steps whose answers this step reads. |
 | `allowPartial` | `true` lets the routine go on when some runs of a fanned-out step fail, as long as one succeeds. |

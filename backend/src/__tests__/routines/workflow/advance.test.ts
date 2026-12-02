@@ -65,6 +65,38 @@ describe("starting a step", () => {
   });
 });
 
+describe("a step on its own harness", () => {
+  it("runs a Codex step in a Claude routine with Codex's defaults, not the routine's model, effort or tools", async () => {
+    const h = setup({ parent: { reasoning_effort: "medium" }, steps: [step("gather"), step("review", { harness: "codex", inputsFrom: ["gather"] })], plans: { gather: () => items(1), review: () => items(1) } });
+    await advanceWorkflow(h.deps, PARENT);
+    endRun(h, h.launched[0]!, { status: "succeeded" });
+    await advanceWorkflow(h.deps, PARENT);
+    const [gather] = children(h, "gather");
+    const [review] = children(h, "review");
+    expect(gather).toMatchObject({ harness: "claude", reasoning_effort: "medium" });
+    expect(review).toMatchObject({ harness: "codex", model: null, reasoning_effort: null, status: "running" });
+    expect(JSON.stringify(review!.toolset)).not.toContain("claude");
+  });
+
+  it("gives a step its own model and effort, and a step with none keeps the routine's effort", async () => {
+    const h = setup({ parent: { reasoning_effort: "medium" }, steps: [step("a", { model: "haiku", effort: "low" }), step("b")], plans: { a: () => items(1), b: () => items(1) } });
+    await advanceWorkflow(h.deps, PARENT);
+    endRun(h, h.launched[0]!, { status: "succeeded" });
+    await advanceWorkflow(h.deps, PARENT);
+    expect(children(h, "a")[0]).toMatchObject({ model: "haiku", reasoning_effort: "low" });
+    expect(children(h, "b")[0]).toMatchObject({ reasoning_effort: "medium" });
+  });
+
+  it("starts Codex step runs one at a time even when the routine is Claude, and Claude step runs four at a time in a Codex routine", async () => {
+    const codexStep = setup({ steps: [step("capture", { harness: "codex" })], plans: { capture: () => items(3) } });
+    await advanceWorkflow(codexStep.deps, PARENT);
+    expect(codexStep.launched).toHaveLength(1);
+    const claudeStep = setup({ harness: "codex", steps: [step("capture", { harness: "claude" })], plans: { capture: () => items(6) } });
+    await advanceWorkflow(claudeStep.deps, PARENT);
+    expect(claudeStep.launched).toHaveLength(4);
+  });
+});
+
 describe("advancing", () => {
   it("plans the next step only when every run of the one before has succeeded, and hands it their answers", async () => {
     let seen: unknown;
