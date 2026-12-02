@@ -31,6 +31,14 @@ describe("requestSleep", () => {
     expect(calls).toEqual([{ path: "base/host/sleep", signal: true }]);
   });
 
+  it("adds the extra fields to the request, read again on each attempt", async () => {
+    const bodies: unknown[] = [];
+    const host = { fetchServer: async (_path: string, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body))); if (bodies.length === 1) throw new Error("offline"); return new Response("{}"); } } as unknown as HostServices;
+    let revision = 0;
+    await requestSleep(host, "base", "h", "idle", options({ extraBody: () => ({ loginRevision: ++revision }) }).options);
+    expect(bodies).toEqual([{ hostId: "h", loginRevision: 1 }, { hostId: "h", loginRevision: 2 }]);
+  });
+
   it("returns to deliver when a message is pending", async () => {
     const { host } = services([new ServerError("inputs_pending")]);
     expect(await requestSleep(host, "base", "h", "idle", options().options)).toBe("inputs_pending");

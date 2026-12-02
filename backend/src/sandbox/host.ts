@@ -6,11 +6,12 @@ import { loadStates, type HostSessionState } from "draft-core/host/cursor-store"
 import { attachLiveSession, type AttachedSession } from "draft-core/host/live-session";
 import { installHostServices, ServerError, SessionExpiredError, type HostServices } from "draft-core/host/services";
 import type { LiveSession, LiveSessionEventsPage } from "draft-core/live-sessions";
-import { buildHostServices } from "./host/cloud-services";
+import { buildHostServices, loginLeaseUnsafe } from "./host/cloud-services";
 import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecrets, type HostConfig } from "./host/config";
 import { canSleep } from "./host/idle";
 import { hostLog, messageOf, setRedactions } from "./host/log";
-import { writeDraftMcpConfig } from "./host/mcp-config";
+import { hostHooksFor } from "./host/harnesses";
+import { loginCheckpoints } from "./host/login-checkpoint";
 import { withStartupRetry } from "./host/retry";
 import { liveSeedDeps, prepareWorkspace } from "./host/seed";
 
@@ -19,7 +20,7 @@ const WORKSPACE_PATH = "/data/workspace";
 const LOOP_MS = 2_000;
 
 type SessionRow = LiveSession & { native_session_id?: string | null };
-type Outcome = "idle" | "terminated" | "ended";
+type Outcome = "idle" | "terminated" | "ended" | "login_lease_lost";
 
 /** Runs the host until it sleeps, ends or is stopped. Returns the process exit code. */
 export async function runHost(env: Record<string, string | undefined>): Promise<number> {
@@ -69,6 +70,13 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
     return 1;
   }
 
+  const hooks = hostHooksFor(harness);
+  if (!hooks) {
+    hostLog("error", "harness_unsupported", { harness });
+    await endSession(services, base, hostId, "launch_failed");
+    return 1;
+  }
+
   try {
     const prepared = await prepareWorkspace(config.seed, WORKSPACE_PATH, liveSeedDeps());
     hostLog("info", "workspace_ready", { path: WORKSPACE_PATH, seeded: prepared === "prepared" });
@@ -88,18 +96,16 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
     return 1;
   }
 
-  // Written on every start, since each run has its own MCP URL. Claude reads the file when the pane launches it.
-  if (config.mcp) {
-    try {
-      writeDraftMcpConfig(join(config.home, ".claude.json"), config.mcp.url);
-    } catch (error) {
-      hostLog("error", "mcp_config_failed", { reason: messageOf(error) });
-      await endSession(services, base, hostId, "launch_failed");
-      return 1;
-    }
-  } else {
-    hostLog("info", "mcp_not_configured");
+  // The harness's files are written on every start, since each run has its own MCP URL and the login may have been refreshed.
+  try {
+    const prepared = hooks.prepare({ config, env });
+    setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...prepared.redactions]);
+  } catch (error) {
+    hostLog("error", "harness_prepare_failed", { reason: messageOf(error) });
+    await endSession(services, base, hostId, "launch_failed");
+    return 1;
   }
+  const login = loginCheckpoints(services, base, hostId, hooks.readLogin ? () => hooks.readLogin!(config.home) : null);
 
   const saved = loadStates().find((state) => state.sessionId === config.sessionId && !state.ended);
   const mode: "resume" | "launch" = saved ? "resume" : "launch";
@@ -121,7 +127,7 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
   for (;;) {
     let outcome: Outcome;
     try {
-      outcome = await waitForOutcome(attached.session, () => terminating);
+      outcome = await waitForOutcome(attached.session, () => terminating, { login, leased: !!hooks.readLogin });
     } catch (error) {
       hostLog("error", "host_loop_failed", { reason: messageOf(error) });
       await endSession(services, base, hostId, "host_failed");
@@ -134,13 +140,19 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
 
     let flushed: boolean;
     try {
+      // The harness is stopped before the final login is read, so it cannot refresh the login after the read.
       flushed = await attached.session.retire();
       if (!flushed) hostLog("error", "flush_incomplete");
     } catch (error) {
       flushed = false;
       hostLog("error", "flush_failed", { reason: messageOf(error) });
     }
-    const slept = await requestSleep(services, base, hostId, outcome, { terminating: () => terminating });
+    // Another run may hold the login now, so this host neither sends its login nor asks to sleep.
+    if (outcome === "login_lease_lost") {
+      hostLog("error", "login_lease_lost", { reason: "another run holds the harness login, or the heartbeats went quiet" });
+      return 1;
+    }
+    const slept = await requestSleep(services, base, hostId, outcome, { terminating: () => terminating, extraBody: login.forSleep });
     if (slept !== "inputs_pending" || terminating) return flushed ? 0 : 1;
     // A message arrived while the host was stopping: attach again and deliver it.
     const resumeFrom = loadStates().find((state) => state.sessionId === config.sessionId && !state.ended);
@@ -174,10 +186,12 @@ function freshState(config: HostConfig, row: SessionRow, harness: HarnessId): Ho
   };
 }
 
-async function waitForOutcome(session: AttachedSession, terminating: () => boolean): Promise<Outcome> {
+async function waitForOutcome(session: AttachedSession, terminating: () => boolean, leased: { login: { tick(): Promise<void> }; leased: boolean }): Promise<Outcome> {
   for (;;) {
     if (session.hasEnded()) return "ended";
     if (terminating()) return "terminated";
+    if (leased.leased && loginLeaseUnsafe(Date.now())) return "login_lease_lost";
+    await leased.login.tick();
     const activity = await session.activity();
     if (canSleep({ now: Date.now(), ...activity })) return "idle";
     await sleep(LOOP_MS);
@@ -194,6 +208,8 @@ export interface SleepRequestOptions {
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
   timeoutMs?: number;
+  /** Fields added to the request, read again on each attempt. The backend ignores fields it does not know. */
+  extraBody?: () => Record<string, unknown>;
 }
 
 /**
@@ -214,7 +230,7 @@ export async function requestSleep(
   const random = options.random ?? Math.random;
   for (let attempt = 1; ; attempt++) {
     try {
-      await services.fetchServer(`${base}/host/sleep`, { method: "POST", body: JSON.stringify({ hostId }), signal: AbortSignal.timeout(options.timeoutMs ?? SLEEP_REQUEST_TIMEOUT_MS) });
+      await services.fetchServer(`${base}/host/sleep`, { method: "POST", body: JSON.stringify({ hostId, ...(options.extraBody?.() ?? {}) }), signal: AbortSignal.timeout(options.timeoutMs ?? SLEEP_REQUEST_TIMEOUT_MS) });
       hostLog("info", "session_sleeping", { outcome, attempts: attempt });
       return "slept";
     } catch (error) {
