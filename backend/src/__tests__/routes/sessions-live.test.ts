@@ -1026,6 +1026,24 @@ describe("cloud host requests", () => {
       }
     });
 
+    it("answers a repeat from a run that the commit already finished, which the other host routes refuse", async () => {
+      rpcResult = { data: "committed", error: null };
+      tables.agent_runs = [{ id: RUN, workspace_id: CLOUD_WS, kind: "interactive", status: "succeeded", session_id: SESSION }];
+      const replay = await routes.HOST_SLEEP(cloudPost({ hostId: CLOUD_HOST }));
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toEqual({ ok: true, status: "sleeping" });
+      expect(sleepCalls()).toHaveLength(1);
+      expect((await routes.HEARTBEAT(cloudPost({}))).status).toBe(403);
+    });
+
+    it("lets the database refuse a finished run that never committed a sleep", async () => {
+      rpcResult = { data: "changed", error: null };
+      tables.agent_runs = [{ id: RUN, workspace_id: CLOUD_WS, kind: "interactive", status: "failed", session_id: SESSION }];
+      const res = await routes.HOST_SLEEP(cloudPost({}));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ ok: false, error: "session_changed" });
+    });
+
     it("refuses a user caller, since only a cloud host sleeps its session", async () => {
       const res = await routes.HOST_SLEEP(post("/x", {}, { id: CLOUD_WS, sessionId: SESSION }));
       expect(res.status).toBe(403);

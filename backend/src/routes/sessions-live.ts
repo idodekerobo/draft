@@ -516,7 +516,8 @@ async function closeCloudRun(runId: string, reason: string): Promise<{ ok: true 
  * The cloud host says its session is idle and it is stopping. A waiting input refuses the sleep (409 inputs_pending),
  * and the run stays active so the host can deliver it. Otherwise the run succeeds and the session sleeps, in one
  * transaction. A repeat from the same run after the commit answers 200 again, which is how a host that lost the
- * response finds out; the run, not the session's status, decides.
+ * response finds out; the run, not the session's status, decides. The commit finishes the run, so this route is the one
+ * host route that accepts a finished run's token. The database still refuses a finished run that never committed a sleep.
  */
 export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
@@ -545,7 +546,7 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
     case "failed":
       return Response.json({ ok: false, error: "session_sleep_failed" }, { status: 500 });
   }
-});
+}, { allowFinishedRun: true });
 
 /**
  * Hides the owner's session from every viewer. A live session ends first, so its host stops.
