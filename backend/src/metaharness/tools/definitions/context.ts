@@ -4,7 +4,8 @@ import { ANY_RUN } from "draft-core/tools";
 import { createContextExportLink, exportInstructions } from "../../../context-export/link";
 import { getWorkspaceContext } from "../../../services/workspace-context";
 import { documentHistory } from "../../../services/context-history";
-import { writeContext, type ContextConflict } from "../../context/context-store";
+import { loadCurrentContext, writeContext, type ContextConflict } from "../../context/context-store";
+import { sha256 } from "../../context/context-version-files";
 import { canSeeContextPath, visibleContext } from "../../context/visible-context";
 import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
 import { callerWorkspaceId, requireRun, requireUser } from "./shared";
@@ -32,6 +33,31 @@ function contextRefusal(result: { status: number; error: string }): ToolHandlerR
 function sourceRefusal(error: { code: string; message: string }): ToolHandlerResult {
   if (error.code === "search_failed" || error.code === "read_failed") throw new Error(error.message);
   return refuse(error.code, error.message);
+}
+
+/** How many of this run's context writes and edits ended in a conflict. */
+async function conflictedWrites(client: SupabaseClient, runId: string): Promise<number> {
+  const { count, error } = await client
+    .from("agent_run_tool_calls")
+    .select("id", { count: "exact", head: true })
+    .eq("agent_run_id", runId)
+    .in("tool_name", ["context.write", "context.edit"])
+    .eq("status", "conflict");
+  if (error) throw error;
+  return count ?? 0;
+}
+
+const RETRY_CAP_RESULT: ToolHandlerResult = {
+  status: "conflict",
+  output: { retryable: false, message: "Too many conflicted writes in this run. Stop retrying. Drop the change." },
+  summary: "retry cap reached",
+};
+
+const EDIT_ATTEMPTS = 3;
+
+/** How often `needle` occurs in `text`, without overlaps. */
+function occurrences(text: string, needle: string): number {
+  return text.split(needle).length - 1;
 }
 
 /** The context tools: read, list and export for a person or a run, and write for a run. */
@@ -154,20 +180,8 @@ export function createContextTools(client: SupabaseClient) {
     handler: async ({ input, caller }) => {
       const run = requireRun(caller, "context.write");
 
-      const { count, error } = await client
-        .from("agent_run_tool_calls")
-        .select("id", { count: "exact", head: true })
-        .eq("agent_run_id", run.id)
-        .eq("tool_name", "context.write")
-        .eq("status", "conflict");
-      if (error) throw error;
-      if ((count ?? 0) >= MAX_CONFLICTED_WRITES) {
-        return {
-          status: "conflict",
-          output: { retryable: false, message: "Too many conflicted writes in this run. Stop retrying. Drop the change." },
-          summary: "retry cap reached",
-        };
-      }
+      const count = await conflictedWrites(client, run.id);
+      if (count >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
 
       const result = await writeContext(client, {
         workspaceId: run.workspaceId,
@@ -188,7 +202,7 @@ export function createContextTools(client: SupabaseClient) {
       const output = {
         ...(result.status === "committed" ? { versionId: result.versionId, versionNumber: result.versionNumber } : {}),
         written,
-        ...(conflicts.length > 0 ? { conflicts, retryable: true, retriesLeft: MAX_CONFLICTED_WRITES - (count ?? 0) - 1 } : {}),
+        ...(conflicts.length > 0 ? { conflicts, retryable: true, retriesLeft: MAX_CONFLICTED_WRITES - count - 1 } : {}),
       };
       if (conflicts.length === 0) return { status: "ok", output, summary: `wrote ${written.join(", ")}` };
       return {
@@ -199,5 +213,63 @@ export function createContextTools(client: SupabaseClient) {
     },
   });
 
-  return [list, read, exportContext, write];
+  const edit = defineTool({
+    name: "context.edit", eventExempt: "commit_context_write writes context_updated, with the run and the person it acted for",
+    allowedOrigins: ANY_RUN,
+    description:
+      "Change part of one document. Each edit replaces old_text, which must occur exactly once in the document, with new_text. An empty new_text deletes it. " +
+      "Edits apply in order and are saved together, and only if all of them apply. You need no sha: if another writer changed a different part of the document, " +
+      "your edits still apply. Use context.write to create a document or to replace one whole.",
+    input: z.object({
+      path: z.string().min(1),
+      summary: z.string().min(1).max(500),
+      edits: z.array(z.object({ old_text: z.string().min(1), new_text: z.string() })).min(1).max(50),
+    }),
+    checkLimits: (limits, input) => {
+      const prefixes = limits?.pathPrefixes;
+      if (!prefixes) return null;
+      return prefixes.some((prefix) => input.path.startsWith(prefix)) ? null : `${input.path} is outside the paths this run may write`;
+    },
+    auditArguments: (input) => ({
+      path: input.path,
+      summary: input.summary,
+      edits: input.edits.map((change) => ({ oldBytes: Buffer.byteLength(change.old_text), newBytes: Buffer.byteLength(change.new_text) })),
+    }),
+    handler: async ({ input, caller }) => {
+      const run = requireRun(caller, "context.edit");
+      const count = await conflictedWrites(client, run.id);
+      if (count >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
+      if (!canSeeContextPath(caller, input.path)) return refuse("document_not_found", "No such document. Use context.write to create it.");
+
+      for (let attempt = 0; attempt < EDIT_ATTEMPTS; attempt++) {
+        const current = await loadCurrentContext(client, run.workspaceId);
+        const document = current.documents[input.path];
+        if (!document) return refuse("document_not_found", "No such document. Use context.write to create it.");
+
+        let text = document.content;
+        for (const [index, change] of input.edits.entries()) {
+          const found = occurrences(text, change.old_text);
+          if (found !== 1) {
+            return refuse(found === 0 ? "old_text_not_found" : "old_text_not_unique", `Edit ${index}: ${found === 0 ? "old_text was not found in the document" : "old_text occurs more than once; add surrounding text to make it unique"}. Nothing was saved.`);
+          }
+          text = text.replace(change.old_text, () => change.new_text);
+        }
+
+        const result = await writeContext(client, {
+          workspaceId: run.workspaceId,
+          agentRunId: run.id,
+          baseVersionId: run.inputs.contextVersionId,
+          changes: [{ path: input.path, content: text, baseSha: document.sha256 }],
+          summary: input.summary,
+          reason: isSynthesisRun(run) ? "synthesis" : "agent_write",
+        });
+        if (result.status === "unchanged") return { status: "ok", output: { unchanged: true }, summary: "no change" };
+        if (result.status === "committed") return { status: "ok", output: { versionId: result.versionId, versionNumber: result.versionNumber, sha256: sha256(text) }, summary: `edited ${input.path}` };
+        // Another writer changed this document between the read and the write. Read it again and apply the same edits.
+      }
+      return { status: "conflict", output: { retryable: false, message: "The document kept changing. Read it again and decide what to edit." }, summary: `conflict on ${input.path}` };
+    },
+  });
+
+  return [list, read, exportContext, write, edit];
 }

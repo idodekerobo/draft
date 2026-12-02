@@ -213,3 +213,87 @@ describe("context.write", () => {
     expect(db.versionCount()).toBe(1);
   });
 });
+
+describe("context.edit", () => {
+  const EDIT = [{ tool: "context.edit" }] as AnyDraftToolPermission[];
+
+  it("replaces text, and deletes it when new_text is empty, in one saved version", async () => {
+    const { call, db } = setup({ "a.md": "Status: open\nOwner: Ada\nNote: stale" }, EDIT);
+    const result = await call("context.edit", { path: "a.md", summary: "update status", edits: [{ old_text: "open", new_text: "merged" }, { old_text: "\nNote: stale", new_text: "" }] });
+    expect(result).toMatchObject({ status: "ok", output: { versionNumber: 2 } });
+    expect(db.current()["a.md"].content).toBe("Status: merged\nOwner: Ada");
+    expect(db.versionCount()).toBe(2);
+    expect(db.rpcCalls).toHaveLength(1);
+  });
+
+  it("applies edits in order, so a later edit can use an earlier one's text", async () => {
+    const { call, db } = setup({ "a.md": "one" }, EDIT);
+    await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "one", new_text: "two" }, { old_text: "two", new_text: "three" }] });
+    expect(db.current()["a.md"].content).toBe("three");
+  });
+
+  it("saves nothing when an old_text is missing, and names the edit", async () => {
+    const { call, db } = setup({ "a.md": "alpha beta" }, EDIT);
+    const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "alpha", new_text: "A" }, { old_text: "gamma", new_text: "G" }] });
+    expect(result).toMatchObject({ status: "refused", code: "old_text_not_found" });
+    expect((result as { message: string }).message).toContain("Edit 1");
+    expect(db.versionCount()).toBe(1);
+    expect(db.current()["a.md"].content).toBe("alpha beta");
+  });
+
+  it("saves nothing when an old_text occurs twice", async () => {
+    const { call, db } = setup({ "a.md": "cat and cat" }, EDIT);
+    const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "cat", new_text: "dog" }] });
+    expect(result).toMatchObject({ status: "refused", code: "old_text_not_unique" });
+    expect(db.versionCount()).toBe(1);
+  });
+
+  it("refuses a document that does not exist", async () => {
+    const { call } = setup({ "a.md": "A" }, EDIT);
+    expect(await call("context.edit", { path: "nope.md", summary: "s", edits: [{ old_text: "A", new_text: "B" }] })).toMatchObject({ status: "refused", code: "document_not_found" });
+  });
+
+  it("inserts a dollar sign in new_text as written", async () => {
+    const { call, db } = setup({ "a.md": "price" }, EDIT);
+    await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "price", new_text: "$& costs $1" }] });
+    expect(db.current()["a.md"].content).toBe("$& costs $1");
+  });
+
+  it("keeps another writer's change to a different part of the document", async () => {
+    const { call, db } = setup({ "a.md": "first line\nsecond line" }, EDIT);
+    db.hooks.beforeCommit = () => db.writeBehindTheScenes({ "a.md": "first line\nsecond CHANGED" });
+    const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "first", new_text: "1st" }] });
+    expect(result).toMatchObject({ status: "ok" });
+    expect(db.current()["a.md"].content).toBe("1st line\nsecond CHANGED");
+  });
+
+  it("refuses when the other writer removed the text it edits", async () => {
+    const { call, db } = setup({ "a.md": "keep\ndrop" }, EDIT);
+    db.hooks.beforeCommit = () => db.writeBehindTheScenes({ "a.md": "keep" });
+    const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "drop", new_text: "x" }] });
+    expect(result).toMatchObject({ status: "refused", code: "old_text_not_found" });
+    expect(db.current()["a.md"].content).toBe("keep");
+  });
+
+  it("counts a conflict toward the same cap as context.write", async () => {
+    const { call, db } = setup({ "a.md": "A" }, [...EDIT, { tool: "context.write" }]);
+    for (let i = 0; i < MAX_CONFLICTED_WRITES; i++) db.toolCalls.push({ tool_name: i % 2 ? "context.edit" : "context.write", status: "conflict", agent_run_id: "22222222-2222-4222-8222-222222222222" });
+    const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "A", new_text: "B" }] });
+    expect(result).toMatchObject({ status: "conflict", output: { retryable: false } });
+    expect(db.versionCount()).toBe(1);
+  });
+
+  it("denies a path outside the permission's limits and audits sizes, not text", async () => {
+    const limited = setup({ "a.md": "A" }, [{ tool: "context.edit", limits: { pathPrefixes: ["memory/"] } }]);
+    expect(await limited.call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "A", new_text: "B" }] })).toMatchObject({ status: "denied", code: "outside_limits" });
+    const { call, audits } = setup({ "a.md": "secret body" }, EDIT);
+    await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "secret", new_text: "plain" }] });
+    expect(JSON.stringify(audits[0].arguments)).not.toContain("secret");
+    expect(audits[0].arguments).toMatchObject({ path: "a.md", edits: [{ oldBytes: 6, newBytes: 5 }] });
+  });
+
+  it("is not available to a run that was not given it", async () => {
+    const { call } = setup({ "a.md": "A" }, [{ tool: "context.read" }]);
+    expect(await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "A", new_text: "B" }] })).toMatchObject({ status: "denied", code: "not_permitted" });
+  });
+});

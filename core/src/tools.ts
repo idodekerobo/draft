@@ -7,6 +7,7 @@ import { AGENT_RUN_KINDS, type AgentRunKind, type AgentRunSpec, type PersonId, t
 export const DRAFT_TOOLS = [
   { name: "context.read", access: "read" },
   { name: "context.write", access: "write" },
+  { name: "context.edit", access: "write" },
   { name: "context.list", access: "read" },
   { name: "context.export", access: "read" },
   { name: "sources.search", access: "read" },
@@ -70,6 +71,7 @@ export const isDraftToolName = (name: unknown): name is DraftToolName =>
 export interface DraftToolLimits {
   "context.read": Record<string, never>;
   "context.write": { pathPrefixes?: ReadonlyArray<string> };
+  "context.edit": { pathPrefixes?: ReadonlyArray<string> };
   "context.list": Record<string, never>;
   "context.export": Record<string, never>;
   "sources.search": Record<string, never>;
@@ -133,11 +135,11 @@ export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {
 export type AnyDraftToolPermission = { [T in DraftToolName]: DraftToolPermission<T> }[DraftToolName];
 
 /** What a routine and a synthesis run may do with Draft's tools today: read any context and write any document. */
-export const CONTEXT_READ_WRITE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [{ tool: "context.read" }, { tool: "context.write" }];
+export const CONTEXT_READ_WRITE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [{ tool: "context.read" }, { tool: "context.write" }, { tool: "context.edit" }];
 
 /** What a routine may read from the shared company brain. */
 export const ROUTINE_READ_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
-  { tool: "context.read" }, { tool: "context.list" }, { tool: "context.write" }, { tool: "activity.list" },
+  { tool: "context.read" }, { tool: "context.list" }, { tool: "context.write" }, { tool: "context.edit" }, { tool: "activity.list" },
   { tool: "sources.search" }, { tool: "sources.list" }, { tool: "sources.read" }, { tool: "skills.list" }, { tool: "skills.read" },
 ];
 
@@ -173,8 +175,8 @@ export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
  * reports `needs_input`.
  */
 export const CAPTURE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = SYNTHESIS_READ_PERMISSIONS;
-export const RECONCILE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.write" }];
-export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS];
+export const RECONCILE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
+export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS];
 
 /** Where a call came in. `app` is an older app with an unknown surface; only CLI/MCP count as external agent queries. */
 export type UserCallSurface = "mcp" | "cli" | "web_app" | "desktop_app" | "app";

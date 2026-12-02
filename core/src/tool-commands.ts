@@ -8,6 +8,7 @@ import type { DraftToolName } from "./tools";
 export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "context.read": "context read",
   "context.write": null,
+  "context.edit": null,
   "context.list": "context list",
   "context.export": "context export",
   "sources.search": "sources search",

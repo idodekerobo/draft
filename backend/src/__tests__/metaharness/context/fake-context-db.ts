@@ -37,6 +37,7 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
   const countQuery = (rows: () => unknown[]) => {
     const chain: Record<string, unknown> = {
       eq: () => chain,
+      in: () => chain,
       then: (resolve: (value: unknown) => void) => resolve({ count: rows().length, error: null }),
     };
     return chain;
