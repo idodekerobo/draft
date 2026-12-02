@@ -318,6 +318,21 @@ draft people update cory --provider slack --remove U0123
 - An id that belongs to someone else is refused with `identity_taken` when you add or replace. When you remove or replace an id the person doesn't have, the answer is `identity_not_found`, whoever owns it.
 - A replace adds the corrected id first. If it belongs to someone else, the old id stays.
 
+## Home and notifications
+
+`draft home needs-you` lists what needs you now, newest first: open approvals, questions an agent asked you, your open to-dos, and failed sends from routines you own. `draft notifications` works on your own notifications. Each command is the MCP tool of the same name.
+
+~~~bash
+draft home needs-you [--json]
+draft notifications list [--needs-action] [--json]
+draft notifications done <id>
+draft notifications not-mine <id>      # a routed to-do only; the routine owner gets a card to reassign it
+draft notifications undo <id>          # take back done or not-mine, unless a later action was taken
+draft notifications answer <id> --text "<answer>"
+~~~
+
+A question card is something an agent could not settle from the sources or the code (`draft people notify <person> --kind question --question-key <key> --text "<question>"`). `answer` closes the card and a later context update applies your answer. Your answer is final: it replaces an answer an agent settled from sources, and no agent can change it. Only the person the question was sent to can answer it. `done` and `not-mine` do not apply to a question.
+
 ## Activity
 
 `draft activity list` shows everything the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions. It's the same list as the Activity page, and matches the MCP tool `activity.list`.
@@ -325,6 +340,8 @@ draft people update cory --provider slack --remove U0123
 ~~~bash
 draft activity list [--json]
 draft activity list --cursor '<cursor from the last page>'
+draft activity list --since 2026-12-01T00:00:00Z            # only runs and events from then on
+draft activity list --types context_updated,question_answered   # workspace events of these types, with their actors
 ~~~
 
 Each routine run includes the command that shows it, for example `draft routines runs <routine id> --session-id <session id>`.
