@@ -64,7 +64,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   // A snapshot's session id is its object key's, so the upload sits under the session that starts from it.
   const sessionId = deps.admittedSessionId ?? (seed.kind === "snapshot" ? seed.sessionId : input.startRequestId ?? newId());
   const runId = newId();
-  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
+  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}), network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
   if (input.firstMessage !== undefined) {
     if (input.startRequestId !== sessionId) return { ok: false, status: 409, error: "start_request_conflict" };
     try {
@@ -123,6 +123,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       model: input.model,
       reasoning_effort: input.reasoningEffort,
       ...(input.permissionMode ? { permission_mode: input.permissionMode } : {}),
+      ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
       host_id: cloudHostId(sessionId),
       // A sandbox has no machine name to show; the app names the place from the execution target.
       host_name: null,

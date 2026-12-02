@@ -4,6 +4,8 @@ import { validateSessionMessage } from "draft-core/live-sessions";
 import { cloudCredentialSupported } from "./harness-credentials";
 import { isStartId } from "./session-start";
 
+/** The approval mode a cloud session never takes. */
+export const CLOUD_BLOCKED_APPROVAL = "full-access";
 const MAX_REMOTE_CHARS = 500;
 const FOLDER_NAME_MAX_CHARS = 200;
 const DEFAULT_FOLDER_NAME = "snapshot";
@@ -27,6 +29,7 @@ export interface CloudStartInput {
   model: string | null;
   reasoningEffort: string | null;
   permissionMode?: string;
+  approvalMode?: string;
   network: "restricted" | "open";
   seed: CloudSeed;
 }
@@ -60,6 +63,10 @@ export function parseCloudStart(body: Record<string, unknown>, owner: { workspac
   const permissionMode = body.permissionMode;
   if (permissionMode !== undefined && (typeof permissionMode !== "string" || !harnessModes(harness, model).permission.some((mode) => mode.value === permissionMode))) return refuse("invalid_mode");
 
+  // Full access turns off Codex's sandbox, which is what keeps a command away from the workspace login.
+  const approvalMode = body.approvalMode;
+  if (approvalMode !== undefined && (typeof approvalMode !== "string" || approvalMode === CLOUD_BLOCKED_APPROVAL || !harnessModes(harness, model).approval.some((mode) => mode.value === approvalMode))) return refuse("invalid_mode");
+
   const network = body.network ?? "restricted";
   if (network !== "restricted" && network !== "open") return refuse("invalid_network");
 
@@ -67,7 +74,7 @@ export function parseCloudStart(body: Record<string, unknown>, owner: { workspac
   if (!seed.ok) return seed;
   return {
     ok: true,
-    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, deferFirstMessage: body.deferFirstMessage === true, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), network, seed: seed.seed },
+    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, deferFirstMessage: body.deferFirstMessage === true, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), ...(typeof approvalMode === "string" ? { approvalMode } : {}), network, seed: seed.seed },
   };
 }
 

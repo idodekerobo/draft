@@ -183,6 +183,7 @@ function freshState(config: HostConfig, row: SessionRow, harness: HarnessId): Ho
     model: row.model ?? null,
     reasoningEffort: row.reasoning_effort ?? null,
     ...(row.permission_mode ? { initialPermissionMode: row.permission_mode } : {}),
+    ...(row.approval_mode ? { initialApprovalMode: row.approval_mode } : {}),
   };
 }
 

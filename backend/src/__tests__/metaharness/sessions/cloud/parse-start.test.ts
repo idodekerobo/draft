@@ -19,6 +19,16 @@ describe("parseCloudStart", () => {
     expect(result.ok && result.input.permissionMode).toBe("plan");
     expect(errorOf(parseCloudStart(body({ permissionMode: "full-access" }), owner))).toBe("invalid_mode");
   });
+  it("takes a Codex approval mode, refuses full access in the cloud, and refuses Codex when it is off", () => {
+    process.env.DRAFT_CODEX_CLOUD_SESSIONS = "on";
+    const codex = (extra: Record<string, unknown>) => body({ harness: "codex", model: null, ...extra });
+    const ok = parseCloudStart(codex({ approvalMode: "approve-for-me" }), owner);
+    expect(ok.ok && ok.input.approvalMode).toBe("approve-for-me");
+    expect(errorOf(parseCloudStart(codex({ approvalMode: "full-access" }), owner))).toBe("invalid_mode");
+    expect(errorOf(parseCloudStart(codex({ approvalMode: "nope" }), owner))).toBe("invalid_mode");
+    delete process.env.DRAFT_CODEX_CLOUD_SESSIONS;
+    expect(errorOf(parseCloudStart(codex({}), owner))).toBe("harness_not_supported");
+  });
   it("accepts a repo seed and keeps the owner, network and repository scope", () => {
     const result = parseCloudStart(body({ seed: repoSeed({ gitRemote: "https://github.com/acme/app.git" }) }), owner);
     expect(result).toEqual({
