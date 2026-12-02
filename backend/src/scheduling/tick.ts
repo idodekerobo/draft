@@ -1,6 +1,7 @@
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { appUrl } from "../config";
 import { sweepWatches } from "../metaharness/sessions";
+import { captureHostedSessions } from "../ingestion/hosted-sessions/capture-hosted-sessions";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dispatchScheduledTask } from "./dispatch";
 import { computeNextDueAt } from "./next-due-at";
@@ -28,11 +29,13 @@ export interface RunSchedulingTickOptions {
   expire?: typeof expireIdleCloudSessions; // injectable for tests
   reconcile?: typeof reconcileCloudSessions; // injectable for tests
   retryWakes?: typeof retryUndeliveredWakes; // injectable for tests
+  captureHosted?: typeof captureHostedSessions; // injectable for tests
 }
 
 const TIMER_CLAIM_LIMIT = 100;
 const WATCH_SWEEP_INTERVAL_MS = 60_000;
 let lastWatchSweep = 0;
+let lastHostedCapture = 0;
 // If a 5-minute lease expires after a crash, the system task runs again.
 const TIMER_LEASE_SECONDS = 5 * 60;
 
@@ -49,6 +52,7 @@ export async function runSchedulingTick(options: RunSchedulingTickOptions): Prom
   const expire = options.expire ?? expireIdleCloudSessions;
   const reconcile = options.reconcile ?? reconcileCloudSessions;
   const retryWakes = options.retryWakes ?? retryUndeliveredWakes;
+  const captureHosted = options.captureHosted ?? captureHostedSessions;
 
   const { data, error } = await options.client.rpc("claim_due_scheduled_tasks", {
     p_now: now.toISOString(),
@@ -137,6 +141,14 @@ export async function runSchedulingTick(options: RunSchedulingTickOptions): Prom
     }
   } catch (sweepError) {
     await recordTickStepError(options.client, "Session watch sweep failed", sweepError);
+  }
+  try {
+    if (now.getTime() - lastHostedCapture >= WATCH_SWEEP_INTERVAL_MS) {
+      lastHostedCapture = now.getTime();
+      await captureHosted(options.client, now);
+    }
+  } catch (captureError) {
+    await recordTickStepError(options.client, "Hosted session capture failed", captureError);
   }
   try {
     await failStaleRoutineSessions(options.client, now);
