@@ -4,7 +4,7 @@ import { codexCredentialRules } from "draft-core/harnesses/codex/credential";
 import type { CredentialRules } from "draft-core/harnesses/types";
 import { CredentialError } from "../../../credentials/crypto";
 import { acquireLease, credentialIdOf, releaseLease, saveRefreshedForRun, type RefreshedLoginOutcome, type resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
-import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
+import { notifyCredentialAttention, reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
 
 /** What a cloud session needs from a harness's workspace login. Start and wake read this and never name a harness. */
 interface CloudCredentialSupport {
@@ -113,4 +113,23 @@ export async function checkpointCloudLogin(
   const support = SUPPORT[harness];
   if (!support?.rules.lease) return "none";
   return saveRefreshedForRun(client, workspaceId, support.rules, runId, revision, login);
+}
+
+/**
+ * A running cloud session says its harness login stopped working. When this run holds the login's lease, the login is
+ * marked expired and whoever saved it is told, so no wake or start uses it until it is saved again. Queued messages wait.
+ * A run that does not hold the lease says nothing about the login now. Returns true when the login was marked.
+ */
+export async function failCloudLogin(client: SupabaseClient, workspaceId: string, harness: string, runId: string): Promise<boolean> {
+  const support = SUPPORT[harness];
+  if (!support?.rules.lease) return false;
+  const credentialId = await credentialIdOf(client, workspaceId, support.rules);
+  if (!credentialId) return false;
+  const { data, error } = await client.from("credentials").update({ status: "expired" })
+    .eq("id", credentialId).eq("workspace_id", workspaceId).eq("lease_run_id", runId).eq("status", "active").select("id");
+  if (error) throw error;
+  if (!data || data.length === 0) return false;
+  const { defaultChannels } = await import("../../../notify/outbound/delivery/send");
+  await notifyCredentialAttention(client, defaultChannels(client), workspaceId, credentialId);
+  return true;
 }

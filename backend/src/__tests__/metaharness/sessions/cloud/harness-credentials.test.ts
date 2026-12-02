@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { codexCredentialRules } from "draft-core/harnesses/codex/credential";
 import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { resolveCredential, saveCredential } from "../../../../credentials/harness-credential";
-import { checkpointCloudLogin, cloudCredentialSupported, releaseCloudCredential, renewCloudLease, reserveCloudCredential } from "../../../../metaharness/sessions/cloud/harness-credentials";
+import { checkpointCloudLogin, cloudCredentialSupported, failCloudLogin, releaseCloudCredential, renewCloudLease, reserveCloudCredential } from "../../../../metaharness/sessions/cloud/harness-credentials";
 import { fakeClient, fakeDb } from "../../../routines/fake-client";
 
 const WS = "ws-1";
@@ -108,5 +108,30 @@ describe("a login checkpoint", () => {
     const { client } = await leased();
     expect(await checkpointCloudLogin(client, WS, "codex", "other-run", 1, refreshed)).toBe("stale");
     expect(await checkpointCloudLogin(client, WS, "claude", RUN, 1, "tok")).toBe("none");
+  });
+});
+
+describe("a login that stopped working in a running session", () => {
+  async function leased(holder: string | null) {
+    const db = fakeDb();
+    const client = fakeClient(db);
+    await saveCredential(client, WS, codexCredentialRules, chatgpt, "u1");
+    db.tables.credentials![0]!.lease_run_id = holder;
+    return { db, client };
+  }
+
+  it("is marked expired when the run that reports it holds the lease, so no wake uses it", async () => {
+    process.env.DRAFT_CODEX_CLOUD_SESSIONS = "on";
+    const { db, client } = await leased(RUN);
+    expect(await failCloudLogin(client, WS, "codex", RUN).catch(() => "notice failed")).not.toBe(false);
+    expect(db.tables.credentials![0]!.status).toBe("expired");
+    expect(await reserveCloudCredential(client, WS, "codex", "run-2", "u1", resolveCredential)).toMatchObject({ ok: false, kind: "not_connected" });
+  });
+
+  it("is left alone when another run holds the lease, or the harness has no lease", async () => {
+    const { db, client } = await leased("other-run");
+    expect(await failCloudLogin(client, WS, "codex", RUN)).toBe(false);
+    expect(await failCloudLogin(client, WS, "claude", RUN)).toBe(false);
+    expect(db.tables.credentials![0]!.status).toBe("active");
   });
 });

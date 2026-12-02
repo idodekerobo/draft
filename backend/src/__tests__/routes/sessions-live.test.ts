@@ -923,6 +923,25 @@ describe("cloud host requests", () => {
     expect((await routes.HEARTBEAT(cloudPost({}, sessionId))).status).toBe(403);
   });
 
+  it("pauses a codex session whose login stopped working by marking the login expired, and leaves a Claude session's login alone", async () => {
+    const sessionId = crypto.randomUUID();
+    tables.sessions![0]!.id = sessionId;
+    tables.sessions![0]!.host_id = `cloud:${sessionId}`;
+    tables.agent_runs![0]!.session_id = sessionId;
+    const report = () => cloudPost({ id: crypto.randomUUID(), sessionId, operation: "session", code: "login_failed", message: "login", detail: { phase: "login_failed" }, sessionFailure: { requestId: null, at: new Date().toISOString(), terminal: false } }, sessionId);
+    tables.sessions![0]!.harness = "codex";
+    tables.credentials = [{ id: "cred-1", workspace_id: CLOUD_WS, provider: "codex_chatgpt_auth", status: "active", lease_run_id: RUN }];
+    rpcResult = { data: { terminal_applied: false }, error: null };
+    const first = await failures.POST(report());
+    expect([first.status, await first.text()]).toEqual([200, '{"ok":true}']);
+    expect(updates.some((u) => u.table === "credentials" && u.payload.status === "expired")).toBe(true);
+
+    updates = [];
+    tables.sessions![0]!.harness = "claude";
+    expect((await failures.POST(report())).status).toBe(200);
+    expect(updates.some((u) => u.table === "credentials")).toBe(false);
+  });
+
   it("posts lines under the cloud host id, and refuses a body that names a desktop host", async () => {
     expect((await routes.LINES(cloudPost({ lines: [userLine("u1", "hi")] }))).status).toBe(200);
     expect(rpcCalls[0]).toMatchObject({ fn: "append_session_events", args: { p_session_id: SESSION, p_workspace_id: CLOUD_WS, p_host_id: CLOUD_HOST } });
