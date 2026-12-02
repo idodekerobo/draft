@@ -1,6 +1,8 @@
 -- The workspace's history. Immutable: no updated_at. sequence_number is allocated by append_workspace_event
 -- while holding a lock on the workspace row, not by a DB sequence, so a gap from a rolled-back transaction never appears.
--- A shared row is read by any member. A private row is read only by its audience person.
+-- A shared row is read by any member. A private row is read by its audience person and by its actor person.
+-- actor_kind: 'person' (actor_person_id acted), 'agent' (agent_run_id is the run; actor_person_id is who it acted for, null when
+-- it acted for no one), 'system' (ingestion and schedulers; connection_id is set when a connection caused it).
 create table workspace_events (
   id                       uuid primary key default gen_random_uuid(),
   workspace_id             uuid not null references workspaces(id) on delete cascade,
@@ -16,10 +18,14 @@ create table workspace_events (
   created_at               timestamptz not null default now(),
   visibility               text not null default 'shared' check (visibility in ('shared', 'private')),
   audience_person_id       uuid,
+  actor_kind               text not null default 'system' check (actor_kind in ('person', 'agent', 'system')),
+  actor_person_id          uuid,
 
   unique (workspace_id, sequence_number),
   foreign key (audience_person_id, workspace_id)
     references people(id, workspace_id) on delete set null (audience_person_id),
+  foreign key (actor_person_id, workspace_id)
+    references people(id, workspace_id) on delete set null (actor_person_id),
   foreign key (agent_run_id, workspace_id)
     references agent_runs(id, workspace_id) on delete restrict,
   foreign key (connection_id, workspace_id)
@@ -43,6 +49,7 @@ create policy workspace_events_select on workspace_events
     and (
       workspace_events.visibility = 'shared'
       or workspace_events.audience_person_id = current_user_person_id(workspace_events.workspace_id)
+      or workspace_events.actor_person_id = current_user_person_id(workspace_events.workspace_id)
     )
   );
 

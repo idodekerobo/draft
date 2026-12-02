@@ -112,7 +112,7 @@ begin
       'notificationId', n.id, 'kind', n.kind, 'recipientPersonId', n.recipient_person_id,
       'matchedIdentity', v_identity, 'reassignNotificationId', v_reassign
     ),
-    'private', n.recipient_person_id
+    'private', n.recipient_person_id, 'person', v_actor_person
   );
 
   return jsonb_build_object(

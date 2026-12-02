@@ -68,13 +68,18 @@ begin
     from workspace_events
     where workspace_id = p_workspace_id;
 
+    -- The actor is the run, and the person the run acted for (null when it acted for no one).
     insert into workspace_events (
-      workspace_id, sequence_number, event_type, agent_run_id, context_version_id, summary, payload_json, occurred_at
+      workspace_id, sequence_number, event_type, agent_run_id, context_version_id, summary, payload_json, occurred_at,
+      actor_kind, actor_person_id
     ) values (
       p_workspace_id, v_next_sequence, 'context_updated',
       p_agent_run_id,
       v_new_version_id, p_summary,
-      jsonb_build_object('agent_run_id', p_agent_run_id), v_now
+      jsonb_build_object('agent_run_id', p_agent_run_id), v_now,
+      'agent',
+      (select pe.id from agent_runs ar join people pe on pe.workspace_id = ar.workspace_id and pe.user_id = ar.on_behalf_of_user_id
+       where ar.id = p_agent_run_id and ar.workspace_id = p_workspace_id)
     );
   end if;
 

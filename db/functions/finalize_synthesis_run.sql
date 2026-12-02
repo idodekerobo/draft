@@ -47,10 +47,10 @@ begin
 
     insert into workspace_events (
       workspace_id, sequence_number, event_type, agent_run_id,
-      context_version_id, summary, occurred_at
+      context_version_id, summary, occurred_at, actor_kind
     ) values (
       v_run.workspace_id, v_next_sequence, 'no_change', p_run_id,
-      null, p_summary, v_now
+      null, p_summary, v_now, 'agent'
     );
   end if;
 
