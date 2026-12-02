@@ -1,3 +1,4 @@
+import type { HostServices } from "draft-core/host/services";
 import type { HostConfig } from "../config";
 
 /** What the host does for one harness before it attaches, and what it reads back. The host never names a harness. */
@@ -12,4 +13,9 @@ export interface HarnessHostHooks {
    * sends it back when it changes, and stops when the lease is lost.
    */
   readLogin?(home: string): string | null;
+  /**
+   * Puts the harness's session back on a volume that lost it, from the server's backup. True when the session is on the volume.
+   * Throws when a backup exists but cannot be used. Omitted by a harness that has no backup to restore.
+   */
+  restoreSession?(input: { services: HostServices; base: string; hostId: string; home: string; nativeSessionId: string }): Promise<boolean>;
 }

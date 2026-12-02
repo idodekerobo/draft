@@ -11,6 +11,7 @@ import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecre
 import { canSleep } from "./host/idle";
 import { hostLog, messageOf, setRedactions } from "./host/log";
 import { hostHooksFor } from "./host/harnesses";
+import type { HarnessHostHooks } from "./host/harnesses/types";
 import { loginCheckpoints } from "./host/login-checkpoint";
 import { withStartupRetry } from "./host/retry";
 import { liveSeedDeps, prepareWorkspace } from "./host/seed";
@@ -108,7 +109,9 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
   const login = loginCheckpoints(services, base, hostId, hooks.readLogin ? () => hooks.readLogin!(config.home) : null);
 
   const saved = loadStates().find((state) => state.sessionId === config.sessionId && !state.ended);
-  const mode: "resume" | "launch" = saved ? "resume" : "launch";
+  // A session that ran before but whose volume lost its state is resumed from the backup, when the harness keeps one.
+  const restored = !saved && row.native_session_id && hooks.restoreSession ? await restoreSessionFiles(hooks, services, base, hostId, config.home, row.native_session_id) : false;
+  const mode: "resume" | "launch" = saved || restored ? "resume" : "launch";
   let attached: Awaited<ReturnType<typeof attachLiveSession>>;
   try {
     attached = await attachLiveSession(saved ?? freshState(config, row, harness), mode);
@@ -164,6 +167,17 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
     }
     attached = again;
     hostLog("info", "session_reattached", { reason: "inputs_pending" });
+  }
+}
+
+async function restoreSessionFiles(hooks: HarnessHostHooks, services: HostServices, base: string, hostId: string, home: string, nativeSessionId: string): Promise<boolean> {
+  try {
+    const restored = await hooks.restoreSession!({ services, base, hostId, home, nativeSessionId });
+    hostLog("info", restored ? "session_restored" : "session_backup_missing");
+    return restored;
+  } catch (error) {
+    hostLog("error", "session_restore_failed", { reason: messageOf(error) });
+    return false;
   }
 }
 

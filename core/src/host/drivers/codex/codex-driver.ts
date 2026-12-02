@@ -16,6 +16,7 @@ import { DEFAULT_APPROVAL, DEFAULT_COLLABORATION, approvalOverrides, collaborati
 import { startAppServer, type AppServer } from "./app-server-process";
 import { CODEX_MISSING_MESSAGE, CODEX_SIGNED_OUT_MESSAGE, readCodexAuth, readCodexVersion } from "./codex-check";
 import { codexPollMs } from "./poll-interval";
+import { backupRollout } from "./rollout-backup";
 import { RpcClient, type RpcHandlers } from "./rpc-client";
 
 const THREAD_STREAM = "thread";
@@ -300,6 +301,7 @@ export class CodexDriver implements HarnessDriver {
       connection.busy = false;
       connection.turnId = null;
       if (this.waiting) this.host.wake();
+      void this.backUp();
     }
     if (method === "item/completed" || method === "turn/completed") this.enqueue({ method, params });
   }
@@ -619,7 +621,14 @@ export class CodexDriver implements HarnessDriver {
   clearRotation(): void {}
 
   async finalize(): Promise<boolean> {
-    return this.drain();
+    return (await this.drain()) && (await this.backUp());
+  }
+
+  /** A sandbox's volume can be lost, so the thread's rollout is kept on the server. A person's own computer keeps it. */
+  private async backUp(): Promise<boolean> {
+    const connection = this.connection;
+    if (!runsInSandbox() || !connection?.hasTurned) return true;
+    return backupRollout(this.host, connection.threadId);
   }
 
   /** Stops the running turn, then the app server. Codex keeps the thread on disk. */

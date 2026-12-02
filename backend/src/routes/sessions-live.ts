@@ -1,6 +1,6 @@
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
-import { RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
+import { CODEX_ROLLOUT_OBJECT, CODEX_ROLLOUT_META_OBJECT, RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
 import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../metaharness/sessions/cloud/login-failure";
 import { canReadParent } from "../metaharness/sessions/access";
 import { notifyWatches } from "../metaharness/sessions/production";
@@ -37,6 +37,7 @@ type EndRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/end">
 type DeleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId">;
 type ReopenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/reopen">;
 type RawRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw">;
+type RawDownloadRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/download">;
 type RawCompleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/complete">;
 type HostSleepRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/host/sleep">;
 
@@ -44,7 +45,7 @@ const MAX_LINES_PER_POST = 2000;
 const MAX_EVENTS_PAGE = 1000;
 const LIST_LIMIT = 50;
 const TITLE_MAX_CHARS = 120;
-const RAW_FILE = /^(root|subagents\/agent-[A-Za-z0-9_-]+)\.jsonl$/;
+const RAW_FILE = /^(root|subagents\/agent-[A-Za-z0-9_-]+)\.jsonl$|^codex-rollout\.jsonl$|^codex-rollout-meta\.json$/;
 
 /** Postgres text and jsonb reject NUL, so one binary tool output would fail the whole batch on every retry. */
 function stripNul<T>(value: T): T {
@@ -695,7 +696,8 @@ export const RAW_UPLOAD_COMPLETE = withHostAuth<RawCompleteRequest>(async (req, 
   const prefix = `${workspaceId}/${sessionId}`;
   const { data: objects, error: listError } = await serviceClient.storage.from(RAW_BUCKET).list(prefix);
   if (listError) return errorResponse("raw_list_failed", 500, listError, workspaceId, sessionId);
-  if (!objects?.some((o) => o.name === RAW_SESSION_FILE)) return errorResponse("raw_not_uploaded", 409);
+  const required = owned.session.harness === "codex" ? CODEX_ROLLOUT_OBJECT : RAW_SESSION_FILE;
+  if (!objects?.some((o) => o.name === required)) return errorResponse("raw_not_uploaded", 409);
 
   const { error } = await serviceClient
     .from("sessions")
@@ -704,4 +706,27 @@ export const RAW_UPLOAD_COMPLETE = withHostAuth<RawCompleteRequest>(async (req, 
   if (error) return errorResponse("raw_record_failed", 500, error, workspaceId, sessionId);
 
   return Response.json({ ok: true });
+});
+
+/** Signed links to a Codex session's backup, for a host that started on an empty volume. The host names no path, only the two backup files. */
+export const RAW_DOWNLOAD_URLS = withHostAuth<RawDownloadRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  const owned = await authorizeHostSession(workspaceId, sessionId, caller);
+  if (!owned.ok) return owned.response;
+  if (owned.session.harness !== "codex") return errorResponse("raw_restore_unsupported", 409);
+
+  const parsed = await readBody(req);
+  if (!parsed.ok) return parsed.response;
+  const target = hostIdFor(caller, optionalString(parsed.body.hostId, 200));
+  if (!target.ok) return target.response;
+  if (target.hostId !== owned.session.host_id) return errorResponse("foreign_host", 403);
+
+  const bucket = serviceClient.storage.from(RAW_BUCKET);
+  const downloads: Array<{ file: string; signedUrl: string }> = [];
+  for (const [file, object] of [["codex-rollout.jsonl", CODEX_ROLLOUT_OBJECT], ["codex-rollout-meta.json", CODEX_ROLLOUT_META_OBJECT]] as const) {
+    const { data, error } = await bucket.createSignedUrl(`${workspaceId}/${sessionId}/${object}`, 300);
+    if (error || !data) return Response.json({ ok: true, downloads: [] });
+    downloads.push({ file, signedUrl: data.signedUrl });
+  }
+  return Response.json({ ok: true, downloads });
 });

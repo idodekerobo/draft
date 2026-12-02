@@ -116,6 +116,7 @@ export const routes = {
   "/workspaces/:id/live-sessions/:sessionId/host/login": { POST: withCors(sessionsLive.HOST_LOGIN), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/reopen": { POST: withCors(sessionsLive.REOPEN), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/raw": { POST: withCors(sessionsLive.RAW_UPLOAD_URLS), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/raw/download": { POST: withCors(sessionsLive.RAW_DOWNLOAD_URLS), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/raw/complete": { POST: withCors(sessionsLive.RAW_UPLOAD_COMPLETE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/attachments": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_CREATE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/attachments/:attachmentId/complete": { POST: withCors(sessionsLiveAttachments.ATTACHMENT_COMPLETE), OPTIONS },

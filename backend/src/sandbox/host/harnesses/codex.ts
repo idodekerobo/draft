@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import { codexSessionConfigToml } from "draft-core/harnesses/codex/config-toml";
 import { parseCodexAuthJson } from "draft-core/harnesses/codex/credential";
+import { restoreCodexRollout } from "./codex-restore";
 import type { HarnessHostHooks } from "./types";
 
 const AUTH_ENV = "CODEX_AUTH_JSON";
@@ -57,6 +58,8 @@ export const codexHostHooks: HarnessHostHooks = {
     );
     return { redactions: [...secretsOf(sent), ...(keepVolume ? secretsOf(onVolume) : [])] };
   },
+
+  restoreSession: ({ services, base, hostId, home, nativeSessionId }) => restoreCodexRollout(services, base, hostId, join(home, ".codex"), nativeSessionId),
 
   readLogin(home) {
     const path = join(home, ".codex", "auth.json");
