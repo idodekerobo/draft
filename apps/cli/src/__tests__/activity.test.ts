@@ -47,3 +47,16 @@ test("activity --help explains paging", async () => {
   const result = await runCli(["activity", "--help"], { home, apiUrl: backend.url });
   expect(result.stdout).toContain("--cursor <c>");
 });
+
+test("activity list passes --since and --types, and prints events with their actor", async () => {
+  let seen: unknown;
+  backend.state.toolOutputs["activity.list"] = (input) => {
+    seen = input;
+    return { runs: [], events: [{ type: "context_updated", summary: "Updated product", occurredAt: "2026-12-02T10:00:00.000Z", actorKind: "agent" }], nextCursor: null };
+  };
+  const result = await runCli(["activity", "list", "--since", "2026-12-01T00:00:00Z", "--types", "context_updated,run_result"], { home, apiUrl: backend.url });
+  expect(result.exitCode).toBe(0);
+  expect(seen).toEqual({ since: "2026-12-01T00:00:00Z", types: ["context_updated", "run_result"] });
+  expect(result.stdout).toContain("Updated product");
+  expect(result.stdout).toContain("(agent)");
+});

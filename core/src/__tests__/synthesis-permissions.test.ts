@@ -4,7 +4,7 @@ import { CAPTURE_PERMISSIONS, DRAFT_TOOLS, ORGANIZE_PERMISSIONS, RECONCILE_PERMI
 
 const names = (permissions: ReadonlyArray<AnyDraftToolPermission>): string[] => permissions.map((permission) => permission.tool).sort();
 
-const READ = ["context.list", "context.read", "skills.list", "skills.read", "sources.list", "sources.read", "sources.search"];
+const READ = ["activity.list", "context.list", "context.read", "skills.list", "skills.read", "sources.list", "sources.read", "sources.search"];
 const PEOPLE = ["people.approve", "people.create", "people.find", "people.notification_status", "people.reject", "people.update"];
 
 describe("synthesis permissions", () => {

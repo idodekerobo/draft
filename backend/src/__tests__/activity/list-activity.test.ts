@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
-import { parseUserId, parseWorkspaceId } from "draft-core/run-spec";
-import { personCaller, type ToolCaller } from "draft-core/tools";
+import { SANDBOX_RUN_DIRECTORY, parseAgentRunId, parseContextVersionId, parseIsoTimestamp, parseUserId, parseWorkspaceId, sandboxComputer, sandboxExecution, type AgentRunSpec } from "draft-core/run-spec";
+import { personCaller, runCaller, type ToolCaller } from "draft-core/tools";
 import { fakeClient, fakeDb } from "../routines/fake-client";
 import { activityClient, type Row } from "./activity-fake-client";
 
@@ -428,5 +428,58 @@ describe("Home privacy and history", () => {
     const tables = { people, workspace_events: [], agent_runs: [run("a", 1, { on_behalf_of_user_id: ME }), run("b", 2, { on_behalf_of_user_id: TEAMMATE })] };
     expect((await listActivity(activityClient(tables), WS, null, ME, { mine: true })).runs.map((entry) => entry.id)).toEqual(["a"]);
     expect((await listActivity(activityClient(tables), WS, null, ME)).runs).toHaveLength(2);
+  });
+});
+
+describe("activity.list for a step run", () => {
+  const MY_PERSON = "44444444-4444-4444-8444-444444444444";
+  const THEIR_PERSON = "55555555-5555-4555-8555-555555555555";
+  const people = [{ id: MY_PERSON, workspace_id: WS, user_id: ME }, { id: THEIR_PERSON, workspace_id: WS, user_id: TEAMMATE }];
+  const event = (id: string, type: string, minute: number, overrides: Row = {}): Row => ({
+    id, workspace_id: WS, event_type: type, summary: `Event ${id}`, occurred_at: at(minute), visibility: "shared", audience_person_id: null,
+    actor_kind: "agent", actor_person_id: MY_PERSON, agent_run_id: "run-x", ...overrides,
+  });
+  const stepSpec = (onBehalfOf: string | null): AgentRunSpec => ({
+    id: parseAgentRunId("66666666-6666-4666-8666-666666666666"), kind: "step", workspaceId: parseWorkspaceId(WS),
+    trigger: { type: "manual", requestedBy: null }, onBehalfOf: onBehalfOf ? parseUserId(onBehalfOf) : null,
+    execution: sandboxExecution("claude-print"), toolset: { nativeTools: [], mcpServers: [], skills: [], instructions: [] }, computer: sandboxComputer("open", SANDBOX_RUN_DIRECTORY),
+    harness: "claude", model: null, instructions: "", inputs: { contextVersionId: parseContextVersionId("77777777-7777-4777-8777-777777777777") },
+    permissions: [{ tool: "activity.list" }], output: { type: "text" },
+  } as unknown as AgentRunSpec);
+  const call = async (caller: ToolCaller, input: Record<string, unknown>, tables: Record<string, Row[]>) => {
+    const tool = createActivityTools(activityClient(tables)).find((candidate) => candidate.name === "activity.list")!;
+    const result = await tool.run(caller, input);
+    expect(result).toMatchObject({ status: "ok" });
+    return (result as unknown as { output: { runs: Array<{ id: string }>; events: Array<{ id: string; actorKind: string }> } }).output;
+  };
+
+  it("lists runs and context updates since a time, each event with its actor", async () => {
+    const tables = {
+      people, agent_runs: [run("old", 1), run("new", 8)],
+      workspace_events: [event("before", "context_updated", 2), event("after", "context_updated", 9), event("noise", "source_items_added", 9)],
+    };
+    const output = await call(runCaller(stepSpec(ME)), { since: at(5), types: ["context_updated"] }, tables);
+    expect(output.runs.map((entry) => entry.id)).toEqual(["new"]);
+    expect(output.events.map((entry) => entry.id)).toEqual(["after"]);
+    expect(output.events[0]).toMatchObject({ actorKind: "agent", actorPersonId: MY_PERSON, agentRunId: "run-x" });
+  });
+
+  it("keeps the notification history when no types are named", async () => {
+    const tables = { people, agent_runs: [], workspace_events: [event("a", "context_updated", 5), event("b", "notification_done", 6)] };
+    expect((await call(runCaller(stepSpec(ME)), {}, tables)).events.map((entry) => entry.id)).toEqual(["b"]);
+  });
+
+  it("shows a run only the private events of the person it works for, and a run with no person only shared ones", async () => {
+    const tables = {
+      people, agent_runs: [],
+      workspace_events: [
+        event("mine", "run_result", 5, { visibility: "private", audience_person_id: MY_PERSON }),
+        event("theirs", "run_result", 6, { visibility: "private", audience_person_id: THEIR_PERSON, actor_person_id: THEIR_PERSON }),
+        event("shared", "run_result", 7),
+      ],
+    };
+    const ids = async (onBehalfOf: string | null) => (await call(runCaller(stepSpec(onBehalfOf)), { types: ["run_result"] }, tables)).events.map((entry) => entry.id).sort();
+    expect(await ids(ME)).toEqual(["mine", "shared"]);
+    expect(await ids(null)).toEqual(["shared"]);
   });
 });

@@ -137,13 +137,13 @@ export const CONTEXT_READ_WRITE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermissio
 
 /** What a routine may read from the shared company brain. */
 export const ROUTINE_READ_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
-  { tool: "context.read" }, { tool: "context.list" }, { tool: "context.write" },
+  { tool: "context.read" }, { tool: "context.list" }, { tool: "context.write" }, { tool: "activity.list" },
   { tool: "sources.search" }, { tool: "sources.list" }, { tool: "sources.read" }, { tool: "skills.list" }, { tool: "skills.read" },
 ];
 
 /** What a synthesis run may read: context, every source, and skills. It writes nothing with these. */
 export const SYNTHESIS_READ_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
-  { tool: "context.read" }, { tool: "context.list" },
+  { tool: "context.read" }, { tool: "context.list" }, { tool: "activity.list" },
   { tool: "sources.search" }, { tool: "sources.list" }, { tool: "sources.read" },
   { tool: "skills.list" }, { tool: "skills.read" },
 ];

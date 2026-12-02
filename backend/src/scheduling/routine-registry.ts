@@ -54,7 +54,7 @@ export function agentRoutineDefinition(title: string): RoutineDefinition {
   return {
     title,
     routineDescription:
-      "Runs an agent on this schedule. It reads the company brain to answer your request and cannot change anything.",
+      "Runs an agent on this schedule. It reads the company brain to answer your request. It changes only what its permissions allow.",
     editable: "full",
   };
 }

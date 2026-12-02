@@ -204,11 +204,22 @@ async function listUpcoming(client: SupabaseClient, workspaceId: string, viewerI
   });
 }
 
+export interface ActivityOptions {
+  mine?: boolean;
+  /** ISO time. Only runs created, and events that happened, at or after it. */
+  since?: string;
+  /** Event types to return instead of the notification history. */
+  types?: ReadonlyArray<string>;
+}
+
+/** The later of two ISO times, ignoring a missing one. */
+const laterOf = (a: string | null, b: string | null) => (a && b ? (new Date(a) > new Date(b) ? a : b) : a ?? b);
+
 /**
  * Everything the workspace's agents ran, newest first, a page at a time: routines, synthesis, summaries and sessions.
  * The first page also lists upcoming one-time routines.
  */
-export async function listActivity(client: SupabaseClient, workspaceId: string, before: Cursor | null, viewerId: string | null, options: { mine?: boolean } = {}): Promise<ActivityPage> {
+export async function listActivity(client: SupabaseClient, workspaceId: string, before: Cursor | null, viewerId: string | null, options: ActivityOptions = {}): Promise<ActivityPage> {
   // A Home session is its owner's alone, so its runs never list for anyone else. This runs before paging so pages stay full.
   const { data: foreignHome, error: homeError } = await client.from("sessions").select("id").eq("workspace_id", workspaceId).eq("is_home", true).neq("owner_user_id", viewerId ?? "00000000-0000-0000-0000-000000000000");
   if (homeError) throw homeError;
@@ -224,6 +235,7 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
   // NOT IN is NULL for a run with no session, which would drop synthesis and summary runs, so keep them explicitly.
   if (hiddenSessionIds.length) query = query.or(`session_id.is.null,session_id.not.in.(${hiddenSessionIds.join(",")})`);
   if (options.mine) query = query.eq("on_behalf_of_user_id", viewerId ?? "00000000-0000-0000-0000-000000000000");
+  if (options.since) query = query.gte("created_at", options.since);
   if (before) query = query.or(olderThan("created_at", before));
   const { data, error } = await query
     .order("created_at", { ascending: false })
@@ -275,7 +287,8 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
   };
   // History fills the same time window as the runs, so paging by run cursor never repeats or skips it.
   try {
-    page.events = await listHistory(client, workspaceId, viewerId, { newerThan: rows.length === ACTIVITY_PAGE_SIZE && last ? last.created_at : null, olderThan: before?.at ?? null });
+    const fullPage = rows.length === ACTIVITY_PAGE_SIZE && last ? last.created_at : null;
+    page.events = await listHistory(client, workspaceId, viewerId, { newerThan: laterOf(fullPage, options.since ?? null), olderThan: before?.at ?? null }, options.types);
   } catch (error) {
     recordRouteError({ workspaceId, operation: "read", errorCode: "activity_history_read_failed", error });
   }
@@ -288,6 +301,7 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
   }
 }
 
+/** What the Activity feed shows unless the caller names other event types. */
 const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone"];
 const HISTORY_LIMIT = 100;
 
@@ -295,7 +309,7 @@ const HISTORY_LIMIT = 100;
  * Notification history from workspace events. A private event is returned only when the viewer is its audience
  * or its actor, so the filter lives here and not in the caller. Without a viewer person, only shared events are returned.
  */
-async function listHistory(client: SupabaseClient, workspaceId: string, viewerId: string | null, window: { newerThan: string | null; olderThan: string | null }): Promise<ActivityEvent[]> {
+async function listHistory(client: SupabaseClient, workspaceId: string, viewerId: string | null, window: { newerThan: string | null; olderThan: string | null }, types: ReadonlyArray<string> = HISTORY_TYPES): Promise<ActivityEvent[]> {
   let personId: string | null = null;
   if (viewerId) {
     const { data, error } = await client.from("people").select("id").eq("workspace_id", workspaceId).eq("user_id", viewerId).maybeSingle();
@@ -306,7 +320,7 @@ async function listHistory(client: SupabaseClient, workspaceId: string, viewerId
     .from("workspace_events")
     .select("id, event_type, summary, occurred_at, visibility, audience_person_id, actor_kind, actor_person_id, agent_run_id")
     .eq("workspace_id", workspaceId)
-    .in("event_type", HISTORY_TYPES);
+    .in("event_type", [...types]);
   query = personId ? query.or(`visibility.eq.shared,audience_person_id.eq.${personId},actor_person_id.eq.${personId}`) : query.eq("visibility", "shared");
   if (window.newerThan) query = query.gte("occurred_at", window.newerThan);
   if (window.olderThan) query = query.lt("occurred_at", window.olderThan);
