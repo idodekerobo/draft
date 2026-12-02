@@ -124,7 +124,7 @@ export function createContextTools(client: SupabaseClient) {
   });
 
   const write = defineTool({
-    name: "context.write",
+    name: "context.write", eventExempt: "commit_context_write writes context_updated, with the run and the person it acted for",
     allowedOrigins: ANY_RUN,
     description:
       "Write Markdown documents to the company's shared context. Each change is checked against that document only. " +

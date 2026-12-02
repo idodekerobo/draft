@@ -61,7 +61,7 @@ export function createSkillTools(client: SupabaseClient) {
   });
 
   const add = defineTool({
-    name: "skills.add",
+    name: "skills.add", eventExempt: "Skill changes are not in the workspace event list yet",
     mcp: true,
     description:
       "Create a new shared skill for the whole team. Use only when the user asks to save a skill. Write the description for a teammate who was not in this session. Fails with duplicate_name if the name exists; it cannot overwrite a skill.",
@@ -80,7 +80,7 @@ export function createSkillTools(client: SupabaseClient) {
   });
 
   const update = defineTool({
-    name: "skills.update",
+    name: "skills.update", eventExempt: "Skill changes are not in the workspace event list yet",
     mcp: true,
     description: "Replace an existing skill's content and fields. Use only when the user asks to change a skill. Fails with skill_not_found if the name does not exist.",
     allowedOrigins: ["person"],
@@ -95,7 +95,7 @@ export function createSkillTools(client: SupabaseClient) {
   });
 
   const remove = defineTool({
-    name: "skills.delete",
+    name: "skills.delete", eventExempt: "Skill changes are not in the workspace event list yet",
     mcp: true,
     destructive: true,
     description: "Remove a skill from the workspace. Use only when the user asks to remove a skill, and name it back to them first. Fails with skill_not_found if the name does not exist.",

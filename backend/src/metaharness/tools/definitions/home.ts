@@ -45,6 +45,7 @@ export function createHomeTools(client: SupabaseClient) {
       name,
       mcp: true,
       allowedOrigins: ["person"],
+      eventExempt: "act_on_notification writes the event, with the person as actor",
       description,
       input: z.object({ notificationId }),
       auditArguments: (input) => ({ notificationId: input.notificationId }),

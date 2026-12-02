@@ -115,7 +115,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const connect = defineTool({
-    name: "connections.connect", mcp: true, allowedOrigins: ["person"],
+    name: "connections.connect", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"],
     input: z.object({ provider: z.enum(INTEGRATION_PROVIDERS) }),
     description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels. For Google (Gmail and Google Drive), once it is connected, Drive syncs nothing until the person picks folders: call connections.list with provider \"google_drive\" and available: true, ask which folders they want, then call connections.join.",
     handler: async ({ caller, input }) => {
@@ -132,7 +132,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     folders: z.array(z.string().min(1)).min(1).max(100).optional().describe("Google Drive: folder ids. connections.list with available: true shows them."),
   };
   const join = defineTool({
-    name: "connections.join", mcp: true, allowedOrigins: ["person"],
+    name: "connections.join", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"],
     input: z.object(scopeFields),
     description: "Have a connected provider join channels: Slack's bot joins public channels, so Draft reads them and a routine can post in them. It changes only the channels you name, and says which it joined, which it was already in, and which failed. To see every public channel, call connections.list with provider \"slack\" and available: true. For Google Drive, pass folders (ids from connections.list with provider \"google_drive\" and available: true): Draft syncs each folder into company context. Every folder gets its own result (synced or failed, with a reason). Tell the person which worked and which failed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("join", input) ?? { provider: input.provider },
@@ -142,7 +142,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     },
   });
   const leave = defineTool({
-    name: "connections.leave", mcp: true, allowedOrigins: ["person"],
+    name: "connections.leave", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"],
     input: z.object(scopeFields),
     description: "Have a connected provider leave channels: Slack's bot leaves public channels and Draft stops reading them. Messages Draft already read stay. It changes only the channels you name, and says which it left and which it was not in. For Google Drive, pass folders (the synced folder ids from connections.list): Draft stops syncing each one and keeps what it already stored. Every folder gets its own result. Tell the person which worked and which failed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("leave", input) ?? { provider: input.provider },
@@ -153,7 +153,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const disconnect = defineTool({
-    name: "connections.disconnect", mcp: true, allowedOrigins: ["person"], destructive: true,
+    name: "connections.disconnect", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"], destructive: true,
     input: z.object({
       provider: z.enum(INTEGRATION_PROVIDERS),
       accountKind: z.enum(["personal", "workspace"]).optional().describe("Granola only: which account to disconnect. Defaults to personal."),
@@ -259,7 +259,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const post = defineTool({
-    name: "connections.post", mcp: true,
+    name: "connections.post", eventExempt: "A post to a provider is recorded in the provider thread; not in the workspace event list yet", mcp: true,
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
       channel: z.string().min(1).describe("Slack: a channel id or #name the bot has joined. connections.list shows them."),

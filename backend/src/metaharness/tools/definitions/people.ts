@@ -5,19 +5,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { isSynthesisRun, type AgentRunSpec } from "draft-core/run-spec";
 import { callerRun, findToolPermission, type DraftToolLimits, type ToolCaller } from "draft-core/tools";
-import type { NotifyChannelId } from "draft-core/notify";
+import type { NotifyChannelId, NotifyResult } from "draft-core/notify";
 import { resendSettings } from "../../../config";
 import type { ResendDeps } from "../../../notify/outbound/channels/email/resend";
 import { defaultChannels } from "../../../notify/outbound/delivery/send";
 import type { NotifyChannel } from "../../../notify/outbound/delivery/types";
-import { createPerson } from "../../../people/create";
+import { createPerson, type CreatePersonResult } from "../../../people/create";
 import { notifyAdminsOfPending } from "../../../notify/senders/product/person-pending";
 import { decidePerson, isAdmin } from "../../../people/decide";
+import type { PersonView } from "../../../people/view";
 import { findPeople } from "../../../people/find";
 import { addPersonIdentity, removePersonIdentity, replacePersonIdentity } from "../../../people/identities";
 import { countRunToolCalls } from "../../../people/limits";
 import { syncMembers } from "../../../people/sync-members";
-import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
+import { defineTool, refuse, type ToolEvent, type ToolHandlerResult } from "../tool-registry";
 import { callerWorkspaceId, requireUser } from "./shared";
 
 const PROVIDERS = ["email", "slack", "linear", "github", "whatsapp"] as const;
@@ -111,6 +112,10 @@ export function createPeopleTools(
       force: z.boolean().optional().describe("Add anyway when the similar name is a different person. It never overrides an identity match or a rejection."),
     }),
     auditArguments: (input) => ({ displayName: input.displayName, evidence: input.evidence, identityCount: input.identities?.length ?? 0, force: input.force ?? false }),
+    event: (_input, output) => {
+      const result = output as CreatePersonResult;
+      return result.created ? { type: "person_created", summary: `Person added: ${result.person.displayName}`, payload: { personId: result.person.id, status: result.person.status } } : null;
+    },
     handler: async ({ input, caller }) => {
       const workspaceId = callerWorkspaceId(caller);
       const limited = await overRunLimit(client, caller, "people.create", DEFAULT_MAX_CREATES_PER_RUN);
@@ -137,7 +142,7 @@ export function createPeopleTools(
   });
 
   const addIdentityTool = defineTool({
-    name: "people.update",
+    name: "people.update", eventExempt: "Identity changes are not in the workspace event list yet",
     mcp: true,
     description:
       "Update a known person: record another way to recognise them, such as their Slack id, correct one that was recorded wrongly, or remove one. " +
@@ -194,6 +199,14 @@ export function createPeopleTools(
       "Pass `idempotencyKey` (for example 'meeting-123-followups') for retries: the same key and content returns the same notification with saved channel results, and sends only channels without a delivery record. Recorded failures are not retried by repeating the call. The same key with different content or recipients is refused. " +
       "The result has a notificationId and one entry per channel: queued, sent, delayed, delivered, bounced, complained, or failed with not_reachable, provider_error, or recording_error. Queued means acceptance is pending or uncertain; do not switch keys to force a resend. For email, sent means the provider accepted it, not that it arrived: call people.notification_status with the notificationId to check. A failure on one channel does not stop the others.",
     input: agentMessageSchema,
+    // No message text: the event is private to the recipient and says only that a message went out.
+    event: (input, output) => ({
+      type: "notification_sent",
+      summary: "Message sent",
+      payload: { notificationId: (output as NotifyResult).notificationId },
+      visibility: "private",
+      audiencePersonId: input.personId,
+    }),
     auditArguments: (input) => ({
       personId: input.personId,
       textBytes: input.text ? Buffer.byteLength(input.text, "utf8") : 0,
@@ -225,6 +238,7 @@ export function createPeopleTools(
     description: "Approve a pending or rejected person so they become an active teammate who can be messaged. Available to workspace admins and synthesis runs with this permission.",
     allowedOrigins: ["person", "synthesis", "step"],
     input: z.object({ personId: z.string().uuid() }),
+    event: (_input, output) => decidedEvent("person_approved", "approved", output),
     handler: async ({ input, caller }) => decide(caller, input.personId, "active"),
   });
 
@@ -234,6 +248,7 @@ export function createPeopleTools(
     description: "Turn away a pending person. Draft remembers the name so it is not added again. Available to workspace admins and synthesis runs with this permission.",
     allowedOrigins: ["person", "synthesis", "step"],
     input: z.object({ personId: z.string().uuid(), reason: z.string().max(500).optional() }),
+    event: (_input, output) => decidedEvent("person_rejected", "rejected", output),
     handler: async ({ input, caller }) => decide(caller, input.personId, "rejected", input.reason),
   });
 
@@ -253,6 +268,11 @@ export function createPeopleTools(
   }
 
   return [find, create, addIdentityTool, notify, notificationStatus, approve, reject];
+}
+
+function decidedEvent(type: "person_approved" | "person_rejected", verb: string, output: unknown): ToolEvent {
+  const person = (output as { person: PersonView }).person;
+  return { type, summary: `Person ${verb}: ${person.displayName}`, payload: { personId: person.id } };
 }
 
 function messageToolResult<T>(result: MessageResult<T>): ToolHandlerResult {

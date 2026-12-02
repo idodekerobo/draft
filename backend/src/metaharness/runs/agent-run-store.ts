@@ -4,6 +4,7 @@ import { ACTIVE_AGENT_RUN_STATUSES, AGENT_RUN_KINDS, AGENT_RUN_SYSTEM_REASONS, e
 import { callerRun, DRAFT_TOOLS, requestingRunOf, type AnyDraftToolPermission } from "draft-core/tools";
 import { isAdapterId, isHarnessId, type AdapterId, type HarnessId } from "draft-core/harnesses";
 import { recordError } from "../../errors/record-error";
+import { appendToolEvent } from "../../events/tool-events";
 import { allowOncePer } from "../../errors/throttle";
 import { recordAgentQueryLog, type AgentQueryLogCommand } from "../../observability/record-query-log";
 import type { AgentRunRow } from "../../types/tables";
@@ -193,6 +194,14 @@ export async function loadActiveAgentRunSpec(client: SupabaseClient, runId: stri
 export function auditToDatabase(client: SupabaseClient, sessionId?: string, options: AuditOptions = {}): (record: ToolCallRecord) => Promise<void> {
   const write = writeAudit(client, sessionId, options);
   return async (record) => {
+    // The event and the audit row are independent: neither failing hides the other.
+    if (record.event) {
+      try {
+        await appendToolEvent(client, record.caller, record.event);
+      } catch (error) {
+        await recordError({ client, workspaceId: record.caller.workspaceId, agentRunId: callerRun(record.caller)?.id ?? null, operation: "audit", code: "tool_event_failed", message: "A tool call's workspace event could not be saved", detail: { tool: record.toolName, eventType: record.event.type }, error });
+      }
+    }
     try {
       await write(record);
     } catch (error) {

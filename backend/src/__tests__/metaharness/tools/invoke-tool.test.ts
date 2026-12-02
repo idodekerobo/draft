@@ -262,3 +262,44 @@ describe("ToolRegistry", () => {
     expect(() => new ToolRegistry([tool, tool])).toThrow("registered twice");
   });
 });
+
+describe("a tool's event", () => {
+  const input = z.object({ path: z.string() });
+  function eventSetup(event: Parameters<typeof defineTool<"context.write", typeof input>>[0]["event"]) {
+    const audits: ToolCallRecord[] = [];
+    const registry = new ToolRegistry([
+      defineTool({
+        name: "context.write", description: "write", input, event,
+        handler: async ({ input }) => (input.path === "stale.md" ? { status: "conflict", output: {} } : input.path === "no.md" ? refuse("no", "No.") : { status: "ok", output: { versionId: "v1" } }),
+      }),
+    ]);
+    return { audits, deps: { registry, audit: async (record: ToolCallRecord) => { audits.push(record); }, now: () => 1_000 } };
+  }
+  const caller = () => runWith([{ tool: "context.write" }]);
+
+  it("goes on the audit record after an ok call, built from the input and the output", async () => {
+    const { deps, audits } = eventSetup((input, output) => ({ type: "context_updated", summary: `edited ${input.path}`, contextVersionId: (output as { versionId: string }).versionId }));
+    await invokeTool(deps, caller(), "context.write", { path: "a.md" });
+    expect(audits[0]!.event).toEqual({ type: "context_updated", summary: "edited a.md", contextVersionId: "v1" });
+  });
+
+  it("is left out when the call conflicts or is refused", async () => {
+    const { deps, audits } = eventSetup(() => ({ type: "context_updated", summary: "x" }));
+    await invokeTool(deps, caller(), "context.write", { path: "stale.md" });
+    await invokeTool(deps, caller(), "context.write", { path: "no.md" });
+    expect(audits.map((a) => a.event)).toEqual([undefined, undefined]);
+  });
+
+  it("is left out when the mapper returns null", async () => {
+    const { deps, audits } = eventSetup(() => null);
+    await invokeTool(deps, caller(), "context.write", { path: "a.md" });
+    expect(audits[0]!.event).toBeUndefined();
+  });
+
+  it("does not fail a call that succeeded when the mapper throws", async () => {
+    const { deps, audits } = eventSetup(() => { throw new Error("bad mapper"); });
+    const result = await invokeTool(deps, caller(), "context.write", { path: "a.md" });
+    expect(result.status).toBe("ok");
+    expect(audits[0]!.event).toBeUndefined();
+  });
+});

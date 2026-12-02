@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { type AgentRunSpec } from "draft-core/run-spec";
+import type { WorkspaceEventType, WorkspaceEventVisibility } from "../../types/enums";
 import { ANY_RUN, DRAFT_TOOLS, findToolPermission, type AllowedOrigin, type DraftToolAccess, type DraftToolLimits, type DraftToolName, type ToolCaller } from "draft-core/tools";
 
 export interface ToolContext<I> {
@@ -17,6 +18,18 @@ export type ToolHandlerResult =
   | { status: "refused"; code: string; message: string };
 
 export const refuse = (code: string, message: string): ToolHandlerResult => ({ status: "refused", code, message });
+
+/** The workspace event a successful call leaves. The server writes it, never the model. */
+export interface ToolEvent {
+  type: WorkspaceEventType;
+  /** No message text: a private notification's body never enters the event log. */
+  summary: string;
+  payload?: Record<string, unknown>;
+  contextVersionId?: string;
+  visibility?: WorkspaceEventVisibility;
+  /** Required when visibility is "private". */
+  audiencePersonId?: string;
+}
 
 /** What a tool author writes. The handler sees its input already parsed. */
 export interface ToolSpec<N extends DraftToolName, S extends z.ZodType> {
@@ -37,6 +50,13 @@ export interface ToolSpec<N extends DraftToolName, S extends z.ZodType> {
   checkLimits?: (limits: DraftToolLimits[N] | undefined, input: z.output<S>) => string | null;
   /** What the audit row stores for this call. The default is the input as received. */
   auditArguments?: (input: z.output<S>) => Record<string, unknown>;
+  /**
+   * The event to record after a call that returned ok, or null for none. Every tool that changes state sets this or
+   * `eventExempt`; a test enforces it.
+   */
+  event?: (input: z.output<S>, output: unknown) => ToolEvent | null;
+  /** Set on a tool that changes state but leaves no event here, with the reason. */
+  eventExempt?: string;
   handler: (context: ToolContext<z.output<S>>) => Promise<ToolHandlerResult>;
 }
 
@@ -71,6 +91,9 @@ export interface RegisteredTool {
   permission: (run: AgentRunSpec, value?: unknown) => RunPermission;
   checkLimits: (limits: unknown, value: unknown) => string | null;
   auditArguments: (value: unknown) => Record<string, unknown>;
+  /** See ToolSpec.event. */
+  event?: (value: unknown, output: unknown) => ToolEvent | null;
+  eventExempt?: string;
   run: (caller: ToolCaller, value: unknown) => Promise<ToolHandlerResult>;
 }
 
@@ -99,6 +122,8 @@ export function defineTool<N extends DraftToolName, S extends z.ZodType>(spec: T
       spec.checkLimits ? spec.checkLimits(limits as DraftToolLimits[N] | undefined, value as z.output<S>) : null,
     auditArguments: (value) =>
       spec.auditArguments ? spec.auditArguments(value as z.output<S>) : (value as Record<string, unknown>),
+    event: spec.event ? (value, output) => spec.event!(value as z.output<S>, output) : undefined,
+    eventExempt: spec.eventExempt,
     run: (caller, value) => spec.handler({ input: value as z.output<S>, caller }),
   };
 }
