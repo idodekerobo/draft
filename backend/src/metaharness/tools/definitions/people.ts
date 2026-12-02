@@ -142,7 +142,11 @@ export function createPeopleTools(
   });
 
   const addIdentityTool = defineTool({
-    name: "people.update", eventExempt: "Identity changes are not in the workspace event list yet",
+    name: "people.update",
+    event: (input, output) => {
+      const outcome = (output as { outcome: string }).outcome;
+      return outcome === "unchanged" ? null : { type: "person_updated", summary: `Identity ${outcome}`, payload: { personId: input.personId, provider: input.provider, outcome } };
+    },
     mcp: true,
     description:
       "Update a known person: record another way to recognise them, such as their Slack id, correct one that was recorded wrongly, or remove one. " +

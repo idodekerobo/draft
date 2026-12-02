@@ -8,7 +8,8 @@ import { INTEGRATION_PROVIDERS, createConnectRequest, listIntegrations } from ".
 import type { ConnectionProvider } from "../../../types/enums";
 import type { SlackChannelDeps } from "../connection-adapters/slack";
 import { createConnectionAdapters, type ConnectionAdapter, type ConnectionAdapterDeps, type ConnectionVerb } from "../connection-adapters";
-import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
+import type { WorkspaceEventType } from "../../../types/enums";
+import { defineTool, refuse, type ToolEvent, type ToolHandlerResult } from "../tool-registry";
 import { requireUser } from "./shared";
 
 /** The tool a run needs a grant for to use a verb. Joining and leaving are for people. */
@@ -40,6 +41,14 @@ function actingUserId(caller: ToolCaller): string {
 function grantedProviders(caller: ToolCaller, tool: string): Set<string> {
   if (caller.origin.kind !== "run") return new Set();
   return new Set(caller.origin.run.permissions.filter((permission) => permission.tool === tool && permission.provider).map((permission) => permission.provider!));
+}
+
+/** The event for a join or leave. It is skipped when the provider reports that nothing changed. */
+function scopeEvent(type: WorkspaceEventType, verb: "join" | "leave", input: { provider: string; channels?: string[]; folders?: string[] }, output: unknown): ToolEvent | null {
+  const changed = (output as { changed?: unknown }).changed;
+  if (Array.isArray(changed) && changed.length === 0) return null;
+  const count = Array.isArray(changed) ? changed.length : (input.channels?.length ?? 0) + (input.folders?.length ?? 0);
+  return { type, summary: `${verb === "join" ? "Joined" : "Left"} ${count} ${input.provider} ${input.folders ? "folder" : "channel"}(s)`, payload: { provider: input.provider, count } };
 }
 
 export function createIntegrationTools(client: SupabaseClient, deps: IntegrationToolDeps = {}) {
@@ -115,7 +124,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const connect = defineTool({
-    name: "connections.connect", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"],
+    name: "connections.connect", eventExempt: "It only makes a link; the connection is made when the person opens it", mcp: true, allowedOrigins: ["person"],
     input: z.object({ provider: z.enum(INTEGRATION_PROVIDERS) }),
     description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels. For Google (Gmail and Google Drive), once it is connected, Drive syncs nothing until the person picks folders: call connections.list with provider \"google_drive\" and available: true, ask which folders they want, then call connections.join.",
     handler: async ({ caller, input }) => {
@@ -132,7 +141,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     folders: z.array(z.string().min(1)).min(1).max(100).optional().describe("Google Drive: folder ids. connections.list with available: true shows them."),
   };
   const join = defineTool({
-    name: "connections.join", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"],
+    name: "connections.join", event: (input, output) => scopeEvent("connection_channels_joined", "join", input, output), mcp: true, allowedOrigins: ["person"],
     input: z.object(scopeFields),
     description: "Have a connected provider join channels: Slack's bot joins public channels, so Draft reads them and a routine can post in them. It changes only the channels you name, and says which it joined, which it was already in, and which failed. To see every public channel, call connections.list with provider \"slack\" and available: true. For Google Drive, pass folders (ids from connections.list with provider \"google_drive\" and available: true): Draft syncs each folder into company context. Every folder gets its own result (synced or failed, with a reason). Tell the person which worked and which failed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("join", input) ?? { provider: input.provider },
@@ -142,7 +151,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     },
   });
   const leave = defineTool({
-    name: "connections.leave", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"],
+    name: "connections.leave", event: (input, output) => scopeEvent("connection_channels_left", "leave", input, output), mcp: true, allowedOrigins: ["person"],
     input: z.object(scopeFields),
     description: "Have a connected provider leave channels: Slack's bot leaves public channels and Draft stops reading them. Messages Draft already read stay. It changes only the channels you name, and says which it left and which it was not in. For Google Drive, pass folders (the synced folder ids from connections.list): Draft stops syncing each one and keeps what it already stored. Every folder gets its own result. Tell the person which worked and which failed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("leave", input) ?? { provider: input.provider },
@@ -153,7 +162,9 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const disconnect = defineTool({
-    name: "connections.disconnect", eventExempt: "A connection change leaves its own record, not a workspace event yet", mcp: true, allowedOrigins: ["person"], destructive: true,
+    name: "connections.disconnect",
+    event: (input, output) => (output as { status?: string }).status === "disconnected" ? { type: "connection_disconnected", summary: `Disconnected ${input.provider}`, payload: { provider: input.provider } } : null,
+    mcp: true, allowedOrigins: ["person"], destructive: true,
     input: z.object({
       provider: z.enum(INTEGRATION_PROVIDERS),
       accountKind: z.enum(["personal", "workspace"]).optional().describe("Granola only: which account to disconnect. Defaults to personal."),
@@ -259,7 +270,10 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const post = defineTool({
-    name: "connections.post", eventExempt: "A post to a provider is recorded in the provider thread; not in the workspace event list yet", mcp: true,
+    name: "connections.post",
+    // No message text: the post lives in the provider thread.
+    event: (input) => ({ type: "connection_message_posted", summary: `Posted to ${input.provider}`, payload: { provider: input.provider, channel: input.channel } }),
+    mcp: true,
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
       channel: z.string().min(1).describe("Slack: a channel id or #name the bot has joined. connections.list shows them."),

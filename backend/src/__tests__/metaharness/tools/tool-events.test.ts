@@ -50,4 +50,22 @@ describe("the events tools leave", () => {
     expect(event).toEqual({ type: "notification_sent", summary: "Message sent", payload: { notificationId: "n1" }, visibility: "private", audiencePersonId: "p1" });
     expect(JSON.stringify(event)).not.toContain("Friday");
   });
+  it("records skill, identity and connection changes without their content", () => {
+    expect(tool("skills.add").event!({ name: "weekly-recap", content: "private steps" }, {})).toEqual({ type: "skill_added", summary: "Skill added: weekly-recap", payload: { name: "weekly-recap" } });
+    expect(tool("skills.update").event!({ name: "weekly-recap" }, {})).toMatchObject({ type: "skill_updated" });
+    expect(tool("skills.delete").event!({ name: "weekly-recap" }, { ok: true })).toMatchObject({ type: "skill_deleted" });
+    expect(tool("people.update").event!({ personId: "p1", provider: "slack" }, { outcome: "created" })).toMatchObject({ type: "person_updated", payload: { personId: "p1", provider: "slack", outcome: "created" } });
+    expect(tool("people.update").event!({ personId: "p1", provider: "slack" }, { outcome: "unchanged" })).toBeNull();
+    expect(tool("connections.disconnect").event!({ provider: "slack" }, { status: "disconnected" })).toMatchObject({ type: "connection_disconnected" });
+    expect(tool("connections.disconnect").event!({ provider: "slack" }, { status: "confirmation_required" })).toBeNull();
+  });
+
+  it("records a join only when something changed, and a post without its text", () => {
+    const input = { provider: "slack", channels: ["#a", "#b"] };
+    expect(tool("connections.join").event!(input, { changed: [{ id: "C1" }] })).toMatchObject({ type: "connection_channels_joined", payload: { provider: "slack", count: 1 } });
+    expect(tool("connections.leave").event!(input, { changed: [] })).toBeNull();
+    const post = tool("connections.post").event!({ provider: "slack", channel: "#a", text: "secret plan" }, {})!;
+    expect(post).toMatchObject({ type: "connection_message_posted", payload: { provider: "slack", channel: "#a" } });
+    expect(JSON.stringify(post)).not.toContain("secret");
+  });
 });

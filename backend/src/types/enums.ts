@@ -130,7 +130,15 @@ export type WorkspaceEventType =
   | "routine_deleted"
   | "person_created"
   | "person_approved"
-  | "person_rejected";
+  | "person_rejected"
+  | "person_updated"
+  | "skill_added"
+  | "skill_updated"
+  | "skill_deleted"
+  | "connection_channels_joined"
+  | "connection_channels_left"
+  | "connection_disconnected"
+  | "connection_message_posted";
 
 export type WorkspaceEventVisibility = "shared" | "private";
 
