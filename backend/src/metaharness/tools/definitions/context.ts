@@ -154,7 +154,8 @@ export function createContextTools(client: SupabaseClient) {
     allowedOrigins: ANY_RUN,
     description:
       "Write Markdown documents to the company's shared context. Each change is checked against that document only. " +
-      "Changes that do not conflict are written. For each one that changed since you read it, you get its current content and sha back: merge your change and write again with that sha as baseSha, or drop it.",
+      "Changes that do not conflict are written. For each one that changed since you read it, you get its current content and sha back: merge your change and write again with that sha as baseSha, or drop it. " +
+      "To change part of an existing document, use context.edit instead: it needs no sha. Use context.write to create a document or to replace one whole.",
     input: z.object({
       summary: z.string().min(1).max(500),
       changes: z

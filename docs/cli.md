@@ -71,6 +71,8 @@ If the signed-in account already has a team and there is no unfinished setup, `s
 
 ## Context
 
+`draft context` only reads. Context is changed by agent runs (a routine, or the nightly context update) through the tools `context.edit` and `context.write`, so there is no `draft context edit` or `write`. See "Context changes from agent runs" in [MCP](mcp.md). A change from a run shows in `draft activity list --types context_updated`, with the run as its actor.
+
 ~~~bash
 draft context list
 draft context read --dimension product
