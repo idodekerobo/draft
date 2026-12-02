@@ -9,7 +9,7 @@ import { recordError } from "../../../errors/record-error";
 import { createAgentRun } from "../../runs/agent-run-store";
 import type { SandboxRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
-import { reserveCloudCredential } from "./harness-credentials";
+import { releaseCloudCredential, reserveCloudCredential } from "./harness-credentials";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps } from "./launch";
 import type { CloudSeed, CloudStartInput } from "./parse-start";
 import { loadRoutineRunSource, type RoutineRunSource } from "./routine-seed";
@@ -106,10 +106,10 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   }
 
   // Checked before any row exists, so a workspace without a login for the harness gets no empty, ended session.
-  const reserved = await reserveCloudCredential(client, workspaceId, input.harness, resolveCredential);
+  const reserved = await reserveCloudCredential(client, workspaceId, input.harness, runId, ownerUserId, resolveCredential);
   if (!reserved.ok) {
     if (reserved.kind === "unsupported") return { ok: false, status: 409, error: "harness_not_supported" };
-    if (reserved.kind === "not_connected") return { ok: false, status: 409, error: reserved.code };
+    if (reserved.kind === "not_connected" || reserved.kind === "busy" || reserved.kind === "owner_only") return { ok: false, status: 409, error: reserved.code };
     await recordError({ client, workspaceId, operation: "session", code: reserved.code, message: reserved.message, error: reserved.cause });
     return { ok: false, status: 502, error: START_FAILED };
   }
@@ -170,6 +170,9 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       }
     }
     if (runCreated) await failRun(client, { workspaceId, sessionId, runId, code: failure.code, message: failure.message, now });
+    // A run that was never created has no row to finish, so its lease is given back here.
+    await releaseCloudCredential(client, workspaceId, input.harness, runId).catch((cause) =>
+      recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "login_release_failed", message: "Releasing the login of a cloud session that did not start failed", error: cause }));
     await endCloudSession(client, { workspaceId, sessionId, reason: START_FAILED, now });
     // A session that did not start can never start again, so its snapshot is no longer needed.
     if (seed.kind === "snapshot") await discardSnapshot(snapshots, seed.storageKey, { client, workspaceId, sessionId });

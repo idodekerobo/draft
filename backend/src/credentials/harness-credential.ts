@@ -43,6 +43,13 @@ export async function credentialStatus(client: SupabaseClient, workspaceId: stri
   return (await loadRow(client, workspaceId, rules))?.status ?? null;
 }
 
+/** The id of the workspace's login for this harness, whatever its status, or null when it has none. */
+export async function credentialIdOf(client: SupabaseClient, workspaceId: string, rules: CredentialRules): Promise<string | null> {
+  const { data, error } = await client.from("credentials").select("id").eq("workspace_id", workspaceId).eq("provider", rules.provider).maybeSingle();
+  if (error) throw error;
+  return (data as { id: string } | null)?.id ?? null;
+}
+
 /** Saves the login for the workspace in one statement, so two saves at once leave one row. Returns the credential id and makes `userId` its owner. */
 export async function saveCredential(client: SupabaseClient, workspaceId: string, rules: CredentialRules, secret: string, userId: string): Promise<string> {
   const encrypted = encryptCredentialPayload(secret, CURRENT_CREDENTIAL_KEY_VERSION);

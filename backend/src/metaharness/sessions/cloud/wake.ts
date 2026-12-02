@@ -15,10 +15,9 @@ import type { SeedSpec } from "../../../sandbox/host/config";
 
 /** A sleeping session whose last runs all failed is ended, so a broken sandbox cannot wake it forever. */
 export const RESTART_LIMIT = 3;
-const CLAUDE_NOT_CONNECTED = "claude_not_connected";
 const RUNS_SCANNED_PER_LIMIT = 10;
-/** Failures that say nothing about the session itself. */
-const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set([CLAUDE_NOT_CONNECTED, SANDBOX_UNAVAILABLE]);
+/** Failures that say nothing about the session itself: no usable login, a login another run is using, or no machine to be had. */
+const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set(["claude_not_connected", "codex_not_connected", "login_in_use", "login_owner_only", SANDBOX_UNAVAILABLE]);
 
 export interface WakeCloudSessionInput {
   workspaceId: string;
@@ -32,7 +31,7 @@ interface WakeFailure {
   code: string;
   message: string;
   cause?: unknown;
-  /** A refusal (no Claude login) marks the run and session but records no error row. */
+  /** A refusal (no login, or a login in use) marks the run and session but records no error row. */
   refusal?: boolean;
 }
 
@@ -156,10 +155,10 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "run_create_failed", message: "Creating the run of a woken cloud session failed", cause });
   }
 
-  const reserved = await reserveCloudCredential(client, workspaceId, harness, resolveCredential);
+  const reserved = await reserveCloudCredential(client, workspaceId, harness, runId, session.owner_user_id, resolveCredential);
   if (!reserved.ok) {
     if (reserved.kind === "unsupported") return abandon({ operation: "session", code: "harness_not_supported", message: "The session's harness cannot run in the cloud", cause: new Error(harness) });
-    return abandon({ operation: "session", code: reserved.code, message: reserved.message, cause: reserved.cause, ...(reserved.kind === "not_connected" ? { refusal: true } : {}) });
+    return abandon({ operation: "session", code: reserved.code, message: reserved.message, cause: reserved.cause, ...(reserved.kind === "not_connected" || reserved.kind === "busy" || reserved.kind === "owner_only" ? { refusal: true } : {}) });
   }
   const credential = { envVar: reserved.envVar, secret: reserved.secret };
 
