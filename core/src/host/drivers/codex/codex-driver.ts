@@ -105,8 +105,8 @@ async function connect(server: AppServer, handlers: RpcHandlers): Promise<RpcCli
 }
 
 /** Starts an app server and connects to it. Notifications reach the connection once the caller sets `route.connection`. */
-async function openServer(bin: string, sessionId: string, mcp?: SessionMcpConnection) {
-  const server = await startAppServer(bin, sessionId, mcp);
+async function openServer(bin: string, sessionId: string, mcp?: SessionMcpConnection, folderPath?: string) {
+  const server = await startAppServer(bin, sessionId, mcp, runsInSandbox() && folderPath ? folderPath : undefined);
   const route: { connection: CodexConnection | null } = { connection: null };
   try {
     const rpc = await connect(server, {
@@ -135,7 +135,7 @@ async function sessionMcpConfig(rpc: RpcClient, mcp: SessionMcpConnection, sessi
 
 /** Starts a new app server and resumes a thread from disk on it. The thread keeps the folder it ran in. */
 async function resumeConnection(input: { mcp?: SessionMcpConnection; bin: string; sessionId: string; threadId: string; folderPath: string; model: string | null; effort: string | null }): Promise<CodexConnection> {
-  const { server, rpc, route } = await openServer(input.bin, input.sessionId, input.mcp);
+  const { server, rpc, route } = await openServer(input.bin, input.sessionId, input.mcp, input.folderPath);
   try {
     const resumed = await rpc.request<ThreadResumeResult>("thread/resume", {
       threadId: input.threadId,
@@ -666,7 +666,7 @@ const launcher: HarnessLauncher = {
     }
   },
   async launch({ mcp, sessionId, workspace: { path: folderPath }, model, effort, options: { bin, permissionMode, approvalMode } }) {
-    const { server, rpc, route } = await openServer(bin, sessionId, mcp);
+    const { server, rpc, route } = await openServer(bin, sessionId, mcp, folderPath);
     try {
       const started = await rpc.request<ThreadStartResult>("thread/start", {
         ...(mcp ? { config: await sessionMcpConfig(rpc, mcp, sessionId) } : {}),
