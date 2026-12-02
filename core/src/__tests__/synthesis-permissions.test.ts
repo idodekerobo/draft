@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { permissionsBeyondRoutine } from "../routine-steps";
-import { CAPTURE_PERMISSIONS, DRAFT_TOOLS, ORGANIZE_PERMISSIONS, RECONCILE_PERMISSIONS, SYNTHESIS_PERMISSIONS, SYNTHESIS_READ_PERMISSIONS, type AnyDraftToolPermission } from "../tools";
+import { DRAFT_TOOLS, GATHER_PERMISSIONS, MEMORY_PERMISSIONS, ORGANIZE_PERMISSIONS, RECONCILE_PERMISSIONS, SYNTHESIS_PERMISSIONS, SYNTHESIS_READ_PERMISSIONS, type AnyDraftToolPermission } from "../tools";
 
 const names = (permissions: ReadonlyArray<AnyDraftToolPermission>): string[] => permissions.map((permission) => permission.tool).sort();
 
@@ -14,9 +14,9 @@ describe("synthesis permissions", () => {
     expect(new Set(names(SYNTHESIS_PERMISSIONS)).size).toBe(SYNTHESIS_PERMISSIONS.length);
   });
 
-  it("gives capture the read tools only", () => {
-    expect(names(CAPTURE_PERMISSIONS)).toEqual(READ);
-    expect(CAPTURE_PERMISSIONS).toBe(SYNTHESIS_READ_PERMISSIONS);
+  it("gives gather the read tools only", () => {
+    expect(names(GATHER_PERMISSIONS)).toEqual(READ);
+    expect(GATHER_PERMISSIONS).toBe(SYNTHESIS_READ_PERMISSIONS);
   });
 
   it("gives reconcile the read tools and context.write", () => {
@@ -28,15 +28,19 @@ describe("synthesis permissions", () => {
     expect(names(ORGANIZE_PERMISSIONS)).not.toContain("people.notify");
   });
 
+  it("gives memory the read tools and the two context writes", () => {
+    expect(names(MEMORY_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write"].sort());
+  });
+
   it("keeps every step inside the synthesis run's own permissions", () => {
-    for (const list of [CAPTURE_PERMISSIONS, RECONCILE_PERMISSIONS, ORGANIZE_PERMISSIONS]) {
+    for (const list of [GATHER_PERMISSIONS, RECONCILE_PERMISSIONS, ORGANIZE_PERMISSIONS, MEMORY_PERMISSIONS]) {
       expect(permissionsBeyondRoutine({ permissions: [...list] }, SYNTHESIS_PERMISSIONS)).toEqual([]);
     }
   });
 
   it("gives no step a message, routine or connection tool, or any tool that asks a person for input", () => {
     const forbidden = /^(routines|connections|github|sessions|skills\.(add|update|delete))\.|^people\.notify$|input/;
-    for (const list of [CAPTURE_PERMISSIONS, RECONCILE_PERMISSIONS, ORGANIZE_PERMISSIONS]) {
+    for (const list of [GATHER_PERMISSIONS, RECONCILE_PERMISSIONS, ORGANIZE_PERMISSIONS, MEMORY_PERMISSIONS]) {
       expect(names(list).filter((name) => forbidden.test(name))).toEqual([]);
     }
     // No Draft tool creates an input request today. If one is added, this fails until it is kept out of the steps on purpose.

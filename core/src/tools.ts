@@ -170,13 +170,13 @@ export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
 ];
 
 /**
- * What each synthesis step may use. A step only narrows `SYNTHESIS_PERMISSIONS`. No step may send a message
- * (`people.notify`) or change routines, and none can ask a person for input: only the run of the whole routine
- * reports `needs_input`.
+ * What each synthesis step may use. A step only narrows `SYNTHESIS_PERMISSIONS`. No step may change routines.
+ * Gather writes nothing. The run adds the code and connection reads that the workspace's connections allow.
  */
-export const CAPTURE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = SYNTHESIS_READ_PERMISSIONS;
+export const GATHER_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = SYNTHESIS_READ_PERMISSIONS;
 export const RECONCILE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
 export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS];
+export const MEMORY_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
 
 /** Where a call came in. `app` is an older app with an unknown surface; only CLI/MCP count as external agent queries. */
 export type UserCallSurface = "mcp" | "cli" | "web_app" | "desktop_app" | "app";

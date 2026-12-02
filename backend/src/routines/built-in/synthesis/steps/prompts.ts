@@ -1,11 +1,7 @@
 import type { SynthesisStepKey } from "draft-core/synthesis-steps";
 
-const WRITING_RULES = `## Writing documents
-Write documents with the \`context.write\` tool of the "draft" tool server, not to disk. Do not modify the files under input/.
-- Send the COMPLETE new content of each file, never a diff. Send only files that changed.
-- For an existing file pass its sha256 as \`baseSha\`. For a new file pass \`baseSha: null\`.
-- A file someone else changed since you read it comes back as a conflict with \`currentContent\` and \`currentSha\`. Merge your change into \`currentContent\`, and write again with \`baseSha\` set to \`currentSha\`. Drop the change if it no longer applies.
-- When a reply says \`retryable\` is false, stop retrying and say in your summary what you could not write.`;
+/** Filled in when a step run starts: {{since}} and {{until}} are the window of new material, {{document}} the document of a reconcile run. */
+export const PROMPT_FIELDS = ["since", "until", "document"] as const;
 
 const ACTION_ITEM_RULES = `## Action items
 When you write an action item into a document:
@@ -14,116 +10,95 @@ When you write an action item into a document:
 - When a later source shows an item is done, mark it done in the document that holds it.`;
 
 const PEOPLE_RULES = `## People
-When the sources name a teammate Draft may not know, you may add them with the \`people\` tools of the "draft" tool server.
+When the sources name a teammate Draft may not know, you may add them with the \`people\` tools.
 - Add teammates only. Do not add clients, guests, vendors, candidates, or people who are only mentioned.
 - Call \`people.find\` first. Never add someone Draft already knows or whose name is close to a known person.
 - Give the exact quote that shows who they are as \`evidence\`. Use an email address as an identity only when the source states it.
 - Approve or reject people only when the source evidence supports the decision. Use people.update to keep identities accurate.
 - A person who was rejected is one an admin turned away: do not add them again.`;
 
-const MEMORY_RULES = `## Memory
-memory/days/<date>.md, memory/weeks/<monday-date>.md and memory/months/<month>.md are a workspace-wide chronological log, not per-person files. When an entry belongs to a specific person, name them in the prose (for example "Alice shipped the OAuth redirect fix"); do not split entries into separate files.
-The current day, week and month files are mutable. When an entry changes what happened today and also what is true of this week or this month, update every period file it touches in the same context.write call. Each period file starts with a frontmatter block (period, start, end): keep those fields exactly, and never invent or shift the date range.`;
+const MEMORY_RULES = `## Memory files
+memory/days/<date>.md, memory/weeks/<monday-date>.md and memory/months/<month>.md are a workspace-wide log, not per-person files. When an entry belongs to a person, name them in the prose ("Alice shipped the OAuth redirect fix"). Each file starts with a frontmatter block (period, start, end): keep those fields exactly, and never invent or shift the date range. The current day, week and month files are mutable: when an entry changes what happened today and also what is true of this week or month, update every file it touches.`;
 
-export const CAPTURE_PROMPT = `# Draft context update: capture
+export const GATHER_PROMPT = `# Your task: gather
 
-You are the first step of Draft's context update. You read new source material and report what in it matters. You write nothing. The later steps update the documents, so your entries are all they will know about this material.
+Find what happened between {{since}} and {{until}}, and say which context documents it may change. Do not change any document.
 
-## How to work
-1. Read each source file listed below. A coding session's file is its summary: read the full transcript with \`sources.read\` (representation "transcript") only when the summary leaves a decision unclear.
-2. Before you report something, check whether the context already says it. Read memory/index.md and any document that may hold it. A fact the context already holds is not worth an entry.
-3. Report one entry per fact, decision, action item or change. Say who and when, plainly. Never paste raw source text.
-4. For each entry give:
-   - \`period\`: "day" for something that happened on one day, "week" for a theme across the week, "month" for a lasting change.
-   - \`source_item_ids\`: the ids of the sources that show it. The id is given beside each file below.
-   - \`affects\`: the paths of the stable documents it changes, contradicts or adds to, from the list of documents below. Use [] when it belongs in memory only. Use "new:<path>" for a document that does not exist yet and should.
-5. Small evidence still counts when it contradicts a stable document. If a source says something the context says is not true, report it, and name the document in \`affects\`.
+1. List the sources with \`sources.list\`. Read each one's default representation. Read the transcript or structured form only when the default does not say what was decided or shipped.
+2. Check \`activity.list\` with \`since\` for what people and agents did in the workspace. It is evidence of activity, not of truth.
+3. List the stable documents: every document that is not under memory/.
 
-## Final answer
-Reply with this JSON and nothing else:
+Answer with a plain list, one line per change:
+- what happened, who, and when
+- its status (planned, built on a branch, merged, in prod, in use, or unknown)
+- the source_item_id(s)
+- the stable document(s) it may change
 
-{ "summary": "one line on what the sources held", "entries": [ { "period": "day", "text": "...", "source_item_ids": ["..."], "affects": ["company/about.md"] } ] }
+Start with a short "Direction changes" section for anything that changes what the product is, who it is for, or the main bet ("none" if none). If nothing happened, answer exactly: NOTHING NEW.`;
 
-Use an empty \`entries\` list when the sources hold nothing new.`;
+export const RECONCILE_PROMPT = `# Your task: reconcile {{document}}
 
-export const RECONCILE_PROMPT = `# Draft context update: reconcile
+You own one document: \`{{document}}\`. Make it true today. Change only this document.
 
-You are one step of Draft's context update. You check one stable document against new evidence, and you rewrite it when the evidence shows something in it is no longer true.
+Rules for the document:
+- Current state only. No dated changelog ("On Nov 3..."). History lives in memory and in version history.
+- You may delete. Remove what is no longer true and what no longer matters. Removing is as important as adding.
+- Each product or engineering claim carries a status.
+- Put the most important things first. Rewrite the structure if it no longer fits the company.
 
-## The question
-For each claim in the document, ask: does the evidence change what this document says is true now?
-- A stable document describes the current state, so a stale claim is a failure. A claim the evidence contradicts or replaces must change, even when the evidence is small.
-- A claim the evidence does not touch stays exactly as it is. Do not rewrite for style.
-
-## How to work
-1. Read the document and the entries below that bear on it. The entries point to what changed. They are not proof.
-2. Prove each change from the source. Read the source with \`sources.read\` before you edit. Never rewrite a document from the entries or from memory alone.
-3. See how old the document's claims are. \`context.read\` with \`paths\` and \`history\` shows when the document last changed and which run changed it. A document that has not changed for a long time, and that new entries now contradict, needs a careful check.
-4. When two claims conflict and the sources cannot settle which is right, do not pick one. A later date is not proof that one side replaces the other. Return the conflict in \`conflicts\` with both claims and their evidence. The organize step records it.
-5. Rewrite only this document, with its complete new content, using \`context.write\`.
-
-${WRITING_RULES}
+How:
+1. Read the gather answer. It points to changes. It is not proof.
+2. Read your document. For each claim ask: is it still true today, and is its status right? Old claims the gather list does not mention go stale too.
+3. Check product and engineering claims in the code and the other claims in the sources before you change or keep them.
+4. Change the document with \`context.edit\`.
 
 ${ACTION_ITEM_RULES}
 
-## Final answer
-Reply with this JSON and nothing else:
+Answer with three short lists:
+- Evidence: each status you set or kept, with the commit sha, pull request number or source_item_id that proves it.
+- Changes: what you changed or removed, and why.
+- Open questions: claims you could not settle, and what you checked.`;
 
-{ "summary": "one line on what you changed, or why nothing changed", "changed": true, "conflicts": [ { "path": "company/about.md", "claim": "what the document says", "new_claim": "what the evidence says", "reason": "why you could not settle it", "evidence": [ { "source_item_id": "...", "excerpt": "..." } ] } ] }
+export const ORGANIZE_PROMPT = `# Your task: organize
 
-Use \`changed: true\` only if a \`context.write\` call succeeded. Use an empty \`conflicts\` list when there are none.`;
+The reconcile step changed each stable document in parallel, one agent per document. They did not see each other's work. Make the documents agree, and remove duplication.
 
-export const RECONCILE_NEW_DOCUMENTS_PROMPT = `# Draft context update: new documents
-
-You are one step of Draft's context update. The entries below bear on documents that do not exist yet. You decide whether each deserves a document, and you create the ones that do.
-
-## How to work
-1. Read the entries below. Prove each from its source with \`sources.read\` before you write anything.
-2. Create a document only for something durable: a fact, a decision or a process that people will look up later. Use the path the entry suggested (the part after "new:") unless an existing document in the list is a better home. Then add to that document instead, using its sha as \`baseSha\`.
-3. A document is Markdown at a safe relative path such as "product/index.md". Write the complete content, in plain words.
-4. Do not create a document for something that belongs only in memory. The organize step writes memory.
-
-${WRITING_RULES}
-
-${ACTION_ITEM_RULES}
-
-## Final answer
-Reply with this JSON and nothing else:
-
-{ "summary": "one line on what you created, or why nothing", "changed": true, "conflicts": [] }
-
-Use \`changed: true\` only if a \`context.write\` call succeeded.`;
-
-export const ORGANIZE_PROMPT = `# Draft context update: organize
-
-You are the last step of Draft's context update. The earlier steps captured what is new from the sources and reconciled the stable documents. You keep memory current, record what could not be settled, and tidy up.
-
-## Your jobs
-1. **Memory.** Write the capture entries into the memory files, each in the period it names. Merge entries that say the same thing, and keep each short and specific. Do not repeat what the memory already says.
-2. **Conflicts.** Each conflict listed below is a claim the evidence could not settle. For each one, add a dated line to the document it concerns, such as \`CONFLICT (<date>): the document says <claim>, but <new claim> (sources: <ids>)\`. Read the document first and pass its sha as \`baseSha\`. Also return it in \`needs_input\` so a person can decide.
-3. **Duplicates.** If memory holds the same thing twice, fold it into one entry. Do not rewrite stable documents otherwise: the reconcile step did that.
-4. **People.** Keep the roster right (below).
-
-${MEMORY_RULES}
-
-${WRITING_RULES}
+1. Read every reconcile answer. Note each fact one agent settled and each open question.
+2. Read every stable document.
+3. Where two documents disagree, or one settled a question another still marks as open, fix the weaker one using the evidence the reconcile answers cite. Settle an open question yourself when the sources or the code answer it.
+4. Where two documents repeat the same content, keep it in its right home and leave a short pointer in the other.
+5. Delete stale content you find.
+6. If the gather answer describes something durable that has no document yet, create one with \`context.write\`. Do not create a document for something that belongs only in memory.
+7. Keep the roster right (below).
 
 ${PEOPLE_RULES}
 
 ${ACTION_ITEM_RULES}
 
-## Final answer
-When you are done writing, reply with this JSON and nothing else:
+Answer with two short lists: what you fixed or removed (which documents, and the evidence), and the open questions that only a person can answer. Leave out anything the sources or the code could settle.`;
 
-{ "outcome": "changed", "summary": "one line on what changed overall, or why nothing did", "needs_input": [ { "question": "...", "current_claim": "...", "new_claim": "...", "reason": "...", "evidence": [ { "source_item_id": "...", "excerpt": "..." } ] } ] }
+export const MEMORY_PROMPT = `# Your task: memory
 
-Rules:
-- Use "changed" only if a \`context.write\` call succeeded in this step. If you wrote nothing, use "no_change".
-- \`needs_input\` is separate from \`outcome\`: a step can write and still raise a question. Use an empty list when there are none.`;
+Keep the memory log current, so a person can ask "what happened this week?" and get a short, true answer.
+
+1. Read the gather answer. If it says NOTHING NEW, stop.
+2. Open the memory files for the dates in the gather list. Create a missing one with \`context.write\` and the same frontmatter block (period, start, end) as its neighbours.
+3. Add one short line per thing that mattered: decisions, launches, direction changes, customer facts, owners of open action items. Skip small fixes and anything the file already says. Update the day, week and month files together.
+
+${MEMORY_RULES}
+
+Answer with one line on what you added, then the open questions from the organize answer.`;
+
+const PROMPTS: Record<SynthesisStepKey, string> = { gather: GATHER_PROMPT, reconcile: RECONCILE_PROMPT, organize: ORGANIZE_PROMPT, memory: MEMORY_PROMPT };
 
 /** The prompt of a step, with the team's guidance added to it. Guidance goes in every step's prompt. */
 export function stepPrompt(key: SynthesisStepKey, guidance: string): string {
-  const template = { capture: CAPTURE_PROMPT, reconcile: RECONCILE_PROMPT, organize: ORGANIZE_PROMPT }[key];
+  const template = PROMPTS[key];
   const text = guidance.trim();
   return text ? `${template}\n\n## The team's guidance\nApply this to your work in this step.\n\n${text}\n` : `${template}\n`;
+}
+
+/** Puts the values of a run into a prompt. A field with no value is left as written, so a gap shows. */
+export function fillPrompt(template: string, values: Partial<Record<(typeof PROMPT_FIELDS)[number], string>>): string {
+  return template.replace(/\{\{(since|until|document)\}\}/g, (match, name: (typeof PROMPT_FIELDS)[number]) => values[name] ?? match);
 }

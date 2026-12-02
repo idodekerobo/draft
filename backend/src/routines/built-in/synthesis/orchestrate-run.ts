@@ -15,7 +15,8 @@ import { synthesisSteps } from "./steps/definitions";
 import { startWorkflow } from "../../workflow/start";
 import { guidanceOf } from "./guidance";
 import { stepPrompt } from "./steps/prompts";
-import { synthesisWorkflow } from "./workflow";
+import { lastSucceededSynthesisStart, synthesisPermissions, synthesisWorkflow } from "./workflow";
+import { SYNTHESIS_STEP_KEYS, type SynthesisStepKey } from "draft-core/synthesis-steps";
 import { saveRunUsage } from "../../../metaharness/runs/save-run-usage";
 import { syncMembers } from "../../../people/sync-members";
 import type { LaunchSynthesisRunOptions, LaunchSynthesisRunResult } from "./types";
@@ -54,7 +55,7 @@ export async function recordLaunchFailure(input: {
 }
 
 /**
- * Starts a synthesis run. It prepares the run row, saves the run's steps (capture, reconcile and organize) and the
+ * Starts a synthesis run. It prepares the run row, saves the run's steps (gather, reconcile, organize and memory) and the
  * sources it was started for on that row, and hands it to the step engine, which starts the first step runs.
  * Returns once those are started; it does not wait for them. The run ends when its last step run reports. The run
  * itself starts no agent.
@@ -91,17 +92,19 @@ export async function launchSynthesisRun(
 
     stage = "plan";
     const guidance = guidanceOf(settings.prompt);
+    // Each step has its own model and effort. The routine's model and effort do not override them.
     const steps = synthesisSteps({
       harness: settings.harness,
-      model: settings.model,
-      prompts: { capture: stepPrompt("capture", guidance), reconcile: stepPrompt("reconcile", guidance), organize: stepPrompt("organize", guidance) },
+      permissions: await synthesisPermissions(client, options.workspaceId),
+      prompts: Object.fromEntries(SYNTHESIS_STEP_KEYS.map((key) => [key, stepPrompt(key, guidance)])) as Record<SynthesisStepKey, string>,
     });
+    const since = await lastSucceededSynthesisStart(client, options.workspaceId);
 
     stage = "start";
     await startWorkflow({ client, config: options.config, workflow: synthesisWorkflow, launch: options.launchStep }, {
       parentRunId: runId,
       steps,
-      extras: { sourceItemIds: options.sourceItemIds, ...(options.dimensions?.length ? { dimensions: options.dimensions } : {}) },
+      extras: { sourceItemIds: options.sourceItemIds, since, ...(options.dimensions?.length ? { dimensions: options.dimensions } : {}) },
     });
 
     return { runId };

@@ -8,6 +8,8 @@ import { getPendingSynthesisSourceItemIds } from "../routines/built-in/synthesis
 import { launchSynthesisRun } from "../routines/built-in/synthesis/orchestrate-run";
 import { retryPlan } from "../routines/built-in/synthesis/handle-run-failure";
 import { getLatestSynthesisRun } from "../routines/built-in/synthesis/latest-run";
+import { lastSucceededSynthesisStart } from "../routines/built-in/synthesis/workflow";
+import { countActivitySince } from "../events/count-activity-since";
 import { launchSummarizationBatch } from "../routines/built-in/summarization/run-summarization-batch";
 import { allowOncePer } from "../errors/throttle";
 import { syncPeopleInBackground } from "../people/sync";
@@ -23,6 +25,10 @@ export interface DispatchDependencies {
   launchSynthesisRun: typeof launchSynthesisRun;
   getPendingSynthesisSourceItemIds: typeof getPendingSynthesisSourceItemIds;
   getLatestSynthesisRun: typeof getLatestSynthesisRun;
+  /** How many events other than a context update's own happened since a time. */
+  countActivitySince: typeof countActivitySince;
+  /** When the last succeeded context update started. */
+  lastSucceededSynthesisStart: typeof lastSucceededSynthesisStart;
   launchSummarizationBatch: typeof launchSummarizationBatch;
 }
 
@@ -33,6 +39,8 @@ const defaultDependencies: DispatchDependencies = {
   launchSynthesisRun,
   getPendingSynthesisSourceItemIds,
   getLatestSynthesisRun,
+  countActivitySince,
+  lastSucceededSynthesisStart,
   launchSummarizationBatch,
 };
 
@@ -98,7 +106,11 @@ async function dispatchSynthesizeWorkspace(
   }
 
   const sourceItemIds = await deps.getPendingSynthesisSourceItemIds(task.workspace_id, client);
-  if (sourceItemIds.length === 0) return; // avoids spending quota on an empty run
+  // A run costs money, so it starts only when something is new: a source, or activity by people or other agents.
+  if (sourceItemIds.length === 0) {
+    const since = await deps.lastSucceededSynthesisStart(client, task.workspace_id);
+    if ((await deps.countActivitySince(client, task.workspace_id, since)) === 0) return;
+  }
 
   try {
     await deps.launchSynthesisRun({

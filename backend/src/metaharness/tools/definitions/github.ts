@@ -56,6 +56,14 @@ export function createGithubTools(client: SupabaseClient) {
       const limits = permission?.limits as { repos?: unknown; access?: unknown } | undefined;
       const repos = limits?.repos;
       const access = limits?.access;
+      if (repos === "connected" && access === "read") {
+        const connection = await activeGithubConnection(client, callerWorkspaceId(caller));
+        if (!connection) return refuse("github_not_connected", "Connect GitHub to this workspace before using repository access.");
+        const installed = await githubClient.listInstallationRepositories(connection.connection_key);
+        if (installed.length === 0) return refuse("repository_not_installed", "The GitHub connection has no repositories installed.");
+        const token = await githubClient.mintScopedInstallationToken(connection.connection_key, { repositories: installed, permissions: { contents: "read" } });
+        return { status: "ok", output: token, summary: `Minted a read-only GitHub token for the ${installed.length} connected repositories.` };
+      }
       if (repos === "connected") {
         const run = caller.origin.run;
         if (!isCloudInteractiveRun(run) || access !== "write") return refuse("invalid_permission", "This run has no valid GitHub repository scope.");

@@ -51,26 +51,26 @@ describe("the context update routine", () => {
     expect(d.queryByRole("button", { name: "Add a step" })).toBeNull();
   });
 
-  it("lists its three steps, and the small model for capture and the larger one for the rest on Claude", async () => {
+  it("lists its four steps, and the small model for gather and the larger one for the rest on Claude", async () => {
     open(synthesis());
     const d = await dialog();
     const steps = d.getByRole("region", { name: "Steps of a context update" });
     const items = within(steps).getAllByRole("listitem");
-    expect(items.map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent)).toEqual(["Capture uses Haiku", "Reconcile uses Sonnet", "Organize uses Sonnet"]);
-    expect(within(steps).getByText("Reads the new sources and notes what matters. Writes nothing.")).toBeTruthy();
-    expect(d.getByText("Runs in three steps: capture, reconcile, then organize")).toBeTruthy();
+    expect(items.map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent)).toEqual(["Gather uses Haiku 5.5", "Reconcile uses Sonnet 5.5", "Organize uses Sonnet 5.5", "Memory uses Sonnet 5.5"]);
+    expect(within(steps).getByText("Reads the new sources and activity, and lists what changed. Writes nothing.")).toBeTruthy();
+    expect(d.getByText("Runs in four steps: gather, reconcile, organize, then memory")).toBeTruthy();
   });
 
-  it("names the Codex models when it runs on Codex, and a chosen model for every step", async () => {
+  it("names the Codex models when it runs on Codex, and ignores the routine's own model", async () => {
     open(synthesis({ harness: "codex" }));
     const first = await dialog();
     expect(within(first.getByRole("region", { name: "Steps of a context update" })).getAllByRole("listitem").map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent))
-      .toEqual(["Capture uses GPT-6-Luna", "Reconcile uses GPT-6.1 Terra", "Organize uses GPT-6.1 Terra"]);
+      .toEqual(["Gather uses GPT-6-Luna", "Reconcile uses GPT-6.1 Terra", "Organize uses GPT-6.1 Terra", "Memory uses GPT-6.1 Terra"]);
     cleanup();
     open(synthesis({ model: "opus" }));
     const second = await dialog();
     expect(within(second.getByRole("region", { name: "Steps of a context update" })).getAllByRole("listitem").map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent))
-      .toEqual(["Capture uses Opus", "Reconcile uses Opus", "Organize uses Opus"]);
+      .toEqual(["Gather uses Haiku 5.5", "Reconcile uses Sonnet 5.5", "Organize uses Sonnet 5.5", "Memory uses Sonnet 5.5"]);
   });
 
   it("saves a change to the guidance, and only that, with no steps in the patch", async () => {

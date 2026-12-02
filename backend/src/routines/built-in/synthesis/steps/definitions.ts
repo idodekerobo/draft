@@ -1,175 +1,65 @@
-import { SYNTHESIS_STEP_MODELS, type SynthesisStepKey } from "draft-core/synthesis-steps";
+import { SYNTHESIS_STEP_EFFORT, SYNTHESIS_STEP_MODELS, type SynthesisStepKey } from "draft-core/synthesis-steps";
 import type { HarnessId } from "draft-core/harnesses";
-import type { RoutineStep, StepFanOut, StepOutput } from "draft-core/routine-steps";
-import type { JsonSchema } from "draft-core/run-spec";
-import { CAPTURE_PERMISSIONS, ORGANIZE_PERMISSIONS, RECONCILE_PERMISSIONS, type AnyDraftToolPermission } from "draft-core/tools";
+import type { RoutineStep, StepFanOut } from "draft-core/routine-steps";
+import { GATHER_PERMISSIONS, MEMORY_PERMISSIONS, ORGANIZE_PERMISSIONS, RECONCILE_PERMISSIONS, type AnyDraftToolPermission } from "draft-core/tools";
 
 /** Saved as the prompt version of every synthesis run that has steps. */
-export const SYNTHESIS_PROMPT_VERSION = "synthesis-v3";
-
-/** The most source text one capture run reads, in tokens (about four characters each). A cost lever, not a limit. */
-export const CAPTURE_MAX_TOKENS_PER_BATCH = 50_000;
-
-const PERIODS = ["day", "week", "month"] as const;
-
-const evidenceSchema = {
-  type: "array",
-  items: {
-    type: "object",
-    additionalProperties: false,
-    required: ["source_item_id", "excerpt"],
-    properties: { source_item_id: { type: "string" }, excerpt: { type: "string" } },
-  },
-} as const;
-
-/** One memory entry a capture run returns. A later step writes it into memory; capture writes nothing. */
-export interface CaptureEntry {
-  period: (typeof PERIODS)[number];
-  text: string;
-  source_item_ids: string[];
-  /** Paths of stable documents the entry bears on. A path with no document yet asks for a new one. */
-  affects: string[];
-}
-
-export interface CaptureResult {
-  summary: string;
-  entries: CaptureEntry[];
-}
-
-export interface ReconcileConflict {
-  path: string;
-  claim: string;
-  new_claim: string;
-  reason: string;
-  evidence: Array<{ source_item_id: string; excerpt: string }>;
-}
-
-export interface ReconcileResult {
-  summary: string;
-  changed: boolean;
-  /** Claims the sources cannot settle. Organize records them. */
-  conflicts: ReconcileConflict[];
-}
-
-export const CAPTURE_OUTPUT_SCHEMA: JsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["summary", "entries"],
-  properties: {
-    summary: { type: "string" },
-    entries: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["period", "text", "source_item_ids", "affects"],
-        properties: {
-          period: { type: "string", enum: [...PERIODS] },
-          text: { type: "string" },
-          source_item_ids: { type: "array", items: { type: "string" } },
-          affects: { type: "array", items: { type: "string" } },
-        },
-      },
-    },
-  },
-};
-
-export const RECONCILE_OUTPUT_SCHEMA: JsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["summary", "changed", "conflicts"],
-  properties: {
-    summary: { type: "string" },
-    changed: { type: "boolean" },
-    conflicts: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["path", "claim", "new_claim", "reason", "evidence"],
-        properties: {
-          path: { type: "string" },
-          claim: { type: "string" },
-          new_claim: { type: "string" },
-          reason: { type: "string" },
-          evidence: evidenceSchema,
-        },
-      },
-    },
-  },
-};
-
-/** What organize reports, and so what the synthesis run reports: the same answer a single-pass run gave. */
-export const ORGANIZE_OUTPUT_SCHEMA: JsonSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["outcome", "summary", "needs_input"],
-  properties: {
-    outcome: { type: "string", enum: ["changed", "no_change"] },
-    summary: { type: "string", minLength: 1 },
-    needs_input: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["question", "current_claim", "new_claim", "reason", "evidence"],
-        properties: {
-          question: { type: "string" },
-          current_claim: { type: "string" },
-          new_claim: { type: "string" },
-          reason: { type: "string" },
-          evidence: evidenceSchema,
-        },
-      },
-    },
-  },
-};
+export const SYNTHESIS_PROMPT_VERSION = "synthesis-v4";
 
 /** A synthesis step without its prompt or model. The backend adds the prompt text; core holds the default models. */
 export interface SynthesisStepDefinition {
   key: SynthesisStepKey;
   fanOut: StepFanOut;
   permissions: ReadonlyArray<AnyDraftToolPermission>;
-  output: StepOutput;
   inputsFrom?: SynthesisStepKey[];
-  allowPartial?: boolean;
 }
 
+/** Every step answers in plain text. The documents are changed with tools, so there is no result to validate. */
 export const SYNTHESIS_STEP_DEFINITIONS: ReadonlyArray<SynthesisStepDefinition> = [
-  {
-    key: "capture",
-    fanOut: { over: "source_batches", maxTokensPerBatch: CAPTURE_MAX_TOKENS_PER_BATCH },
-    permissions: CAPTURE_PERMISSIONS,
-    output: { type: "structured", schema: CAPTURE_OUTPUT_SCHEMA },
-    // A batch that fails twice leaves its sources for the next run. The others still count.
-    allowPartial: true,
-  },
-  {
-    key: "reconcile",
-    fanOut: { over: "context_documents", filter: "with_new_evidence" },
-    permissions: RECONCILE_PERMISSIONS,
-    output: { type: "structured", schema: RECONCILE_OUTPUT_SCHEMA },
-    inputsFrom: ["capture"],
-  },
-  {
-    key: "organize",
-    fanOut: { over: "none" },
-    permissions: ORGANIZE_PERMISSIONS,
-    output: { type: "structured", schema: ORGANIZE_OUTPUT_SCHEMA },
-    inputsFrom: ["capture", "reconcile"],
-  },
+  { key: "gather", fanOut: { over: "none" }, permissions: GATHER_PERMISSIONS },
+  // A run checks every stable document, so a claim that went stale without news is still caught.
+  { key: "reconcile", fanOut: { over: "context_documents", filter: "all_stable" }, permissions: RECONCILE_PERMISSIONS, inputsFrom: ["gather"] },
+  { key: "organize", fanOut: { over: "none" }, permissions: ORGANIZE_PERMISSIONS, inputsFrom: ["gather", "reconcile"] },
+  { key: "memory", fanOut: { over: "none" }, permissions: MEMORY_PERMISSIONS, inputsFrom: ["gather", "organize"] },
 ];
 
-/** The step list of a synthesis run, with each step's prompt. `model` overrides every step's default when set. */
-export function synthesisSteps(input: { harness: HarnessId; prompts: Record<SynthesisStepKey, string>; model?: string | null }): RoutineStep[] {
-  return SYNTHESIS_STEP_DEFINITIONS.map((definition) => ({
-    key: definition.key,
-    prompt: input.prompts[definition.key],
-    model: input.model ?? SYNTHESIS_STEP_MODELS[definition.key][input.harness],
-    permissions: [...definition.permissions],
-    fanOut: definition.fanOut,
-    output: definition.output,
-    ...(definition.inputsFrom ? { inputsFrom: [...definition.inputsFrom] } : {}),
-    ...(definition.allowPartial ? { allowPartial: true } : {}),
-  }));
+/** What a person set for one step of the context update. Left out means the step's default. */
+export interface SynthesisStepSetting {
+  harness?: HarnessId;
+  model?: string | null;
+  effort?: string | null;
+}
+
+/**
+ * The step list of a synthesis run. Each step has its own harness, model and effort. `permissions` is the most
+ * the run may use: a step keeps only the part of its own list that is in it.
+ */
+export function synthesisSteps(input: {
+  harness: HarnessId;
+  prompts: Record<SynthesisStepKey, string>;
+  permissions: ReadonlyArray<AnyDraftToolPermission>;
+  settings?: Partial<Record<SynthesisStepKey, SynthesisStepSetting>>;
+}): RoutineStep[] {
+  const granted = (permission: AnyDraftToolPermission) => input.permissions.some((entry) => entry.tool === permission.tool && (entry.provider ?? null) === (permission.provider ?? null));
+  return SYNTHESIS_STEP_DEFINITIONS.map((definition) => {
+    const setting = input.settings?.[definition.key];
+    const harness = setting?.harness ?? input.harness;
+    return {
+      key: definition.key,
+      prompt: input.prompts[definition.key],
+      ...(harness !== input.harness ? { harness } : {}),
+      model: setting?.model ?? SYNTHESIS_STEP_MODELS[definition.key][harness],
+      effort: setting?.effort ?? SYNTHESIS_STEP_EFFORT,
+      permissions: [...definition.permissions, ...extraGrants(definition.key, input.permissions)].filter(granted),
+      fanOut: definition.fanOut,
+      output: { type: "text" as const },
+      ...(definition.inputsFrom ? { inputsFrom: [...definition.inputsFrom] } : {}),
+    };
+  });
+}
+
+/** The code and connection reads a workspace's connections add, for the steps that check claims. */
+function extraGrants(key: SynthesisStepKey, permissions: ReadonlyArray<AnyDraftToolPermission>): AnyDraftToolPermission[] {
+  if (key === "gather" || key === "memory") return [];
+  return permissions.filter((permission) => permission.tool === "github.credential" || permission.tool === "connections.list" || permission.tool === "connections.read");
 }
