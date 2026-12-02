@@ -24,15 +24,17 @@ interface Flags {
   me: boolean;
   force: boolean;
   values: Record<string, string>;
+  /** Every value given for a flag, in order, for a flag that may repeat such as --source-item. */
+  lists: Record<string, string[]>;
   error?: string;
 }
 
-const VALUE_FLAGS = new Set(["email", "slack", "quote", "status", "reason", "link", "name", "provider", "external-id", "handle", "source-item", "replace", "remove", "subject", "html-file", "idempotencyKey", "personId", "text", "html", "channels", "notificationId"]);
+const VALUE_FLAGS = new Set(["email", "slack", "quote", "status", "reason", "link", "name", "provider", "external-id", "handle", "source-item", "replace", "remove", "subject", "html-file", "idempotencyKey", "personId", "text", "html", "channels", "notificationId", "kind", "question-key", "answer"]);
 const IDENTITY_PROVIDERS = ["email", "slack", "linear", "github", "whatsapp"] as const;
 const BOOLEAN_FLAGS = new Set(["json", "me", "force"]);
 
 function parseFlags(args: string[]): Flags {
-  const flags: Flags = { positionals: [], json: false, me: false, force: false, values: {} };
+  const flags: Flags = { positionals: [], json: false, me: false, force: false, values: {}, lists: {} };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (!arg.startsWith("--")) { flags.positionals.push(arg); continue; }
@@ -42,6 +44,7 @@ function parseFlags(args: string[]): Flags {
     const value = inline ?? args[++i];
     if (value === undefined || (inline === undefined && value.startsWith("--"))) return { ...flags, error: `--${rawName} requires a value` };
     flags.values[rawName] = value;
+    (flags.lists[rawName] ??= []).push(value);
   }
   return flags;
 }
@@ -240,7 +243,7 @@ async function decide(args: string[], tool: "people.approve" | "people.reject", 
 export const runPeopleApprove = (args: string[]) => decide(args, "people.approve", "draft people approve");
 export const runPeopleReject = (args: string[]) => decide(args, "people.reject", "draft people reject");
 
-const NOTIFY_USAGE = "usage: draft people notify [<id or name>] [--personId <id>] [--text <message>] [--html <body> | --html-file <path>] [--channels slack|email|slack,email] [--subject <topic>] [--link <url>] [--idempotencyKey <key>] [--json]";
+const NOTIFY_USAGE = "usage: draft people notify [<id or name>] [--personId <id>] [--text <message>] [--html <body> | --html-file <path>] [--channels slack|email|slack,email] [--subject <topic>] [--link <url>] [--idempotencyKey <key>] [--kind message|todo|question] [--question-key <key>] [--answer <text>] [--source-item <id>]... [--quote <words>] [--json]";
 const accepted = (status: string) => status === "sent" || status === "delivered" || status === "delayed";
 
 function printNotifyHelp(): void {
@@ -257,6 +260,12 @@ function printNotifyHelp(): void {
   console.log("                       Without one, a text-only email is titled \"Draft: New message\".");
   console.log("  --link <url>         A link added after the message.");
   console.log("  Slack uses the message text and ignores the subject and HTML. A line naming the sender ends every message.");
+  console.log("");
+  console.log("Kinds:");
+  console.log("  --kind todo --source-item <id> --quote <words>   A to-do card for the person, with the source and the words that assign it.");
+  console.log("  --kind question --question-key <key> --text <question>   A question card with an answer box. The key is stable, such as customer.big.pilot_status.");
+  console.log("                       Asking again with a key that is still open adds no second card.");
+  console.log("  --kind question --question-key <key> --answer <text> --source-item <id> [--source-item <id> ...]   Settle an open question from sources. A run only.");
   console.log("");
   console.log("Delivery:");
   console.log("  --personId <id>      One active teammate by id. Alternatively supply one positional id or name; never both. Names must match exactly one person; email addresses come from verified identities.");
@@ -284,13 +293,13 @@ export async function runPeopleNotify(args: string[]): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) { printNotifyHelp(); return EXIT_SUCCESS; }
   const flags = parseFlags(args);
   if (flags.error) return usage(command, flags.json, flags.error);
-  const allowed = new Set(["personId", "text", "html", "html-file", "channels", "subject", "link", "idempotencyKey"]);
+  const allowed = new Set(["personId", "text", "html", "html-file", "channels", "subject", "link", "idempotencyKey", "kind", "question-key", "answer", "source-item", "quote"]);
   if (flags.me || flags.force || Object.keys(flags.values).some((key) => !allowed.has(key))) return usage(command, flags.json, NOTIFY_USAGE);
   const [positional, ...extra] = flags.positionals;
   const who = flags.values.personId ?? positional;
   const text = flags.values.text?.trim();
   const htmlFile = flags.values["html-file"];
-  if (!who || extra.length || (flags.values.personId && positional) || (flags.values.personId && !UUID.test(who)) || (!text && !htmlFile && !flags.values.html) || (htmlFile && flags.values.html !== undefined)) return usage(command, flags.json, NOTIFY_USAGE);
+  if (!who || extra.length || (flags.values.personId && positional) || (flags.values.personId && !UUID.test(who)) || (!text && !htmlFile && !flags.values.html && !flags.values.answer) || (htmlFile && flags.values.html !== undefined)) return usage(command, flags.json, NOTIFY_USAGE);
 
   let html: string | undefined = flags.values.html;
   if (htmlFile) {
@@ -313,8 +322,21 @@ export async function runPeopleNotify(args: string[]): Promise<number> {
   }
   const channels = flags.values.channels?.split(",").map((channel) => channel.trim()).filter(Boolean);
   if (channels && (!channels.length || channels.some((channel) => channel !== "slack" && channel !== "email"))) return usage(command, flags.json, "--channels must contain slack, email, or both");
+  const kind = flags.values.kind;
+  if (kind !== undefined && kind !== "message" && kind !== "todo" && kind !== "question") return usage(command, flags.json, "--kind must be message, todo or question");
+  const sourceItems = flags.lists["source-item"] ?? [];
+  const questionFields = kind === "question"
+    ? {
+        questionKey: flags.values["question-key"],
+        ...(flags.values.answer ? { answer: flags.values.answer, evidence: sourceItems.map((sourceItemId, index) => ({ sourceItemId, ...(index === 0 && flags.values.quote ? { quote: flags.values.quote } : {}) })) } : {}),
+      }
+    : {};
+  if (kind === "todo" && sourceItems.length !== 1) return usage(command, flags.json, "a to-do needs one --source-item and --quote");
   const result = await call(command, flags.json, "people.notify", {
     personId,
+    ...(kind ? { kind } : {}),
+    ...(kind === "todo" ? { sourceItemId: sourceItems[0], ...(flags.values.quote ? { quote: flags.values.quote } : {}) } : {}),
+    ...questionFields,
     ...(text ? { text } : {}),
     ...(html ? { html } : {}),
     ...(flags.values.subject ? { subject: flags.values.subject } : {}),
@@ -324,7 +346,13 @@ export async function runPeopleNotify(args: string[]): Promise<number> {
   });
   if (typeof result === "number") return result;
 
-  const { notificationId, results = [] } = result.output as { notificationId?: string; results?: Array<{ channel: string; status: string; code?: string }> };
+  const { notificationId, results = [], alreadyOpen, openSince, settled } = result.output as { notificationId?: string; results?: Array<{ channel: string; status: string; code?: string }>; alreadyOpen?: boolean; openSince?: string; settled?: boolean };
+  // A question already open or just settled sends nothing, and that is not a failure.
+  if (alreadyOpen || settled) {
+    if (flags.json) printJsonLine({ notificationId, ...(alreadyOpen ? { alreadyOpen, openSince } : { settled }) });
+    else console.log(alreadyOpen ? `Already open since ${openSince}. No second card was added.` : "Settled from sources.");
+    return EXIT_SUCCESS;
+  }
   if (flags.json) { printJsonLine({ notificationId, results }); return results.some((entry) => accepted(entry.status)) ? EXIT_SUCCESS : EXIT_OPERATIONAL_ERROR; }
   for (const entry of results) console.log(`${entry.channel}: ${entry.status === "failed" ? `not sent (${entry.code ?? "failed"})` : entry.status}`);
   if (notificationId) console.log(`Notification ${notificationId}. Check delivery: draft people notification-status ${notificationId}`);

@@ -153,3 +153,30 @@ test("the checklist goes away once the first to-do has arrived", async () => {
   await screen.findByText("Nothing needs you right now.");
   expect(screen.queryByText("Get started")).toBeNull();
 });
+
+const question = (n: number): NeedsYouRow => ({
+  kind: "notification", id: `q${n}`, createdAt: `2026-11-2${n}T10:00:00Z`,
+  notification: { id: `q${n}`, kind: "question", subject: `Is BIG still a customer? ${n}`, text: "I read the Nov 3 session.", link: null, needsAction: true, state: "open", refType: "question", refId: "customer.big.status", createdAt: `2026-11-2${n}T10:00:00Z`, actedAt: null, questionKey: "customer.big.status" },
+});
+
+test("a question card has an answer box that sends the answer, and no Done", async () => {
+  const success = spyOn(toast, "success").mockImplementation(() => 1);
+  const answerQuestion = mock(async () => ({ ok: true as const, state: "done" as const, changed: true }));
+  renderHome({ count: 1, rows: [question(1)] }, { answerQuestion });
+  expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
+  const send = await screen.findByRole("button", { name: "Send answer" });
+  expect((send as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Your answer: Is BIG still a customer? 1"), { target: { value: "No, it ended in November." } });
+  fireEvent.click(send);
+  await waitFor(() => expect(answerQuestion).toHaveBeenCalledWith("q1", "No, it ended in November."));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("Answer saved"));
+});
+
+test("a refused answer shows the reason", async () => {
+  const error = spyOn(toast, "error").mockImplementation(() => 1);
+  const answerQuestion = mock(async () => ({ ok: false as const, code: "already_acted", message: "Already handled." }));
+  renderHome({ count: 1, rows: [question(1)] }, { answerQuestion });
+  fireEvent.change(await screen.findByLabelText(/^Your answer/), { target: { value: "x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Already handled."));
+});

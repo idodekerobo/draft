@@ -87,6 +87,27 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     }
   }
 
+  async function answer(id: string, text: string) {
+    setPending(id);
+    try {
+      const result = await api.answerQuestion(id, text);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success("Answer saved");
+      setLeaving(id);
+      await new Promise((resolve) => setTimeout(resolve, window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 200));
+      setFocusHeading(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save that. Try again.");
+    } finally {
+      setPending(null);
+      await refresh();
+      setLeaving(null);
+    }
+  }
+
   async function decide(personId: string, rowId: string, decision: "approve" | "reject") {
     setPending(rowId);
     try {
@@ -111,6 +132,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
   const handlers = (id: string): RowHandlers => ({
     onDecide: (personId, rowId, decision) => void decide(personId, rowId, decision),
     busy: pending === id,
+    onAnswer: (notificationId, text) => void answer(notificationId, text),
     onDone: (notificationId) => void act(notificationId, "done"),
     onNotMine: (notificationId) => void act(notificationId, "not_mine"),
     onOpenSession: (sessionId) => { track("home_card_opened", { kind: "approval" }); navigation.onOpenSession(sessionId); },

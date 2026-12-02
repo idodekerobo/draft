@@ -18,7 +18,7 @@ export type DeliverInput = {
   idempotencyKey?: string;
   attribution: string;
   /** Set when the recipient must act. It names what the notification is about and, for a to-do, the identity match that routed it. */
-  action?: { kind: "todo_routed" | "identity_proposed" | "connection_attention" | "run_result"; refType: string; refId: string; matchedIdentityId?: string | null };
+  action?: { kind: "todo_routed" | "identity_proposed" | "connection_attention" | "run_result" | "question"; refType: string; refId: string; matchedIdentityId?: string | null; questionKey?: string };
   requested?: ReadonlyArray<NotifyChannelId>;
   /** The human whose authority the send used, and where it came from. Both are set by the gateway, not the model. */
   origin: { senderUserId: string | null; agentRunId: string | null; scheduledTaskId: string | null };
@@ -120,6 +120,7 @@ export async function deliverNotification(
         ref_type: input.action?.refType ?? null,
         ref_id: input.action?.refId ?? null,
         matched_identity_id: input.action?.matchedIdentityId ?? null,
+        question_key: input.action?.questionKey ?? null,
         subject,
         body_text: input.text,
         body_html: input.html ?? null,

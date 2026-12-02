@@ -1434,6 +1434,8 @@
 .ui-home-row__detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: 1.45; white-space: pre-line; }
 .ui-home-row__actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-width: 150px; }
 .ui-home-row__actions .ui-link { font-size: var(--font-size-secondary); white-space: nowrap; }
+.ui-home-row__answer { grid-column: 2 / -1; grid-row: 2; display: flex; align-items: flex-end; gap: 12px; margin-top: 10px; }
+.ui-home-row__answer textarea { flex: 1; min-width: 0; resize: vertical; }
 .ui-attach-trigger { display: inline-grid; place-items: center; width: 36px; height: 36px; min-width: 36px; padding: 0; border-radius: 50%; }
 .ui-attach-trigger > span { position: relative; display: block; width: 14px; height: 14px; }
 .ui-attach-trigger > span::before, .ui-attach-trigger > span::after { position: absolute; top: 50%; left: 50%; content: ""; display: block; background: currentColor; transform: translate(-50%, -50%); }

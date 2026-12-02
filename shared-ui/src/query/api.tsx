@@ -15,6 +15,8 @@ export interface DraftApi {
   getNeedsYou(): Promise<NeedsYou>;
   /** Marks one of the person's notifications done or not mine, or undoes that. A refusal comes back as `ok: false`. */
   actOnNotification(id: string, action: NotificationAction): Promise<ActResult>;
+  /** Answers a question an agent asked the person. A refusal comes back as `ok: false`. */
+  answerQuestion(id: string, text: string): Promise<ActResult>;
   /** Approves or rejects a person Draft found. Admins only; a refusal comes back as `ok: false`. */
   decidePerson(personId: string, decision: "approve" | "reject"): Promise<DecideResult>;
   getRoutines(): Promise<RoutinesResponse>;

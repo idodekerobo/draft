@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 
 export type RoutineProductEvent = "routine_created" | "routine_updated" | "routine_deleted" | "routine_run_requested" | "routine_run_completed";
-export type NotificationProductEvent = "notification_created" | "notification_done" | "notification_not_mine" | "notification_undone";
+export type NotificationProductEvent = "notification_created" | "notification_done" | "notification_not_mine" | "notification_undone" | "notification_answered";
 export type ProductEvent = RoutineProductEvent | NotificationProductEvent;
 export interface RoutineAttribution {
   via?: UserCallSurface | "run" | "system";

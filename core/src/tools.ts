@@ -57,6 +57,7 @@ export const DRAFT_TOOLS = [
   { name: "notifications.done", access: "write" },
   { name: "notifications.not_mine", access: "write" },
   { name: "notifications.undo", access: "write" },
+  { name: "notifications.answer", access: "write" },
 ] as const;
 export type DraftToolName = (typeof DRAFT_TOOLS)[number]["name"];
 export type DraftToolAccess = (typeof DRAFT_TOOLS)[number]["access"];
@@ -113,7 +114,7 @@ export interface DraftToolLimits {
   "people.create": { maxPerRun?: number };
   "people.update": { maxPerRun?: number };
   /** `recipients` is who the run may message: its own user, any member, or these people. */
-  "people.notify": { recipients?: "self" | "members" | ReadonlyArray<PersonId>; maxPerRun?: number };
+  "people.notify": { recipients?: "self" | "members" | ReadonlyArray<PersonId>; maxPerRun?: number; kinds?: ReadonlyArray<"message" | "todo" | "question"> };
   "people.notification_status": Record<string, never>;
   "people.approve": Record<string, never>;
   "people.reject": Record<string, never>;
@@ -122,6 +123,7 @@ export interface DraftToolLimits {
   "notifications.done": Record<string, never>;
   "notifications.not_mine": Record<string, never>;
   "notifications.undo": Record<string, never>;
+  "notifications.answer": Record<string, never>;
 }
 
 export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {
@@ -160,22 +162,26 @@ const SYNTHESIS_PEOPLE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
   { tool: "people.reject" },
 ];
 
+/** Synthesis may ask a person a question through people.notify, and send nothing else: at most three a run. */
+export const SYNTHESIS_QUESTION_PERMISSION: AnyDraftToolPermission = { tool: "people.notify", limits: { recipients: "members", kinds: ["question"], maxPerRun: 3 } };
+
 /** Synthesis maintains the shared context and people for the workspace. */
 export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
   ...CONTEXT_READ_WRITE_PERMISSIONS,
   ...SYNTHESIS_READ_PERMISSIONS.filter((permission) => permission.tool !== "context.read"),
   ...SYNTHESIS_PEOPLE_PERMISSIONS.slice(0, 3),
-  { tool: "people.notify", limits: { recipients: "members" } },
+  SYNTHESIS_QUESTION_PERMISSION,
   ...SYNTHESIS_PEOPLE_PERMISSIONS.slice(3),
 ];
 
 /**
- * What each synthesis step may use. A step only narrows `SYNTHESIS_PERMISSIONS`. No step may change routines.
+ * What each synthesis step may use. A step only narrows `SYNTHESIS_PERMISSIONS`. No step may change routines or send
+ * a message. Organize alone may ask questions.
  * Gather writes nothing. The run adds the code and connection reads that the workspace's connections allow.
  */
 export const GATHER_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = SYNTHESIS_READ_PERMISSIONS;
 export const RECONCILE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
-export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS];
+export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS, SYNTHESIS_QUESTION_PERMISSION];
 export const MEMORY_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
 
 /** Where a call came in. `app` is an older app with an unknown surface; only CLI/MCP count as external agent queries. */

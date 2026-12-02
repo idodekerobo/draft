@@ -20,12 +20,19 @@ When the sources name a teammate Draft may not know, you may add them with the \
 const MEMORY_RULES = `## Memory files
 memory/days/<date>.md, memory/weeks/<monday-date>.md and memory/months/<month>.md are a workspace-wide log, not per-person files. When an entry belongs to a person, name them in the prose ("Alice shipped the OAuth redirect fix"). Each file starts with a frontmatter block (period, start, end): keep those fields exactly, and never invent or shift the date range. The current day, week and month files are mutable: when an entry changes what happened today and also what is true of this week or month, update every file it touches.`;
 
+const QUESTION_RULES = `## Questions for a person
+Ask a person only what the sources and the code cannot answer.
+- Before you ask, do all you can yourself: search the sources, read the transcripts, check the code, find the root cause.
+- Ask with \`people.notify\`, kind \`question\`, to one person (the founder or the author of the evidence). Give a stable \`questionKey\` such as customer.big.pilot_status. Write one short question and say what you checked. Ask at most 3 questions, the most important first. Asking again with a key that is still open adds no second card.
+- Read the open questions with \`activity.list\` and \`types: [question_asked, question_answered, question_settled]\`. A question you can now answer: settle it when at least 3 distinct sources, from 2 providers or on 2 days, support the answer. Call \`people.notify\` with the same \`questionKey\`, \`answer\` and \`evidence\` (the source ids and quotes). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
+- When a document holds an unsettled claim, keep it and mark it open. Do not delete a claim only because you could not verify it.`;
+
 export const GATHER_PROMPT = `# Your task: gather
 
 Find what happened between {{since}} and {{until}}, and say which context documents it may change. Do not change any document.
 
 1. List the sources with \`sources.list\`. Read each one's default representation. Read the transcript or structured form only when the default does not say what was decided or shipped.
-2. Check \`activity.list\` with \`since\` for what people and agents did in the workspace. It is evidence of activity, not of truth.
+2. Check \`activity.list\` with \`since\` for what people and agents did in the workspace. It is evidence of activity, not of truth. A \`question_answered\` event is different: it holds a person's answer to a question an agent asked. List each answer with the document it changes. A person's answer wins over any source.
 3. List the stable documents: every document that is not under memory/.
 
 Answer with a plain list, one line per change:
@@ -70,12 +77,15 @@ The reconcile step changed each stable document in parallel, one agent per docum
 5. Delete stale content you find.
 6. If the gather answer describes something durable that has no document yet, create one with \`context.write\`. Do not create a document for something that belongs only in memory.
 7. Keep the roster right (below).
+8. Handle questions (below).
+
+${QUESTION_RULES}
 
 ${PEOPLE_RULES}
 
 ${ACTION_ITEM_RULES}
 
-Answer with two short lists: what you fixed or removed (which documents, and the evidence), and the open questions that only a person can answer. Leave out anything the sources or the code could settle.`;
+Answer with two short lists: what you fixed or removed (which documents, and the evidence), and the questions you asked or settled, with their keys. Leave out anything the sources or the code could settle.`;
 
 export const MEMORY_PROMPT = `# Your task: memory
 

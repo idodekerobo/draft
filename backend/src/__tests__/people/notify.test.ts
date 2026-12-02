@@ -53,7 +53,7 @@ const newDb = () =>
       notification_deliveries: [],
       agent_runs: [{ id: RUN, workspace_id: WS, scheduled_task_id: TASK }],
     },
-    { unique: { people: [["workspace_id", "user_id"]], person_identities: [["workspace_id", "provider", "external_id"]], notifications: [["workspace_id", "idempotency_key"]], notification_deliveries: [["id"]] }, uuidTables: ["people", "notifications", "notification_deliveries"] },
+    { unique: { people: [["workspace_id", "user_id"]], person_identities: [["workspace_id", "provider", "external_id"]], notifications: [["workspace_id", "idempotency_key"]], notification_deliveries: [["id"]] }, uuidTables: ["people", "notifications", "notification_deliveries"], defaults: { notifications: { state: "open" } } },
   );
 
 function recordingChannel(result: ChannelSendResult = { channel: "slack", status: "sent" }, reachable = true) {
@@ -551,11 +551,11 @@ describe("telling admins about a pending person", () => {
 });
 
 
-it("lets synthesis notify active teammates without a human owner or the routine fallback cap", async () => {
-  const { call, db, sent } = setup();
-  for (let i = 0; i < 100; i++) db.tables.agent_run_tool_calls!.push({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
+it("lets synthesis ask a teammate a question without a human owner, and send nothing else", async () => {
+  const { call, sent } = setup();
   const caller = runCaller({ ...runSpec(SYNTHESIS_PERMISSIONS, null), kind: "synthesis" });
-  expect(await call(caller, "people.notify", { personId: IZA, text: "Synthetic test message." })).toMatchObject({ status: "ok" });
+  expect(await call(caller, "people.notify", { personId: IZA, text: "Synthetic test message." })).toMatchObject({ status: "refused", code: "not_allowed" });
+  expect(await call(caller, "people.notify", { personId: IZA, kind: "question", questionKey: "synthesis.test", text: "Which is right?" })).toMatchObject({ status: "ok" });
   expect(sent).toHaveLength(1);
   expect(sent[0]!.message.attribution).toContain("synthesis run");
 });
@@ -721,5 +721,65 @@ describe("an agent run that acts with its owner's authority (Home)", () => {
     await audit(record(asUser(OWNER)));
     expect(db.tables.agent_run_tool_calls).toHaveLength(1);
     expect(db.tables.agent_run_tool_calls![0]).toMatchObject({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
+  });
+});
+
+describe("people.notify kind question", () => {
+  const SOURCES = ["99999999-9999-4999-8999-999999999a01", "99999999-9999-4999-8999-999999999a02", "99999999-9999-4999-8999-999999999a03"];
+  const ask = (extra: Record<string, unknown> = {}) => ({ personId: UZO, kind: "question", questionKey: "customer.big.status", text: "Is BIG still a customer?", ...extra });
+  const questionRun = asRun([{ tool: "people.notify", limits: { recipients: "members", kinds: ["question"], maxPerRun: 3 } }]);
+
+  it("puts a question card with its key on the person's Home", async () => {
+    const { db, call } = setup();
+    expect(await call(questionRun, "people.notify", ask())).toMatchObject({ status: "ok" });
+    expect(db.tables.notifications![0]).toMatchObject({ kind: "question", needs_action: true, question_key: "customer.big.status", ref_type: "question", ref_id: "customer.big.status", visibility: "private" });
+  });
+
+  it("does not ask twice while the card is open, and says since when", async () => {
+    const { db, call } = setup();
+    await call(questionRun, "people.notify", ask());
+    const again = await call(questionRun, "people.notify", ask({ text: "Same question, other words" }));
+    expect(again).toMatchObject({ status: "ok", output: { alreadyOpen: true } });
+    expect(db.tables.notifications!).toHaveLength(1);
+  });
+
+  it("refuses a question with no key, and the question fields on any other kind", async () => {
+    const { call } = setup();
+    expect(await call(questionRun, "people.notify", ask({ questionKey: undefined }))).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(asRun([{ tool: "people.notify", limits: { recipients: "members" } }]), "people.notify", { personId: UZO, text: "hi", questionKey: "customer.big.status" })).toMatchObject({ status: "refused", code: "invalid_input" });
+  });
+
+  it("refuses a kind the run's permission does not list, so a question-only run cannot message", async () => {
+    const { call } = setup();
+    expect(await call(questionRun, "people.notify", { personId: UZO, text: "hi" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(questionRun, "people.notify", { personId: UZO, kind: "todo", text: "x", sourceItemId: SOURCES[0], quote: "q" })).toMatchObject({ status: "refused", code: "not_allowed" });
+  });
+
+  it("stops a run after its limit of three", async () => {
+    const env = setup();
+    env.db.tables.agent_run_tool_calls!.push(...[1, 2, 3].map(() => ({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" })));
+    expect(await env.call(questionRun, "people.notify", ask({ questionKey: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached" });
+  });
+
+  it("settles an open question from sources through the database, and needs the sources cited", async () => {
+    const env = setup();
+    await env.call(questionRun, "people.notify", ask());
+    expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "No, it ended in November." }))).toMatchObject({ status: "refused", code: "invalid_input" });
+    env.db.rpcs.settle_question = () => ({ data: { ok: true, notificationId: "n-1" } });
+    const evidence = SOURCES.map((sourceItemId) => ({ sourceItemId }));
+    expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "No, it ended in November.", evidence }))).toMatchObject({ status: "ok", output: { settled: true } });
+    expect(env.db.rpcCalls.find((entry) => entry.name === "settle_question")!.args).toMatchObject({ p_question_key: "customer.big.status", p_agent_run_id: RUN, p_answer: "No, it ended in November." });
+  });
+
+  it("tells a run that no open question has the key, for example when a person answered first", async () => {
+    const env = setup();
+    env.db.rpcs.settle_question = () => ({ data: { ok: false, code: "no_open_question" } });
+    expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "x", evidence: [{ sourceItemId: SOURCES[0] }] }))).toMatchObject({ status: "refused", code: "not_found" });
+  });
+
+  it("lets only an agent run settle from sources, not a person", async () => {
+    const env = setup();
+    const person = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    expect(await env.call(person, "people.notify", ask({ text: undefined, answer: "x", evidence: [{ sourceItemId: SOURCES[0] }] }))).toMatchObject({ status: "refused", code: "not_allowed" });
   });
 });

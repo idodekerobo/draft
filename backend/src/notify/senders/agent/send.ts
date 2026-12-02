@@ -12,6 +12,7 @@ import { htmlToText, renderEmail, MAX_EMAIL_HTML_CHARS } from "../../outbound/ch
 import type { NotifyChannel } from "../../outbound/delivery/types";
 import { messageFailure, type MessageResult } from "./result";
 import { isSynthesisRun } from "draft-core/run-spec";
+import { checkQuestionFields, findOpenQuestion, settleQuestion } from "./question";
 
 export const agentMessageSchema = z.object({
   personId: z.string().uuid().describe("The id of one active workspace teammate, from people.find. Never an email address."),
@@ -21,7 +22,10 @@ export const agentMessageSchema = z.object({
   link: z.string().url().optional().describe("A URL appended to the plain text message on each channel."),
   idempotencyKey: z.string().min(1).max(128).optional().describe("A stable key for this message, so a retry does not send twice."),
   channels: z.array(z.enum(NOTIFY_CHANNELS)).min(1).optional().describe("Where to send. Omit to use the person's own channels."),
-  kind: z.enum(["message", "todo"]).optional().describe("message (the default) just tells them. todo also puts a card on their Home that they mark Done, or Not mine if it is not theirs. A todo needs sourceItemId and quote."),
+  kind: z.enum(["message", "todo", "question"]).optional().describe("message (the default) just tells them. todo also puts a card on their Home that they mark Done, or Not mine if it is not theirs. A todo needs sourceItemId and quote. question puts a card on their Home with an answer box, for something only they can decide. A question needs questionKey."),
+  questionKey: z.string().regex(/^[a-z0-9_.-]{3,120}$/).optional().describe("question only. A stable key for this question, such as customer.big.pilot_status, so a later run finds the open card instead of asking again."),
+  answer: z.string().min(1).max(2000).optional().describe("question only. Settles the open question with this key and closes its card. Cite the sources in evidence. A question a person answered cannot be changed this way."),
+  evidence: z.array(z.object({ sourceItemId: z.string().uuid(), quote: z.string().max(500).optional() })).max(10).optional().describe("question only. With answer: the sources that settle it."),
   sourceItemId: z.string().uuid().optional().describe("todo only. The source the to-do came from, from sources.search. A private source is allowed only if it is yours."),
   quote: z.string().min(1).max(500).optional().describe("todo only. The exact words from the source that assign the to-do to this person."),
   matchedIdentityId: z.string().uuid().optional().describe("todo only. The id of the person's identity (from people.find) that matched the name in the source, so a wrong match can be traced."),
@@ -49,9 +53,17 @@ export async function sendAgentMessage(client: SupabaseClient, channels: Record<
     const recipients = limits?.recipients ?? "self";
     const allowed = recipients === "members" || (recipients === "self" ? run.onBehalfOf !== null && person.userId === run.onBehalfOf : recipients.includes(person.id));
     if (!allowed) return messageFailure("not_allowed", recipients === "self" ? "This run may only message the person it works for." : "This run may not message that person.");
+    if (limits?.kinds && !limits.kinds.includes(input.kind ?? "message")) return messageFailure("not_allowed", `This run may only send: ${limits.kinds.join(", ")}.`);
     const max = limits?.maxPerRun ?? (isSynthesisRun(run) ? undefined : 10);
     if (max !== undefined && (await countRunToolCalls(client, run.id, "people.notify")) >= max) return messageFailure("limit_reached", `This run has used people.notify ${max} times, which is its limit. Stop and report what is left.`);
   }
+
+  const questionFailure = checkQuestionFields(input);
+  if (questionFailure) return questionFailure;
+  if (input.kind === "question" && input.answer) return settleQuestion(client, caller, input);
+  const open = input.kind === "question" ? await findOpenQuestion(client, workspaceId, input.questionKey!) : null;
+  // A question already open is not asked twice. The caller learns since when it has waited.
+  if (open) return { ok: true, output: { notificationId: open.id, results: [], alreadyOpen: true, openSince: open.created_at } as unknown as NotifyResult, summary: "question already open" };
 
   const todo = await checkTodo(client, workspaceId, caller, person, input);
   if (todo && "failure" in todo) return todo.failure;
@@ -76,7 +88,9 @@ export async function sendAgentMessage(client: SupabaseClient, channels: Record<
       link: input.link,
       idempotencyKey: input.idempotencyKey,
       attribution: await attributionLine(client, caller),
-      action: todo ? { kind: "todo_routed", refType: "source_item", refId: todo.todo.sourceItemId, matchedIdentityId: todo.todo.matchedIdentityId } : undefined,
+      action: todo
+        ? { kind: "todo_routed", refType: "source_item", refId: todo.todo.sourceItemId, matchedIdentityId: todo.todo.matchedIdentityId }
+        : input.kind === "question" ? { kind: "question", refType: "question", refId: input.questionKey!, questionKey: input.questionKey } : undefined,
       requested: input.channels?.filter(isNotifyChannelId),
       origin: {
         senderUserId: origin.kind === "run" ? origin.run.onBehalfOf : origin.userId,

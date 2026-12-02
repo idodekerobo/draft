@@ -13,6 +13,10 @@ export interface HomeNotification {
   refId: string | null;
   createdAt: string;
   actedAt: string | null;
+  /** Question cards only. */
+  questionKey?: string | null;
+  answer?: string | null;
+  answeredBy?: "person" | "evidence" | null;
 }
 
 export type NeedsYouRow =

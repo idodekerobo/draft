@@ -72,7 +72,7 @@ async function openNotifications(client: SupabaseClient, workspaceId: string, us
   if (!personId) return [];
   const { data, error } = await client
     .from("notifications")
-    .select("id, kind, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at")
+    .select("id, kind, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at, question_key, answer, answered_by")
     .eq("workspace_id", workspaceId)
     .eq("recipient_person_id", personId)
     .eq("needs_action", true)

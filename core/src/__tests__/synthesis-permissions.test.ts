@@ -8,9 +8,9 @@ const READ = ["activity.list", "context.list", "context.read", "skills.list", "s
 const PEOPLE = ["people.approve", "people.create", "people.find", "people.notification_status", "people.reject", "people.update"];
 
 describe("synthesis permissions", () => {
-  it("gives the whole run the read tools, context.write and the people tools, with notify limited to members", () => {
+  it("gives the whole run the read tools, context.write and the people tools, with notify limited to questions, three a run", () => {
     expect(names(SYNTHESIS_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write", ...PEOPLE, "people.notify"].sort());
-    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")).toEqual({ tool: "people.notify", limits: { recipients: "members" } });
+    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")).toEqual({ tool: "people.notify", limits: { recipients: "members", kinds: ["question"], maxPerRun: 3 } });
     expect(new Set(names(SYNTHESIS_PERMISSIONS)).size).toBe(SYNTHESIS_PERMISSIONS.length);
   });
 
@@ -23,9 +23,9 @@ describe("synthesis permissions", () => {
     expect(names(RECONCILE_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write"].sort());
   });
 
-  it("gives organize the read tools, context.write and the people tools, without notify", () => {
-    expect(names(ORGANIZE_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write", ...PEOPLE].sort());
-    expect(names(ORGANIZE_PERMISSIONS)).not.toContain("people.notify");
+  it("gives organize the read tools, the context writes, the people tools and question-only notify", () => {
+    expect(names(ORGANIZE_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write", ...PEOPLE, "people.notify"].sort());
+    expect(ORGANIZE_PERMISSIONS.find((permission) => permission.tool === "people.notify")?.limits).toEqual({ recipients: "members", kinds: ["question"], maxPerRun: 3 });
   });
 
   it("gives memory the read tools and the two context writes", () => {
@@ -38,11 +38,12 @@ describe("synthesis permissions", () => {
     }
   });
 
-  it("gives no step a message, routine or connection tool, or any tool that asks a person for input", () => {
-    const forbidden = /^(routines|connections|github|sessions|skills\.(add|update|delete))\.|^people\.notify$|input/;
+  it("gives no step a routine or connection tool, and only organize a way to ask a person, by question only", () => {
+    const forbidden = /^(routines|connections|github|sessions|skills\.(add|update|delete))\.|input/;
     for (const list of [GATHER_PERMISSIONS, RECONCILE_PERMISSIONS, ORGANIZE_PERMISSIONS, MEMORY_PERMISSIONS]) {
       expect(names(list).filter((name) => forbidden.test(name))).toEqual([]);
     }
+    for (const list of [GATHER_PERMISSIONS, RECONCILE_PERMISSIONS, MEMORY_PERMISSIONS]) expect(names(list)).not.toContain("people.notify");
     // No Draft tool creates an input request today. If one is added, this fails until it is kept out of the steps on purpose.
     expect(DRAFT_TOOLS.map((tool) => tool.name).filter((name) => /input/.test(name))).toEqual([]);
   });

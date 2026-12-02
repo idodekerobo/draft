@@ -9,6 +9,7 @@ const api: DraftApi = {
   getRuns: (before, options) => rpc.request.getWorkspaceRuns(before || options?.mine ? { ...(before ? { before } : {}), ...(options?.mine ? { mine: true } : {}) } : undefined),
   getNeedsYou: () => rpc.request.getNeedsYou(),
   actOnNotification: (id, action) => rpc.request.actOnNotification({ id, action }),
+  answerQuestion: (id, text) => rpc.request.answerQuestion({ id, text }),
   decidePerson: (personId, decision) => rpc.request.decidePerson({ personId, decision }),
   getRoutines: () => rpc.request.listRoutines(),
   getRunDetail: (runId) => rpc.request.getRunDetail({ runId }),

@@ -16,6 +16,10 @@ export type NotificationView = {
   refId: string | null;
   createdAt: string;
   actedAt: string | null;
+  /** Question cards only: the key, the answer, and who gave it. */
+  questionKey: string | null;
+  answer: string | null;
+  answeredBy: "person" | "evidence" | null;
 };
 
 type NotificationRow = {
@@ -30,9 +34,13 @@ type NotificationRow = {
   ref_id: string | null;
   created_at: string;
   acted_at: string | null;
+  question_key?: string | null;
+  answer?: string | null;
+  answered_by?: "person" | "evidence" | null;
 };
 
-const COLUMNS = "id, kind, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at";
+export const NOTIFICATION_COLUMNS = "id, kind, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at, question_key, answer, answered_by";
+const COLUMNS = NOTIFICATION_COLUMNS;
 
 export const toNotificationView = (row: NotificationRow): NotificationView => ({
   id: row.id,
@@ -46,6 +54,9 @@ export const toNotificationView = (row: NotificationRow): NotificationView => ({
   refId: row.ref_id,
   createdAt: row.created_at,
   actedAt: row.acted_at,
+  questionKey: row.question_key ?? null,
+  answer: row.answer ?? null,
+  answeredBy: row.answered_by ?? null,
 });
 
 /** The person a user is in a workspace, or null when they have no person row. */
@@ -88,6 +99,16 @@ export async function actOnNotification(client: SupabaseClient, workspaceId: str
     await captureProductEvent(client, event[action], { userId, workspaceId, key: `${notificationId}:${action}:${result.state}:${result.reassignNotificationId ?? ""}:${Date.now()}`, properties: { kind: (row as { kind?: string } | null)?.kind ?? null } });
   }
   return { ok: true, state: result.state as NotificationState, changed: result.changed ?? false, reassignNotificationId: result.reassignNotificationId ?? null };
+}
+
+/** The recipient answers a question card. The database writes the answer and its event in one transaction. */
+export async function answerQuestion(client: SupabaseClient, workspaceId: string, userId: string, notificationId: string, answer: string): Promise<ActResult> {
+  const { data, error } = await client.rpc("answer_question", { p_workspace_id: workspaceId, p_notification_id: notificationId, p_actor_user_id: userId, p_answer: answer });
+  if (error) throw error;
+  const result = data as { ok: boolean; code?: string; state?: NotificationState };
+  if (!result.ok) return { ok: false, code: result.code as Extract<ActResult, { ok: false }>["code"], state: result.state };
+  await captureProductEvent(client, "notification_answered", { userId, workspaceId, key: `${notificationId}:answer`, properties: { kind: "question" } });
+  return { ok: true, state: "done", changed: true, reassignNotificationId: null };
 }
 
 export const ACT_REFUSALS: Record<Extract<ActResult, { ok: false }>["code"], string> = {

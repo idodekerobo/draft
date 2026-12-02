@@ -57,6 +57,7 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "notifications.done": "notifications done",
   "notifications.not_mine": "notifications not-mine",
   "notifications.undo": "notifications undo",
+  "notifications.answer": "notifications answer",
 };
 
 /**

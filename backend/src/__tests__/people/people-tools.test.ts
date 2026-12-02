@@ -326,10 +326,11 @@ describe("people.approve and people.reject", () => {
 describe("synthesis permissions", () => {
   const synthesis = (permissions: ReadonlyArray<AnyDraftToolPermission> = SYNTHESIS_PERMISSIONS) => runCaller({ ...runSpec(permissions, null), kind: "synthesis" });
 
-  it("grants every registered people tool and context read/write without default call caps", () => {
+  it("grants every registered people tool and context read/write, with a call cap only on questions", () => {
     const tools = SYNTHESIS_PERMISSIONS.map((permission) => permission.tool);
     expect(tools).toEqual(expect.arrayContaining(["context.read", "context.write", ...DRAFT_TOOLS.filter((tool) => tool.name.startsWith("people.")).map((tool) => tool.name)]));
-    for (const permission of SYNTHESIS_PERMISSIONS) expect((permission.limits as { maxPerRun?: number } | undefined)?.maxPerRun).toBeUndefined();
+    for (const permission of SYNTHESIS_PERMISSIONS.filter((entry) => entry.tool !== "people.notify")) expect((permission.limits as { maxPerRun?: number } | undefined)?.maxPerRun).toBeUndefined();
+    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")?.limits).toMatchObject({ kinds: ["question"], maxPerRun: 3 });
   });
 
   it("lets synthesis approve and reject within its workspace, attributing the decision to its run", async () => {

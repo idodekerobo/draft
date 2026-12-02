@@ -273,7 +273,7 @@ The other step fields are `harness` (the agent the step runs on; default: the ro
 | `draft people update <id or name> --provider <p> ...` | Record, correct or remove a way to recognise a person (below) |
 | `draft people pending` | Who is waiting for approval |
 | `draft people approve <id or name>` / `reject <id or name> [--reason <why>]` | Admins only |
-| `draft people notify <id or name> [--text <message>] [--channels slack\|email\|slack,email] [--subject <topic>] [--html-file <path>] [--link <url>] [--idempotencyKey <key>]` | Message one active teammate on their verified channels |
+| `draft people notify <id or name> [--text <message>] [--channels slack\|email\|slack,email] [--subject <topic>] [--html-file <path>] [--link <url>] [--idempotencyKey <key>] [--kind message\|todo\|question] [--question-key <key>] [--answer <text>] [--source-item <id>]... [--quote <words>]` | Message one active teammate on their verified channels, route a to-do, or ask or settle a question |
 | `draft people notification-status <notification id>` | Check delivery without sending again |
 
 Creating a new pending person automatically attempts to notify workspace admins. This is a product-generated approval notice; the caller does not compose it or call `people.notify` separately. Adding or correcting an identity with `people update` does not send a message or verify that identity. A recorded guess cannot be used for delivery until it is trusted.
@@ -282,6 +282,8 @@ Creating a new pending person automatically attempts to notify workspace admins.
 
 ```bash
 draft people notify "Ada Lovelace" --text "Your research is ready" --channels email
+draft people notify <person-id> --kind question --question-key customer.big.pilot_status --text "Is BIG still a customer?"
+draft notifications answer <notification-id> --text "No, it ended in November."
 draft people notify <person-id> --channels email --subject "Your meeting follow-ups" --html-file ./notification.html --idempotencyKey meeting-123-followups --json
 draft people notification-status <notification-id> --json
 ```
