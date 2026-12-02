@@ -70,6 +70,23 @@ Set by the backend for a host machine. `DRAFT_MODE=host` selects this mode.
 - `DRAFT_EGRESS_HOSTS`: extra hosts for `restricted`, comma or space separated.
 - The harness login: `CLAUDE_CODE_OAUTH_TOKEN` or `CODEX_AUTH_JSON`.
 
+A Codex session also gets these from the host, which never names a harness (the
+per-harness hooks are in `backend/src/sandbox/host/harnesses/`):
+
+- `CODEX_AUTH_JSON` is written to `$HOME/.codex/auth.json` (0600) and removed from
+  the environment. A copy on the volume that was refreshed at or after the one
+  sent is kept. The host sends the file back to the backend when it changes and
+  when it sleeps. A ChatGPT refresh token rotates, so one run holds the login at
+  a time (the lease). The host stops if the backend says the lease is lost or its
+  heartbeats go quiet for 12 minutes.
+- `$HOME/.codex/config.toml` sets a permission profile: the workspace and `/tmp`
+  are writable, `$HOME/.codex` and `$HOME/.draft` are hidden from commands, and
+  `*TOKEN*`, `*SECRET*` and `*KEY*` are left out of their environment. The app
+  server starts in the workspace and the driver does not send its own sandbox
+  setting, because that would replace the profile. Full access is refused.
+- The thread's rollout file is uploaded after each turn. A volume that was lost
+  is restored from it, and the thread resumes.
+
 The entrypoint sets `HOME=/data` and `DISABLE_AUTOUPDATER=1`. The host refuses
 to start unless `HOME` is `/data` or under it.
 
