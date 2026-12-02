@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { isHarnessId } from "draft-core/harnesses";
 import { ACTIVE_AGENT_RUN_STATUSES, networkOf } from "draft-core/run-spec";
-import { CredentialError } from "../../../credentials/crypto";
 import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
 import { recordError } from "../../../errors/record-error";
 import { createAgentRun, specFromRow } from "../../runs/agent-run-store";
 import type { SandboxRef, VolumeRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
 import type { AgentRunRow, SessionRow } from "../../../types/tables";
-import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
-import { claudeCredentialRules } from "./claude-credential";
+import { reserveCloudCredential } from "./harness-credentials";
 import { SANDBOX_UNAVAILABLE, isTransientProviderFailure } from "./provider-failure";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";
 import { parseGitHubRemote } from "./parse-start";
@@ -158,16 +156,12 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "run_create_failed", message: "Creating the run of a woken cloud session failed", cause });
   }
 
-  let claudeToken: string;
-  try {
-    ({ secret: claudeToken } = await resolveCredential(client, workspaceId, claudeCredentialRules));
-  } catch (cause) {
-    if (cause instanceof CredentialError) {
-      await reportCredentialFailure(client, workspaceId, cause);
-      return abandon({ operation: "session", code: CLAUDE_NOT_CONNECTED, message: "The workspace has no usable Claude Code login", cause, refusal: true });
-    }
-    return abandon({ operation: "session", code: "claude_credential_failed", message: "Reading the workspace's Claude Code login failed", cause });
+  const reserved = await reserveCloudCredential(client, workspaceId, harness, resolveCredential);
+  if (!reserved.ok) {
+    if (reserved.kind === "unsupported") return abandon({ operation: "session", code: "harness_not_supported", message: "The session's harness cannot run in the cloud", cause: new Error(harness) });
+    return abandon({ operation: "session", code: reserved.code, message: reserved.message, cause: reserved.cause, ...(reserved.kind === "not_connected" ? { refusal: true } : {}) });
   }
+  const credential = { envVar: reserved.envVar, secret: reserved.secret };
 
   // The first link has expired. The host downloads this one only when the workspace is missing from the volume.
   let hostSeed: SeedSpec;
@@ -196,7 +190,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
 
   let machine: SandboxRef;
   try {
-    const env = cloudRunEnv({ sessionId, workspaceId, runId, claudeToken, seed: hostSeed, network }, deps);
+    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, network }, deps);
     machine = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { existing: volume } });
   } catch (cause) {
     return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });

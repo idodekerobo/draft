@@ -1,4 +1,4 @@
-import type { CredentialRules } from "draft-core/harnesses/types";
+import type { CredentialRules } from "../types";
 
 /** The workspace's Claude Code login, stored by the connections route. It is a long-lived token that never rotates. */
 export const claudeCredentialRules: CredentialRules = {

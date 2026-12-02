@@ -4,14 +4,12 @@ import { randomUUID } from "node:crypto";
 import { requireInteractiveAdapter } from "draft-core/harnesses";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { cloudHostId } from "../../../auth/with-host-auth";
-import { CredentialError } from "../../../credentials/crypto";
 import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
 import { recordError } from "../../../errors/record-error";
 import { createAgentRun } from "../../runs/agent-run-store";
 import type { SandboxRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
-import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
-import { claudeCredentialRules } from "./claude-credential";
+import { reserveCloudCredential } from "./harness-credentials";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps } from "./launch";
 import type { CloudSeed, CloudStartInput } from "./parse-start";
 import { loadRoutineRunSource, type RoutineRunSource } from "./routine-seed";
@@ -107,18 +105,15 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     routineSource = loaded.source;
   }
 
-  // Checked before any row exists, so a workspace without a Claude login gets no empty, ended session.
-  let claudeToken: string;
-  try {
-    ({ secret: claudeToken } = await resolveCredential(client, workspaceId, claudeCredentialRules));
-  } catch (cause) {
-    if (cause instanceof CredentialError) {
-      await reportCredentialFailure(client, workspaceId, cause);
-      return { ok: false, status: 409, error: "claude_not_connected" };
-    }
-    await recordError({ client, workspaceId, operation: "session", code: "claude_credential_failed", message: "Reading the workspace's Claude Code login failed", error: cause });
+  // Checked before any row exists, so a workspace without a login for the harness gets no empty, ended session.
+  const reserved = await reserveCloudCredential(client, workspaceId, input.harness, resolveCredential);
+  if (!reserved.ok) {
+    if (reserved.kind === "unsupported") return { ok: false, status: 409, error: "harness_not_supported" };
+    if (reserved.kind === "not_connected") return { ok: false, status: 409, error: reserved.code };
+    await recordError({ client, workspaceId, operation: "session", code: reserved.code, message: reserved.message, error: reserved.cause });
     return { ok: false, status: 502, error: START_FAILED };
   }
+  const credential = { envVar: reserved.envVar, secret: reserved.secret };
 
   const sessionFields = {
       id: sessionId,
@@ -232,7 +227,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
 
     let created: SandboxRef;
     try {
-      const env = cloudRunEnv({ sessionId, workspaceId, runId, claudeToken, seed: hostSeed, network: input.network }, deps);
+      const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, network: input.network }, deps);
       created = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { sizeGb: CLOUD_VOLUME_GB } });
     } catch (cause) {
       return abandon({ status: 502, response: START_FAILED, code: "sandbox_create_failed", operation: "execution", message: "Creating the sandbox of a cloud session failed", cause });

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { claudeCredentialRules } from "./claude-credential";
+import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import type { IncomingLine } from "draft-core/harnesses/claude/live-lines";
 import { recordError } from "../../../errors/record-error";
 import { notifyCredentialAttention } from "../../../notify/senders/product/credential-attention";
