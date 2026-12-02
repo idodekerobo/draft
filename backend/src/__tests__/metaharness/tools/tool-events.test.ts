@@ -56,6 +56,10 @@ describe("the events tools leave", () => {
     expect(tool("skills.delete").event!({ name: "weekly-recap" }, { ok: true })).toMatchObject({ type: "skill_deleted" });
     expect(tool("people.update").event!({ personId: "p1", provider: "slack" }, { outcome: "created" })).toMatchObject({ type: "person_updated", payload: { personId: "p1", provider: "slack", outcome: "created" } });
     expect(tool("people.update").event!({ personId: "p1", provider: "slack" }, { outcome: "unchanged" })).toBeNull();
+    const requested = tool("connections.connect").event!({ provider: "slack" }, { status: "action_required", url: "https://app/connect/secret-token" })!;
+    expect(requested).toMatchObject({ type: "connection_requested", payload: { provider: "slack" } });
+    expect(JSON.stringify(requested)).not.toContain("secret-token");
+    expect(tool("connections.connect").event!({ provider: "slack" }, { status: "connected" })).toBeNull();
     expect(tool("connections.disconnect").event!({ provider: "slack" }, { status: "disconnected" })).toMatchObject({ type: "connection_disconnected" });
     expect(tool("connections.disconnect").event!({ provider: "slack" }, { status: "confirmation_required" })).toBeNull();
   });

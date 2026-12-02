@@ -9,7 +9,7 @@ const EVENT_TYPES = [
   "source_items_added", "context_updated", "no_change", "needs_input", "input_resolved", "source_delayed", "context_restored", "manual_edit",
   "notification_done", "notification_not_mine", "notification_undone", "run_result", "notification_sent", "question_asked", "question_settled",
   "question_answered", "routine_created", "routine_updated", "routine_deleted", "person_created", "person_approved", "person_rejected",
-  "person_updated", "skill_added", "skill_updated", "skill_deleted", "connection_channels_joined", "connection_channels_left",
+  "person_updated", "skill_added", "skill_updated", "skill_deleted", "connection_requested", "connection_channels_joined", "connection_channels_left",
   "connection_disconnected", "connection_message_posted",
 ] as const satisfies ReadonlyArray<WorkspaceEventType>;
 

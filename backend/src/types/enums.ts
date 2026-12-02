@@ -135,6 +135,7 @@ export type WorkspaceEventType =
   | "skill_added"
   | "skill_updated"
   | "skill_deleted"
+  | "connection_requested"
   | "connection_channels_joined"
   | "connection_channels_left"
   | "connection_disconnected"

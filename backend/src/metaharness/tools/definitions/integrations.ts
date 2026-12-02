@@ -124,7 +124,10 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   });
 
   const connect = defineTool({
-    name: "connections.connect", eventExempt: "It only makes a link; the connection is made when the person opens it", mcp: true, allowedOrigins: ["person"],
+    name: "connections.connect",
+    // Never the link or its token: only the person it was made for may use it.
+    event: (input, output) => (output as { status?: string }).status === "action_required" ? { type: "connection_requested", summary: `Asked to connect ${input.provider}`, payload: { provider: input.provider } } : null,
+    mcp: true, allowedOrigins: ["person"],
     input: z.object({ provider: z.enum(INTEGRATION_PROVIDERS) }),
     description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels. For Google (Gmail and Google Drive), once it is connected, Drive syncs nothing until the person picks folders: call connections.list with provider \"google_drive\" and available: true, ask which folders they want, then call connections.join.",
     handler: async ({ caller, input }) => {
