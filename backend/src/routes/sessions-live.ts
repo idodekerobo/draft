@@ -14,6 +14,8 @@ import { beginCloudSession } from "../metaharness/sessions/cloud/start";
 import { sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
+import { checkpointCloudLogin, renewCloudLease } from "../metaharness/sessions/cloud/harness-credentials";
+import { LOGIN_LEASE_HEADER } from "draft-core/host/login-lease";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
 import { EVENTS_PAGE_SIZE, splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
 import { loadTurnAttachments } from "../metaharness/sessions/features/attachments/load";
@@ -462,11 +464,32 @@ export const HEARTBEAT = withHostAuth<HeartbeatRequest>(async (req, caller) => {
     if (readyError) return errorResponse("session_ready_failed", 500, readyError, workspaceId, sessionId);
   }
 
+  // A cloud host keeps its harness's login for as long as it beats. When the lease is gone, another run holds the login, and
+  // the host must stop using it. The answer carries a header the host's service layer reads.
+  const leaseLost = caller.kind === "cloud_host" && (await renewLoginLease(workspaceId, sessionId, caller.runId)) === "lost";
+  const withLease = (response: Response): Response => {
+    if (leaseLost) response.headers.set(LOGIN_LEASE_HEADER, "lost");
+    return response;
+  };
+
   // The host says which model and effort it ended up on. The session's own host machine is the only one that may.
   const agent = await reportedAgent(sessionId, workspaceId, hostId, parsed.body);
-  if (agent) return agent;
-  return Response.json({ ok: true, status: data });
+  if (agent) return withLease(agent);
+  return withLease(Response.json({ ok: true, status: data }));
 });
+
+/** Extends the run's lease on its harness's login. A failed renewal is recorded and counts as renewed: the next beat tries again. */
+async function renewLoginLease(workspaceId: string, sessionId: string, runId: string): Promise<"renewed" | "lost" | "none"> {
+  try {
+    const { data, error } = await serviceClient.from("sessions").select("harness").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle();
+    if (error) throw error;
+    const harness = (data as { harness: string | null } | null)?.harness;
+    return harness ? await renewCloudLease(serviceClient, workspaceId, harness, runId) : "none";
+  } catch (error) {
+    await recordError({ workspaceId, sessionId, agentRunId: runId, operation: "session", code: "login_lease_renew_failed", message: "Renewing the login lease of a cloud session failed", error });
+    return "renewed";
+  }
+}
 
 export const END = withHostAuth<EndRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
@@ -530,6 +553,10 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
   const target = hostIdFor(caller, optionalString(parsed.body.hostId, 200));
   if (!target.ok) return target.response;
 
+  // The final checkpoint goes before the sleep commits, while the run still holds the login. A failed or stale one does not
+  // stop the sleep: the host keeps the newest login on its volume, and the next boot reads that.
+  await checkpointFromHost(workspaceId, sessionId, owned.session.harness, caller.runId, parsed.body);
+
   const outcome = await sleepCloudSession(
     { workspaceId, sessionId, runId: caller.runId },
     { client: serviceClient, wake: (session) => wakeCloudSession(session, productionStartDeps()) },
@@ -547,6 +574,30 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
       return Response.json({ ok: false, error: "session_sleep_failed" }, { status: 500 });
   }
 }, { allowFinishedRun: true });
+
+async function checkpointFromHost(workspaceId: string, sessionId: string, harness: string | null, runId: string, body: Record<string, unknown>): Promise<"saved" | "unchanged" | "stale" | "none" | "skipped"> {
+  const revision = body.loginRevision;
+  if (!harness || body.login === undefined || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) return "skipped";
+  try {
+    return await checkpointCloudLogin(serviceClient, workspaceId, harness, runId, revision, body.login);
+  } catch (error) {
+    await recordError({ workspaceId, sessionId, agentRunId: runId, operation: "session", code: "login_checkpoint_failed", message: "Keeping the refreshed login of a cloud session failed", error });
+    return "skipped";
+  }
+}
+
+/** The cloud host sends its harness's refreshed login while it runs, so a crash after a refresh does not lose it. */
+export const HOST_LOGIN = withHostAuth<HostSleepRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  if (caller.kind !== "cloud_host") return errorResponse("cloud_host_only", 403);
+  const owned = await authorizeHostSession(workspaceId, sessionId, caller);
+  if (!owned.ok) return owned.response;
+  const parsed = await readBody(req);
+  if (!parsed.ok) return parsed.response;
+  const outcome = await checkpointFromHost(workspaceId, sessionId, owned.session.harness, caller.runId, parsed.body);
+  if (outcome === "skipped") return errorResponse("invalid_login_checkpoint", 400);
+  return Response.json({ ok: true, outcome });
+});
 
 /**
  * Hides the owner's session from every viewer. A live session ends first, so its host stops.

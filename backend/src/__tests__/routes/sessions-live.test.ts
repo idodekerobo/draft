@@ -1006,6 +1006,59 @@ describe("cloud host requests", () => {
     expect((await routes.LINES(cloudPost({ lines: [userLine("u1", "hi")] }))).status).toBe(200);
   });
 
+  describe("a codex host's login", () => {
+    beforeEach(() => {
+      tables.sessions![0]!.harness = "codex";
+      tables.credentials = [{ id: "cred-1", workspace_id: CLOUD_WS, provider: "codex_chatgpt_auth" }];
+    });
+
+    it("tells the host when another run took the login, and says nothing while the lease renews", async () => {
+      rpcResult = { data: "live", error: null };
+      const lost = await routes.HEARTBEAT(cloudPost({}));
+      expect(lost.status).toBe(200);
+      expect(lost.headers.get("x-draft-login-lease")).toBe("lost");
+      expect(rpcCalls.map((c) => c.fn)).toContain("acquire_credential_lease");
+      expect(rpcCalls.find((c) => c.fn === "acquire_credential_lease")!.args).toMatchObject({ p_credential_id: "cred-1", p_run_id: RUN });
+
+      rpcResult = { data: true, error: null };
+      const renewed = await routes.HEARTBEAT(cloudPost({}));
+      expect(renewed.headers.get("x-draft-login-lease")).toBeNull();
+    });
+
+    it("leaves a Claude host's heartbeat alone", async () => {
+      tables.sessions![0]!.harness = "claude";
+      rpcResult = { data: "live", error: null };
+      const res = await routes.HEARTBEAT(cloudPost({}));
+      expect(res.headers.get("x-draft-login-lease")).toBeNull();
+      expect(rpcCalls.map((c) => c.fn)).toEqual(["heartbeat_session"]);
+    });
+
+    it("still sleeps when the login it sends back is unusable", async () => {
+      rpcResult = { data: "committed", error: null };
+      const res = await routes.HOST_SLEEP(cloudPost({ hostId: CLOUD_HOST, login: "not a login", loginRevision: 3 }));
+      expect(res.status).toBe(200);
+      expect(rpcCalls.map((c) => c.fn)).toEqual(["sleep_cloud_session"]);
+    });
+
+    it("refuses a checkpoint with no revision", async () => {
+      const res = await routes.HOST_LOGIN(cloudPost({ login: "x" }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ ok: false, error: "invalid_login_checkpoint" });
+    });
+
+    it("accepts a checkpoint from a host whose harness has no lease and changes nothing", async () => {
+      tables.sessions![0]!.harness = "claude";
+      const res = await routes.HOST_LOGIN(cloudPost({ login: "x", loginRevision: 1 }));
+      expect(await res.json()).toEqual({ ok: true, outcome: "none" });
+      expect(rpcCalls).toEqual([]);
+    });
+
+    it("refuses a checkpoint from a user", async () => {
+      const res = await routes.HOST_LOGIN(post("/x", { login: "x", loginRevision: 1 }, { id: CLOUD_WS, sessionId: SESSION }));
+      expect(res.status).toBe(403);
+    });
+  });
+
   describe("sleep", () => {
     const sleepCalls = () => rpcCalls.filter((c) => c.fn === "sleep_cloud_session");
 

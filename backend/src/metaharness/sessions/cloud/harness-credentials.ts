@@ -3,7 +3,7 @@ import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { codexCredentialRules } from "draft-core/harnesses/codex/credential";
 import type { CredentialRules } from "draft-core/harnesses/types";
 import { CredentialError } from "../../../credentials/crypto";
-import { acquireLease, credentialIdOf, releaseLease, type resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
+import { acquireLease, credentialIdOf, releaseLease, saveRefreshedForRun, type RefreshedLoginOutcome, type resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
 import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
 
 /** What a cloud session needs from a harness's workspace login. Start and wake read this and never name a harness. */
@@ -96,4 +96,21 @@ export async function renewCloudLease(client: SupabaseClient, workspaceId: strin
   const credentialId = await credentialIdOf(client, workspaceId, support.rules);
   if (!credentialId) return "none";
   return (await acquireLease(client, support.rules, credentialId, workspaceId, runId)) ? "renewed" : "lost";
+}
+
+/**
+ * Keeps a login the harness refreshed while the run was going. Only the lease holder may write, and only a newer revision
+ * than the last kept, so a late or repeated checkpoint is `stale` and changes nothing. `none`: the harness has no lease.
+ */
+export async function checkpointCloudLogin(
+  client: SupabaseClient,
+  workspaceId: string,
+  harness: string,
+  runId: string,
+  revision: number,
+  login: unknown,
+): Promise<RefreshedLoginOutcome | "none"> {
+  const support = SUPPORT[harness];
+  if (!support?.rules.lease) return "none";
+  return saveRefreshedForRun(client, workspaceId, support.rules, runId, revision, login);
 }

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { codexCredentialRules } from "draft-core/harnesses/codex/credential";
 import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { resolveCredential, saveCredential } from "../../../../credentials/harness-credential";
-import { cloudCredentialSupported, releaseCloudCredential, renewCloudLease, reserveCloudCredential } from "../../../../metaharness/sessions/cloud/harness-credentials";
+import { checkpointCloudLogin, cloudCredentialSupported, releaseCloudCredential, renewCloudLease, reserveCloudCredential } from "../../../../metaharness/sessions/cloud/harness-credentials";
 import { fakeClient, fakeDb } from "../../../routines/fake-client";
 
 const WS = "ws-1";
@@ -83,5 +83,30 @@ describe("a cloud session's Codex login", () => {
     await saveCredential(client, WS, claudeCredentialRules, "tok", "u1");
     expect(await reserveCloudCredential(client, WS, "claude", RUN, "someone-else", resolveCredential)).toEqual({ ok: true, envVar: "CLAUDE_CODE_OAUTH_TOKEN", secret: "tok" });
     expect(db.rpcCalls).toEqual([]);
+  });
+});
+
+describe("a login checkpoint", () => {
+  const refreshed = JSON.stringify({ auth_mode: "chatgpt", last_refresh: "t2", tokens: { access_token: "a2", refresh_token: "r2" } });
+
+  async function leased() {
+    const db = fakeDb();
+    const client = fakeClient(db);
+    await saveCredential(client, WS, codexCredentialRules, chatgpt, "u1");
+    db.tables.credentials![0]!.lease_run_id = RUN;
+    return { db, client };
+  }
+
+  it("is kept for the run that holds the lease, and a repeat is stale", async () => {
+    const { client } = await leased();
+    expect(await checkpointCloudLogin(client, WS, "codex", RUN, 1, refreshed)).toBe("saved");
+    expect(await checkpointCloudLogin(client, WS, "codex", RUN, 1, refreshed)).toBe("unchanged");
+    expect((await resolveCredential(client, WS, codexCredentialRules)).secret).toBe(refreshed);
+  });
+
+  it("is stale for another run, and does nothing for a harness without a lease", async () => {
+    const { client } = await leased();
+    expect(await checkpointCloudLogin(client, WS, "codex", "other-run", 1, refreshed)).toBe("stale");
+    expect(await checkpointCloudLogin(client, WS, "claude", RUN, 1, "tok")).toBe("none");
   });
 });
