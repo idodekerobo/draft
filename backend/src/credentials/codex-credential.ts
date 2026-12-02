@@ -7,8 +7,8 @@ import {
   releaseLeaseForRun,
   resolveCredential,
   saveCredential,
-  saveRefreshed,
-  updateCredentialSecret,
+  saveRefreshedForRun,
+  type RefreshedLoginOutcome,
 } from "./harness-credential";
 
 export const CODEX_CREDENTIAL_PROVIDER = codexCredentialRules.provider;
@@ -31,12 +31,9 @@ export async function resolveCodexCredential(client: SupabaseClient, workspaceId
 export const releaseCodexLeaseForRun = (client: SupabaseClient, workspaceId: string, runId: string): Promise<void> =>
   releaseLeaseForRun(client, workspaceId, codexCredentialRules, runId);
 
-/** Keeps the login a run sent back when Codex refreshed it. A file that is unreadable or unchanged is ignored. */
-export const saveRefreshedCodexLogin = (client: SupabaseClient, workspaceId: string, sentBack: unknown): Promise<boolean> =>
-  saveRefreshed(client, workspaceId, codexCredentialRules, sentBack);
-
-/** Writes back a login that Codex refreshed during a run. */
-export const updateCodexCredential = updateCredentialSecret;
+/** Keeps the login a run sent back when Codex refreshed it, if the run still holds the lease. See `saveRefreshedForRun`. */
+export const saveRefreshedCodexLogin = (client: SupabaseClient, workspaceId: string, runId: string, revision: number, sentBack: unknown): Promise<RefreshedLoginOutcome> =>
+  saveRefreshedForRun(client, workspaceId, codexCredentialRules, runId, revision, sentBack);
 
 /** True when this run now holds the login's lease. False when another run holds it. */
 export const acquireCodexLease = (client: SupabaseClient, credentialId: string, workspaceId: string, runId: string): Promise<boolean> =>

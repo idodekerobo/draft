@@ -72,23 +72,36 @@ export async function resolveCredential(client: SupabaseClient, workspaceId: str
 export const resolveModelCredential = (client: SupabaseClient, workspaceId: string): Promise<{ credentialId: string; secret: string }> =>
   resolveCredential(client, workspaceId, claudeCredentialRules);
 
-/** Keeps the login a run sent back when the harness refreshed it. A file that is unreadable or unchanged is ignored. */
-export async function saveRefreshed(client: SupabaseClient, workspaceId: string, rules: CredentialRules, sentBack: unknown): Promise<boolean> {
-  const secret = rules.validate(sentBack);
-  if (!secret) return false;
-  const current = await resolveCredential(client, workspaceId, rules);
-  if (!rules.changedDuringRun(current.secret, secret)) return false;
-  await updateCredentialSecret(client, current.credentialId, secret);
-  return true;
-}
+/** `stale`: the run no longer holds the lease or a newer checkpoint is kept, so the login was not written. */
+export type RefreshedLoginOutcome = "saved" | "unchanged" | "stale";
 
-/** Writes back a login that the harness refreshed during a run. */
-export async function updateCredentialSecret(client: SupabaseClient, credentialId: string, secret: string): Promise<void> {
-  const { error } = await client
-    .from("credentials")
-    .update({ encrypted_payload: encryptCredentialPayload(secret, CURRENT_CREDENTIAL_KEY_VERSION), encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION })
-    .eq("id", credentialId);
+/**
+ * Keeps the login a run sent back when the harness refreshed it. Only the run that holds the lease may write, and only with
+ * a revision newer than the one kept, so a late or repeated write cannot replace a newer login. A file that is unreadable or
+ * unchanged is ignored.
+ */
+export async function saveRefreshedForRun(
+  client: SupabaseClient,
+  workspaceId: string,
+  rules: CredentialRules,
+  runId: string,
+  revision: number,
+  sentBack: unknown,
+): Promise<RefreshedLoginOutcome> {
+  const secret = rules.validate(sentBack);
+  if (!secret) return "unchanged";
+  const current = await resolveCredential(client, workspaceId, rules);
+  if (!rules.changedDuringRun(current.secret, secret)) return "unchanged";
+  const { data, error } = await client.rpc("save_refreshed_credential", {
+    p_credential_id: current.credentialId,
+    p_workspace_id: workspaceId,
+    p_run_id: runId,
+    p_revision: revision,
+    p_encrypted_payload: encryptCredentialPayload(secret, CURRENT_CREDENTIAL_KEY_VERSION),
+    p_key_version: CURRENT_CREDENTIAL_KEY_VERSION,
+  });
   if (error) throw error;
+  return data === "saved" ? "saved" : "stale";
 }
 
 function leaseTtl(rules: CredentialRules): string {

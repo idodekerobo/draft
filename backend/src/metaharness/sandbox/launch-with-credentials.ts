@@ -41,6 +41,7 @@ export async function completeRunCredentials(client: SupabaseClient, runId: stri
     .eq("workspace_id", run.workspace_id).eq("provider", CODEX_CREDENTIAL_PROVIDER).eq("lease_run_id", runId).maybeSingle();
   if (credentialError) throw credentialError;
   if (!credential) return;
-  await saveRefreshedCodexLogin(client, run.workspace_id, authJson);
+  // One write per run, so a repeated callback is stale and ignored.
+  await saveRefreshedCodexLogin(client, run.workspace_id, runId, 1, authJson);
   await releaseCodexLease(client, credential.id, runId);
 }

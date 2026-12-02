@@ -8,7 +8,7 @@ import {
   releaseLeaseForRun,
   resolveCredential,
   saveCredential,
-  saveRefreshed,
+  saveRefreshedForRun,
 } from "../../credentials/harness-credential";
 import { fakeClient, fakeDb } from "../routines/fake-client";
 
@@ -85,25 +85,50 @@ describe.each([
 });
 
 describe("a login the harness refreshed during a run", () => {
-  it("is kept when it changed, and ignored when unreadable or unchanged", async () => {
+  async function leased(runId = "run-1") {
     const db = fakeDb();
     const client = fakeClient(db);
     await saveCredential(client, WORKSPACE, codexCredentialRules, chatgpt("r1", "t1"), "user-1");
+    Object.assign(db.tables.credentials![0]!, { lease_run_id: runId });
+    return { db, client };
+  }
+  const kept = (client: ReturnType<typeof fakeClient>) => resolveCredential(client, WORKSPACE, codexCredentialRules).then((c) => c.secret);
 
-    expect(await saveRefreshed(client, WORKSPACE, codexCredentialRules, chatgpt("r1", "t1"))).toBe(false);
-    expect(await saveRefreshed(client, WORKSPACE, codexCredentialRules, "not json")).toBe(false);
-    expect((await resolveCredential(client, WORKSPACE, codexCredentialRules)).secret).toBe(chatgpt("r1", "t1"));
+  it("is kept when it changed, and ignored when unreadable or unchanged", async () => {
+    const { client } = await leased();
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, chatgpt("r1", "t1"))).toBe("unchanged");
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, "not json")).toBe("unchanged");
+    expect(await kept(client)).toBe(chatgpt("r1", "t1"));
 
-    expect(await saveRefreshed(client, WORKSPACE, codexCredentialRules, chatgpt("r2", "t2"))).toBe(true);
-    expect((await resolveCredential(client, WORKSPACE, codexCredentialRules)).secret).toBe(chatgpt("r2", "t2"));
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, chatgpt("r2", "t2"))).toBe("saved");
+    expect(await kept(client)).toBe(chatgpt("r2", "t2"));
+  });
+
+  it("is refused from a run that does not hold the lease", async () => {
+    const { client } = await leased("run-2");
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, chatgpt("r2", "t2"))).toBe("stale");
+    expect(await kept(client)).toBe(chatgpt("r1", "t1"));
+  });
+
+  it("is refused after the login was saved again, which clears the lease", async () => {
+    const { client } = await leased();
+    await saveCredential(client, WORKSPACE, codexCredentialRules, chatgpt("r9", "t9"), "user-2");
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, chatgpt("r2", "t2"))).toBe("stale");
+    expect(await kept(client)).toBe(chatgpt("r9", "t9"));
+  });
+
+  it("keeps the newest checkpoint when an older or repeated one arrives later", async () => {
+    const { client } = await leased();
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 2, chatgpt("r3", "t3"))).toBe("saved");
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, chatgpt("r2", "t2"))).toBe("stale");
+    expect(await saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 2, chatgpt("r4", "t4"))).toBe("stale");
+    expect(await kept(client)).toBe(chatgpt("r3", "t3"));
   });
 
   it("does not bring back a login that was revoked while the run was going", async () => {
-    const db = fakeDb();
-    const client = fakeClient(db);
-    await saveCredential(client, WORKSPACE, codexCredentialRules, chatgpt("r1", "t1"), "user-1");
+    const { db, client } = await leased();
     db.tables.credentials![0]!.status = "revoked";
-    await expect(saveRefreshed(client, WORKSPACE, codexCredentialRules, chatgpt("r2", "t2"))).rejects.toMatchObject({ reason: "revoked" });
+    await expect(saveRefreshedForRun(client, WORKSPACE, codexCredentialRules, "run-1", 1, chatgpt("r2", "t2"))).rejects.toMatchObject({ reason: "revoked" });
   });
 });
 

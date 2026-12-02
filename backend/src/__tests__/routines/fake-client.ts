@@ -24,7 +24,7 @@ export interface FakeDb {
 }
 
 export function fakeDb(tables: Record<string, Row[]> = {}, extra: Partial<Pick<FakeDb, "unique" | "rpcs" | "uuidTables" | "defaults">> = {}): FakeDb {
-  const db: FakeDb = { tables, unique: extra.unique ?? {}, rpcs: { save_harness_credential: saveHarnessCredential(tables), ...extra.rpcs }, rpcCalls: [], uuidTables: extra.uuidTables ?? [], defaults: extra.defaults ?? {} };
+  const db: FakeDb = { tables, unique: extra.unique ?? {}, rpcs: { save_harness_credential: saveHarnessCredential(tables), save_refreshed_credential: saveRefreshedCredential(tables), ...extra.rpcs }, rpcCalls: [], uuidTables: extra.uuidTables ?? [], defaults: extra.defaults ?? {} };
   return db;
 }
 
@@ -33,7 +33,7 @@ function saveHarnessCredential(tables: Record<string, Row[]>): RpcHandler {
   return (args) => {
     const rows = (tables.credentials ??= []);
     const row = rows.find((r) => r.workspace_id === args.p_workspace_id && r.provider === args.p_provider);
-    const values = { encrypted_payload: args.p_encrypted_payload, encryption_key_version: args.p_key_version, status: "active", lease_run_id: null, lease_expires_at: null, created_by_user_id: args.p_user_id };
+    const values = { encrypted_payload: args.p_encrypted_payload, encryption_key_version: args.p_key_version, status: "active", lease_run_id: null, lease_expires_at: null, checkpoint_revision: 0, created_by_user_id: args.p_user_id };
     if (row) {
       Object.assign(row, values);
       return { data: row.id };
@@ -41,6 +41,17 @@ function saveHarnessCredential(tables: Record<string, Row[]>): RpcHandler {
     const id = `credentials-${rows.length + 1}`;
     rows.push({ id, workspace_id: args.p_workspace_id, provider: args.p_provider, ...values });
     return { data: id };
+  };
+}
+
+/** What the `save_refreshed_credential` SQL function does: only the lease holder writes, and only a newer revision than the one kept. */
+function saveRefreshedCredential(tables: Record<string, Row[]>): RpcHandler {
+  return (args) => {
+    const row = (tables.credentials ?? []).find((r) => r.id === args.p_credential_id && r.workspace_id === args.p_workspace_id);
+    const revision = Number(row?.checkpoint_revision ?? 0);
+    if (!row || row.status !== "active" || row.lease_run_id !== args.p_run_id || revision >= Number(args.p_revision)) return { data: "stale" };
+    Object.assign(row, { encrypted_payload: args.p_encrypted_payload, encryption_key_version: args.p_key_version, checkpoint_revision: args.p_revision });
+    return { data: "saved" };
   };
 }
 
@@ -177,7 +188,7 @@ export function fakeClient(db: FakeDb): SupabaseClient {
     from: (table: string) => new Query(db, table),
     rpc: async (name: string, args: Record<string, unknown>) => {
       // The credential save is test setup, so the tests that read the lease calls do not see it.
-      if (name !== "save_harness_credential") db.rpcCalls.push({ name, args });
+      if (name !== "save_harness_credential" && name !== "save_refreshed_credential") db.rpcCalls.push({ name, args });
       const handler = db.rpcs[name];
       if (!handler) return { data: null, error: null };
       const { data = null, error = null } = handler(args);
