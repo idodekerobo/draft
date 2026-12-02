@@ -14,8 +14,13 @@ export const isCollaboration = (value: unknown): value is CodexCollaboration => 
 /**
  * The turn/start settings for an approval choice. Codex keeps them for the turn and the turns after it, so they
  * are sent with every turn once someone has chosen. Before that, the thread's own settings stand.
+ * In a sandbox the machine's permission profile decides what commands may touch, so no sandbox policy is sent (it would
+ * replace the profile), and full access is not offered: it falls back to asking.
  */
-export function approvalOverrides(approval: CodexApproval): Record<string, unknown> {
+export function approvalOverrides(approval: CodexApproval, options: { sandboxed?: boolean } = {}): Record<string, unknown> {
+  if (options.sandboxed) {
+    return { approvalPolicy: "on-request", approvalsReviewer: approval === "approve-for-me" ? "auto_review" : "user" };
+  }
   switch (approval) {
     case "ask-for-approval":
       return { approvalPolicy: "on-request", approvalsReviewer: "user", sandboxPolicy: { type: "workspaceWrite" } };

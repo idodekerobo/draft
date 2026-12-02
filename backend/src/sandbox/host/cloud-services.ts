@@ -64,6 +64,7 @@ export function buildHostServices(config: Pick<HostConfig, "apiBase" | "runToken
     openInTerminal: async () => {
       throw new Error("openInTerminal is not available in a cloud session");
     },
+    sandboxed: true,
     workspaceId: () => config.workspaceId,
     hostId: () => cloudHostId(config.sessionId),
   };
