@@ -52,7 +52,7 @@ describe("the notice that a login stopped working", () => {
     await notifyCredentialAttention(client, channels, WS, CREDENTIAL);
     expect(sent.map((item) => item.personId)).toEqual([SAVER_PERSON]);
     expect(db.tables.notifications).toHaveLength(1);
-    expect(db.tables.notifications![0]).toMatchObject({ type: "connection_attention", ref_type: "credential", ref_id: CREDENTIAL, needs_action: true, recipient_person_id: SAVER_PERSON });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "connection_attention", ref_type: "credential", ref_id: CREDENTIAL, needs: "ack", recipient_person_id: SAVER_PERSON });
   });
 
   it("sends one notice per failure episode, and a new one after the login is saved again", async () => {

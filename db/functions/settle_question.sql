@@ -21,7 +21,7 @@ begin
   if not found then return jsonb_build_object('ok', false, 'code', 'no_open_question'); end if;
 
   update notifications
-  set state = 'done', answer = p_answer, answered_by = 'evidence', answer_evidence = p_evidence, acted_at = now()
+  set state = 'done', payload = payload || jsonb_build_object('answer', p_answer, 'answeredBy', 'evidence', 'evidence', p_evidence), acted_at = now()
   where id = n.id;
 
   select pe.id into v_for_person from agent_runs ar

@@ -38,12 +38,12 @@ begin
   if v_actor_person is distinct from n.recipient_person_id then
     return jsonb_build_object('ok', false, 'code', 'not_recipient');
   end if;
-  if not n.needs_action then
+  if n.needs is null then
     return jsonb_build_object('ok', false, 'code', 'not_actionable');
   end if;
 
   select jsonb_build_object('provider', provider, 'externalId', external_id, 'status', status) into v_identity
-  from person_identities where id = n.matched_identity_id and workspace_id = p_workspace_id;
+  from person_identities where id = (n.payload ->> 'matchedIdentityId')::uuid and workspace_id = p_workspace_id;
 
   if p_action = 'done' then
     if n.state = 'done' then
@@ -73,12 +73,12 @@ begin
       v_key := 'reassign:' || n.id || ':' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS');
       insert into notifications (
         workspace_id, recipient_person_id, sender_user_id, type, subject, body_text, visibility,
-        needs_action, ref_type, ref_id, agent_run_id, scheduled_task_id, idempotency_key, content_hash
+        needs, ref_type, ref_id, agent_run_id, scheduled_task_id, idempotency_key, content_hash
       ) values (
         p_workspace_id, v_owner_person, null, 'todo_reassign',
         left('Reassign: ' || n.subject, 200),
         coalesce(v_actor_name, 'A teammate') || ' says this to-do is not theirs. Pick who should get it.',
-        'private', true, 'notification', n.id::text, n.agent_run_id, n.scheduled_task_id, v_key, md5(v_key)
+        'private', 'choose', 'notification', n.id::text, n.agent_run_id, n.scheduled_task_id, v_key, md5(v_key)
       ) returning id into v_reassign;
     end if;
 

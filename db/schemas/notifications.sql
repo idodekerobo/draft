@@ -19,19 +19,19 @@ create table notifications (
   -- The same key with the same content_hash returns this row. The same key with another hash is refused.
   idempotency_key     text not null,
   content_hash        text not null,
-  -- Home: a notification that needs the recipient to act stays open until done, not_mine or retracted (an undone Not mine's reassign card).
-  needs_action        boolean not null default false,
+  -- What the recipient must do: ack (acknowledge or finish it), answer (a question) or choose (pick one of several).
+  -- Null: nothing waits on them. A notification that needs something stays open until done, not_mine or retracted
+  -- (an undone Not mine's reassign card).
+  needs               text check (needs in ('ack', 'answer', 'choose')),
   state               text not null default 'open' check (state in ('open', 'done', 'not_mine', 'retracted')),
-  -- What the notification is about, such as a notification or an approval, and the identity match that routed a to-do.
+  -- What the notification is about, such as a notification or an approval.
   ref_type            text,
   ref_id              text,
-  matched_identity_id uuid,
-  -- key is stable across runs, so a later run finds an open question instead of asking again. Question cards also keep
-  -- the answer, who gave it (person, or evidence a run cited), and that evidence.
+  -- key is stable across runs, so a later run finds an open question instead of asking again.
   key                 text check (key is null or key ~ '^[a-z0-9_.-]{3,120}$'),
-  answer              text check (answer is null or char_length(answer) between 1 and 2000),
-  answered_by         text check (answered_by in ('person', 'evidence')),
-  answer_evidence     jsonb,
+  -- What only some types carry. todo_routed: matchedIdentityId, the identity match that routed it. question: answer (1 to
+  -- 2000 characters), answeredBy ('person', or 'evidence' when a run settled it) and evidence (the sources it cited).
+  payload             jsonb not null default '{}',
   seen_at             timestamptz,
   acted_at            timestamptz,
   created_at          timestamptz not null default now(),
@@ -49,8 +49,8 @@ create table notifications (
 
 create index notifications_workspace_created_idx on notifications (workspace_id, created_at desc);
 create index notifications_recipient_created_idx on notifications (recipient_person_id, created_at desc);
-create index notifications_needs_action_idx on notifications (recipient_person_id)
-  where needs_action and state = 'open';
+create index notifications_needs_idx on notifications (recipient_person_id)
+  where needs is not null and state = 'open';
 
 -- One open question per key in a workspace, so a later run finds the card instead of asking again.
 create unique index notifications_open_key_idx on notifications (workspace_id, key)

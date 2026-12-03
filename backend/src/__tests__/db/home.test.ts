@@ -47,8 +47,8 @@ async function addSession(workspaceId: string, ownerUserId: string, isHome: bool
 async function addTodo(workspaceId: string, recipientPersonId: string, senderUserId: string | null): Promise<string> {
   const key = randomUUID();
   const [row] = await db()<[{ id: string }]>`
-    insert into notifications (workspace_id, recipient_person_id, sender_user_id, kind, subject, body_text, needs_action, idempotency_key, content_hash)
-    values (${workspaceId}, ${recipientPersonId}, ${senderUserId}, 'todo_routed', 'Send the quote', 'body', true, ${key}, 'hash') returning id
+    insert into notifications (workspace_id, recipient_person_id, sender_user_id, type, subject, body_text, needs, idempotency_key, content_hash)
+    values (${workspaceId}, ${recipientPersonId}, ${senderUserId}, 'todo_routed', 'Send the quote', 'body', 'ack', ${key}, 'hash') returning id
   `;
   return row.id;
 }
@@ -186,7 +186,7 @@ describeWithDatabase("act_on_notification", () => {
     const id = await addTodo(workspaceId, me.personId, owner.userId);
     const first = await act(workspaceId, id, me.userId, "not_mine");
     await act(workspaceId, id, me.userId, "not_mine");
-    const cards = await db()<{ id: string; recipient_person_id: string; state: string }[]>`select id, recipient_person_id, state from notifications where workspace_id = ${workspaceId} and kind = 'todo_reassign'`;
+    const cards = await db()<{ id: string; recipient_person_id: string; state: string }[]>`select id, recipient_person_id, state from notifications where workspace_id = ${workspaceId} and type = 'todo_reassign'`;
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ recipient_person_id: owner.personId, state: "open", id: first.reassignNotificationId });
     expect(await act(workspaceId, id, me.userId, "undo")).toMatchObject({ ok: true, state: "open" });

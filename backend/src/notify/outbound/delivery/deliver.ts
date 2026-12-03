@@ -10,6 +10,15 @@ import type { ChannelOutcome, NotifyChannel, ReachablePerson } from "./types";
 
 const MAX_ERROR_DETAIL = 500;
 
+/** What each action type asks of the recipient: acknowledge it, answer it, or pick one of several. */
+const NEEDS = {
+  todo_routed: "ack",
+  connection_attention: "ack",
+  run_result: "ack",
+  question: "answer",
+  identity_proposed: "choose",
+} as const;
+
 export type DeliverInput = {
   subject?: string;
   text: string;
@@ -116,10 +125,10 @@ export async function deliverNotification(
         recipient_person_id: person.id,
         sender_user_id: input.origin.senderUserId,
         type: input.action?.type ?? "message",
-        needs_action: Boolean(input.action),
+        needs: input.action ? NEEDS[input.action.type] : null,
         ref_type: input.action?.refType ?? null,
         ref_id: input.action?.refId ?? null,
-        matched_identity_id: input.action?.matchedIdentityId ?? null,
+        payload: input.action?.matchedIdentityId ? { matchedIdentityId: input.action.matchedIdentityId } : {},
         key: input.action?.key ?? null,
         subject,
         body_text: input.text,

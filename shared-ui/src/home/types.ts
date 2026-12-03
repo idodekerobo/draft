@@ -7,7 +7,8 @@ export interface HomeNotification {
   subject: string;
   text: string;
   link: string | null;
-  needsAction: boolean;
+  /** What the person must do, or null when nothing waits on them. */
+  needs: "ack" | "answer" | "choose" | null;
   state: NotificationState;
   refType: string | null;
   refId: string | null;

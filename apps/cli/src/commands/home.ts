@@ -26,7 +26,7 @@ usage: draft notifications list [--needs-action] [--json]
   undo         Take back done or not-mine, unless a later action was taken.
   answer       Answer a question an agent asked you. Your answer is final.`;
 
-type Notification = { id: string; type: string; subject: string; state: string; needsAction: boolean; createdAt: string };
+type Notification = { id: string; type: string; subject: string; state: string; needs: string | null; createdAt: string };
 type NeedsYouRow =
   | { kind: "approval"; sessionId: string; title: string | null; openCount: number; createdAt: string }
   | { kind: "input_request"; id: string; question: string; createdAt: string }

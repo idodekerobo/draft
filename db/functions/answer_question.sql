@@ -21,7 +21,8 @@ begin
   select id into v_actor_person from people where workspace_id = p_workspace_id and user_id = p_actor_user_id;
   if v_actor_person is distinct from n.recipient_person_id then return jsonb_build_object('ok', false, 'code', 'not_recipient'); end if;
 
-  if n.state = 'done' and n.answered_by = 'person' then
+  if char_length(p_answer) not between 1 and 2000 then return jsonb_build_object('ok', false, 'code', 'invalid_answer'); end if;
+  if n.state = 'done' and n.payload ->> 'answeredBy' = 'person' then
     return jsonb_build_object('ok', false, 'code', 'already_acted', 'state', n.state);
   end if;
   if n.state not in ('open', 'done') then
@@ -29,7 +30,7 @@ begin
   end if;
 
   update notifications
-  set state = 'done', answer = p_answer, answered_by = 'person', acted_at = now()
+  set state = 'done', payload = payload || jsonb_build_object('answer', p_answer, 'answeredBy', 'person'), acted_at = now()
   where id = n.id;
 
   -- The summary carries no answer text. The payload does, so the next run can apply it.

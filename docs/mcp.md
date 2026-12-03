@@ -281,7 +281,7 @@ These read and change the caller's own notifications, so only a signed-in person
 | Tool | Input | Purpose |
 | --- | --- | --- |
 | `home.needs_you` | `{}` | What needs the caller now, newest first: open approvals, questions an agent asked them, their open to-dos and other action notifications, and failed sends from routines they own. Returns the total count and the rows. Reading changes nothing. |
-| `notifications.list` | `{ needsAction?, state?, limit? }` | The caller's own notifications, newest first, up to 100. Filter to those that need action, or by `state` (`open`, `done`, `not_mine`, `retracted`). |
+| `notifications.list` | `{ needsAction?, state?, limit? }` | The caller's own notifications, newest first, up to 100. Each has a `type` and `needs`: what the caller must do (`ack`, `answer` or `choose`), or null when nothing waits on them. Filter to those that need action, or by `state` (`open`, `done`, `not_mine`, `retracted`). |
 | `notifications.done` | `{ notificationId }` | Mark one done. Repeating it changes nothing. |
 | `notifications.not_mine` | `{ notificationId }` | Say a routed to-do is not the caller's. It closes the to-do and asks the routine owner to reassign it. Only to-dos have this action. |
 | `notifications.undo` | `{ notificationId }` | Take back done or not mine, which reopens the notification. Refused once a later action was taken. |

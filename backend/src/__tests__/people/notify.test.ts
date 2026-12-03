@@ -606,7 +606,7 @@ describe("people.notify type todo", () => {
     const { db, call, sent } = withSources();
     const result = await call(personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" }), "people.notify", todo(SHARED, { matchedIdentityId: IDENTITY }));
     expect(result).toMatchObject({ status: "ok" });
-    expect(db.tables.notifications![0]).toMatchObject({ type: "todo_routed", needs_action: true, ref_type: "source_item", ref_id: SHARED, matched_identity_id: IDENTITY, visibility: "private" });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "todo_routed", needs: "ack", ref_type: "source_item", ref_id: SHARED, payload: { matchedIdentityId: IDENTITY }, visibility: "private" });
     expect(sent[0]!.message.text).toContain('From the source: "Iza will send the revised quote"');
   });
 
@@ -732,7 +732,7 @@ describe("people.notify type question", () => {
   it("puts a question card with its key on the person's Home", async () => {
     const { db, call } = setup();
     expect(await call(questionRun, "people.notify", ask())).toMatchObject({ status: "ok" });
-    expect(db.tables.notifications![0]).toMatchObject({ type: "question", needs_action: true, key: "customer.big.status", ref_type: "question", ref_id: "customer.big.status", visibility: "private" });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "question", needs: "answer", key: "customer.big.status", ref_type: "question", ref_id: "customer.big.status", visibility: "private" });
   });
 
   it("does not ask twice while the card is open, and says since when", async () => {

@@ -39,7 +39,7 @@ describe("the notice that a context update failed", () => {
     const { db, client, channels, sent } = setup();
     await notifyAdminsOfFailedRun(client, channels, { id: RUN, workspace_id: WS });
     expect(sent.map((item) => item.personId)).toEqual([ADMIN_PERSON]);
-    expect(db.tables.notifications![0]).toMatchObject({ type: "run_result", ref_type: "agent_run", ref_id: RUN, needs_action: true, recipient_person_id: ADMIN_PERSON });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "run_result", ref_type: "agent_run", ref_id: RUN, needs: "ack", recipient_person_id: ADMIN_PERSON });
   });
 
   it("sends one notice per run however many times it is told", async () => {
