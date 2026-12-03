@@ -32,6 +32,8 @@ export interface ToolCallRecord {
   durationMs: number;
   /** The workspace event this call leaves. Set only for a call that returned ok; the audit sink writes it. */
   event?: ToolEvent;
+  /** Set when the tool's event mapper threw: the call succeeded and left no event. The audit sink records it as an error. */
+  eventError?: string;
 }
 
 export interface InvokeToolDeps {
@@ -62,13 +64,13 @@ function auditable(value: unknown): Record<string, unknown> {
 }
 
 /** A mapper that throws must not fail a call that already succeeded, so the call just leaves no event. */
-function eventOf(tool: RegisteredTool, value: unknown, output: unknown, toolName: string, caller: ToolCaller): ToolEvent | undefined {
-  if (!tool.event) return undefined;
+function eventOf(tool: RegisteredTool, value: unknown, output: unknown, toolName: string, caller: ToolCaller): { event?: ToolEvent; eventError?: string } {
+  if (!tool.event) return {};
   try {
-    return tool.event(value, output) ?? undefined;
+    return { event: tool.event(value, output) ?? undefined };
   } catch (error) {
     console.error(JSON.stringify({ source: "invoke_tool", event: "event_mapper_failed", tool: toolName, caller: originKind(caller), error: String(error) }));
-    return undefined;
+    return { eventError: describeError(error) };
   }
 }
 
@@ -87,7 +89,7 @@ export async function invokeTool(
 
   const finish = async (
     result: InvokeToolResult,
-    audited: { arguments: unknown; summary?: string | null; code?: string | null; event?: ToolEvent },
+    audited: { arguments: unknown; summary?: string | null; code?: string | null; event?: ToolEvent; eventError?: string },
   ): Promise<InvokeToolResult> => {
     try {
       await deps.audit({
@@ -99,6 +101,7 @@ export async function invokeTool(
         errorCode: audited.code ?? null,
         durationMs: Math.max(0, now() - startedAt),
         ...(audited.event ? { event: audited.event } : {}),
+        ...(audited.eventError ? { eventError: audited.eventError } : {}),
         resultBytes: "output" in result ? Buffer.byteLength(JSON.stringify(result.output) ?? "") : 0,
       });
     } catch (error) {
@@ -152,7 +155,7 @@ export async function invokeTool(
     }
     return finish(
       { status: result.status, output: result.output },
-      { arguments: tool.auditArguments(parsed.value), summary: result.summary ?? null, event: result.status === "ok" ? eventOf(tool, parsed.value, result.output, toolName, caller) : undefined },
+      { arguments: tool.auditArguments(parsed.value), summary: result.summary ?? null, ...(result.status === "ok" ? eventOf(tool, parsed.value, result.output, toolName, caller) : {}) },
     );
   } catch (error) {
     const message = describeError(error);
