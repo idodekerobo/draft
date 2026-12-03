@@ -68,7 +68,7 @@ export function CodexAgentRow() {
     error: routines.error,
     actions: (
       <>
-        {canConnect && <button type="button" className={ACTION} disabled={routines.starting !== null} onClick={() => void routines.connect({ deviceCode: false })}>{routines.starting === "browser" ? "Opening…" : routines.phase === "not_connected" ? "Connect" : "Reconnect"}</button>}
+        {canConnect && <button type="button" className={ACTION} disabled={routines.starting !== null} onClick={() => void routines.connect({ deviceCode: false })}>{routines.starting === "browser" ? "Opening…" : routines.phase === "not_connected" ? "Connect" : routines.phase === "needs_reconnect" ? "Reconnect" : "Sign in again"}</button>}
         {routines.phase === "signing_in" && <button type="button" className={ACTION} onClick={() => void routines.cancel()}>Cancel</button>}
       </>
     ),
