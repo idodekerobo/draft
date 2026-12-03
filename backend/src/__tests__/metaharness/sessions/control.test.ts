@@ -211,30 +211,18 @@ describe("start", () => {
     expect(db.rpcCalls.filter((call) => call.name === "admit_delegated_session")).toHaveLength(0);
   });
 
-  it("accepts claude, and refuses codex, pi and an unknown harness with an explanation, before admitting anything", async () => {
+  it("accepts claude and codex, and refuses pi and an unknown harness with an explanation, before admitting anything", async () => {
     const { control, db } = setup();
     db.rpcs.admit_delegated_session = () => ({ data: admitted({ name: "agent-1" }) });
     await control.start(agent(), { task: "t", requestId: "r1", harness: "claude" });
-    delete process.env.DRAFT_CODEX_CLOUD_SESSIONS;
-    for (const [harness, code, words] of [["codex", "not_supported", "codex cloud sessions are not available yet"], ["pi", "not_supported", "pi runs only as Home"], ["gemini", "unknown_harness", "Harnesses: claude, codex, pi"]] as const) {
+    await control.start(agent(), { task: "t", requestId: "r3", harness: "codex" });
+    for (const [harness, code, words] of [["pi", "not_supported", "pi runs only as Home"], ["gemini", "unknown_harness", "Harnesses: claude, codex, pi"]] as const) {
       const error = await control.start(agent(), { task: "t", requestId: "r2", harness }).catch((e) => e);
       expect(error).toBeInstanceOf(ControlRefusal);
       expect((error as ControlRefusal).code).toBe(code);
       expect((error as ControlRefusal).message).toContain(words);
     }
-    expect(db.rpcCalls.filter((call) => call.name === "admit_delegated_session")).toHaveLength(1);
-  });
-
-  it("starts codex when the deployment has Codex cloud sessions on", async () => {
-    process.env.DRAFT_CODEX_CLOUD_SESSIONS = "on";
-    try {
-      const { control, db } = setup();
-      db.rpcs.admit_delegated_session = () => ({ data: admitted({ name: "agent-1" }) });
-      await control.start(agent(), { task: "t", requestId: "r1", harness: "codex" });
-      expect(db.rpcCalls.filter((call) => call.name === "admit_delegated_session")).toHaveLength(1);
-    } finally {
-      delete process.env.DRAFT_CODEX_CLOUD_SESSIONS;
-    }
+    expect(db.rpcCalls.filter((call) => call.name === "admit_delegated_session")).toHaveLength(2);
   });
 
   it("turns the database's limits and a taken name into refusals", async () => {

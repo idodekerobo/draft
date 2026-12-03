@@ -17,19 +17,17 @@ interface CloudCredentialSupport {
   failedCode: string;
   /** Only the person who saved the login may start a session on it. Lifted once sharing it is settled. */
   ownerOnly?: boolean;
-  /** The environment variable that turns this harness on. Unset means always on. */
-  enabledBy?: string;
 }
 
 const SUPPORT: Readonly<Record<string, CloudCredentialSupport>> = {
   claude: { rules: claudeCredentialRules, envVar: "CLAUDE_CODE_OAUTH_TOKEN", notConnectedCode: "claude_not_connected", failedCode: "claude_credential_failed" },
-  codex: { rules: codexCredentialRules, envVar: "CODEX_AUTH_JSON", notConnectedCode: "codex_not_connected", failedCode: "codex_credential_failed", ownerOnly: true, enabledBy: "DRAFT_CODEX_CLOUD_SESSIONS" },
+  codex: { rules: codexCredentialRules, envVar: "CODEX_AUTH_JSON", notConnectedCode: "codex_not_connected", failedCode: "codex_credential_failed", ownerOnly: true },
 };
 
 /** True when a cloud session can use the workspace's login for this harness. */
 export function cloudCredentialSupported(harness: string): boolean {
   const support = SUPPORT[harness];
-  return !!support && (!support.enabledBy || process.env[support.enabledBy] === "on");
+  return !!support;
 }
 
 export type CloudCredentialReservation =
@@ -53,7 +51,7 @@ export async function reserveCloudCredential(
   resolve: typeof resolveHarnessCredential,
 ): Promise<CloudCredentialReservation> {
   const support = SUPPORT[harness];
-  if (!support || !cloudCredentialSupported(harness)) return { ok: false, kind: "unsupported" };
+  if (!support) return { ok: false, kind: "unsupported" };
   try {
     const { credentialId, secret } = await resolve(client, workspaceId, support.rules);
     if (support.ownerOnly) {

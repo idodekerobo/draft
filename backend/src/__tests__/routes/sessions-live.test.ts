@@ -209,7 +209,7 @@ describe("live session routes", () => {
     const sessionsBefore = tables.sessions!.length;
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ runtime: "gcp", hostId: "host-1" }, "unknown_runtime"],
-      [{ runtime: "cloud", harness: "codex", seed: { kind: "repo", gitRemote: "https://github.com/acme/app", branch: "main" } }, "harness_not_supported"],
+      [{ runtime: "cloud", harness: "pi", seed: { kind: "repo", gitRemote: "https://github.com/acme/app", branch: "main" } }, "harness_not_supported"],
       [{ runtime: "cloud", seed: { kind: "repo", gitRemote: "http://github.com/acme/app", branch: "main" } }, "invalid_seed"],
       [{ runtime: "cloud", seed: { kind: "snapshot", storageKey: `${WS}/snap.tgz` } }, "invalid_seed"],
     ];
