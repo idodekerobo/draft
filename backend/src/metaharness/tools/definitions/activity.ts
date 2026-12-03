@@ -18,9 +18,10 @@ export function createActivityTools(client: SupabaseClient) {
     name: "activity.list", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
     input: z.object({ cursor: z.string().max(200).optional().describe("The nextCursor of the previous page, for older runs."), mine: z.boolean().optional().describe("True for only the runs started on the caller behalf."),
       since: z.string().datetime().optional().describe("An ISO time. Only runs and events from then on. Use it to see what changed since a run last looked."),
+      expand: z.literal("steps").optional().describe("Pass steps to nest each run's steps (status, model, cost, documents changed) under it. Without it a run only has stepCount."),
       types: z.array(z.enum(EVENT_TYPES)).max(20).optional().describe("Event types to list, such as context_updated or run_result. Without it the events are notification history."),
     }),
-    description: "What the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass nextCursor back as cursor for older runs. The first page also lists upcoming: one-time routines that have not run yet, soonest first, with who set each one (upcomingError true means that list failed to load). For one routine's runs, use routines.runs. Each event names its actor: a person, an agent run, or the system. A run sees private events only for the person it works for.",
+    description: "What the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass nextCursor back as cursor for older runs. The first page also lists upcoming: one-time routines that have not run yet, soonest first, with who set each one (upcomingError true means that list failed to load). Pass expand: steps to nest each run's steps under it. For one routine's runs, use routines.runs. Each event names its actor: a person, an agent run, or the system. A run sees private events only for the person it works for.",
     handler: async ({ caller, input }) => {
       const workspaceId = callerWorkspaceId(caller);
       // A run reads as the person it works for, so the private-event rule holds for it too.
@@ -28,7 +29,15 @@ export function createActivityTools(client: SupabaseClient) {
       const { listActivity, parseCursor } = await import("../../../activity/service");
       const before = parseCursor(input.cursor);
       if (before === "invalid") return refuse("invalid_cursor", "That cursor isn't one this tool returned. Pass nextCursor from the previous page.");
-      return { status: "ok", output: await listActivity(client, workspaceId, before, viewerId, { mine: input.mine, since: input.since, types: input.types }) };
+      const page = await listActivity(client, workspaceId, before, viewerId, { mine: input.mine, since: input.since, types: input.types });
+      if (input.expand !== "steps") return { status: "ok", output: page };
+      const { getRunDetail } = await import("../../../activity/run-detail");
+      const runs = await Promise.all(page.runs.map(async (run) => {
+        if (run.stepCount === 0) return run;
+        const detail = await getRunDetail(client, workspaceId, run.id, viewerId);
+        return { ...run, steps: detail.ok ? detail.detail.steps : [] };
+      }));
+      return { status: "ok", output: { ...page, runs } };
     },
   });
   return [list];

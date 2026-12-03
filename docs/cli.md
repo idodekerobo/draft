@@ -196,6 +196,8 @@ draft routines delete <id>                 # cancel a pending one-time routine, 
 draft routines run <id> [--wait]           # run now; --wait follows a started run and prints its result
 draft routines runs <id> [--cursor <c>]     # 50 at a time; --cursor shows older runs
 draft routines runs <id> --session-id <id> [--transcript [--cursor <n>]]
+draft routines runs <id> --session-id <id> --steps            # one line per step run: item, status, cost, documents changed
+draft routines runs <id> --step-run <id> --transcript [--cursor <n>]   # what one step run did
 ~~~
 
 ### Choose when it runs
@@ -347,6 +349,7 @@ A question card is something an agent could not settle from the sources or the c
 draft activity list [--json]
 draft activity list --cursor '<cursor from the last page>'
 draft activity list --since 2026-12-01T00:00:00Z            # only runs and events from then on
+draft activity list --expand steps                          # nest each run's steps under it
 draft activity list --types context_updated,question_answered   # workspace events of these types, with their actors
 ~~~
 

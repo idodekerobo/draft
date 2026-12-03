@@ -60,3 +60,16 @@ test("activity list passes --since and --types, and prints events with their act
   expect(result.stdout).toContain("Updated product");
   expect(result.stdout).toContain("(agent)");
 });
+
+test("activity list --expand steps asks for steps and prints each under its run", async () => {
+  let seen: unknown;
+  backend.state.toolOutputs["activity.list"] = (input) => {
+    seen = input;
+    return { runs: [{ ...routineRun, steps: [{ key: "organize", status: "done", runs: [{ documentsChanged: ["a.md"], usage: { costUsd: 0.5 } }] }] }], nextCursor: null };
+  };
+  const result = await runCli(["activity", "list", "--expand", "steps"], { home, apiUrl: backend.url });
+  expect(result.exitCode).toBe(0);
+  expect(seen).toEqual({ expand: "steps" });
+  expect(result.stdout).toContain("step organize  done  $0.50  changed: a.md");
+  expect((await runCli(["activity", "list", "--expand", "all"], { home, apiUrl: backend.url })).exitCode).not.toBe(0);
+});

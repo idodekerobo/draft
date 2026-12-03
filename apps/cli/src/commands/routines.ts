@@ -716,24 +716,51 @@ function formatRun(run: RoutineRun): string {
   return lines.join("\n");
 }
 
+interface StepSummary {
+  key: string;
+  status: string;
+  runs: Array<{ id: string; label: string; status: string; attempt: number; summary: string | null; failureCode: string | null; usage: { costUsd?: number } | null; documentsChanged: string[]; hasTranscript: boolean }>;
+}
+
+function formatSteps(steps: StepSummary[], taskId: string): string {
+  if (!steps.length) return "This run has no steps.";
+  return steps.map((step) => [
+    bold(`Step ${step.key}`) + `  ${step.status}`,
+    ...step.runs.map((run) => {
+      const cost = typeof run.usage?.costUsd === "number" ? `  $${run.usage.costUsd.toFixed(2)}` : "";
+      const docs = run.documentsChanged.length ? `  changed: ${run.documentsChanged.join(", ")}` : "";
+      const why = run.failureCode ? `  failed: ${run.failureCode}` : run.summary ? `\n      ${oneLine(run.summary)}` : "";
+      return `  ${run.id}  ${run.status}${run.label ? `  ${run.label}` : ""}${cost}${docs}${why}${run.hasTranscript ? `\n      Read it: draft routines runs ${taskId} --step-run ${run.id} --transcript` : ""}`;
+    }),
+  ].join("\n")).join("\n");
+}
+
 async function runRuns(args: string[]): Promise<number> {
   const command = "draft routines runs";
-  const flags = parseFlags(args, { values: ["session-id", "cursor"], switches: ["transcript"] });
+  const flags = parseFlags(args, { values: ["session-id", "step-run", "cursor"], switches: ["transcript", "steps"] });
   const json = flags.switches.has("json");
   if (flags.error) return usage(command, json, flags.error);
   const [id, ...extra] = flags.positionals;
-  const runsUsage = "usage: draft routines runs <id> [--cursor <c>] [--session-id <id> [--transcript [--cursor <n>]]] [--json]";
+  const runsUsage = "usage: draft routines runs <id> [--cursor <c>] [--session-id <id> [--transcript [--cursor <n>] | --steps]] [--step-run <id> --transcript [--cursor <n>]] [--json]";
   if (!id || extra.length) return usage(command, json, runsUsage);
 
   const sessionId = flags.values["session-id"];
   const transcript = flags.switches.has("transcript");
+  const stepRunId = flags.values["step-run"];
+  const steps = flags.switches.has("steps");
   const cursor = flags.values.cursor;
-  if (transcript && sessionId === undefined) return usage(command, json, "--transcript needs --session-id");
-  if (cursor !== undefined && sessionId !== undefined && !transcript) return usage(command, json, "--cursor with --session-id needs --transcript");
+  if (steps && sessionId === undefined) return usage(command, json, "--steps needs --session-id");
+  if (steps && (transcript || stepRunId !== undefined)) return usage(command, json, "--steps cannot go with --transcript or --step-run");
+  if (stepRunId !== undefined && !transcript) return usage(command, json, "--step-run needs --transcript");
+  if (stepRunId !== undefined && sessionId !== undefined) return usage(command, json, "--step-run replaces --session-id");
+  if (transcript && sessionId === undefined && stepRunId === undefined) return usage(command, json, "--transcript needs --session-id or --step-run");
+  if (cursor !== undefined && sessionId !== undefined && !transcript && !steps) return usage(command, json, "--cursor with --session-id needs --transcript");
   if (cursor !== undefined && transcript && !/^\d+$/.test(cursor)) return usage(command, json, "a transcript --cursor is a whole number");
 
   const input: Record<string, unknown> = { taskId: id };
   if (sessionId !== undefined) input.sessionId = sessionId;
+  if (stepRunId !== undefined) input.stepRunId = stepRunId;
+  if (steps) input.steps = true;
   if (transcript) input.transcript = true;
   if (cursor !== undefined) input.cursor = cursor;
   const result = await callTool(command, json, "routines.runs", input);
@@ -747,7 +774,10 @@ async function runRuns(args: string[]): Promise<number> {
   if (transcript) {
     const { lines, nextCursor } = (output.transcript ?? { lines: [], nextCursor: null }) as { lines: string[]; nextCursor: number | null };
     console.log(lines.length ? lines.join("\n") : "No transcript lines.");
-    if (nextCursor !== null) console.log(dim(`More: draft routines runs ${id} --session-id ${sessionId} --transcript --cursor ${nextCursor}`));
+    if (nextCursor !== null) console.log(dim(`More: draft routines runs ${id} ${stepRunId !== undefined ? `--step-run ${stepRunId}` : `--session-id ${sessionId}`} --transcript --cursor ${nextCursor}`));
+  } else if (steps) {
+    console.log(formatRun(output.run as RoutineRun));
+    console.log(formatSteps((output.steps as StepSummary[] | undefined) ?? [], id));
   } else if (sessionId !== undefined) {
     console.log(formatRun(output.run as RoutineRun));
   } else {
@@ -912,7 +942,7 @@ Examples:
   draft routines run <id>
   draft routines run <id> --wait`;
 
-const RUNS_HELP = `usage: draft routines runs <id> [--cursor <c>] [--session-id <id> [--transcript [--cursor <n>]]] [--json]
+const RUNS_HELP = `usage: draft routines runs <id> [--cursor <c>] [--session-id <id> [--transcript [--cursor <n>] | --steps]] [--step-run <id> --transcript [--cursor <n>]] [--json]
 
 Lists the newest runs, 50 at a time. Add --session-id to see one run, however old.
 
@@ -920,12 +950,16 @@ Lists the newest runs, 50 at a time. Add --session-id to see one run, however ol
   --session-id <id>  Show one run.
   --transcript     With --session-id: show what the agent did, a page at a time.
                    --cursor <n> then starts at the transcript cursor from the last page.
+  --steps          With --session-id: list the run's steps and their step runs (item, status, cost, documents changed).
+  --step-run <id>  With --transcript: show what one step run did, from the ids --steps prints.
   --json           Print the answer as JSON, including nextCursor.
 
 Examples:
   draft routines runs <id>
   draft routines runs <id> --cursor '<cursor from the last page>'
-  draft routines runs <id> --session-id <session-id> --transcript`;
+  draft routines runs <id> --session-id <session-id> --transcript
+  draft routines runs <id> --session-id <session-id> --steps
+  draft routines runs <id> --step-run <step-run-id> --transcript`;
 
 const SUBCOMMANDS = new Map<string, { run: (args: string[]) => Promise<number>; help: string }>([
   ["list", { run: runList, help: LIST_HELP }],

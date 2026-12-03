@@ -485,6 +485,14 @@ describe("routines.list, runs and run from a run", () => {
   it("answers a run's read of a routine the owner can see", async () => {
     expect((await call("routines.runs", runCaller(runOf(RUN_1, P)), { taskId: P })).status).toBe("ok");
   });
+
+  it("asks for what step views need: a session for steps, transcript for a step run", async () => {
+    seed("scheduled_tasks", [routineRow(P, PARENT, {})]);
+    const caller = runCaller(runOf(RUN_1, P));
+    refusedWith(await call("routines.runs", caller, { taskId: P, steps: true }), "session_required", "Pass sessionId with steps: true. List the runs first to find it.");
+    refusedWith(await call("routines.runs", caller, { taskId: P, stepRunId: id(0x900) }), "transcript_required", "Pass transcript: true with stepRunId. Use steps: true with sessionId to list step runs.");
+    refusedWith(await call("routines.runs", caller, { taskId: P, stepRunId: id(0x900), transcript: true }), "not_found", "Step run not found for this routine.");
+  });
 });
 
 describe("routines.update and routines.delete from a run", () => {

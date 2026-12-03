@@ -464,6 +464,23 @@ describe("activity.list for a step run", () => {
     expect(output.events[0]).toMatchObject({ actorKind: "agent", actorPersonId: MY_PERSON, agentRunId: "run-x" });
   });
 
+  it("nests each run's steps only when asked, and leaves a run with no steps alone", async () => {
+    const step = (id: string, key: string, overrides: Row = {}): Row => ({
+      id, workspace_id: WS, kind: "step", parent_run_id: "parent", step_key: key, status: "succeeded", attempt: 1, step_item: { key: id, type: "none" },
+      summary: null, failure_code: null, started_at: at(2), completed_at: at(3), usage_json: null, transcript_json: null, execution: { adapterId: "claude-print" }, created_at: at(2), ...overrides,
+    });
+    const tables = {
+      people, workspace_events: [], scheduled_tasks: [], workspace_context_versions: [],
+      agent_runs: [run("parent", 5, { kind: "synthesis", session_id: null }), step("s1", "gather"), run("plain", 6, { kind: "summarization", session_id: null })],
+    };
+    const plain = await call(runCaller(stepSpec(ME)), {}, tables);
+    expect(plain.runs.every((entry) => !("steps" in entry))).toBe(true);
+    const nested = await call(runCaller(stepSpec(ME)), { expand: "steps" }, tables);
+    const byId = new Map(nested.runs.map((entry) => [entry.id, entry as { id: string; steps?: Array<{ key: string; runs: Array<{ id: string }> }> }]));
+    expect(byId.get("parent")!.steps!.find((entry) => entry.key === "gather")!.runs.map((entry) => entry.id)).toEqual(["s1"]);
+    expect(byId.get("plain")!.steps).toBeUndefined();
+  });
+
   it("keeps the notification history when no types are named", async () => {
     const tables = { people, agent_runs: [], workspace_events: [event("a", "context_updated", 5), event("b", "notification_done", 6)] };
     expect((await call(runCaller(stepSpec(ME)), {}, tables)).events.map((entry) => entry.id)).toEqual(["b"]);

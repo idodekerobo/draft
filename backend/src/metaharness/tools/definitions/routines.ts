@@ -417,13 +417,32 @@ export function createRoutineTools(client: SupabaseClient) {
       taskId: UUID,
       sessionId: UUID.optional().describe("The session id of one run, however old. Omit for the newest runs."),
       cursor: z.string().max(200).optional().describe("Without sessionId: the nextCursor of the previous page, for older runs. With transcript: the transcript's nextCursor."),
-      transcript: z.boolean().optional().describe("With sessionId: include the run's transcript, a page at a time."),
+      transcript: z.boolean().optional().describe("With sessionId: include the run's transcript, a page at a time. With stepRunId: that step run's transcript."),
+      steps: z.boolean().optional().describe("With sessionId: list the run's steps, one entry per step with its runs (id, item, status, model cost, documents changed). Use a step run id as stepRunId to read what it did."),
+      stepRunId: UUID.optional().describe("One step run of this routine, from steps. Add transcript: true to read what it did, a page at a time; pass the previous nextCursor as cursor."),
     }),
-    description: "A routine's runs, newest first, 50 at a time: status, what started it (schedule, Run now or an event), result, and why a skipped run was skipped. Pass nextCursor back as cursor for older runs. Pass sessionId for one run; add transcript: true for what the agent did, in pages.",
+    description: "A routine's runs, newest first, 50 at a time: status, what started it (schedule, Run now or an event), result, and why a skipped run was skipped. Pass nextCursor back as cursor for older runs. Pass sessionId for one run; add transcript: true for what the agent did, in pages. Add steps: true to see a run's steps, then stepRunId with transcript: true for one step run.",
     handler: async ({ caller, input }) => {
       const actor = resolveRoutineCaller(caller);
       try {
         const svc = await scheduleService();
+        if (input.stepRunId) {
+          if (!input.transcript) return refuse("transcript_required", "Pass transcript: true with stepRunId. Use steps: true with sessionId to list step runs.");
+          const stepRun = await client.from("agent_runs").select("parent_run_id").eq("workspace_id", actor.workspaceId).eq("id", input.stepRunId).eq("kind", "step").maybeSingle();
+          if (stepRun.error) throw stepRun.error;
+          const parentId = (stepRun.data as { parent_run_id: string | null } | null)?.parent_run_id;
+          const { getRunDetail, getStepRunTranscript } = await import("../../../activity/run-detail");
+          const parent = parentId ? await getRunDetail(client, actor.workspaceId, parentId, actor.userId) : null;
+          if (!parent?.ok || parent.detail.routineId !== input.taskId) return refuse("not_found", "Step run not found for this routine.");
+          const cursor = input.cursor ? Number(input.cursor) : 0;
+          if (!Number.isInteger(cursor) || cursor < 0) return refuse("invalid_cursor", "A transcript cursor is the nextCursor number from the previous page.");
+          const page = await getStepRunTranscript(client, actor.workspaceId, input.stepRunId, actor.userId, cursor);
+          if (!page) return refuse("not_found", "Step run not found for this routine.");
+          const { eventLine } = await import("../../../routines/run-detail");
+          const lines = page.events.flatMap((event) => eventLine(event) ?? []);
+          return { status: "ok", output: { stepRunId: input.stepRunId, transcript: { lines, nextCursor: page.nextCursor, ...(page.unreadable ? { unreadable: true } : {}) } } };
+        }
+        if (input.steps && !input.sessionId) return refuse("session_required", "Pass sessionId with steps: true. List the runs first to find it.");
         if (!input.sessionId) {
           const { parseCursor } = await import("../../../activity/service");
           const before = parseCursor(input.cursor);
@@ -435,6 +454,14 @@ export function createRoutineTools(client: SupabaseClient) {
         if (!page) return refuse("not_found", "Routine not found.");
         const one = page.runs[0];
         if (!one) return refuse("not_found", "Run not found for this routine.");
+        if (input.steps) {
+          const parent = await client.from("agent_runs").select("id").eq("workspace_id", actor.workspaceId).eq("session_id", one.id).is("parent_run_id", null).maybeSingle();
+          if (parent.error) throw parent.error;
+          const runId = (parent.data as { id: string } | null)?.id;
+          const { getRunDetail } = await import("../../../activity/run-detail");
+          const detail = runId ? await getRunDetail(client, actor.workspaceId, runId, actor.userId) : null;
+          return { status: "ok", output: { run: one, steps: detail?.ok ? detail.detail.steps : [] } };
+        }
         if (!input.transcript) return { status: "ok", output: { run: one } };
         const cursor = input.cursor ? Number(input.cursor) : 0;
         if (!Number.isInteger(cursor) || cursor < 0) return refuse("invalid_cursor", "A transcript cursor is the nextCursor number from the previous page.");
