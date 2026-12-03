@@ -25,6 +25,8 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
   const hooks: { beforeCommit?: () => void } = {};
   const historyCalls: Array<Record<string, unknown>> = [];
   const historyByPath = new Map<string, Array<Record<string, unknown>>>();
+  const logRows: Array<Record<string, unknown>> = [];
+  const people = new Map<string, string>();
 
   const addVersion = (documents: ContextDocuments): string => {
     const id = `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
@@ -51,6 +53,7 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
       if (table === "workspace_context_versions") {
         return {
           select: () => ({
+            in: async (_column: string, ids: string[]) => ({ data: ids.map((id) => versions.get(id)).filter(Boolean), error: null }),
             eq: (_column: string, id: string) => ({
               single: async () => ({ data: versions.get(id) ?? null, error: versions.has(id) ? null : new Error("not found") }),
               // The latest version of a workspace, as the context service asks for it.
@@ -67,7 +70,25 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
             agentRuns.set(row.id as string, { summary: null, ...row });
             return { error: null };
           },
-          select: () => ({ eq: (_column: string, id: string) => ({ maybeSingle: async () => ({ data: agentRuns.get(id) ?? null, error: null }) }) }),
+          select: () => ({
+            eq: (_column: string, id: string) => ({ maybeSingle: async () => ({ data: agentRuns.get(id) ?? null, error: null }) }),
+            in: async (_column: string, ids: string[]) => ({ data: ids.map((id) => agentRuns.get(id)).filter(Boolean), error: null }),
+          }),
+        };
+      }
+      if (table === "people") {
+        return { select: () => ({ in: async (_column: string, ids: string[]) => ({ data: ids.filter((id) => people.has(id)).map((id) => ({ id, display_name: people.get(id) })), error: null }) }) };
+      }
+      if (table === "context_log") {
+        return {
+          select: () => {
+            const filters: Record<string, unknown> = {};
+            const chain: Record<string, unknown> = {
+              eq: (column: string, value: unknown) => { filters[column] = value; return chain; },
+              in: async (_column: string, ids: string[]) => ({ data: logRows.filter((row) => ids.includes(row.context_version_id as string) && (filters.path === undefined || row.path === filters.path)), error: null }),
+            };
+            return chain;
+          },
         };
       }
       if (table === "agent_run_tool_calls") {
@@ -86,6 +107,10 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
         historyCalls.push(args);
         return { data: (historyByPath.get(args.p_path as string) ?? []).slice(0, args.p_limit as number), error: null };
       }
+      if (name === "search_context_log") {
+        const query = String(args.p_query).toLowerCase();
+        return { data: logRows.filter((row) => `${row.reason} ${row.removed_text} ${row.added_text}`.toLowerCase().includes(query)), error: null };
+      }
       if (name !== "commit_context_write") throw new Error(`Unexpected rpc ${name}`);
       hooks.beforeCommit?.();
       hooks.beforeCommit = undefined;
@@ -94,6 +119,9 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
       const documents = args.p_documents_json as ContextDocuments;
       if (args.p_content_hash !== canonicalDocumentsHash(documents)) throw new Error("hash mismatch");
       const id = addVersion(documents);
+      for (const change of (args.p_changes as Array<Record<string, unknown>>) ?? []) {
+        logRows.push({ ...change, context_version_id: id, actor_kind: args.p_agent_run_id ? "agent" : "person", actor_person_id: null, agent_run_id: args.p_agent_run_id ?? null, created_at: "2026-11-09T00:00:00.000Z" });
+      }
       return { data: { status: "committed", new_version_id: id, version_number: counter }, error: null };
     },
   };
@@ -108,6 +136,8 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
     /** What the history function answers for a path. Rows are in the function's own column names. */
     setHistory: (path: string, rows: Array<Record<string, unknown>>) => historyByPath.set(path, rows),
     historyCalls,
+    logRows,
+    people,
     /** The id of the version with this number. */
     versionId: (versionNumber: number) => [...versions.values()].find((version) => version.version_number === versionNumber)?.id ?? null,
     current: () => (pointer ? versions.get(pointer)!.documents_json : {}),

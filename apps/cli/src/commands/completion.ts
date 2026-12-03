@@ -38,7 +38,7 @@ _draft_completion() {
 
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
-      context:edit) flags="--old --new --edits-file --summary --json --help" ;;
+      context:edit) flags="--old --new --edits-file --summary --reason --json --help" ;;
       people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --kind --question-key --answer --source-item --quote --json --help" ;;
       notifications:list) flags="--needs-action --json --help" ;;
       notifications:answer) flags="--text --json --help" ;;

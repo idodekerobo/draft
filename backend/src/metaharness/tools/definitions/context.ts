@@ -3,13 +3,14 @@ import { z } from "zod";
 import { ANY_RUN } from "draft-core/tools";
 import { createContextExportLink, exportInstructions } from "../../../context-export/link";
 import { getWorkspaceContext } from "../../../services/workspace-context";
-import { documentHistory } from "../../../services/context-history";
+import { documentHistory, searchContextLog } from "../../../services/context-history";
 import { loadCurrentContext, writeContext, type ContextConflict } from "../../context/context-store";
 import { sha256 } from "../../context/context-version-files";
 import { canSeeContextPath, visibleContext } from "../../context/visible-context";
 import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
 import { callerWorkspaceId, requireRun, requireUser } from "./shared";
 import { isSynthesisRun } from "draft-core/run-spec";
+import { lengthProblem, MAX_REASON_LENGTH, MAX_SUMMARY_LENGTH } from "../../../services/context-change";
 
 /** After this many conflicted writes in one run, the gateway stops taking more and tells the agent to report instead. */
 export const MAX_CONFLICTED_WRITES = 5;
@@ -54,6 +55,17 @@ const RETRY_CAP_RESULT: ToolHandlerResult = {
 };
 
 const EDIT_ATTEMPTS = 3;
+
+const REASON_DESCRIPTION = `Why you are making this change, up to ${MAX_REASON_LENGTH} characters. It is kept in the context log, with the text removed and added, so a later run can see why. Required for agent runs. summary is the one-line entry in the activity feed.`;
+
+const reasonRequired = (): ToolHandlerResult =>
+  refuse("reason_required", "reason is required: say why you are making this change, in up to 4000 characters. summary is the one-line feed entry; reason is the explanation. Nothing was saved.");
+
+/** A refusal for a summary or reason over its limit, naming the limit and the length sent. */
+function textProblem(input: { summary: string; reason?: string }): ToolHandlerResult | null {
+  const problem = lengthProblem("summary", input.summary, MAX_SUMMARY_LENGTH) ?? lengthProblem("reason", input.reason, MAX_REASON_LENGTH);
+  return problem ? refuse("text_too_long", problem) : null;
+}
 
 const noDocument = (path: string): string =>
   `There is no document at ${path}. Check the path with context.list or context.read. To create a new document, use context.write. Nothing was saved.`;
@@ -105,8 +117,9 @@ export function createContextTools(client: SupabaseClient) {
         .optional()
         .describe("Day YYYY-MM-DD, week week-YYYY-MM-DD (the week's Monday), or month YYYY-MM; aliases today|yesterday|this-week|last-week|this-month|last-month also work. Only valid with dimensions: [\"memory\"]."),
       paths: z.array(z.string()).max(50).optional().describe("Exact document paths to read, such as company/about.md."),
-      history: z.number().int().min(1).max(20).optional().describe("With paths: also return the last N versions that changed each document, newest first, with when, why and by which run. Use it to see how old a document's claims are."),
+      history: z.number().int().min(1).max(20).optional().describe("With paths: also return the last N versions that changed each document, newest first, with when, who, why (the reason the writer gave), and the text removed and added. Use it to see how old a document's claims are."),
       versionId: z.string().uuid().optional().describe("Read the context as it was at this version, from a history entry, instead of the latest."),
+      historySearch: z.string().min(1).max(200).optional().describe("Search the context log across all documents for words in a change's reason, the text it removed or the text it added. Returns the matching log entries, newest first. Use it to find out why something was removed."),
     }),
     handler: async ({ input, caller }) => {
       if (input.period && input.dimensions?.length !== 1) {
@@ -128,6 +141,9 @@ export function createContextTools(client: SupabaseClient) {
         .map(([path, document]) => ({ path, ...document }));
       const missing = input.paths?.filter((path) => !(path in visible));
       // History is of the latest documents' paths. A path the caller cannot see has none to give.
+      const logMatches = input.historySearch
+        ? (await searchContextLog(client, callerWorkspaceId(caller), input.historySearch, 20)).filter((match) => canSeeContextPath(caller, match.path))
+        : undefined;
       const history = input.history
         ? await Promise.all((input.paths ?? []).filter((path) => path in visible).map(async (path) => ({ path, changes: await documentHistory(client, callerWorkspaceId(caller), path, input.history!) })))
         : undefined;
@@ -142,6 +158,7 @@ export function createContextTools(client: SupabaseClient) {
           documents,
           ...(missing?.length ? { missing } : {}),
           ...(history ? { history } : {}),
+          ...(logMatches ? { historySearch: logMatches } : {}),
         },
         summary: `read ${documents.length} documents`,
       };
@@ -171,7 +188,8 @@ export function createContextTools(client: SupabaseClient) {
       "Changes that do not conflict are written. For each one that changed since you read it, you get its current content and sha back: merge your change and write again with that sha as baseSha, or drop it. " +
       "To change part of an existing document, use context.edit instead: it needs no sha. Use context.write to create a document or to replace one whole.",
     input: z.object({
-      summary: z.string().min(1).max(500),
+      summary: z.string().min(1),
+      reason: z.string().optional().describe(REASON_DESCRIPTION),
       changes: z
         .array(
           z.object({
@@ -190,10 +208,14 @@ export function createContextTools(client: SupabaseClient) {
     },
     auditArguments: (input) => ({
       summary: input.summary,
+      reasonBytes: input.reason === undefined ? 0 : Buffer.byteLength(input.reason),
       changes: input.changes.map((change) => ({ path: change.path, bytes: Buffer.byteLength(change.content), baseSha: change.baseSha })),
     }),
     handler: async ({ input, caller }) => {
       const run = requireRun(caller, "context.write");
+      const tooLong = textProblem(input);
+      if (tooLong) return tooLong;
+      if (!input.reason?.trim()) return reasonRequired();
 
       const count = await conflictedWrites(client, run.id);
       if (count >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
@@ -204,6 +226,7 @@ export function createContextTools(client: SupabaseClient) {
         baseVersionId: run.inputs.contextVersionId,
         changes: input.changes,
         summary: input.summary,
+        changeReason: input.reason,
         reason: isSynthesisRun(run) ? "synthesis" : "agent_write",
       });
 
@@ -238,7 +261,8 @@ export function createContextTools(client: SupabaseClient) {
       "A person or their agent may call it to correct the shared context while they work; the change shows in the activity log with that person as the actor.",
     input: z.object({
       path: z.string().min(1),
-      summary: z.string().min(1).max(500),
+      summary: z.string().min(1),
+      reason: z.string().optional().describe(`${REASON_DESCRIPTION} A person may leave it out; the summary is used.`),
       edits: z.array(z.object({ old_text: z.string().min(1), new_text: z.string() })).min(1).max(50),
     }),
     checkLimits: (limits, input) => {
@@ -249,12 +273,16 @@ export function createContextTools(client: SupabaseClient) {
     auditArguments: (input) => ({
       path: input.path,
       summary: input.summary,
+      reasonBytes: input.reason === undefined ? 0 : Buffer.byteLength(input.reason),
       edits: input.edits.map((change) => ({ oldBytes: Buffer.byteLength(change.old_text), newBytes: Buffer.byteLength(change.new_text) })),
     }),
     handler: async ({ input, caller }) => {
       const { origin } = caller;
       const run = origin.kind === "run" ? requireRun(caller, "context.edit") : null;
       const person = run ? null : requireUser(caller, "context.edit");
+      const tooLong = textProblem(input);
+      if (tooLong) return tooLong;
+      if (run && !input.reason?.trim()) return reasonRequired();
       if (run && (await conflictedWrites(client, run.id)) >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
       const workspaceId = callerWorkspaceId(caller);
       if (!canSeeContextPath(caller, input.path)) return refuse("document_not_found", noDocument(input.path));
@@ -278,8 +306,9 @@ export function createContextTools(client: SupabaseClient) {
           agentRunId: run?.id ?? null,
           actorUserId: person?.userId ?? null,
           baseVersionId: run?.inputs.contextVersionId ?? null,
-          changes: [{ path: input.path, content: text, baseSha: document.sha256 }],
+          changes: [{ path: input.path, content: text, baseSha: document.sha256, edits: input.edits }],
           summary: input.summary,
+          changeReason: input.reason?.trim() ? input.reason : input.summary,
           reason: run ? (isSynthesisRun(run) ? "synthesis" : "agent_write") : "manual_edit",
         });
         if (result.status === "unchanged") return { status: "ok", output: { unchanged: true }, summary: "no change" };

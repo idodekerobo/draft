@@ -382,20 +382,22 @@ export async function runContextExport(args: string[]): Promise<number> {
 
 const EDIT_HELP = `${bold("draft context edit")} — correct part of one context document.
 
-usage: draft context edit <path> --old "<text>" --new "<text>" --summary "<why>" [--json]
-       draft context edit <path> --edits-file <edits.json> --summary "<why>" [--json]
+usage: draft context edit <path> --old "<text>" --new "<text>" --summary "<line>" [--reason "<why>"] [--json]
+       draft context edit <path> --edits-file <edits.json> --summary "<line>" [--reason "<why>"] [--json]
 
   <path>         The document, as \`draft context list\` and \`draft context read --paths\` show it.
   --old, --new   Replace --old, which must occur exactly once in the document, with --new.
                  An empty --new deletes the text.
   --edits-file   A JSON list of { "old_text", "new_text" }, up to 50. They apply in order,
                  and are saved together only if all of them apply.
-  --summary      Why you changed it. It shows in \`draft activity list --types context_updated\`.
+  --summary      One line for the activity feed (up to 500 characters): \`draft activity list --types context_updated\`.
+  --reason       Why you changed it (up to 4,000 characters). It is kept in the context log with the removed and
+                 added text. Left out, the summary is used.
 
 The change is saved as you. It needs no version: if someone else changed a different part of
 the document, your edit still applies. To create a document or replace one whole, use an agent run.`;
 
-interface EditArgs { path?: string; old?: string; new?: string; editsFile?: string; summary?: string; json: boolean; help: boolean; error?: string }
+interface EditArgs { path?: string; old?: string; new?: string; editsFile?: string; summary?: string; reason?: string; json: boolean; help: boolean; error?: string }
 
 function parseEditArgs(args: string[]): EditArgs {
   const parsed: EditArgs = { json: false, help: false };
@@ -414,6 +416,7 @@ function parseEditArgs(args: string[]): EditArgs {
     else if (arg === "--new" || arg.startsWith("--new=")) parsed.new = take("--new");
     else if (arg === "--edits-file" || arg.startsWith("--edits-file=")) parsed.editsFile = take("--edits-file");
     else if (arg === "--summary" || arg.startsWith("--summary=")) parsed.summary = take("--summary");
+    else if (arg === "--reason" || arg.startsWith("--reason=")) parsed.reason = take("--reason");
     else if (arg.startsWith("--")) parsed.error = `unknown flag ${arg}`;
     else if (parsed.path === undefined) parsed.path = arg;
     else parsed.error = `unexpected argument: ${arg}`;
@@ -450,7 +453,7 @@ export async function runContextEdit(args: string[]): Promise<number> {
     edits = [{ old_text: parsed.old!, new_text: parsed.new! }];
   }
 
-  const result = await callPersonTool("context.edit", { path: parsed.path, summary: parsed.summary, edits });
+  const result = await callPersonTool("context.edit", { path: parsed.path, summary: parsed.summary, ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}), edits });
   if (!result.ok) {
     const code = result.toolStatus ? (result.refusal ?? result.code) : result.code;
     const message = result.toolStatus

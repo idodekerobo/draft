@@ -71,7 +71,7 @@ If the signed-in account already has a team and there is no unfinished setup, `s
 
 ## Context
 
-`draft context list`, `read` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
+`draft context list`, `read` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. `--summary` is the one-line feed entry; `--reason` (optional for you) is why, kept in the context log with the text removed and added. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
 
 ~~~bash
 draft context list
@@ -90,7 +90,7 @@ draft context export --zip draft-context.zip   # save the zip as is
 draft context export --json
 
 # Correct one document. --old must occur exactly once; an empty --new deletes it.
-draft context edit product/index.md --old "Launch is in Q1." --new "Launch moved to Q2." --summary "Roadmap changed in standup"
+draft context edit product/index.md --old "Launch is in Q1." --new "Launch moved to Q2." --summary "Launch moved to Q2" --reason "Roadmap changed in standup on Dec 3"
 draft context edit product/index.md --edits-file edits.json --summary "Fix three stale claims"   # [{ "old_text": "...", "new_text": "..." }]
 ~~~
 

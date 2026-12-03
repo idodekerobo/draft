@@ -34,7 +34,8 @@ function setup(files: Record<string, string>, permissions: AnyDraftToolPermissio
       if (record.caller.origin.kind === "run") db.toolCalls.push({ tool_name: record.toolName, status: record.status, agent_run_id: record.caller.origin.run.id });
     },
   };
-  return { db, caller, deps, audits, call: (name: string, args: unknown) => invokeTool(deps, caller, name, args) };
+  return { db, caller, deps, audits, call: (name: string, args: unknown) => invokeTool(deps, caller, name, name.startsWith("context.") && (name === "context.write" || name === "context.edit") ? { reason: "test reason", ...(args as object) } : args),
+    callBare: (name: string, args: unknown) => invokeTool(deps, caller, name, args) };
 }
 
 describe("context.read", () => {
@@ -76,6 +77,17 @@ describe("context.read history and versions", () => {
     creation_reason: "agent_write",
     agent_run_id: null,
     summary,
+  });
+
+  it("adds the context log entry to a version's history, and finds entries by a word in the reason", async () => {
+    const { call, db } = setup({ "a.md": "Status: open" }, [{ tool: "context.read" }, { tool: "context.edit" }]);
+    await call("context.edit", { path: "a.md", summary: "s", reason: "PR 12 merged, so the claim is stale", edits: [{ old_text: "open", new_text: "merged" }] });
+    db.setHistory("a.md", [{ version_id: db.versionId(2), version_number: 2, created_at: "2026-11-09T00:00:00.000Z", creation_reason: "agent_write", agent_run_id: null, summary: "s", sha256: "x" }]);
+    const read = await call("context.read", { paths: ["a.md"], history: 5, historySearch: "stale" });
+    expect(read).toMatchObject({ status: "ok" });
+    const output = (read as { output: { history: Array<{ changes: Array<{ log?: { reason: string; removed: string; added: string } }> }>; historySearch: Array<{ path: string; reason: string }> } }).output;
+    expect(output.history[0]!.changes[0]!.log).toMatchObject({ reason: "PR 12 merged, so the claim is stale", removed: "open", added: "merged" });
+    expect(output.historySearch).toEqual([expect.objectContaining({ path: "a.md" })]);
   });
 
   it("returns the recent changes of each requested document, newest first", async () => {
@@ -150,6 +162,23 @@ describe("tools that need a person", () => {
 });
 
 describe("context.write", () => {
+  it("refuses a write with no reason", async () => {
+    const { callBare, db } = setup({ "a.md": "A" }, [{ tool: "context.write" }]);
+    const result = await callBare("context.write", { summary: "s", changes: [{ path: "a.md", content: "B" }] });
+    expect(result).toMatchObject({ status: "refused", code: "reason_required" });
+    expect(db.versionCount()).toBe(1);
+  });
+
+  it("writes one log row for each document, all with the call's reason, and cuts a long removal", async () => {
+    const { call, db } = setup({ "a.md": "A".repeat(10_000), "b.md": "B" }, [{ tool: "context.write" }]);
+    await call("context.write", { summary: "s", reason: "rewrite", changes: [{ path: "a.md", content: "short" }, { path: "c.md", content: "new doc", baseSha: null }] });
+    const logged = (db.rpcCalls[0] as { p_changes: Array<Record<string, any>> }).p_changes;
+    expect(logged.map((row) => [row.path, row.type, row.reason])).toEqual([["a.md", "edited", "rewrite"], ["c.md", "created", "rewrite"]]);
+    expect(logged[0]!.removed_text).toHaveLength(4000);
+    expect(logged[0]!.truncated).toBe(true);
+    expect(logged[1]!.added_text).toBe("new doc");
+  });
+
   it("writes through the gateway and audits the paths, not the content", async () => {
     const { call, db, audits } = setup({ "a.md": "A" }, [{ tool: "context.write" }]);
     const result = await call("context.write", { summary: "update a", changes: [{ path: "a.md", content: "A2 body" }] });
@@ -216,6 +245,29 @@ describe("context.write", () => {
 
 describe("context.edit", () => {
   const EDIT = [{ tool: "context.edit" }] as AnyDraftToolPermission[];
+
+  it("refuses a run that gives no reason, and says it is required", async () => {
+    const { callBare, db } = setup({ "a.md": "one" }, EDIT);
+    const result = await callBare("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "one", new_text: "two" }] });
+    expect(result).toMatchObject({ status: "refused", code: "reason_required" });
+    expect(JSON.stringify(result)).toContain("reason is required");
+    expect(db.versionCount()).toBe(1);
+  });
+
+  it("refuses a reason over 4,000 characters and names the limit and the length", async () => {
+    const { call, db } = setup({ "a.md": "one" }, EDIT);
+    const result = await call("context.edit", { path: "a.md", summary: "s", reason: "x".repeat(4001), edits: [{ old_text: "one", new_text: "two" }] });
+    expect(result).toMatchObject({ status: "refused", code: "text_too_long" });
+    expect(JSON.stringify(result)).toContain("reason is 4001 characters; the limit is 4000");
+    expect(db.versionCount()).toBe(1);
+  });
+
+  it("logs the edit's own old and new text with the reason", async () => {
+    const { call, db } = setup({ "a.md": "Status: open" }, EDIT);
+    await call("context.edit", { path: "a.md", summary: "s", reason: "PR 12 merged", edits: [{ old_text: "open", new_text: "merged" }] });
+    const logged = (db.rpcCalls[0] as { p_changes: Array<Record<string, unknown>> }).p_changes;
+    expect(logged).toEqual([expect.objectContaining({ path: "a.md", type: "edited", reason: "PR 12 merged", removed_text: "open", added_text: "merged", truncated: false })]);
+  });
 
   it("lets a signed-in person edit with no run, as the person, and saves a manual edit", async () => {
     const { deps, db } = setup({ "a.md": "Launch is in Q1." }, EDIT);

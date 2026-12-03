@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertSafeDocumentPath, canonicalDocumentsHash, sha256, type ContextDocuments } from "./context-version-files";
 import type { WorkspaceContextVersionRow } from "../../types/tables";
+import { describeChange, type ContextLogChange, type EditPair } from "../../services/context-change";
 
 export type ContextCreationReason = "seed" | "memory_provision" | "agent_write" | "synthesis" | "manual_edit";
 
@@ -14,6 +15,8 @@ export interface CommitContextVersionInput {
   agentRunId?: string | null;
   /** The person who made a manual edit, which has no run. */
   actorUserId?: string | null;
+  /** One context_log row for each written document. Seeding and memory stubs pass none. */
+  changes?: ReadonlyArray<ContextLogChange>;
 }
 
 export type CommitContextVersionResult =
@@ -34,6 +37,7 @@ export async function commitContextVersion(
     p_summary: input.summary,
     p_agent_run_id: input.agentRunId ?? null,
     p_actor_user_id: input.actorUserId ?? null,
+    p_changes: input.changes ?? [],
   });
   if (error) throw error;
   const result = data as { status: "committed" | "stale"; new_version_id?: string; version_number?: number };
@@ -80,6 +84,8 @@ export interface ContextChange {
    * Null: the writer expects the document not to exist.
    */
   baseSha?: string | null;
+  /** Set by context.edit: the log keeps these old and new texts instead of a line diff. */
+  edits?: ReadonlyArray<EditPair>;
 }
 
 export interface ContextConflict {
@@ -105,6 +111,8 @@ export interface WriteContextInput {
   baseVersionId: string | null;
   changes: ReadonlyArray<ContextChange>;
   summary: string;
+  /** Why the writer changed the documents. It goes in the context log; the summary is the feed line. Defaults to the summary. */
+  changeReason?: string;
   reason?: ContextCreationReason;
 }
 
@@ -164,6 +172,13 @@ export async function writeContext(client: SupabaseClient, input: WriteContextIn
       summary: input.summary,
       agentRunId: input.agentRunId,
       actorUserId: input.actorUserId ?? null,
+      changes: changed.map((change) => describeChange({
+        path: change.path,
+        before: current.documents[change.path]?.content ?? null,
+        after: change.content,
+        reason: input.changeReason ?? input.summary,
+        edits: change.edits,
+      })),
     });
     if (result.status === "committed") {
       return { status: "committed", versionId: result.versionId, versionNumber: result.versionNumber, written: changed.map((change) => change.path), conflicts };
