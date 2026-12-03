@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: scripts/supabase-target.sh <staging|prod|status|push [--dry-run]>
+# Usage: scripts/supabase-target.sh <staging|prod|status|push [--dry-run] [--include-all]>
 # Points the Supabase CLI's --linked target at the env's project, using the
 # project ref and DB password from .env.staging / .env.production.
 set -eu
@@ -32,14 +32,16 @@ case "${1:-status}" in
     LINKED_REF=$ref
     ;;
   push)
-    [ "$#" -le 2 ] || { echo "usage: $0 push [--dry-run]" >&2; exit 1; }
     dry_run=false
-    if [ "${2:-}" = "--dry-run" ]; then
-      dry_run=true
-    elif [ "$#" -eq 2 ]; then
-      echo "usage: $0 push [--dry-run]" >&2
-      exit 1
-    fi
+    include_all=false
+    shift
+    for arg in "$@"; do
+      case "$arg" in
+        --dry-run) dry_run=true ;;
+        --include-all) include_all=true ;;
+        *) echo "usage: $0 push [--dry-run] [--include-all]" >&2; exit 1 ;;
+      esac
+    done
 
     case "$LINKED_REF" in
       "$STAGING_REF") file=.env.staging ;;
@@ -48,14 +50,15 @@ case "${1:-status}" in
     esac
     password=$(env_value "$file" SUPABASE_DB_PASSWORD)
     [ -n "$password" ] || { echo "no SUPABASE_DB_PASSWORD in $file" >&2; exit 1; }
-    if [ "$dry_run" = true ]; then
-      supabase db push --linked --dry-run --password "$password"
-    else
-      supabase db push --linked --password "$password"
-    fi
+    flags=""
+    [ "$dry_run" = true ] && flags="$flags --dry-run"
+    # Needed when the target already has a later migration than a local one that it lacks.
+    [ "$include_all" = true ] && flags="$flags --include-all"
+    # shellcheck disable=SC2086
+    supabase db push --linked $flags --password "$password"
     exit $?
     ;;
-  *) echo "usage: $0 <staging|prod|status|push [--dry-run]>" >&2; exit 1 ;;
+  *) echo "usage: $0 <staging|prod|status|push [--dry-run] [--include-all]>" >&2; exit 1 ;;
 esac
 
 echo "Supabase CLI linked to: $(label "$LINKED_REF") ($LINKED_REF)"
