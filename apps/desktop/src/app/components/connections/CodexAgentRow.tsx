@@ -20,7 +20,7 @@ export function CodexAgentRow() {
     description:
       sessions.phase === "loading" ? "Checking…"
       : sessions.phase === "not_installed" ? "Codex is not installed on this computer."
-      : sessions.phase === "signed_in" ? "Signed in. You can start Codex sessions."
+      : sessions.phase === "signed_in" ? "Signed in. You can start Codex sessions on this computer."
       : sessions.phase === "signing_in" && sessions.device ? "Open the link and enter this code to finish signing in."
       : sessions.phase === "signing_in" ? "Finish signing in in your browser."
       : "Sign in with ChatGPT to start Codex sessions from Draft.",
@@ -47,12 +47,12 @@ export function CodexAgentRow() {
 
   const canConnect = routines.phase === "not_connected" || routines.phase === "needs_reconnect" || routines.phase === "connected";
   const routinesLine: AgentLine = {
-    label: "Routines in the cloud",
+    label: "Routines and cloud sessions",
     description:
       routines.phase === "loading" ? "Checking…"
-      : routines.phase === "not_connected" ? "Not connected. Sign in with a ChatGPT account for routines. It is separate from your own Codex login, and everyone in this workspace shares it."
-      : routines.phase === "connected" ? "Connected. Routines can run on Codex."
-      : routines.phase === "needs_reconnect" ? "The login stopped working. Sign in again to keep Codex routines running."
+      : routines.phase === "not_connected" ? "Not connected. Sign in with a ChatGPT account for routines and cloud sessions. It is separate from your own Codex login, and everyone in this workspace shares it."
+      : routines.phase === "connected" ? "Connected. Routines and cloud sessions can run on Codex."
+      : routines.phase === "needs_reconnect" ? "The login stopped working. Sign in again to keep Codex routines and cloud sessions running."
       : routines.device ? "Open the link and enter this code to finish signing in."
       : "Finish signing in in your browser.",
     extra: (

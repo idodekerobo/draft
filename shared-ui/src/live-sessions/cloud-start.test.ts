@@ -49,6 +49,7 @@ describe("cloudStartFailure", () => {
     expect(cloudStartFailure("invalid_network").field).toBe("network");
     expect(cloudStartFailure("harness_not_supported").field).toBe("agent");
     expect(cloudStartFailure("claude_not_connected").field).toBe("general");
+    for (const code of ["codex_not_connected", "login_owner_only", "login_in_use"]) expect(cloudStartFailure(code).message).not.toBe(cloudStartFailure("unmapped_code").message);
   });
 
   it("explains a refused continue-in-chat start in words, under the form", () => {

@@ -35,17 +35,17 @@ export function ClaudeAgentRow() {
       !local ? "Checking…"
       : !local.installed ? "Claude Code is not installed on this computer. Install it from claude.com/claude-code."
       : local.auth === "signed_out" ? "Not signed in. Run claude in a terminal and sign in."
-      : local.auth === "signed_in" ? "Signed in. You can start Claude Code sessions."
+      : local.auth === "signed_in" ? "Signed in. You can start Claude Code sessions on this computer."
       : "Installed. You can start Claude Code sessions.",
   };
 
   const routinesLine: AgentLine = {
-    label: "Routines in the cloud",
+    label: "Routines and cloud sessions",
     description:
       !routinesStatus ? "Checking…"
-      : routinesStatus === "connected" ? "Connected. Routines can run on Claude Code."
+      : routinesStatus === "connected" ? "Connected. Routines and cloud sessions can run on Claude Code."
       : routinesStatus === "needs_reconnect" ? "The token stopped working. Paste a new one."
-      : "Not connected. Run claude setup-token in a terminal and paste the token. Everyone in this workspace shares it.",
+      : "Not connected. Run claude setup-token in a terminal and paste the token. Routines and cloud sessions use it, and everyone in this workspace shares it.",
     extra: entering && (
       <ClaudeTokenForm autoFocus onSaved={() => { setEntering(false); refresh(); }} onCancel={() => setEntering(false)} />
     ),
