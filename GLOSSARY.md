@@ -105,6 +105,7 @@ When you add a concept, add it here first.
 - **Organize (synthesis)**: the last synthesis step. It merges capture output into memory, merges duplicate documents,
   and sends conflicts to `needs_input`. "Organizer" names only the agent that runs it.
 - **Stable context**: every context dimension except memory; the current-state business map.
+- **Context log**: one append-only row for each document changed in a context version: who changed it, why, and what was removed and added, kept in full. Table `context_log`.
 - **Summarization**: the run that summarizes captured sessions. UI: "Session summaries".
 - **Skill**: a saved company procedure. Table `skills`.
 - **Workspace event**: one immutable, ordered item in a workspace's history of what happened, such as source items

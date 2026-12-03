@@ -15,8 +15,6 @@ create table context_log (
   reason             text not null,
   removed_text       text not null default '',
   added_text         text not null default '',
-  -- True when removed_text or added_text was cut at the server's limit.
-  truncated          boolean not null default false,
   words_before       integer not null,
   words_after        integer not null,
   created_at         timestamptz not null default now(),

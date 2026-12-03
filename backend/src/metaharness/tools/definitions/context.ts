@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ANY_RUN } from "draft-core/tools";
 import { createContextExportLink, exportInstructions } from "../../../context-export/link";
 import { getWorkspaceContext } from "../../../services/workspace-context";
-import { documentHistory, searchContextLog } from "../../../services/context-history";
+import { documentHistory, getContextLogEntry, searchContextLog } from "../../../services/context-history";
 import { loadCurrentContext, writeContext, type ContextConflict } from "../../context/context-store";
 import { sha256 } from "../../context/context-version-files";
 import { canSeeContextPath, visibleContext } from "../../context/visible-context";
@@ -119,6 +119,7 @@ export function createContextTools(client: SupabaseClient) {
       paths: z.array(z.string()).max(50).optional().describe("Exact document paths to read, such as company/about.md."),
       history: z.number().int().min(1).max(20).optional().describe("With paths: also return the last N versions that changed each document, newest first, with when, who, why (the reason the writer gave), and the text removed and added. Use it to see how old a document's claims are."),
       versionId: z.string().uuid().optional().describe("Read the context as it was at this version, from a history entry, instead of the latest."),
+      logId: z.string().uuid().optional().describe("Read one context log entry in full, by the id a history entry gave. History entries cut long removed and added text; this returns all of it."),
       historySearch: z.string().min(1).max(200).optional().describe("Search the context log across all documents for words in a change's reason, the text it removed or the text it added. Returns the matching log entries, newest first. Use it to find out why something was removed."),
     }),
     handler: async ({ input, caller }) => {
@@ -141,6 +142,8 @@ export function createContextTools(client: SupabaseClient) {
         .map(([path, document]) => ({ path, ...document }));
       const missing = input.paths?.filter((path) => !(path in visible));
       // History is of the latest documents' paths. A path the caller cannot see has none to give.
+      const logEntry = input.logId ? await getContextLogEntry(client, callerWorkspaceId(caller), input.logId) : undefined;
+      if (input.logId && (!logEntry || !canSeeContextPath(caller, logEntry.path))) return refuse("log_entry_not_found", "No context log entry with that id. Use an id from a history or historySearch result.");
       const logMatches = input.historySearch
         ? (await searchContextLog(client, callerWorkspaceId(caller), input.historySearch, 20)).filter((match) => canSeeContextPath(caller, match.path))
         : undefined;
@@ -159,6 +162,7 @@ export function createContextTools(client: SupabaseClient) {
           ...(missing?.length ? { missing } : {}),
           ...(history ? { history } : {}),
           ...(logMatches ? { historySearch: logMatches } : {}),
+          ...(logEntry ? { logEntry } : {}),
         },
         summary: `read ${documents.length} documents`,
       };

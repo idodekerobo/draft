@@ -1,4 +1,3 @@
-export const MAX_CHANGE_TEXT = 4_000;
 export const MAX_REASON_LENGTH = 4_000;
 export const MAX_SUMMARY_LENGTH = 500;
 
@@ -9,7 +8,6 @@ export interface ContextLogChange {
   reason: string;
   removed_text: string;
   added_text: string;
-  truncated: boolean;
   words_before: number;
   words_after: number;
 }
@@ -17,10 +15,6 @@ export interface ContextLogChange {
 export interface EditPair { old_text: string; new_text: string }
 
 const wordCount = (text: string): number => text.split(/\s+/).filter(Boolean).length;
-
-function cut(text: string): { text: string; truncated: boolean } {
-  return text.length > MAX_CHANGE_TEXT ? { text: text.slice(0, MAX_CHANGE_TEXT), truncated: true } : { text, truncated: false };
-}
 
 /** The lines of `from` that `against` does not have, in order. A line that occurs twice is removed twice only if `against` has it once or none. */
 function missingLines(from: string[], against: string[]): string[] {
@@ -37,7 +31,7 @@ function missingLines(from: string[], against: string[]): string[] {
 
 /**
  * What a write changed in one document, computed by the server. An edit logs its own old and new text.
- * A whole-document write logs a line diff against the document it replaced.
+ * A whole-document write logs a line diff against the document it replaced. Both are stored in full; readers cut them.
  */
 export function describeChange(input: { path: string; before: string | null; after: string; reason: string; edits?: ReadonlyArray<EditPair> }): ContextLogChange {
   const removedFull = input.edits
@@ -46,15 +40,12 @@ export function describeChange(input: { path: string; before: string | null; aft
   const addedFull = input.edits
     ? input.edits.map((edit) => edit.new_text).join("\n---\n")
     : input.before === null ? input.after : missingLines(input.after.split("\n"), input.before.split("\n")).join("\n");
-  const removed = cut(removedFull);
-  const added = cut(addedFull);
   return {
     path: input.path,
     type: input.before === null ? "created" : "edited",
     reason: input.reason,
-    removed_text: removed.text,
-    added_text: added.text,
-    truncated: removed.truncated || added.truncated,
+    removed_text: removedFull,
+    added_text: addedFull,
     words_before: input.before === null ? 0 : wordCount(input.before),
     words_after: wordCount(input.after),
   };

@@ -6,7 +6,7 @@
 -- and each adds a context_updated event tied to the run (agent_run_id), like any agent's write.
 -- A person's edit (draft context edit, the context.edit tool) has no run: it passes p_actor_user_id, reason 'manual_edit',
 -- and its event names that person as the actor.
--- p_changes has one element per written document (path, type, reason, removed_text, added_text, truncated, words_before,
+-- p_changes has one element per written document (path, type, reason, removed_text, added_text, words_before,
 -- words_after), built by the server. The function adds them to context_log in the same transaction, with the same actor
 -- as the version's context_updated event. Seeding and memory stubs pass none, so they are not logged.
 create or replace function commit_context_write(
@@ -98,13 +98,13 @@ begin
 
     insert into context_log (
       workspace_id, context_version_id, path, type, actor_kind, actor_person_id, agent_run_id,
-      reason, removed_text, added_text, truncated, words_before, words_after, created_at
+      reason, removed_text, added_text, words_before, words_after, created_at
     )
     select p_workspace_id, v_new_version_id, c.path, c.type, v_actor_kind, v_actor_person, p_agent_run_id,
-           c.reason, coalesce(c.removed_text, ''), coalesce(c.added_text, ''), coalesce(c.truncated, false),
+           c.reason, coalesce(c.removed_text, ''), coalesce(c.added_text, ''),
            c.words_before, c.words_after, v_now
     from jsonb_to_recordset(p_changes) as c(
-      path text, type text, reason text, removed_text text, added_text text, truncated boolean, words_before integer, words_after integer
+      path text, type text, reason text, removed_text text, added_text text, words_before integer, words_after integer
     );
   end if;
 

@@ -79,6 +79,19 @@ describe("context.read history and versions", () => {
     summary,
   });
 
+  it("cuts a long removal in a history read and returns it whole by log id", async () => {
+    const { call, db } = setup({ "a.md": "X".repeat(5_000) }, [{ tool: "context.read" }, { tool: "context.write" }]);
+    await call("context.write", { summary: "s", reason: "rewrite", changes: [{ path: "a.md", content: "short" }] });
+    db.setHistory("a.md", [{ version_id: db.versionId(2), version_number: 2, created_at: "2026-11-09T00:00:00.000Z", creation_reason: "agent_write", agent_run_id: null, summary: "s", sha256: "x" }]);
+    const read = await call("context.read", { paths: ["a.md"], history: 5 });
+    const log = (read as { output: { history: Array<{ changes: Array<{ log: { id: string; removed: string; truncated: boolean } }> }> } }).output.history[0]!.changes[0]!.log;
+    expect(log.removed).toHaveLength(2_000);
+    expect(log.truncated).toBe(true);
+    const full = await call("context.read", { logId: log.id });
+    expect((full as { output: { logEntry: { removed: string; truncated: boolean } } }).output.logEntry).toMatchObject({ removed: "X".repeat(5_000), truncated: false });
+    expect(await call("context.read", { logId: "00000000-0000-4000-8000-0000000000ff" })).toMatchObject({ status: "refused", code: "log_entry_not_found" });
+  });
+
   it("adds the context log entry to a version's history, and finds entries by a word in the reason", async () => {
     const { call, db } = setup({ "a.md": "Status: open" }, [{ tool: "context.read" }, { tool: "context.edit" }]);
     await call("context.edit", { path: "a.md", summary: "s", reason: "PR 12 merged, so the claim is stale", edits: [{ old_text: "open", new_text: "merged" }] });
@@ -169,13 +182,12 @@ describe("context.write", () => {
     expect(db.versionCount()).toBe(1);
   });
 
-  it("writes one log row for each document, all with the call's reason, and cuts a long removal", async () => {
+  it("writes one log row for each document with the call's reason, and keeps a long removal in full", async () => {
     const { call, db } = setup({ "a.md": "A".repeat(10_000), "b.md": "B" }, [{ tool: "context.write" }]);
     await call("context.write", { summary: "s", reason: "rewrite", changes: [{ path: "a.md", content: "short" }, { path: "c.md", content: "new doc", baseSha: null }] });
     const logged = (db.rpcCalls[0] as { p_changes: Array<Record<string, any>> }).p_changes;
     expect(logged.map((row) => [row.path, row.type, row.reason])).toEqual([["a.md", "edited", "rewrite"], ["c.md", "created", "rewrite"]]);
-    expect(logged[0]!.removed_text).toHaveLength(4000);
-    expect(logged[0]!.truncated).toBe(true);
+    expect(logged[0]!.removed_text).toHaveLength(10_000);
     expect(logged[1]!.added_text).toBe("new doc");
   });
 
@@ -266,7 +278,7 @@ describe("context.edit", () => {
     const { call, db } = setup({ "a.md": "Status: open" }, EDIT);
     await call("context.edit", { path: "a.md", summary: "s", reason: "PR 12 merged", edits: [{ old_text: "open", new_text: "merged" }] });
     const logged = (db.rpcCalls[0] as { p_changes: Array<Record<string, unknown>> }).p_changes;
-    expect(logged).toEqual([expect.objectContaining({ path: "a.md", type: "edited", reason: "PR 12 merged", removed_text: "open", added_text: "merged", truncated: false })]);
+    expect(logged).toEqual([expect.objectContaining({ path: "a.md", type: "edited", reason: "PR 12 merged", removed_text: "open", added_text: "merged" })]);
   });
 
   it("lets a signed-in person edit with no run, as the person, and saves a manual edit", async () => {

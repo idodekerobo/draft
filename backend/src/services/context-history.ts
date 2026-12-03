@@ -17,17 +17,23 @@ export interface ContextLogActor { kind: "person" | "agent" | "system"; name: st
 
 /** What the context log keeps about one document in one version. */
 export interface ContextLogEntry {
+  id: string;
   type: string;
   by: ContextLogActor;
   reason: string;
   removed: string;
   added: string;
+  /** True when removed or added was cut to the preview length. Read the full entry with its id. */
   truncated: boolean;
   wordsBefore: number;
   wordsAfter: number;
 }
 
+/** How much of a removed or added text a history read returns. The log keeps all of it. */
+export const LOG_PREVIEW_CHARS = 2_000;
+
 interface ContextLogRow {
+  id: string;
   context_version_id: string;
   path: string;
   type: string;
@@ -37,7 +43,6 @@ interface ContextLogRow {
   reason: string;
   removed_text: string;
   added_text: string;
-  truncated: boolean;
   words_before: number;
   words_after: number;
 }
@@ -68,7 +73,9 @@ const toChange = (row: HistoryRow): DocumentChange => ({
   summary: row.summary,
 });
 
-async function logEntries(client: SupabaseClient, rows: ContextLogRow[]): Promise<ContextLogEntry[]> {
+const preview = (text: string, full: boolean): string => (full || text.length <= LOG_PREVIEW_CHARS ? text : text.slice(0, LOG_PREVIEW_CHARS));
+
+async function logEntries(client: SupabaseClient, rows: ContextLogRow[], full = false): Promise<ContextLogEntry[]> {
   const personIds = [...new Set(rows.map((row) => row.actor_person_id).filter((id): id is string => id !== null))];
   const runIds = [...new Set(rows.map((row) => row.agent_run_id).filter((id): id is string => id !== null))];
   const names = new Map<string, string>();
@@ -84,6 +91,7 @@ async function logEntries(client: SupabaseClient, rows: ContextLogRow[]): Promis
     for (const run of (data ?? []) as Array<{ id: string; kind: string }>) runKinds.set(run.id, run.kind);
   }
   return rows.map((row) => ({
+    id: row.id,
     type: row.type,
     by: {
       kind: row.actor_kind,
@@ -92,9 +100,9 @@ async function logEntries(client: SupabaseClient, rows: ContextLogRow[]): Promis
       runId: row.agent_run_id,
     },
     reason: row.reason,
-    removed: row.removed_text,
-    added: row.added_text,
-    truncated: row.truncated,
+    removed: preview(row.removed_text, full),
+    added: preview(row.added_text, full),
+    truncated: !full && (row.removed_text.length > LOG_PREVIEW_CHARS || row.added_text.length > LOG_PREVIEW_CHARS),
     wordsBefore: row.words_before,
     wordsAfter: row.words_after,
   }));
@@ -114,6 +122,16 @@ export async function documentHistory(client: SupabaseClient, workspaceId: strin
   const entries = await logEntries(client, rows);
   const byVersion = new Map(rows.map((row, index) => [row.context_version_id, entries[index]!]));
   return changes.map((change) => (byVersion.has(change.versionId) ? { ...change, log: byVersion.get(change.versionId) } : change));
+}
+
+/** One log entry with its removed and added text in full, or null when there is none. */
+export async function getContextLogEntry(client: SupabaseClient, workspaceId: string, id: string): Promise<(ContextLogEntry & { path: string; versionId: string }) | null> {
+  const { data, error } = await client.from("context_log").select("*").eq("workspace_id", workspaceId).eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const row = data as ContextLogRow;
+  const [entry] = await logEntries(client, [row], true);
+  return { ...entry!, path: row.path, versionId: row.context_version_id };
 }
 
 export interface ContextLogMatch extends ContextLogEntry { path: string; versionNumber: number; versionId: string; at: string }

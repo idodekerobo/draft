@@ -85,6 +85,7 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
             const filters: Record<string, unknown> = {};
             const chain: Record<string, unknown> = {
               eq: (column: string, value: unknown) => { filters[column] = value; return chain; },
+              maybeSingle: async () => ({ data: logRows.find((row) => row.id === filters.id) ?? null, error: null }),
               in: async (_column: string, ids: string[]) => ({ data: logRows.filter((row) => ids.includes(row.context_version_id as string) && (filters.path === undefined || row.path === filters.path)), error: null }),
             };
             return chain;
@@ -120,7 +121,7 @@ export function createFakeContextDb(initial: Record<string, string> | null) {
       if (args.p_content_hash !== canonicalDocumentsHash(documents)) throw new Error("hash mismatch");
       const id = addVersion(documents);
       for (const change of (args.p_changes as Array<Record<string, unknown>>) ?? []) {
-        logRows.push({ ...change, context_version_id: id, actor_kind: args.p_agent_run_id ? "agent" : "person", actor_person_id: null, agent_run_id: args.p_agent_run_id ?? null, created_at: "2026-11-09T00:00:00.000Z" });
+        logRows.push({ ...change, id: `10000000-0000-4000-8000-${String(logRows.length + 1).padStart(12, "0")}`, context_version_id: id, actor_kind: args.p_agent_run_id ? "agent" : "person", actor_person_id: null, agent_run_id: args.p_agent_run_id ?? null, created_at: "2026-11-09T00:00:00.000Z" });
       }
       return { data: { status: "committed", new_version_id: id, version_number: counter }, error: null };
     },
