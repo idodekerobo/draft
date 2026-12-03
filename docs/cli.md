@@ -71,7 +71,7 @@ If the signed-in account already has a team and there is no unfinished setup, `s
 
 ## Context
 
-`draft context` only reads. Context is changed by agent runs (a routine, or the nightly context update) through the tools `context.edit` and `context.write`, so there is no `draft context edit` or `write`. See "Context changes from agent runs" in [MCP](mcp.md). A change from a run shows in `draft activity list --types context_updated`, with the run as its actor.
+`draft context list`, `read` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
 
 ~~~bash
 draft context list
@@ -88,6 +88,10 @@ draft context export                        # extract into ./draft-context
 draft context export --out ~/brain          # extract into another folder
 draft context export --zip draft-context.zip   # save the zip as is
 draft context export --json
+
+# Correct one document. --old must occur exactly once; an empty --new deletes it.
+draft context edit product/index.md --old "Launch is in Q1." --new "Launch moved to Q2." --summary "Roadmap changed in standup"
+draft context edit product/index.md --edits-file edits.json --summary "Fix three stale claims"   # [{ "old_text": "...", "new_text": "..." }]
 ~~~
 
 Export writes every document in the current workspace snapshot, including `memory/`, as plain markdown. It adds a `README.md` that explains the layout and a `draft-export.json` with the version, content hash and export time. Open the folder in any agent (for example `cd draft-context && claude`).

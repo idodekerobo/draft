@@ -141,16 +141,16 @@ A routine runs as the person who created it. A run started by an event only sees
 
 To follow a started run, call `routines.runs` with its returned `sessionId` until its status is no longer `running`. A queued response has no session ID yet; check the routine's runs for the new run after active work ends.
 
-#### Context changes from agent runs
+#### Changing context
 
-Only agent runs call these two tools, with the `context.write` or `context.edit` permission. A person's MCP client and the CLI cannot, and neither lists them. A run may be limited to some paths (`pathPrefixes`), and a change outside them is refused.
+`context.edit` is open to a signed-in person, their MCP client and agent runs. `context.write` is for agent runs only. A run may be limited to some paths (`pathPrefixes`), and a change outside them is refused.
 
 | Tool | Input | Purpose |
 | --- | --- | --- |
-| `context.edit` | `{ path, summary, edits: [{ old_text, new_text }] }` | Change part of one existing document. Each edit replaces `old_text`, which must occur exactly once, with `new_text`; an empty `new_text` deletes it. Up to 50 edits apply in order and are saved together, only if all apply. It needs no sha: if another writer changed a different part of the document, the edits still apply (up to 3 tries). |
-| `context.write` | `{ summary, changes: [{ path, content, baseSha? }] }` | Create a document or replace one whole. Send the complete content, with the document's sha as `baseSha` (`null` for a new document). A change to a document that changed since you read it returns the current content and sha; merge and write again, or drop it. |
+| `context.edit` | `{ path, summary, edits: [{ old_text, new_text }] }` | Change part of one existing document. Each edit replaces `old_text`, which must occur exactly once, with `new_text`; an empty `new_text` deletes it. Up to 50 edits apply in order and are saved together, only if all apply. It needs no sha: if another writer changed a different part of the document, the edits still apply (up to 3 tries). The CLI command is `draft context edit`. |
+| `context.write` | `{ summary, changes: [{ path, content, baseSha? }] }` | Agent runs only. Create a document or replace one whole. Send the complete content, with the document's sha as `baseSha` (`null` for a new document). A change to a document that changed since you read it returns the current content and sha; merge and write again, or drop it. |
 
-`context.edit` refuses with `document_not_found` (the path does not exist; use `context.write` to create it), `old_text_not_found` or `old_text_not_unique` (add surrounding text to make it unique). Nothing is saved when any edit is refused. A run that has hit 5 conflicted writes is told to stop retrying. Each saved change adds one `context_updated` event with the run as its actor (see `activity.list`).
+`context.edit` refuses with `document_not_found` (the path does not exist), `old_text_not_found` or `old_text_not_unique` (add surrounding text to make it unique). Nothing is saved when any edit is refused. A run that has hit 5 conflicted writes is told to stop retrying. Each saved change adds one `context_updated` event: the actor is the person for an edit made by a person or their MCP client, and the run for an edit made by a run.
 
 ### Activity
 

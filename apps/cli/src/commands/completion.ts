@@ -38,6 +38,7 @@ _draft_completion() {
 
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
+      context:edit) flags="--old --new --edits-file --summary --json --help" ;;
       people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --kind --question-key --answer --source-item --quote --json --help" ;;
       notifications:list) flags="--needs-action --json --help" ;;
       notifications:answer) flags="--text --json --help" ;;
@@ -84,7 +85,7 @@ _draft_completion() {
       return 0
       ;;
     context)
-      COMPREPLY=( $(compgen -W "list read export" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "list read export edit" -- "\$cur") )
       return 0
       ;;
     people)
@@ -195,7 +196,7 @@ _draft() {
           fi
           ;;
         context)
-          local subcmds=('list:List available context dimensions' 'read:Print one or more context dimensions' 'export:Export the full context as markdown files')
+          local subcmds=('list:List available context dimensions' 'read:Print one or more context dimensions' 'export:Export the full context as markdown files' 'edit:Correct part of one document')
           _describe 'subcommand' subcmds
           ;;
         people)

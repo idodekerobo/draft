@@ -1,9 +1,10 @@
-// commands/context.ts — draft context list|read|export
+// commands/context.ts — draft context list|read|export|edit
 
-import { discoverDimensions, fetchContextExport, fetchWorkspaceContext, runModeErrorMessage, type ContextDocumentChange, type WorkspaceContextSnapshot } from "../cloud-client.ts";
+import { readFile } from "node:fs/promises";
+import { callPersonTool, discoverDimensions, fetchContextExport, fetchWorkspaceContext, runModeErrorMessage, type ContextDocumentChange, type WorkspaceContextSnapshot } from "../cloud-client.ts";
 import type { ContextExportError } from "../utils/context-export.ts";
 import { EXIT_OPERATIONAL_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR, errorPayload, printJsonLine } from "../utils/json-output.ts";
-import { red } from "../utils/output.ts";
+import { bold, dim, red } from "../utils/output.ts";
 
 const SELECTOR_PATTERN = /^[a-z0-9-]+$/;
 
@@ -379,14 +380,99 @@ export async function runContextExport(args: string[]): Promise<number> {
   return EXIT_SUCCESS;
 }
 
+const EDIT_HELP = `${bold("draft context edit")} — correct part of one context document.
+
+usage: draft context edit <path> --old "<text>" --new "<text>" --summary "<why>" [--json]
+       draft context edit <path> --edits-file <edits.json> --summary "<why>" [--json]
+
+  <path>         The document, as \`draft context list\` and \`draft context read --paths\` show it.
+  --old, --new   Replace --old, which must occur exactly once in the document, with --new.
+                 An empty --new deletes the text.
+  --edits-file   A JSON list of { "old_text", "new_text" }, up to 50. They apply in order,
+                 and are saved together only if all of them apply.
+  --summary      Why you changed it. It shows in \`draft activity list --types context_updated\`.
+
+The change is saved as you. It needs no version: if someone else changed a different part of
+the document, your edit still applies. To create a document or replace one whole, use an agent run.`;
+
+interface EditArgs { path?: string; old?: string; new?: string; editsFile?: string; summary?: string; json: boolean; help: boolean; error?: string }
+
+function parseEditArgs(args: string[]): EditArgs {
+  const parsed: EditArgs = { json: false, help: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const take = (name: string): string | undefined => {
+      if (arg.startsWith(`${name}=`)) return arg.slice(name.length + 1);
+      const value = args[i + 1];
+      if (value === undefined) { parsed.error = `${name} needs a value`; return undefined; }
+      i++;
+      return value;
+    };
+    if (arg === "--json") parsed.json = true;
+    else if (arg === "--help" || arg === "-h") parsed.help = true;
+    else if (arg === "--old" || arg.startsWith("--old=")) parsed.old = take("--old");
+    else if (arg === "--new" || arg.startsWith("--new=")) parsed.new = take("--new");
+    else if (arg === "--edits-file" || arg.startsWith("--edits-file=")) parsed.editsFile = take("--edits-file");
+    else if (arg === "--summary" || arg.startsWith("--summary=")) parsed.summary = take("--summary");
+    else if (arg.startsWith("--")) parsed.error = `unknown flag ${arg}`;
+    else if (parsed.path === undefined) parsed.path = arg;
+    else parsed.error = `unexpected argument: ${arg}`;
+    if (parsed.error) break;
+  }
+  if (parsed.error || parsed.help) return parsed;
+  if (!parsed.path) parsed.error = "give the document path";
+  else if (!parsed.summary) parsed.error = 'give --summary "<why>"';
+  else if (parsed.editsFile && (parsed.old !== undefined || parsed.new !== undefined)) parsed.error = "use --edits-file or --old/--new, not both";
+  else if (!parsed.editsFile && (parsed.old === undefined || parsed.new === undefined)) parsed.error = "give --old and --new, or --edits-file";
+  return parsed;
+}
+
+export async function runContextEdit(args: string[]): Promise<number> {
+  const parsed = parseEditArgs(args);
+  const fail = (code: string, message: string, exitCode: number): number => {
+    if (parsed.json) printJsonLine(errorPayload(code, message));
+    else console.error(red(`draft context edit: ${message}`));
+    return exitCode;
+  };
+  if (parsed.help) { console.log(EDIT_HELP); return EXIT_SUCCESS; }
+  if (parsed.error) return fail("invalid_usage", parsed.error, EXIT_USAGE_ERROR);
+
+  let edits: Array<{ old_text: string; new_text: string }>;
+  if (parsed.editsFile) {
+    try {
+      const value = JSON.parse(await readFile(parsed.editsFile, "utf8"));
+      if (!Array.isArray(value) || value.some((e) => typeof e?.old_text !== "string" || typeof e?.new_text !== "string")) throw new Error("shape");
+      edits = value;
+    } catch {
+      return fail("invalid_usage", `${parsed.editsFile} must be a JSON list of { "old_text", "new_text" }`, EXIT_USAGE_ERROR);
+    }
+  } else {
+    edits = [{ old_text: parsed.old!, new_text: parsed.new! }];
+  }
+
+  const result = await callPersonTool("context.edit", { path: parsed.path, summary: parsed.summary, edits });
+  if (!result.ok) {
+    const code = result.toolStatus ? (result.refusal ?? result.code) : result.code;
+    const message = result.toolStatus
+      ? (result.message ?? "The edit was refused. Nothing was saved.")
+      : runModeErrorMessage(code) ?? (code === "not_authenticated" ? "Not signed in. Run `draft auth login`." : "Could not reach Draft. Retry shortly.");
+    return fail(code, message, EXIT_OPERATIONAL_ERROR);
+  }
+  const output = result.output as { unchanged?: boolean; versionNumber?: number };
+  if (parsed.json) printJsonLine(output);
+  else console.log(output.unchanged ? "No change: the document already reads that way." : `Saved ${parsed.path} as context version ${output.versionNumber}. ${dim("See it with draft activity list --types context_updated")}`);
+  return EXIT_SUCCESS;
+}
+
 export async function runContext(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
   switch (sub) {
     case "list": return runContextList(rest);
     case "read": return runContextRead(rest);
     case "export": return runContextExport(rest);
+    case "edit": return runContextEdit(rest);
     default:
-      console.error(red(`draft context: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read or export.`));
+      console.error(red(`draft context: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, export or edit.`));
       return EXIT_USAGE_ERROR;
   }
 }

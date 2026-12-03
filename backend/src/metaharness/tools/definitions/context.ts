@@ -215,12 +215,13 @@ export function createContextTools(client: SupabaseClient) {
   });
 
   const edit = defineTool({
-    name: "context.edit", eventExempt: "commit_context_write writes context_updated, with the run and the person it acted for",
-    allowedOrigins: ANY_RUN,
+    name: "context.edit", eventExempt: "commit_context_write writes context_updated, with the run or the person as actor",
+    mcp: true,
     description:
       "Change part of one document. Each edit replaces old_text, which must occur exactly once in the document, with new_text. An empty new_text deletes it. " +
       "Edits apply in order and are saved together, and only if all of them apply. You need no sha: if another writer changed a different part of the document, " +
-      "your edits still apply. Use context.write to create a document or to replace one whole.",
+      "your edits still apply. Use context.write to create a document or to replace one whole. " +
+      "A person or their agent may call it to correct the shared context while they work; the change shows in the activity log with that person as the actor.",
     input: z.object({
       path: z.string().min(1),
       summary: z.string().min(1).max(500),
@@ -237,13 +238,15 @@ export function createContextTools(client: SupabaseClient) {
       edits: input.edits.map((change) => ({ oldBytes: Buffer.byteLength(change.old_text), newBytes: Buffer.byteLength(change.new_text) })),
     }),
     handler: async ({ input, caller }) => {
-      const run = requireRun(caller, "context.edit");
-      const count = await conflictedWrites(client, run.id);
-      if (count >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
+      const { origin } = caller;
+      const run = origin.kind === "run" ? requireRun(caller, "context.edit") : null;
+      const person = run ? null : requireUser(caller, "context.edit");
+      if (run && (await conflictedWrites(client, run.id)) >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
+      const workspaceId = callerWorkspaceId(caller);
       if (!canSeeContextPath(caller, input.path)) return refuse("document_not_found", "No such document. Use context.write to create it.");
 
       for (let attempt = 0; attempt < EDIT_ATTEMPTS; attempt++) {
-        const current = await loadCurrentContext(client, run.workspaceId);
+        const current = await loadCurrentContext(client, workspaceId);
         const document = current.documents[input.path];
         if (!document) return refuse("document_not_found", "No such document. Use context.write to create it.");
 
@@ -257,12 +260,13 @@ export function createContextTools(client: SupabaseClient) {
         }
 
         const result = await writeContext(client, {
-          workspaceId: run.workspaceId,
-          agentRunId: run.id,
-          baseVersionId: run.inputs.contextVersionId,
+          workspaceId,
+          agentRunId: run?.id ?? null,
+          actorUserId: person?.userId ?? null,
+          baseVersionId: run?.inputs.contextVersionId ?? null,
           changes: [{ path: input.path, content: text, baseSha: document.sha256 }],
           summary: input.summary,
-          reason: isSynthesisRun(run) ? "synthesis" : "agent_write",
+          reason: run ? (isSynthesisRun(run) ? "synthesis" : "agent_write") : "manual_edit",
         });
         if (result.status === "unchanged") return { status: "ok", output: { unchanged: true }, summary: "no change" };
         if (result.status === "committed") return { status: "ok", output: { versionId: result.versionId, versionNumber: result.versionNumber, sha256: sha256(text) }, summary: `edited ${input.path}` };

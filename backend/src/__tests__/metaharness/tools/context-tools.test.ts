@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { parseAgentRunId, parseContextVersionId, parseHostId, parseUserId, parseWorkspaceId, type AgentRunSpec } from "draft-core/run-spec";
-import { runCaller, type AnyDraftToolPermission } from "draft-core/tools";
+import { personCaller, runCaller, type AnyDraftToolPermission } from "draft-core/tools";
 import { invokeTool, type ToolCallRecord } from "../../../metaharness/tools/invoke-tool";
 import { MAX_CONFLICTED_WRITES } from "../../../metaharness/tools/definitions/context";
 import { sha256 } from "../../../metaharness/context/context-version-files";
@@ -216,6 +216,15 @@ describe("context.write", () => {
 
 describe("context.edit", () => {
   const EDIT = [{ tool: "context.edit" }] as AnyDraftToolPermission[];
+
+  it("lets a signed-in person edit with no run, as the person, and saves a manual edit", async () => {
+    const { deps, db } = setup({ "a.md": "Launch is in Q1." }, EDIT);
+    const person = personCaller({ userId: parseUserId("33333333-3333-4333-8333-333333333333"), workspaceId: parseWorkspaceId(WS), via: "cli" });
+    const result = await invokeTool({ ...deps, authorizeUser: async () => null }, person, "context.edit", { path: "a.md", summary: "moved", edits: [{ old_text: "Q1", new_text: "Q2" }] });
+    expect(result).toMatchObject({ status: "ok", output: { versionNumber: 2 } });
+    expect(db.current()["a.md"].content).toBe("Launch is in Q2.");
+    expect(db.rpcCalls[0]).toMatchObject({ p_agent_run_id: null, p_actor_user_id: "33333333-3333-4333-8333-333333333333", p_creation_reason: "manual_edit" });
+  });
 
   it("replaces text, and deletes it when new_text is empty, in one saved version", async () => {
     const { call, db } = setup({ "a.md": "Status: open\nOwner: Ada\nNote: stale" }, EDIT);
