@@ -6,7 +6,7 @@ export type NotificationState = "open" | "done" | "not_mine" | "retracted";
 
 export type NotificationView = {
   id: string;
-  kind: string;
+  type: string;
   subject: string;
   text: string;
   link: string | null;
@@ -17,14 +17,14 @@ export type NotificationView = {
   createdAt: string;
   actedAt: string | null;
   /** Question cards only: the key, the answer, and who gave it. */
-  questionKey: string | null;
+  key: string | null;
   answer: string | null;
   answeredBy: "person" | "evidence" | null;
 };
 
 type NotificationRow = {
   id: string;
-  kind: string;
+  type: string;
   subject: string;
   body_text: string;
   link: string | null;
@@ -34,17 +34,17 @@ type NotificationRow = {
   ref_id: string | null;
   created_at: string;
   acted_at: string | null;
-  question_key?: string | null;
+  key?: string | null;
   answer?: string | null;
   answered_by?: "person" | "evidence" | null;
 };
 
-export const NOTIFICATION_COLUMNS = "id, kind, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at, question_key, answer, answered_by";
+export const NOTIFICATION_COLUMNS = "id, type, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at, key, answer, answered_by";
 const COLUMNS = NOTIFICATION_COLUMNS;
 
 export const toNotificationView = (row: NotificationRow): NotificationView => ({
   id: row.id,
-  kind: row.kind,
+  type: row.type,
   subject: row.subject,
   text: row.body_text,
   link: row.link,
@@ -54,7 +54,7 @@ export const toNotificationView = (row: NotificationRow): NotificationView => ({
   refId: row.ref_id,
   createdAt: row.created_at,
   actedAt: row.acted_at,
-  questionKey: row.question_key ?? null,
+  key: row.key ?? null,
   answer: row.answer ?? null,
   answeredBy: row.answered_by ?? null,
 });
@@ -94,9 +94,9 @@ export async function actOnNotification(client: SupabaseClient, workspaceId: str
   const result = data as { ok: boolean; code?: string; state?: NotificationState; changed?: boolean; reassignNotificationId?: string | null };
   if (!result.ok) return { ok: false, code: result.code as Extract<ActResult, { ok: false }>["code"], state: result.state };
   if (result.changed) {
-    const { data: row } = await client.from("notifications").select("kind").eq("id", notificationId).eq("workspace_id", workspaceId).maybeSingle();
+    const { data: row } = await client.from("notifications").select("type").eq("id", notificationId).eq("workspace_id", workspaceId).maybeSingle();
     const event = { done: "notification_done", not_mine: "notification_not_mine", undo: "notification_undone" } as const;
-    await captureProductEvent(client, event[action], { userId, workspaceId, key: `${notificationId}:${action}:${result.state}:${result.reassignNotificationId ?? ""}:${Date.now()}`, properties: { kind: (row as { kind?: string } | null)?.kind ?? null } });
+    await captureProductEvent(client, event[action], { userId, workspaceId, key: `${notificationId}:${action}:${result.state}:${result.reassignNotificationId ?? ""}:${Date.now()}`, properties: { type: (row as { type?: string } | null)?.type ?? null } });
   }
   return { ok: true, state: result.state as NotificationState, changed: result.changed ?? false, reassignNotificationId: result.reassignNotificationId ?? null };
 }
@@ -107,7 +107,7 @@ export async function answerQuestion(client: SupabaseClient, workspaceId: string
   if (error) throw error;
   const result = data as { ok: boolean; code?: string; state?: NotificationState };
   if (!result.ok) return { ok: false, code: result.code as Extract<ActResult, { ok: false }>["code"], state: result.state };
-  await captureProductEvent(client, "notification_answered", { userId, workspaceId, key: `${notificationId}:answer`, properties: { kind: "question" } });
+  await captureProductEvent(client, "notification_answered", { userId, workspaceId, key: `${notificationId}:answer`, properties: { type: "question" } });
   return { ok: true, state: "done", changed: true, reassignNotificationId: null };
 }
 

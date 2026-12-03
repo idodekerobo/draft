@@ -1,7 +1,7 @@
 -- A run settles an open question from sources and cites them. It cannot touch a question a person answered.
 create or replace function settle_question(
   p_workspace_id uuid,
-  p_question_key text,
+  p_key text,
   p_answer text,
   p_evidence jsonb,
   p_agent_run_id uuid
@@ -16,7 +16,7 @@ declare
   v_for_person uuid;
 begin
   select * into n from notifications
-  where workspace_id = p_workspace_id and kind = 'question' and question_key = p_question_key and state = 'open'
+  where workspace_id = p_workspace_id and type = 'question' and key = p_key and state = 'open'
   for update;
   if not found then return jsonb_build_object('ok', false, 'code', 'no_open_question'); end if;
 
@@ -30,7 +30,7 @@ begin
 
   perform append_workspace_event(
     p_workspace_id, 'question_settled', 'Question settled from sources', p_agent_run_id, null, null,
-    jsonb_build_object('notificationId', n.id, 'questionKey', n.question_key, 'evidence', p_evidence),
+    jsonb_build_object('notificationId', n.id, 'key', n.key, 'evidence', p_evidence),
     'private', n.recipient_person_id, 'agent', v_for_person
   );
   return jsonb_build_object('ok', true, 'notificationId', n.id);

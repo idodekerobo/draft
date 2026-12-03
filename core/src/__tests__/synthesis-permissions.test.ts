@@ -10,7 +10,7 @@ const PEOPLE = ["people.approve", "people.create", "people.find", "people.notifi
 describe("synthesis permissions", () => {
   it("gives the whole run the read tools, context.write and the people tools, with notify limited to questions, three a run", () => {
     expect(names(SYNTHESIS_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write", ...PEOPLE, "people.notify"].sort());
-    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")).toEqual({ tool: "people.notify", limits: { recipients: "members", kinds: ["question"], maxPerRun: 3 } });
+    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")).toEqual({ tool: "people.notify", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } });
     expect(new Set(names(SYNTHESIS_PERMISSIONS)).size).toBe(SYNTHESIS_PERMISSIONS.length);
   });
 
@@ -25,7 +25,7 @@ describe("synthesis permissions", () => {
 
   it("gives organize the read tools, the context writes, the people tools and question-only notify", () => {
     expect(names(ORGANIZE_PERMISSIONS)).toEqual([...READ, "context.edit", "context.write", ...PEOPLE, "people.notify"].sort());
-    expect(ORGANIZE_PERMISSIONS.find((permission) => permission.tool === "people.notify")?.limits).toEqual({ recipients: "members", kinds: ["question"], maxPerRun: 3 });
+    expect(ORGANIZE_PERMISSIONS.find((permission) => permission.tool === "people.notify")?.limits).toEqual({ recipients: "members", types: ["question"], maxPerRun: 3 });
   });
 
   it("gives memory the read tools and the two context writes", () => {

@@ -72,7 +72,7 @@ async function openNotifications(client: SupabaseClient, workspaceId: string, us
   if (!personId) return [];
   const { data, error } = await client
     .from("notifications")
-    .select("id, kind, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at, question_key, answer, answered_by")
+    .select("id, type, subject, body_text, link, needs_action, state, ref_type, ref_id, created_at, acted_at, key, answer, answered_by")
     .eq("workspace_id", workspaceId)
     .eq("recipient_person_id", personId)
     .eq("needs_action", true)
@@ -127,7 +127,7 @@ async function readGetStarted(client: SupabaseClient, workspaceId: string, userI
     const [sources, routines, todos] = await Promise.all([
       client.from("connections").select("id").eq("workspace_id", workspaceId).in("provider", ["fireflies", "granola"]).in("status", ["active", "degraded"]).limit(1),
       client.from("scheduled_tasks").select("id").eq("workspace_id", workspaceId).eq("task_type", "agent_routine").eq("enabled", true).is("deleted_at", null).eq("created_by_user_id", userId).limit(1),
-      personId ? client.from("notifications").select("id").eq("workspace_id", workspaceId).eq("recipient_person_id", personId).eq("kind", "todo_routed").limit(1) : Promise.resolve({ data: [], error: null }),
+      personId ? client.from("notifications").select("id").eq("workspace_id", workspaceId).eq("recipient_person_id", personId).eq("type", "todo_routed").limit(1) : Promise.resolve({ data: [], error: null }),
     ]);
     if (sources.error || routines.error || todos.error) return null;
     return { meetingSource: (sources.data ?? []).length > 0, routine: (routines.data ?? []).length > 0, firstTodo: (todos.data ?? []).length > 0 };

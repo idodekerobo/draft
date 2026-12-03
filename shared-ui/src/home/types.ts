@@ -3,7 +3,7 @@ export type NotificationAction = "done" | "not_mine" | "undo";
 
 export interface HomeNotification {
   id: string;
-  kind: string;
+  type: string;
   subject: string;
   text: string;
   link: string | null;
@@ -14,7 +14,7 @@ export interface HomeNotification {
   createdAt: string;
   actedAt: string | null;
   /** Question cards only. */
-  questionKey?: string | null;
+  key?: string | null;
   answer?: string | null;
   answeredBy?: "person" | "evidence" | null;
 }

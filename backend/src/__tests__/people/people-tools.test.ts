@@ -330,7 +330,7 @@ describe("synthesis permissions", () => {
     const tools = SYNTHESIS_PERMISSIONS.map((permission) => permission.tool);
     expect(tools).toEqual(expect.arrayContaining(["context.read", "context.write", ...DRAFT_TOOLS.filter((tool) => tool.name.startsWith("people.")).map((tool) => tool.name)]));
     for (const permission of SYNTHESIS_PERMISSIONS.filter((entry) => entry.tool !== "people.notify")) expect((permission.limits as { maxPerRun?: number } | undefined)?.maxPerRun).toBeUndefined();
-    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")?.limits).toMatchObject({ kinds: ["question"], maxPerRun: 3 });
+    expect(SYNTHESIS_PERMISSIONS.find((permission) => permission.tool === "people.notify")?.limits).toMatchObject({ types: ["question"], maxPerRun: 3 });
   });
 
   it("lets synthesis approve and reject within its workspace, attributing the decision to its run", async () => {

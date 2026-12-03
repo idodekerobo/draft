@@ -29,7 +29,7 @@ interface Flags {
   error?: string;
 }
 
-const VALUE_FLAGS = new Set(["email", "slack", "quote", "status", "reason", "link", "name", "provider", "external-id", "handle", "source-item", "replace", "remove", "subject", "html-file", "idempotencyKey", "personId", "text", "html", "channels", "notificationId", "kind", "question-key", "answer"]);
+const VALUE_FLAGS = new Set(["email", "slack", "quote", "status", "reason", "link", "name", "provider", "external-id", "handle", "source-item", "replace", "remove", "subject", "html-file", "idempotencyKey", "personId", "text", "html", "channels", "notificationId", "type", "key", "answer"]);
 const IDENTITY_PROVIDERS = ["email", "slack", "linear", "github", "whatsapp"] as const;
 const BOOLEAN_FLAGS = new Set(["json", "me", "force"]);
 
@@ -243,7 +243,7 @@ async function decide(args: string[], tool: "people.approve" | "people.reject", 
 export const runPeopleApprove = (args: string[]) => decide(args, "people.approve", "draft people approve");
 export const runPeopleReject = (args: string[]) => decide(args, "people.reject", "draft people reject");
 
-const NOTIFY_USAGE = "usage: draft people notify [<id or name>] [--personId <id>] [--text <message>] [--html <body> | --html-file <path>] [--channels slack|email|slack,email] [--subject <topic>] [--link <url>] [--idempotencyKey <key>] [--kind message|todo|question] [--question-key <key>] [--answer <text>] [--source-item <id>]... [--quote <words>] [--json]";
+const NOTIFY_USAGE = "usage: draft people notify [<id or name>] [--personId <id>] [--text <message>] [--html <body> | --html-file <path>] [--channels slack|email|slack,email] [--subject <topic>] [--link <url>] [--idempotencyKey <key>] [--type message|todo|question] [--key <key>] [--answer <text>] [--source-item <id>]... [--quote <words>] [--json]";
 const accepted = (status: string) => status === "sent" || status === "delivered" || status === "delayed";
 
 function printNotifyHelp(): void {
@@ -261,11 +261,11 @@ function printNotifyHelp(): void {
   console.log("  --link <url>         A link added after the message.");
   console.log("  Slack uses the message text and ignores the subject and HTML. A line naming the sender ends every message.");
   console.log("");
-  console.log("Kinds:");
-  console.log("  --kind todo --source-item <id> --quote <words>   A to-do card for the person, with the source and the words that assign it.");
-  console.log("  --kind question --question-key <key> --text <question>   A question card with an answer box. The key is stable, such as customer.big.pilot_status.");
+  console.log("Types:");
+  console.log("  --type todo --source-item <id> --quote <words>   A to-do card for the person, with the source and the words that assign it.");
+  console.log("  --type question --key <key> --text <question>   A question card with an answer box. The key is stable, such as customer.big.pilot_status.");
   console.log("                       Asking again with a key that is still open adds no second card.");
-  console.log("  --kind question --question-key <key> --answer <text> --source-item <id> [--source-item <id> ...]   Settle an open question from sources. A run only.");
+  console.log("  --type question --key <key> --answer <text> --source-item <id> [--source-item <id> ...]   Settle an open question from sources. A run only.");
   console.log("");
   console.log("Delivery:");
   console.log("  --personId <id>      One active teammate by id. Alternatively supply one positional id or name; never both. Names must match exactly one person; email addresses come from verified identities.");
@@ -293,7 +293,7 @@ export async function runPeopleNotify(args: string[]): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) { printNotifyHelp(); return EXIT_SUCCESS; }
   const flags = parseFlags(args);
   if (flags.error) return usage(command, flags.json, flags.error);
-  const allowed = new Set(["personId", "text", "html", "html-file", "channels", "subject", "link", "idempotencyKey", "kind", "question-key", "answer", "source-item", "quote"]);
+  const allowed = new Set(["personId", "text", "html", "html-file", "channels", "subject", "link", "idempotencyKey", "type", "key", "answer", "source-item", "quote"]);
   if (flags.me || flags.force || Object.keys(flags.values).some((key) => !allowed.has(key))) return usage(command, flags.json, NOTIFY_USAGE);
   const [positional, ...extra] = flags.positionals;
   const who = flags.values.personId ?? positional;
@@ -322,20 +322,20 @@ export async function runPeopleNotify(args: string[]): Promise<number> {
   }
   const channels = flags.values.channels?.split(",").map((channel) => channel.trim()).filter(Boolean);
   if (channels && (!channels.length || channels.some((channel) => channel !== "slack" && channel !== "email"))) return usage(command, flags.json, "--channels must contain slack, email, or both");
-  const kind = flags.values.kind;
-  if (kind !== undefined && kind !== "message" && kind !== "todo" && kind !== "question") return usage(command, flags.json, "--kind must be message, todo or question");
+  const type = flags.values.type;
+  if (type !== undefined && type !== "message" && type !== "todo" && type !== "question") return usage(command, flags.json, "--type must be message, todo or question");
   const sourceItems = flags.lists["source-item"] ?? [];
-  const questionFields = kind === "question"
+  const questionFields = type === "question"
     ? {
-        questionKey: flags.values["question-key"],
+        key: flags.values.key,
         ...(flags.values.answer ? { answer: flags.values.answer, evidence: sourceItems.map((sourceItemId, index) => ({ sourceItemId, ...(index === 0 && flags.values.quote ? { quote: flags.values.quote } : {}) })) } : {}),
       }
     : {};
-  if (kind === "todo" && sourceItems.length !== 1) return usage(command, flags.json, "a to-do needs one --source-item and --quote");
+  if (type === "todo" && sourceItems.length !== 1) return usage(command, flags.json, "a to-do needs one --source-item and --quote");
   const result = await call(command, flags.json, "people.notify", {
     personId,
-    ...(kind ? { kind } : {}),
-    ...(kind === "todo" ? { sourceItemId: sourceItems[0], ...(flags.values.quote ? { quote: flags.values.quote } : {}) } : {}),
+    ...(type ? { type } : {}),
+    ...(type === "todo" ? { sourceItemId: sourceItems[0], ...(flags.values.quote ? { quote: flags.values.quote } : {}) } : {}),
     ...questionFields,
     ...(text ? { text } : {}),
     ...(html ? { html } : {}),

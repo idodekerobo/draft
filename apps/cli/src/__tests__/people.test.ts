@@ -166,9 +166,9 @@ describe("draft people notify", () => {
   test("asks a question with a key, and does not fail when it is already open", async () => {
     let seen: Record<string, unknown> = {};
     backend.state.toolOutputs["people.notify"] = (input) => { seen = input; return { notificationId: NOTIFICATION, results: [], alreadyOpen: true, openSince: "2026-12-01T00:00:00Z" }; };
-    const result = await run(["notify", ID, "--kind", "question", "--question-key", "customer.big.status", "--text", "Is BIG still a customer?"]);
+    const result = await run(["notify", ID, "--type", "question", "--key", "customer.big.status", "--text", "Is BIG still a customer?"]);
     expect(result.exitCode).toBe(0);
-    expect(seen).toEqual({ personId: ID, kind: "question", questionKey: "customer.big.status", text: "Is BIG still a customer?" });
+    expect(seen).toEqual({ personId: ID, type: "question", key: "customer.big.status", text: "Is BIG still a customer?" });
     expect(result.stdout).toContain("Already open since 2026-12-01");
   });
 
@@ -176,19 +176,19 @@ describe("draft people notify", () => {
     let seen: Record<string, unknown> = {};
     backend.state.toolOutputs["people.notify"] = (input) => { seen = input; return { notificationId: NOTIFICATION, results: [], settled: true }; };
     const a = "33333333-3333-4333-8333-333333333333"; const b = "44444444-4444-4444-8444-444444444444";
-    const result = await run(["notify", ID, "--kind", "question", "--question-key", "customer.big.status", "--answer", "No, it ended in November.", "--source-item", a, "--source-item", b, "--quote", "pilot is dead"]);
+    const result = await run(["notify", ID, "--type", "question", "--key", "customer.big.status", "--answer", "No, it ended in November.", "--source-item", a, "--source-item", b, "--quote", "pilot is dead"]);
     expect(result.exitCode).toBe(0);
-    expect(seen).toEqual({ personId: ID, kind: "question", questionKey: "customer.big.status", answer: "No, it ended in November.", evidence: [{ sourceItemId: a, quote: "pilot is dead" }, { sourceItemId: b }] });
+    expect(seen).toEqual({ personId: ID, type: "question", key: "customer.big.status", answer: "No, it ended in November.", evidence: [{ sourceItemId: a, quote: "pilot is dead" }, { sourceItemId: b }] });
     expect(result.stdout).toContain("Settled from sources.");
   });
 
-  test("routes a to-do with its source and quote, and refuses an unknown kind", async () => {
+  test("routes a to-do with its source and quote, and refuses an unknown type", async () => {
     let seen: Record<string, unknown> = {};
     backend.state.toolOutputs["people.notify"] = (input) => { seen = input; return { notificationId: NOTIFICATION, results: [{ channel: "slack", status: "sent" }] }; };
     const source = "33333333-3333-4333-8333-333333333333";
-    expect((await run(["notify", ID, "--kind", "todo", "--text", "Send the quote", "--source-item", source, "--quote", "Iza sends it"])).exitCode).toBe(0);
-    expect(seen).toEqual({ personId: ID, kind: "todo", sourceItemId: source, quote: "Iza sends it", text: "Send the quote" });
-    expect((await run(["notify", ID, "--kind", "poll", "--text", "x"])).exitCode).toBe(2);
+    expect((await run(["notify", ID, "--type", "todo", "--text", "Send the quote", "--source-item", source, "--quote", "Iza sends it"])).exitCode).toBe(0);
+    expect(seen).toEqual({ personId: ID, type: "todo", sourceItemId: source, quote: "Iza sends it", text: "Send the quote" });
+    expect((await run(["notify", ID, "--type", "poll", "--text", "x"])).exitCode).toBe(2);
   });
 
   test("exits 1 when nothing was sent", async () => {

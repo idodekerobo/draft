@@ -26,7 +26,7 @@ usage: draft notifications list [--needs-action] [--json]
   undo         Take back done or not-mine, unless a later action was taken.
   answer       Answer a question an agent asked you. Your answer is final.`;
 
-type Notification = { id: string; kind: string; subject: string; state: string; needsAction: boolean; createdAt: string };
+type Notification = { id: string; type: string; subject: string; state: string; needsAction: boolean; createdAt: string };
 type NeedsYouRow =
   | { kind: "approval"; sessionId: string; title: string | null; openCount: number; createdAt: string }
   | { kind: "input_request"; id: string; question: string; createdAt: string }
@@ -52,7 +52,7 @@ function describeRow(row: NeedsYouRow): string {
   switch (row.kind) {
     case "approval": return `Approval  ${row.title ?? "A session"} (${row.openCount} waiting)  ${dim(`draft sessions read ${row.sessionId}`)}`;
     case "input_request": return `Question  ${row.question}`;
-    case "notification": return `${row.notification.kind === "todo_routed" ? "To-do" : "Action"}  ${row.notification.subject}  ${dim(row.notification.id)}`;
+    case "notification": return `${row.notification.type === "todo_routed" ? "To-do" : "Action"}  ${row.notification.subject}  ${dim(row.notification.id)}`;
     case "connection_attention": return `Reconnect  ${row.provider} (${row.status})  ${dim(`draft connections connect --provider ${row.provider}`)}`;
     case "failed_delivery": return `Failed send  ${row.subject} (${row.channel}: ${row.status})`;
   }

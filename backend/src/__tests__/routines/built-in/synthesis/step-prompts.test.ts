@@ -68,7 +68,7 @@ describe("the step prompts", () => {
 
   it("give the question rules to organize only: ask last, three at most, settle with cited sources", () => {
     expect(ORGANIZE_PROMPT).toContain("people.notify");
-    expect(ORGANIZE_PROMPT).toContain("questionKey");
+    expect(ORGANIZE_PROMPT).toContain("`key`");
     expect(ORGANIZE_PROMPT).toContain("at most 3 questions");
     expect(ORGANIZE_PROMPT).toContain("at least 3 distinct sources");
     expect(ORGANIZE_PROMPT).toContain("Do not delete a claim only because you could not verify it");

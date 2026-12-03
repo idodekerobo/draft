@@ -39,7 +39,7 @@ _draft_completion() {
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
       context:edit) flags="--old --new --edits-file --summary --reason --json --help" ;;
-      people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --kind --question-key --answer --source-item --quote --json --help" ;;
+      people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --type --key --answer --source-item --quote --json --help" ;;
       notifications:list) flags="--needs-action --json --help" ;;
       notifications:answer) flags="--text --json --help" ;;
       notifications:*) flags="--json --help" ;;
@@ -201,7 +201,7 @@ _draft() {
           ;;
         people)
           if [[ "\${words[3]}" == "notify" ]]; then
-            _arguments '--personId[Recipient person id]:id:' '--text[Plain text message]:text:' '--html[HTML body]:html:' '--html-file[Read HTML from a file]:file:_files' '--channels[Delivery channels]:channels:(slack email slack,email)' '--subject[Email topic]:subject:' '--link[Link]:url:' '--idempotencyKey[Stable message key]:key:' '--kind[Kind of notification]:kind:(message todo question)' '--question-key[Stable key of a question]:key:' '--answer[Settle a question with this answer]:answer:' '--source-item[Source id, repeatable]:id:' '--quote[Exact words from the source]:quote:' '--json[Print as JSON]' '--help[Show help]'
+            _arguments '--personId[Recipient person id]:id:' '--text[Plain text message]:text:' '--html[HTML body]:html:' '--html-file[Read HTML from a file]:file:_files' '--channels[Delivery channels]:channels:(slack email slack,email)' '--subject[Email topic]:subject:' '--link[Link]:url:' '--idempotencyKey[Stable message key]:key:' '--type[Type of notification]:type:(message todo question)' '--key[Stable key of a question]:key:' '--answer[Settle a question with this answer]:answer:' '--source-item[Source id, repeatable]:id:' '--quote[Exact words from the source]:quote:' '--json[Print as JSON]' '--help[Show help]'
             return
           elif [[ "\${words[3]}" == "notification-status" ]]; then
             _arguments '--notificationId[Draft notification id]:id:' '--json[Print as JSON]' '--help[Show help]'

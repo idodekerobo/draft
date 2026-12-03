@@ -114,7 +114,7 @@ export interface DraftToolLimits {
   "people.create": { maxPerRun?: number };
   "people.update": { maxPerRun?: number };
   /** `recipients` is who the run may message: its own user, any member, or these people. */
-  "people.notify": { recipients?: "self" | "members" | ReadonlyArray<PersonId>; maxPerRun?: number; kinds?: ReadonlyArray<"message" | "todo" | "question"> };
+  "people.notify": { recipients?: "self" | "members" | ReadonlyArray<PersonId>; maxPerRun?: number; types?: ReadonlyArray<"message" | "todo" | "question"> };
   "people.notification_status": Record<string, never>;
   "people.approve": Record<string, never>;
   "people.reject": Record<string, never>;
@@ -163,7 +163,7 @@ const SYNTHESIS_PEOPLE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
 ];
 
 /** Synthesis may ask a person a question through people.notify, and send nothing else: at most three a run. */
-export const SYNTHESIS_QUESTION_PERMISSION: AnyDraftToolPermission = { tool: "people.notify", limits: { recipients: "members", kinds: ["question"], maxPerRun: 3 } };
+export const SYNTHESIS_QUESTION_PERMISSION: AnyDraftToolPermission = { tool: "people.notify", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } };
 
 /** Synthesis maintains the shared context and people for the workspace. */
 export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [

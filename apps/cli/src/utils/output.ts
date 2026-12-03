@@ -47,6 +47,7 @@ export function printHelp(): void {
     ["workspace invite-link",      "Get a reusable invite link for an approved teammate"],
     ["home needs-you",             "What needs you now: approvals, questions, to-dos, failed sends"],
     ["notifications list|done|not-mine|undo", "Your notifications: list them, mark one done or not yours, or undo"],
+    ["notifications answer <id> --text <answer>", "Answer a question an agent asked you"],
     ["sources list",              "Browse ingested source evidence"],
     ["sources search \"<query>\"", "Search cross-provider source evidence"],
     ["sources capture enable claude-code", "Capture this repo's Claude Code sessions"],

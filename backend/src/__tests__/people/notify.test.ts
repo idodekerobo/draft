@@ -239,7 +239,7 @@ describe("notification records", () => {
     expect(out).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "sent" }, { channel: "email", status: "sent" }] } });
     const notificationId = (out as { output: { notificationId: string } }).output.notificationId;
     expect(db.tables.notifications).toHaveLength(1);
-    expect(db.tables.notifications![0]).toMatchObject({ id: notificationId, recipient_person_id: UZO, sender_user_id: OWNER, kind: "message", subject: "Draft: Meeting follow-ups", body_text: "Your items.", visibility: "private", agent_run_id: RUN, scheduled_task_id: TASK });
+    expect(db.tables.notifications![0]).toMatchObject({ id: notificationId, recipient_person_id: UZO, sender_user_id: OWNER, type: "message", subject: "Draft: Meeting follow-ups", body_text: "Your items.", visibility: "private", agent_run_id: RUN, scheduled_task_id: TASK });
     expect(db.tables.notifications![0]!.body_text).not.toContain("Draft agent");
     expect(db.tables.notification_deliveries!.map((row) => [row.channel, row.status])).toEqual([["slack", "sent"], ["email", "sent"]]);
     expect(db.tables.notification_deliveries![1]).toMatchObject({ provider_message_id: "em_1", attempt_count: 1 });
@@ -555,7 +555,7 @@ it("lets synthesis ask a teammate a question without a human owner, and send not
   const { call, sent } = setup();
   const caller = runCaller({ ...runSpec(SYNTHESIS_PERMISSIONS, null), kind: "synthesis" });
   expect(await call(caller, "people.notify", { personId: IZA, text: "Synthetic test message." })).toMatchObject({ status: "refused", code: "not_allowed" });
-  expect(await call(caller, "people.notify", { personId: IZA, kind: "question", questionKey: "synthesis.test", text: "Which is right?" })).toMatchObject({ status: "ok" });
+  expect(await call(caller, "people.notify", { personId: IZA, type: "question", key: "synthesis.test", text: "Which is right?" })).toMatchObject({ status: "ok" });
   expect(sent).toHaveLength(1);
   expect(sent[0]!.message.attribution).toContain("synthesis run");
 });
@@ -584,12 +584,12 @@ it("deduplicates product notices independently of agent send permissions", async
   expect(db.tables.notifications![0]).toMatchObject({ sender_user_id: null, agent_run_id: null });
 });
 
-describe("people.notify kind todo", () => {
+describe("people.notify type todo", () => {
   const SHARED = "99999999-9999-4999-8999-999999999991";
   const PRIVATE_OWN = "99999999-9999-4999-8999-999999999992";
   const PRIVATE_OTHER = "99999999-9999-4999-8999-999999999993";
   const IDENTITY = "99999999-9999-4999-8999-999999999994";
-  const todo = (sourceItemId: string, extra: Record<string, unknown> = {}) => ({ personId: IZA, kind: "todo", text: "Send the revised quote", sourceItemId, quote: "Iza will send the revised quote", idempotencyKey: "t1", ...extra });
+  const todo = (sourceItemId: string, extra: Record<string, unknown> = {}) => ({ personId: IZA, type: "todo", text: "Send the revised quote", sourceItemId, quote: "Iza will send the revised quote", idempotencyKey: "t1", ...extra });
 
   function withSources() {
     const env = setup();
@@ -606,7 +606,7 @@ describe("people.notify kind todo", () => {
     const { db, call, sent } = withSources();
     const result = await call(personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" }), "people.notify", todo(SHARED, { matchedIdentityId: IDENTITY }));
     expect(result).toMatchObject({ status: "ok" });
-    expect(db.tables.notifications![0]).toMatchObject({ kind: "todo_routed", needs_action: true, ref_type: "source_item", ref_id: SHARED, matched_identity_id: IDENTITY, visibility: "private" });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "todo_routed", needs_action: true, ref_type: "source_item", ref_id: SHARED, matched_identity_id: IDENTITY, visibility: "private" });
     expect(sent[0]!.message.text).toContain('From the source: "Iza will send the revised quote"');
   });
 
@@ -623,7 +623,7 @@ describe("people.notify kind todo", () => {
   it("needs a source and a quote, and refuses them on a plain message", async () => {
     const { call } = withSources();
     const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
-    expect(await call(caller, "people.notify", { personId: IZA, kind: "todo", text: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(caller, "people.notify", { personId: IZA, type: "todo", text: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
     expect(await call(caller, "people.notify", { personId: IZA, text: "x", quote: "q" })).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 
@@ -641,7 +641,7 @@ describe("people.notify kind todo", () => {
     expect(await call(caller, "people.notify", todo(SHARED, { matchedIdentityId: other }))).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 
-  it("refuses the same key reused as a different kind", async () => {
+  it("refuses the same key reused as a different type", async () => {
     const { call } = withSources();
     const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
     expect(await call(caller, "people.notify", { personId: IZA, text: "Send the revised quote", idempotencyKey: "t1" })).toMatchObject({ status: "ok" });
@@ -724,15 +724,15 @@ describe("an agent run that acts with its owner's authority (Home)", () => {
   });
 });
 
-describe("people.notify kind question", () => {
+describe("people.notify type question", () => {
   const SOURCES = ["99999999-9999-4999-8999-999999999a01", "99999999-9999-4999-8999-999999999a02", "99999999-9999-4999-8999-999999999a03"];
-  const ask = (extra: Record<string, unknown> = {}) => ({ personId: UZO, kind: "question", questionKey: "customer.big.status", text: "Is BIG still a customer?", ...extra });
-  const questionRun = asRun([{ tool: "people.notify", limits: { recipients: "members", kinds: ["question"], maxPerRun: 3 } }]);
+  const ask = (extra: Record<string, unknown> = {}) => ({ personId: UZO, type: "question", key: "customer.big.status", text: "Is BIG still a customer?", ...extra });
+  const questionRun = asRun([{ tool: "people.notify", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } }]);
 
   it("puts a question card with its key on the person's Home", async () => {
     const { db, call } = setup();
     expect(await call(questionRun, "people.notify", ask())).toMatchObject({ status: "ok" });
-    expect(db.tables.notifications![0]).toMatchObject({ kind: "question", needs_action: true, question_key: "customer.big.status", ref_type: "question", ref_id: "customer.big.status", visibility: "private" });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "question", needs_action: true, key: "customer.big.status", ref_type: "question", ref_id: "customer.big.status", visibility: "private" });
   });
 
   it("does not ask twice while the card is open, and says since when", async () => {
@@ -743,22 +743,22 @@ describe("people.notify kind question", () => {
     expect(db.tables.notifications!).toHaveLength(1);
   });
 
-  it("refuses a question with no key, and the question fields on any other kind", async () => {
+  it("refuses a question with no key, and the question fields on any other type", async () => {
     const { call } = setup();
-    expect(await call(questionRun, "people.notify", ask({ questionKey: undefined }))).toMatchObject({ status: "refused", code: "invalid_input" });
-    expect(await call(asRun([{ tool: "people.notify", limits: { recipients: "members" } }]), "people.notify", { personId: UZO, text: "hi", questionKey: "customer.big.status" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(questionRun, "people.notify", ask({ key: undefined }))).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(asRun([{ tool: "people.notify", limits: { recipients: "members" } }]), "people.notify", { personId: UZO, text: "hi", key: "customer.big.status" })).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 
-  it("refuses a kind the run's permission does not list, so a question-only run cannot message", async () => {
+  it("refuses a type the run's permission does not list, so a question-only run cannot message", async () => {
     const { call } = setup();
     expect(await call(questionRun, "people.notify", { personId: UZO, text: "hi" })).toMatchObject({ status: "refused", code: "not_allowed" });
-    expect(await call(questionRun, "people.notify", { personId: UZO, kind: "todo", text: "x", sourceItemId: SOURCES[0], quote: "q" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(questionRun, "people.notify", { personId: UZO, type: "todo", text: "x", sourceItemId: SOURCES[0], quote: "q" })).toMatchObject({ status: "refused", code: "not_allowed" });
   });
 
   it("stops a run after its limit of three", async () => {
     const env = setup();
     env.db.tables.agent_run_tool_calls!.push(...[1, 2, 3].map(() => ({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" })));
-    expect(await env.call(questionRun, "people.notify", ask({ questionKey: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached" });
+    expect(await env.call(questionRun, "people.notify", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached" });
   });
 
   it("settles an open question from sources through the database, and needs the sources cited", async () => {
@@ -768,7 +768,7 @@ describe("people.notify kind question", () => {
     env.db.rpcs.settle_question = () => ({ data: { ok: true, notificationId: "n-1" } });
     const evidence = SOURCES.map((sourceItemId) => ({ sourceItemId }));
     expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "No, it ended in November.", evidence }))).toMatchObject({ status: "ok", output: { settled: true } });
-    expect(env.db.rpcCalls.find((entry) => entry.name === "settle_question")!.args).toMatchObject({ p_question_key: "customer.big.status", p_agent_run_id: RUN, p_answer: "No, it ended in November." });
+    expect(env.db.rpcCalls.find((entry) => entry.name === "settle_question")!.args).toMatchObject({ p_key: "customer.big.status", p_agent_run_id: RUN, p_answer: "No, it ended in November." });
   });
 
   it("tells a run that no open question has the key, for example when a person answered first", async () => {

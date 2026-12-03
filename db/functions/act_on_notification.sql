@@ -56,7 +56,7 @@ begin
     v_event := 'notification_done';
 
   elsif p_action = 'not_mine' then
-    if n.kind <> 'todo_routed' then
+    if n.type <> 'todo_routed' then
       return jsonb_build_object('ok', false, 'code', 'not_actionable');
     end if;
     if n.state = 'not_mine' then
@@ -72,7 +72,7 @@ begin
     if v_owner_person is not null then
       v_key := 'reassign:' || n.id || ':' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS');
       insert into notifications (
-        workspace_id, recipient_person_id, sender_user_id, kind, subject, body_text, visibility,
+        workspace_id, recipient_person_id, sender_user_id, type, subject, body_text, visibility,
         needs_action, ref_type, ref_id, agent_run_id, scheduled_task_id, idempotency_key, content_hash
       ) values (
         p_workspace_id, v_owner_person, null, 'todo_reassign',
@@ -91,7 +91,7 @@ begin
     end if;
     if n.state = 'not_mine' then
       select id, state into v_reassign, v_reassign_state from notifications
-      where workspace_id = p_workspace_id and kind = 'todo_reassign' and ref_type = 'notification' and ref_id = n.id::text
+      where workspace_id = p_workspace_id and type = 'todo_reassign' and ref_type = 'notification' and ref_id = n.id::text
         and state <> 'retracted'
       order by created_at desc limit 1;
       -- The owner already acted on the reassign card, so the original cannot be taken back.
@@ -109,7 +109,7 @@ begin
   perform append_workspace_event(
     p_workspace_id, v_event, left(n.subject, 200), n.agent_run_id, null, null,
     jsonb_build_object(
-      'notificationId', n.id, 'kind', n.kind, 'recipientPersonId', n.recipient_person_id,
+      'notificationId', n.id, 'type', n.type, 'recipientPersonId', n.recipient_person_id,
       'matchedIdentity', v_identity, 'reassignNotificationId', v_reassign
     ),
     'private', n.recipient_person_id, 'person', v_actor_person

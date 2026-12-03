@@ -14,7 +14,7 @@ const has = (permissions: ReadonlyArray<AnyDraftToolPermission>, tool: string, p
   permissions.some((permission) => permission.tool === tool && (provider === undefined || permission.provider === provider));
 
 const asksQuestions = (permissions: ReadonlyArray<AnyDraftToolPermission>): boolean =>
-  permissions.some((permission) => permission.tool === "people.notify" && (permission.limits as { kinds?: string[] } | undefined)?.kinds?.includes("question"));
+  permissions.some((permission) => permission.tool === "people.notify" && (permission.limits as { types?: string[] } | undefined)?.types?.includes("question"));
 
 /**
  * What a step's agent can reach, said in plain words and built from the step's own permissions, so the prompt never

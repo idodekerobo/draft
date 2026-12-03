@@ -6,8 +6,8 @@ create table notifications (
   recipient_person_id uuid not null,
   -- The human whose authority the send used (routine owner or caller). Null for system rows.
   sender_user_id      uuid references users(id) on delete set null,
-  kind                text not null
-                        check (kind in ('message', 'todo_routed', 'run_result', 'connection_attention', 'identity_proposed', 'todo_reassign', 'question')),
+  type                text not null
+                        check (type in ('message', 'todo_routed', 'run_result', 'connection_attention', 'identity_proposed', 'todo_reassign', 'question')),
   subject             text not null check (char_length(subject) between 1 and 200),
   body_text           text not null,
   body_html           text,
@@ -26,8 +26,9 @@ create table notifications (
   ref_type            text,
   ref_id              text,
   matched_identity_id uuid,
-  -- Question cards: a stable key across runs, the answer, who gave it (person, or evidence a run cited), and that evidence.
-  question_key        text check (question_key is null or question_key ~ '^[a-z0-9_.-]{3,120}$'),
+  -- key is stable across runs, so a later run finds an open question instead of asking again. Question cards also keep
+  -- the answer, who gave it (person, or evidence a run cited), and that evidence.
+  key                 text check (key is null or key ~ '^[a-z0-9_.-]{3,120}$'),
   answer              text check (answer is null or char_length(answer) between 1 and 2000),
   answered_by         text check (answered_by in ('person', 'evidence')),
   answer_evidence     jsonb,
@@ -35,7 +36,7 @@ create table notifications (
   acted_at            timestamptz,
   created_at          timestamptz not null default now(),
 
-  constraint notifications_question_key_kind check (question_key is null or kind = 'question'),
+  constraint notifications_key_type check (key is null or type = 'question'),
   unique (id, workspace_id),
   unique (workspace_id, idempotency_key),
   foreign key (recipient_person_id, workspace_id)
@@ -52,8 +53,8 @@ create index notifications_needs_action_idx on notifications (recipient_person_i
   where needs_action and state = 'open';
 
 -- One open question per key in a workspace, so a later run finds the card instead of asking again.
-create unique index notifications_open_question_key_idx on notifications (workspace_id, question_key)
-  where kind = 'question' and state = 'open';
+create unique index notifications_open_key_idx on notifications (workspace_id, key)
+  where type = 'question' and state = 'open';
 
 alter table notifications enable row level security;
 

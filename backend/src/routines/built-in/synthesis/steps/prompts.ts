@@ -23,8 +23,8 @@ memory/days/<date>.md, memory/weeks/<monday-date>.md and memory/months/<month>.m
 const QUESTION_RULES = `## Questions for a person
 Ask a person only what the sources and the code cannot answer.
 - Before you ask, do all you can yourself: search the sources, read the transcripts, check the code, find the root cause.
-- Ask with \`people.notify\`, kind \`question\`, to one person (the founder or the author of the evidence). Give a stable \`questionKey\` such as customer.big.pilot_status. Write one short question and say what you checked. Ask at most 3 questions, the most important first. Asking again with a key that is still open adds no second card.
-- Read the open questions with \`activity.list\` and \`types: [question_asked, question_answered, question_settled]\`. A question you can now answer: settle it when at least 3 distinct sources, from 2 providers or on 2 days, support the answer. Call \`people.notify\` with the same \`questionKey\`, \`answer\` and \`evidence\` (the source ids and quotes). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
+- Ask with \`people.notify\`, type \`question\`, to one person (the founder or the author of the evidence). Give a stable \`key\` such as customer.big.pilot_status. Write one short question and say what you checked. Ask at most 3 questions, the most important first. Asking again with a key that is still open adds no second card.
+- Read the open questions with \`activity.list\` and \`types: [question_asked, question_answered, question_settled]\`. A question you can now answer: settle it when at least 3 distinct sources, from 2 providers or on 2 days, support the answer. Call \`people.notify\` with the same \`key\`, \`answer\` and \`evidence\` (the source ids and quotes). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
 - When a document holds an unsettled claim, keep it and mark it open. Do not delete a claim only because you could not verify it.`;
 
 export const GATHER_PROMPT = `# Your task: gather

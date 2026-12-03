@@ -18,7 +18,7 @@ export type DeliverInput = {
   idempotencyKey?: string;
   attribution: string;
   /** Set when the recipient must act. It names what the notification is about and, for a to-do, the identity match that routed it. */
-  action?: { kind: "todo_routed" | "identity_proposed" | "connection_attention" | "run_result" | "question"; refType: string; refId: string; matchedIdentityId?: string | null; questionKey?: string };
+  action?: { type: "todo_routed" | "identity_proposed" | "connection_attention" | "run_result" | "question"; refType: string; refId: string; matchedIdentityId?: string | null; key?: string };
   requested?: ReadonlyArray<NotifyChannelId>;
   /** The human whose authority the send used, and where it came from. Both are set by the gateway, not the model. */
   origin: { senderUserId: string | null; agentRunId: string | null; scheduledTaskId: string | null };
@@ -95,7 +95,7 @@ export async function deliverNotification(
   const wanted = [...new Set(input.requested?.length ? input.requested : person.notifyChannels)];
   const subject = normalizeSubject(input.subject);
   // The action is hashed only when there is one, so a plain message keeps the hash it was saved with.
-  const hash = contentHash([person.id, subject, input.text, input.html ?? null, input.link ?? null, [...wanted].sort(), ...(input.action ? [[input.action.kind, input.action.refType, input.action.refId, input.action.matchedIdentityId ?? null]] : [])]);
+  const hash = contentHash([person.id, subject, input.text, input.html ?? null, input.link ?? null, [...wanted].sort(), ...(input.action ? [[input.action.type, input.action.refType, input.action.refId, input.action.matchedIdentityId ?? null]] : [])]);
   const key = input.idempotencyKey ?? (input.origin.agentRunId ? `run:${input.origin.agentRunId}:${hash}` : `person:${randomUUID()}`);
   const logError: LogError = (code, error, detail) =>
     recordError({ client, workspaceId: person.workspaceId, agentRunId: input.origin.agentRunId, operation: "delivery", code, message: `notification: ${code}`, detail: { personId: person.id, ...detail }, error });
@@ -115,12 +115,12 @@ export async function deliverNotification(
         workspace_id: person.workspaceId,
         recipient_person_id: person.id,
         sender_user_id: input.origin.senderUserId,
-        kind: input.action?.kind ?? "message",
+        type: input.action?.type ?? "message",
         needs_action: Boolean(input.action),
         ref_type: input.action?.refType ?? null,
         ref_id: input.action?.refId ?? null,
         matched_identity_id: input.action?.matchedIdentityId ?? null,
-        question_key: input.action?.questionKey ?? null,
+        key: input.action?.key ?? null,
         subject,
         body_text: input.text,
         body_html: input.html ?? null,
@@ -141,7 +141,7 @@ export async function deliverNotification(
     } else {
       notificationId = (data as { id: string }).id;
       if (input.action && person.userId) {
-        await captureProductEvent(client, "notification_created", { userId: person.userId, workspaceId: person.workspaceId, key: notificationId, properties: { kind: input.action.kind } });
+        await captureProductEvent(client, "notification_created", { userId: person.userId, workspaceId: person.workspaceId, key: notificationId, properties: { type: input.action.type } });
       }
     }
   }

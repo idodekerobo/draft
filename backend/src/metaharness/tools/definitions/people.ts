@@ -200,7 +200,7 @@ export function createPeopleTools(
       "Write `text`, or `html` for a richer email, or both. If you send only `html`, Draft makes the plain text from it. Slack uses the text and ignores `subject` and `html`. " +
       "For email, `subject` is a short, factual topic such as 'Your meeting follow-ups', 'Review needed for the launch plan' or 'Weekly research update'. Draft adds the 'Draft: ' prefix once, so do not write it. " +
       "Without a subject, a text-only email is titled 'Draft: New message'. Recurring routines should reuse the same subject pattern each run. " +
-      "kind 'question' puts a card with an answer box on the person's Home, for something only they can decide: first do all you can yourself (read the sources and transcripts, check the code), then ask one short question and say what you checked. A question needs questionKey, a stable key such as customer.big.pilot_status. Asking again with the same key while the card is open adds no second card and returns alreadyOpen with openSince. To settle an open question from sources, call again with the same questionKey, `answer` and `evidence` (the source ids and quotes); a question a person answered cannot be changed this way. " +
+      "type 'question' puts a card with an answer box on the person's Home, for something only they can decide: first do all you can yourself (read the sources and transcripts, check the code), then ask one short question and say what you checked. A question needs key, a stable key such as customer.big.pilot_status. Asking again with the same key while the card is open adds no second card and returns alreadyOpen with openSince. To settle an open question from sources, call again with the same key, `answer` and `evidence` (the source ids and quotes); a question a person answered cannot be changed this way. " +
       "Pass `idempotencyKey` (for example 'meeting-123-followups') for retries: the same key and content returns the same notification with saved channel results, and sends only channels without a delivery record. Recorded failures are not retried by repeating the call. The same key with different content or recipients is refused. " +
       "The result has a notificationId and one entry per channel: queued, sent, delayed, delivered, bounced, complained, or failed with not_reachable, provider_error, or recording_error. Queued means acceptance is pending or uncertain; do not switch keys to force a resend. For email, sent means the provider accepted it, not that it arrived: call people.notification_status with the notificationId to check. A failure on one channel does not stop the others.",
     input: agentMessageSchema,
@@ -210,9 +210,9 @@ export function createPeopleTools(
       // A settled question's event is written by the database function. An already open one changed nothing.
       if (result.alreadyOpen || result.settled) return null;
       return {
-        type: input.kind === "question" ? "question_asked" : "notification_sent",
-        summary: input.kind === "question" ? "Question asked" : "Message sent",
-        payload: { notificationId: result.notificationId, ...(input.questionKey ? { questionKey: input.questionKey } : {}) },
+        type: input.type === "question" ? "question_asked" : "notification_sent",
+        summary: input.type === "question" ? "Question asked" : "Message sent",
+        payload: { notificationId: result.notificationId, ...(input.key ? { key: input.key } : {}) },
         visibility: "private",
         audiencePersonId: input.personId,
       };
@@ -222,8 +222,8 @@ export function createPeopleTools(
       textBytes: input.text ? Buffer.byteLength(input.text, "utf8") : 0,
       htmlBytes: input.html ? Buffer.byteLength(input.html, "utf8") : 0,
       subjectChars: input.subject?.length ?? 0,
-      kind: input.kind,
-      questionKey: input.questionKey,
+      type: input.type,
+      key: input.key,
       answerBytes: input.answer ? Buffer.byteLength(input.answer, "utf8") : 0,
       evidenceCount: input.evidence?.length ?? 0,
       link: input.link,

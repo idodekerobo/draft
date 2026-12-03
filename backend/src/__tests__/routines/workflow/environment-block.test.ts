@@ -30,7 +30,7 @@ describe("environmentBlock", () => {
 
   it("offers questions only with a question permission, and then with the limit", () => {
     expect(block([{ tool: "people.notify", limits: { recipients: "members" } }])).not.toContain("kind `question`");
-    expect(block([{ tool: "people.notify", limits: { kinds: ["question"], maxPerRun: 3 } as never }])).toContain("at most 3 per run");
+    expect(block([{ tool: "people.notify", limits: { types: ["question"], maxPerRun: 3 } as never }])).toContain("at most 3 per run");
   });
 
   it("points at the answers of the earlier steps the step reads", () => {

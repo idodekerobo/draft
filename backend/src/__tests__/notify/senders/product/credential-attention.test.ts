@@ -52,7 +52,7 @@ describe("the notice that a login stopped working", () => {
     await notifyCredentialAttention(client, channels, WS, CREDENTIAL);
     expect(sent.map((item) => item.personId)).toEqual([SAVER_PERSON]);
     expect(db.tables.notifications).toHaveLength(1);
-    expect(db.tables.notifications![0]).toMatchObject({ kind: "connection_attention", ref_type: "credential", ref_id: CREDENTIAL, needs_action: true, recipient_person_id: SAVER_PERSON });
+    expect(db.tables.notifications![0]).toMatchObject({ type: "connection_attention", ref_type: "credential", ref_id: CREDENTIAL, needs_action: true, recipient_person_id: SAVER_PERSON });
   });
 
   it("sends one notice per failure episode, and a new one after the login is saved again", async () => {
@@ -84,9 +84,9 @@ describe("the notice that a login stopped working", () => {
   it("closes the open notices of one login and leaves other notices alone", async () => {
     const { db, client } = setup();
     db.tables.notifications!.push(
-      { id: "n1", workspace_id: WS, kind: "connection_attention", ref_type: "credential", ref_id: CREDENTIAL, state: "open" },
-      { id: "n2", workspace_id: WS, kind: "connection_attention", ref_type: "credential", ref_id: "other", state: "open" },
-      { id: "n3", workspace_id: WS, kind: "todo_routed", ref_type: null, ref_id: null, state: "open" },
+      { id: "n1", workspace_id: WS, type: "connection_attention", ref_type: "credential", ref_id: CREDENTIAL, state: "open" },
+      { id: "n2", workspace_id: WS, type: "connection_attention", ref_type: "credential", ref_id: "other", state: "open" },
+      { id: "n3", workspace_id: WS, type: "todo_routed", ref_type: null, ref_id: null, state: "open" },
     );
     await clearCredentialAttention(client, WS, CREDENTIAL);
     expect(db.tables.notifications!.map((row) => row.state)).toEqual(["done", "open", "open"]);
@@ -95,7 +95,7 @@ describe("the notice that a login stopped working", () => {
   it("is closed by saving the login again, which also makes it usable", async () => {
     const { db, client } = setup();
     db.tables.credentials![0]!.id = "credentials-1";
-    db.tables.notifications!.push({ id: "n1", workspace_id: WS, kind: "connection_attention", ref_type: "credential", ref_id: "credentials-1", state: "open" });
+    db.tables.notifications!.push({ id: "n1", workspace_id: WS, type: "connection_attention", ref_type: "credential", ref_id: "credentials-1", state: "open" });
     const id = await saveCredential(client, WS, claudeCredentialRules, "sk-ant-oat01-new", SAVER);
     expect(id).toBe("credentials-1");
     expect(db.tables.notifications![0]!.state).toBe("done");
