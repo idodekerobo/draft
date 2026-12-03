@@ -245,7 +245,8 @@ describe("context.edit", () => {
     const { call, db } = setup({ "a.md": "alpha beta" }, EDIT);
     const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "alpha", new_text: "A" }, { old_text: "gamma", new_text: "G" }] });
     expect(result).toMatchObject({ status: "refused", code: "old_text_not_found" });
-    expect((result as { message: string }).message).toContain("Edit 1");
+    expect(JSON.stringify(result)).toContain("must match the document exactly");
+    expect((result as { message: string }).message).toContain("Edit 2");
     expect(db.versionCount()).toBe(1);
     expect(db.current()["a.md"].content).toBe("alpha beta");
   });
@@ -254,6 +255,7 @@ describe("context.edit", () => {
     const { call, db } = setup({ "a.md": "cat and cat" }, EDIT);
     const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "cat", new_text: "dog" }] });
     expect(result).toMatchObject({ status: "refused", code: "old_text_not_unique" });
+    expect(JSON.stringify(result)).toMatch(/occurs 2 times in a\.md/);
     expect(db.versionCount()).toBe(1);
   });
 
@@ -281,6 +283,7 @@ describe("context.edit", () => {
     db.hooks.beforeCommit = () => db.writeBehindTheScenes({ "a.md": "keep" });
     const result = await call("context.edit", { path: "a.md", summary: "s", edits: [{ old_text: "drop", new_text: "x" }] });
     expect(result).toMatchObject({ status: "refused", code: "old_text_not_found" });
+    expect(JSON.stringify(result)).toContain("Edit 1 (old_text");
     expect(db.current()["a.md"].content).toBe("keep");
   });
 

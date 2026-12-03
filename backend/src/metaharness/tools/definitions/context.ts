@@ -55,6 +55,20 @@ const RETRY_CAP_RESULT: ToolHandlerResult = {
 
 const EDIT_ATTEMPTS = 3;
 
+const noDocument = (path: string): string =>
+  `There is no document at ${path}. Check the path with context.list or context.read. To create a new document, use context.write. Nothing was saved.`;
+
+/** Says which edit failed, why, and what to do. An earlier edit in the same call may have changed the text this one looks for. */
+function editProblem(index: number, path: string, found: number, oldText: string): string {
+  const quoted = oldText.length > 80 ? `${oldText.slice(0, 80)}…` : oldText;
+  const where = `Edit ${index + 1} (old_text: "${quoted}")`;
+  if (found === 0) {
+    return `${where} was not found in ${path}. old_text must match the document exactly, including spaces, punctuation and line breaks` +
+      `${index > 0 ? ", and edits apply in order, so an earlier edit may have changed that text" : ""}. Read the document with context.read and copy the passage. Nothing was saved.`;
+  }
+  return `${where} occurs ${found} times in ${path}. Add words around it so it matches exactly once. Nothing was saved.`;
+}
+
 /** How often `needle` occurs in `text`, without overlaps. */
 function occurrences(text: string, needle: string): number {
   return text.split(needle).length - 1;
@@ -243,18 +257,18 @@ export function createContextTools(client: SupabaseClient) {
       const person = run ? null : requireUser(caller, "context.edit");
       if (run && (await conflictedWrites(client, run.id)) >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
       const workspaceId = callerWorkspaceId(caller);
-      if (!canSeeContextPath(caller, input.path)) return refuse("document_not_found", "No such document. Use context.write to create it.");
+      if (!canSeeContextPath(caller, input.path)) return refuse("document_not_found", noDocument(input.path));
 
       for (let attempt = 0; attempt < EDIT_ATTEMPTS; attempt++) {
         const current = await loadCurrentContext(client, workspaceId);
         const document = current.documents[input.path];
-        if (!document) return refuse("document_not_found", "No such document. Use context.write to create it.");
+        if (!document) return refuse("document_not_found", noDocument(input.path));
 
         let text = document.content;
         for (const [index, change] of input.edits.entries()) {
           const found = occurrences(text, change.old_text);
           if (found !== 1) {
-            return refuse(found === 0 ? "old_text_not_found" : "old_text_not_unique", `Edit ${index}: ${found === 0 ? "old_text was not found in the document" : "old_text occurs more than once; add surrounding text to make it unique"}. Nothing was saved.`);
+            return refuse(found === 0 ? "old_text_not_found" : "old_text_not_unique", editProblem(index, input.path, found, change.old_text));
           }
           text = text.replace(change.old_text, () => change.new_text);
         }
@@ -272,7 +286,7 @@ export function createContextTools(client: SupabaseClient) {
         if (result.status === "committed") return { status: "ok", output: { versionId: result.versionId, versionNumber: result.versionNumber, sha256: sha256(text) }, summary: `edited ${input.path}` };
         // Another writer changed this document between the read and the write. Read it again and apply the same edits.
       }
-      return { status: "conflict", output: { retryable: false, message: "The document kept changing. Read it again and decide what to edit." }, summary: `conflict on ${input.path}` };
+      return { status: "conflict", output: { retryable: false, message: `${input.path} was changed by someone else three times while you edited it. Nothing was saved. Read it again with context.read, then decide what to edit.` }, summary: `conflict on ${input.path}` };
     },
   });
 
