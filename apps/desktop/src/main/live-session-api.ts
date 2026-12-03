@@ -67,7 +67,7 @@ export async function startCloudLiveSession(params: CloudStartParams, deps: Clou
       body: JSON.stringify({
         runtime: "cloud",
         ...(params.firstMessage !== undefined ? { firstMessage: params.firstMessage, deferFirstMessage: params.deferFirstMessage, startRequestId: params.seed.kind === "snapshot" ? params.seed.sessionId : params.startRequestId } : {}),
-        harness: params.harness ?? "claude",
+        ...(params.harness ? { harness: params.harness } : {}),
         model: params.model,
         reasoningEffort: params.effort,
         ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),

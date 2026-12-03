@@ -91,6 +91,12 @@ export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
 
 /** A cloud session starts its first run in a sandbox now. A failure ends the session, and the response says why. */
 async function createCloudSession(workspaceId: string, ownerUserId: string, body: Record<string, unknown>): Promise<Response> {
+  // A chat that continues a routine run uses the routine's own harness when a cloud session can run it, and Claude otherwise.
+  const seed = body.seed as { kind?: unknown; sessionId?: unknown } | null | undefined;
+  if (body.harness === undefined && seed?.kind === "routine_run" && typeof seed.sessionId === "string") {
+    const { data } = await serviceClient.from("sessions").select("harness").eq("id", seed.sessionId).eq("workspace_id", workspaceId).maybeSingle<{ harness: string | null }>();
+    if (data?.harness && cloudCredentialSupported(data.harness)) body = { ...body, harness: data.harness };
+  }
   const parsed = parseCloudStart(body, { workspaceId, ownerUserId });
   if (!parsed.ok) return Response.json({ ok: false, error: parsed.error }, { status: 400 });
 

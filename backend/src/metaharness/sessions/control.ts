@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { HARNESSES, isHarnessId, requireInteractiveAdapter } from "draft-core/harnesses";
+import { HARNESSES, adapterSupportsTarget, interactiveAdapterFor, isHarnessId, requireInteractiveAdapter } from "draft-core/harnesses";
+import { cloudCredentialSupported } from "./cloud/harness-credentials";
 import { cloudHostId } from "../../auth/with-host-auth";
 import { beginCloudSession, folderNameOf, storedSeedOf } from "./cloud/start";
 import { endCloudSession, START_FAILED } from "./cloud/launch";
@@ -16,8 +17,13 @@ const LAST_REPLY_BYTES = 2_048;
 const TITLE_CHARS = 80;
 const CHILDREN_LIMIT = 20;
 const KNOWN_ADMISSION_REFUSALS = ["too_deep", "too_many_children", "outside_limits", "name_taken"];
-/** The harnesses a started session can run. Adding one here, once its cloud login and sandbox work, is the whole change. */
-const STARTABLE_HARNESSES: ReadonlyArray<string> = ["claude"];
+/** The harnesses a started session can run: the ones a cloud session can start on in this deployment. Claude is always first. */
+function startableHarnesses(): string[] {
+  return HARNESSES.map((h) => h.id).filter((id) => {
+    const adapter = interactiveAdapterFor(id);
+    return !!adapter && adapterSupportsTarget(adapter, "sandbox") && cloudCredentialSupported(id);
+  });
+}
 const RESERVED_NAMES = new Set(["parent", "lead", "self"]);
 const PEER_MESSAGES_PER_MINUTE = 20;
 const MINUTE_MS = 60_000;
@@ -25,7 +31,7 @@ const MINUTE_MS = 60_000;
 export interface StartInput {
   task: string;
   requestId: string;
-  /** The coding agent to run: claude, codex or pi. Only the ones in STARTABLE_HARNESSES can run as a started session today. */
+  /** The coding agent to run: claude, codex or pi. Only the ones a cloud session can start on can run as a started session. */
   harness?: string;
   title?: string;
   /** A short handle, unique among the caller's children. Defaults to agent-1, agent-2 and so on. */
@@ -175,13 +181,14 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
   function checkHarness(harness: string): void {
     const known = [...HARNESSES.map((h) => h.id), "pi"];
     if (!isHarnessId(harness) && harness !== "pi") throw new ControlRefusal("unknown_harness", `Unknown harness "${harness}". Harnesses: ${known.join(", ")}.`);
-    if (STARTABLE_HARNESSES.includes(harness)) return;
+    const startable = startableHarnesses();
+    if (startable.includes(harness)) return;
     const why = harness === "pi" ? "pi runs only as Home inside Draft's backend" : `${harness} cloud sessions are not available yet`;
-    throw new ControlRefusal("not_supported", `A started session cannot run ${harness}: ${why}. Only ${STARTABLE_HARNESSES.join(", ")} can today. Leave harness out or use ${STARTABLE_HARNESSES[0]}.`);
+    throw new ControlRefusal("not_supported", `A started session cannot run ${harness}: ${why}. Only ${startable.join(", ")} can today. Leave harness out or use ${startable[0]}.`);
   }
 
   async function start(caller: ControlCaller, input: StartInput): Promise<StartResult> {
-    const harness = input.harness ?? STARTABLE_HARNESSES[0]!;
+    const harness = input.harness ?? startableHarnesses()[0]!;
     checkHarness(harness);
     const parsed = parseCloudStart(
       {

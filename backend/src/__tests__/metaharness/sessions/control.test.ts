@@ -215,6 +215,7 @@ describe("start", () => {
     const { control, db } = setup();
     db.rpcs.admit_delegated_session = () => ({ data: admitted({ name: "agent-1" }) });
     await control.start(agent(), { task: "t", requestId: "r1", harness: "claude" });
+    delete process.env.DRAFT_CODEX_CLOUD_SESSIONS;
     for (const [harness, code, words] of [["codex", "not_supported", "codex cloud sessions are not available yet"], ["pi", "not_supported", "pi runs only as Home"], ["gemini", "unknown_harness", "Harnesses: claude, codex, pi"]] as const) {
       const error = await control.start(agent(), { task: "t", requestId: "r2", harness }).catch((e) => e);
       expect(error).toBeInstanceOf(ControlRefusal);
@@ -222,6 +223,18 @@ describe("start", () => {
       expect((error as ControlRefusal).message).toContain(words);
     }
     expect(db.rpcCalls.filter((call) => call.name === "admit_delegated_session")).toHaveLength(1);
+  });
+
+  it("starts codex when the deployment has Codex cloud sessions on", async () => {
+    process.env.DRAFT_CODEX_CLOUD_SESSIONS = "on";
+    try {
+      const { control, db } = setup();
+      db.rpcs.admit_delegated_session = () => ({ data: admitted({ name: "agent-1" }) });
+      await control.start(agent(), { task: "t", requestId: "r1", harness: "codex" });
+      expect(db.rpcCalls.filter((call) => call.name === "admit_delegated_session")).toHaveLength(1);
+    } finally {
+      delete process.env.DRAFT_CODEX_CLOUD_SESSIONS;
+    }
   });
 
   it("turns the database's limits and a taken name into refusals", async () => {

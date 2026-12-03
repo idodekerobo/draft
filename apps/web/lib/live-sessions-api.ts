@@ -83,7 +83,6 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
     continueInChat: async (sessionId) => {
       const body = await post<{ session: { id: string } }>(base, {
         runtime: "cloud",
-        harness: "claude",
         model: null,
         reasoningEffort: null,
         network: "restricted",

@@ -42,7 +42,6 @@ describe("startLiveSessionRequest for a cloud session", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({
       runtime: "cloud",
-      harness: "claude",
       model: "sonnet",
       reasoningEffort: "high",
       network: "restricted",
@@ -81,7 +80,6 @@ describe("startCloudLiveSession from a folder snapshot", () => {
     const [, init] = fetchServerJSON.mock.calls[0]! as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({
       runtime: "cloud",
-      harness: "claude",
       model: "sonnet",
       reasoningEffort: "high",
       network: "restricted",
@@ -105,7 +103,6 @@ describe("startCloudLiveSession from a finished routine run", () => {
     const [, init] = fetchServerJSON.mock.calls[0]! as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual({
       runtime: "cloud",
-      harness: "claude",
       model: null,
       reasoningEffort: null,
       network: "restricted",
