@@ -47,6 +47,8 @@ create table sessions (
   seed               jsonb,
   raw_storage_path   text,
   raw_uploaded_at    timestamptz,
+  -- The raw_uploaded_at last captured as a coding session (captured_sessions). A resumed session uploads again and is captured again.
+  captured_through   timestamptz,
   -- Routine sessions only. idempotency_key is '<task>:<kind>:<agent_event id>', kind = timer, manual or an event name.
   scheduled_task_id  uuid,
   idempotency_key    text,

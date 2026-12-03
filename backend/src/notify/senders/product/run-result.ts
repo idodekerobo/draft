@@ -19,8 +19,8 @@ export async function notifyAdminsOfFailedRun(client: SupabaseClient, channels: 
         subject: "A context update failed",
         text: "A run of the workspace's context update did not finish. Open the run to see why.",
         attribution: "Sent by Draft · Context update",
-        action: { kind: "run_result", refType: "agent_run", refId: run.id },
-        idempotencyKey: `run_result:${run.id}:${recipient.id}`,
+        action: { type: "run_failed", refType: "agent_run", refId: run.id },
+        idempotencyKey: `run_failed:${run.id}:${recipient.id}`,
         origin: { senderUserId: null, agentRunId: null, scheduledTaskId: null },
       });
       if (!result.ok) throw new Error(result.code);

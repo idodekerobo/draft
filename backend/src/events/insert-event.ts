@@ -1,9 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { WorkspaceEventType, WorkspaceEventVisibility } from "../types/enums";
+import type { WorkspaceEventActorKind, WorkspaceEventType, WorkspaceEventVisibility } from "../types/enums";
 
 /**
  * Appends one workspace event. The database allocates the sequence number under the workspace lock, so
- * concurrent writers never collide. A private event is read only by its audience person.
+ * concurrent writers never collide. A private event is read by its audience person and by its actor person.
+ * The actor defaults to the system, which is right for ingestion and schedulers.
  */
 export async function insertEvent(
   client: SupabaseClient,
@@ -17,6 +18,8 @@ export async function insertEvent(
     payload_json?: Record<string, unknown>;
     visibility?: WorkspaceEventVisibility;
     audience_person_id?: string | null;
+    actor_kind?: WorkspaceEventActorKind;
+    actor_person_id?: string | null;
   },
 ): Promise<void> {
   const visibility = fields.visibility ?? "shared";
@@ -31,6 +34,8 @@ export async function insertEvent(
     p_payload_json: fields.payload_json ?? {},
     p_visibility: visibility,
     p_audience_person_id: fields.audience_person_id ?? null,
+    p_actor_kind: fields.actor_kind ?? "system",
+    p_actor_person_id: fields.actor_person_id ?? null,
   });
   if (error) throw error;
 }

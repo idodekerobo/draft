@@ -53,7 +53,7 @@ export async function notifyAdminsOfPending(
         text,
         subject: "A teammate needs approval",
         attribution: "Sent by Draft · Workspace administration",
-        action: { kind: "identity_proposed", refType: "person", refId: pending.id },
+        action: { type: "identity_proposed", refType: "person", refId: pending.id },
         idempotencyKey: `person-pending:${pending.id}:${admin.id}`,
         origin: { senderUserId: null, agentRunId: null, scheduledTaskId: null },
       });

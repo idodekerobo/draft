@@ -1,8 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertSafeDocumentPath, canonicalDocumentsHash, sha256, type ContextDocuments } from "./context-version-files";
 import type { WorkspaceContextVersionRow } from "../../types/tables";
+import { describeChange, type ContextLogChange, type EditPair } from "../../services/context-change";
 
-export type ContextCreationReason = "seed" | "memory_provision" | "agent_write" | "synthesis";
+export type ContextCreationReason = "seed" | "memory_provision" | "agent_write" | "synthesis" | "manual_edit";
 
 export interface CommitContextVersionInput {
   workspaceId: string;
@@ -12,6 +13,10 @@ export interface CommitContextVersionInput {
   reason: ContextCreationReason;
   summary: string;
   agentRunId?: string | null;
+  /** The person who made a manual edit, which has no run. */
+  actorUserId?: string | null;
+  /** One context_log row for each written document. Seeding and memory stubs pass none. */
+  changes?: ReadonlyArray<ContextLogChange>;
 }
 
 export type CommitContextVersionResult =
@@ -31,6 +36,8 @@ export async function commitContextVersion(
     p_creation_reason: input.reason,
     p_summary: input.summary,
     p_agent_run_id: input.agentRunId ?? null,
+    p_actor_user_id: input.actorUserId ?? null,
+    p_changes: input.changes ?? [],
   });
   if (error) throw error;
   const result = data as { status: "committed" | "stale"; new_version_id?: string; version_number?: number };
@@ -77,6 +84,8 @@ export interface ContextChange {
    * Null: the writer expects the document not to exist.
    */
   baseSha?: string | null;
+  /** Set by context.edit: the log keeps these old and new texts instead of a line diff. */
+  edits?: ReadonlyArray<EditPair>;
 }
 
 export interface ContextConflict {
@@ -95,11 +104,15 @@ export type WriteContextResult =
 
 export interface WriteContextInput {
   workspaceId: string;
-  agentRunId: string;
-  /** Where defaults for each change's base sha come from: the version the run started from. */
-  baseVersionId: string;
+  /** Null for a person's manual edit; then actorUserId names them. */
+  agentRunId: string | null;
+  actorUserId?: string | null;
+  /** Where defaults for each change's base sha come from: the version the run started from. Null when every change names its baseSha. */
+  baseVersionId: string | null;
   changes: ReadonlyArray<ContextChange>;
   summary: string;
+  /** Why the writer changed the documents. It goes in the context log; the summary is the feed line. Defaults to the summary. */
+  changeReason?: string;
   reason?: ContextCreationReason;
 }
 
@@ -124,7 +137,8 @@ export async function writeContext(client: SupabaseClient, input: WriteContextIn
 
   // The base version only supplies the default sha of a change that names none.
   const needsBase = input.changes.some((change) => change.baseSha === undefined);
-  const baseDocuments = needsBase ? await loadVersionDocuments(client, input.baseVersionId) : {};
+  if (needsBase && !input.baseVersionId) throw new Error("writeContext: a change without baseSha needs a base version");
+  const baseDocuments = needsBase ? await loadVersionDocuments(client, input.baseVersionId!) : {};
 
   for (let attempt = 0; attempt <= MAX_STALE_RETRIES; attempt++) {
     const current = await loadCurrentContext(client, input.workspaceId);
@@ -157,6 +171,14 @@ export async function writeContext(client: SupabaseClient, input: WriteContextIn
       reason: input.reason ?? "agent_write",
       summary: input.summary,
       agentRunId: input.agentRunId,
+      actorUserId: input.actorUserId ?? null,
+      changes: changed.map((change) => describeChange({
+        path: change.path,
+        before: current.documents[change.path]?.content ?? null,
+        after: change.content,
+        reason: input.changeReason ?? input.summary,
+        edits: change.edits,
+      })),
     });
     if (result.status === "committed") {
       return { status: "committed", versionId: result.versionId, versionNumber: result.versionNumber, written: changed.map((change) => change.path), conflicts };

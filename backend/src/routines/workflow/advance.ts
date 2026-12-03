@@ -109,7 +109,7 @@ async function createRetryRun(deps: EngineDeps, parent: ParentRun, step: Routine
 
 /** Starts queued runs of a step, up to the harness's limit. A retry after a rate limit waits out its backoff. */
 async function launchEligible(deps: EngineDeps, parent: ParentRun, step: RoutineStep, runs: ReadonlyArray<AgentRunRow>, outputs: StepOutputs): Promise<{ failedLaunch: boolean }> {
-  const capacity = (STEP_RUN_CONCURRENCY[parent.harness] ?? 1) - runs.filter(isActiveRun).length;
+  const capacity = (STEP_RUN_CONCURRENCY[step.harness ?? parent.harness] ?? 1) - runs.filter(isActiveRun).length;
   if (capacity <= 0) return { failedLaunch: false };
   const now = (deps.now ?? (() => new Date()))();
   const byId = new Map(runs.map((run) => [run.id, run]));

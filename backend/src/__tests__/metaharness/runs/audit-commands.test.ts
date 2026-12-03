@@ -51,3 +51,27 @@ describe("which calls by a person reach the agent query log", () => {
     expect(inserted.map((row) => row.command)).toEqual(["sources.search", "mcp.skills.list", "skills.update"]);
   });
 });
+
+describe("tool failures reach the errors table", () => {
+  const failing = (extra: Partial<ToolCallRecord>): ToolCallRecord => ({ ...record("context.edit", "cli"), ...extra }) as ToolCallRecord;
+
+  it("records a handler that threw, with the real reason the agent never sees", async () => {
+    const errors: Array<Record<string, any>> = [];
+    const client = { from: (table: string) => ({ insert: async (row: Record<string, unknown>) => { if (table === "errors") errors.push(row); return { error: null }; } }) };
+    await auditToDatabase(client as never)(failing({ status: "error", errorCode: "handler_error", resultSummary: "connection reset by peer" }));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ workspace_id: WS, operation: "execution" });
+    expect(JSON.stringify(errors[0])).toContain("tool_handler_failed");
+    expect(JSON.stringify(errors[0])).toContain("connection reset by peer");
+  });
+
+  it("records an event mapper that threw, and leaves a refused call alone", async () => {
+    const errors: Array<Record<string, any>> = [];
+    const client = { from: (table: string) => ({ insert: async (row: Record<string, unknown>) => { if (table === "errors") errors.push(row); return { error: null }; } }) };
+    const audit = auditToDatabase(client as never);
+    await audit(failing({ eventError: "payload is undefined" }));
+    await audit(failing({ status: "refused", errorCode: "reason_required" }));
+    expect(errors).toHaveLength(1);
+    expect(JSON.stringify(errors[0])).toContain("tool_event_mapper_failed");
+  });
+});

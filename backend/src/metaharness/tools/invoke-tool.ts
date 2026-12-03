@@ -1,6 +1,6 @@
 import { originKind, toolNeedsApproval, type PersonCaller, type ToolCaller } from "draft-core/tools";
 import { describeError } from "../../errors/describe-error";
-import { ToolUserError, type ToolRegistry } from "./tool-registry";
+import { ToolUserError, type RegisteredTool, type ToolEvent, type ToolRegistry } from "./tool-registry";
 
 export type InvokeToolResult =
   | { status: "ok"; output: unknown }
@@ -30,11 +30,15 @@ export interface ToolCallRecord {
   resultSummary: string | null;
   errorCode: string | null;
   durationMs: number;
+  /** The workspace event this call leaves. Set only for a call that returned ok; the audit sink writes it. */
+  event?: ToolEvent;
+  /** Set when the tool's event mapper threw: the call succeeded and left no event. The audit sink records it as an error. */
+  eventError?: string;
 }
 
 export interface InvokeToolDeps {
   registry: ToolRegistry;
-  /** Saves the audit row. A failure here is logged and never changes the result of the call. */
+  /** Saves the audit row and the call's event. A failure here is logged and never changes the result of the call. */
   audit: (record: ToolCallRecord) => Promise<void>;
   /** Decides if a signed-in person may call a tool: null lets the call through, anything else refuses it. Without it, person callers are denied. */
   authorizeUser?: (caller: PersonCaller, toolName: string) => Promise<AuthorizationDenial | null>;
@@ -59,6 +63,17 @@ function auditable(value: unknown): Record<string, unknown> {
   return bytes > MAX_AUDITED_ARGUMENT_BYTES ? { truncated: true, bytes } : safe;
 }
 
+/** A mapper that throws must not fail a call that already succeeded, so the call just leaves no event. */
+function eventOf(tool: RegisteredTool, value: unknown, output: unknown, toolName: string, caller: ToolCaller): { event?: ToolEvent; eventError?: string } {
+  if (!tool.event) return {};
+  try {
+    return { event: tool.event(value, output) ?? undefined };
+  } catch (error) {
+    console.error(JSON.stringify({ source: "invoke_tool", event: "event_mapper_failed", tool: toolName, caller: originKind(caller), error: String(error) }));
+    return { eventError: describeError(error) };
+  }
+}
+
 /**
  * The one door every tool call goes through, whichever surface it came in on.
  * Each surface proves who is calling and passes a ToolCaller. The checks and the audit are here.
@@ -74,7 +89,7 @@ export async function invokeTool(
 
   const finish = async (
     result: InvokeToolResult,
-    audited: { arguments: unknown; summary?: string | null; code?: string | null },
+    audited: { arguments: unknown; summary?: string | null; code?: string | null; event?: ToolEvent; eventError?: string },
   ): Promise<InvokeToolResult> => {
     try {
       await deps.audit({
@@ -85,6 +100,8 @@ export async function invokeTool(
         resultSummary: audited.summary ?? null,
         errorCode: audited.code ?? null,
         durationMs: Math.max(0, now() - startedAt),
+        ...(audited.event ? { event: audited.event } : {}),
+        ...(audited.eventError ? { eventError: audited.eventError } : {}),
         resultBytes: "output" in result ? Buffer.byteLength(JSON.stringify(result.output) ?? "") : 0,
       });
     } catch (error) {
@@ -138,7 +155,7 @@ export async function invokeTool(
     }
     return finish(
       { status: result.status, output: result.output },
-      { arguments: tool.auditArguments(parsed.value), summary: result.summary ?? null },
+      { arguments: tool.auditArguments(parsed.value), summary: result.summary ?? null, ...(result.status === "ok" ? eventOf(tool, parsed.value, result.output, toolName, caller) : {}) },
     );
   } catch (error) {
     const message = describeError(error);

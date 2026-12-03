@@ -28,10 +28,12 @@ export interface StepRunSpecInput {
   contextVersionId: string;
 }
 
-/** The run behind one step run, in the typed contract. It acts as the parent's owner, with the parent's harness. */
+/** The run behind one step run, in the typed contract. It acts as the parent's owner, on the step's harness or else the parent's. */
 export function buildStepRunSpec(input: StepRunSpecInput): AgentRunSpec {
   const { parent, step } = input;
-  const harness = parent.harness as HarnessId;
+  const harness = (step.harness ?? parent.harness) as HarnessId;
+  // A step on another harness cannot use the routine's model, effort or harness-specific tools.
+  const otherHarness = harness !== parent.harness;
   return {
     id: parseAgentRunId(input.runId),
     kind: "step",
@@ -39,11 +41,11 @@ export function buildStepRunSpec(input: StepRunSpecInput): AgentRunSpec {
     trigger: { type: "step", parentRunId: parseAgentRunId(parent.id), parentKind: parent.kind },
     onBehalfOf: parent.on_behalf_of_user_id ? parseUserId(parent.on_behalf_of_user_id) : null,
     execution: sandboxExecution(requireRoutineAdapter(harness)),
-    toolset: input.environment.toolset,
+    toolset: otherHarness ? cloudToolsetFor(harness) : input.environment.toolset,
     computer: input.environment.computer,
     harness,
-    model: step.model ?? input.environment.model,
-    reasoningEffort: parent.reasoning_effort ?? null,
+    model: step.model ?? (otherHarness ? null : input.environment.model),
+    reasoningEffort: step.effort ?? (otherHarness ? null : parent.reasoning_effort ?? null),
     instructions: step.prompt,
     inputs: { contextVersionId: parseContextVersionId(input.contextVersionId) },
     permissions: resolveStepPermissions(step, input.routinePermissions),

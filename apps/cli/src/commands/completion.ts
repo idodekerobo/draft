@@ -38,7 +38,13 @@ _draft_completion() {
 
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
-      people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --json --help" ;;
+      context:edit) flags="--old --new --edits-file --summary --reason --json --help" ;;
+      context:history) flags="--last --search --entry --json --help" ;;
+      people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --type --key --answer --source-item --quote --json --help" ;;
+      notifications:list) flags="--needs-action --json --help" ;;
+      notifications:answer) flags="--text --json --help" ;;
+      notifications:*) flags="--json --help" ;;
+      home:needs-you) flags="--json --help" ;;
       people:notification-status) flags="--notificationId --json --help" ;;
       auth:login) flags="--force --json" ;;
       connections:connect) flags="--provider --json --wait --no-open --workspace-key --credential-stdin --credential-fd" ;;
@@ -49,7 +55,7 @@ _draft_completion() {
       connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --include --max-bytes --cursor --meeting-id --content --from-time --json" ;;
       connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --json" ;;
       connections:post) flags="--provider --channel --text --json" ;;
-      activity:list) flags="--cursor --json" ;;
+      activity:list) flags="--cursor --since --types --json" ;;
       workspace:invite-link) flags="--json" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
       sessions:read) flags="--after-seq --limit --json" ;;
@@ -80,7 +86,7 @@ _draft_completion() {
       return 0
       ;;
     context)
-      COMPREPLY=( $(compgen -W "list read export" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "list read export edit history" -- "\$cur") )
       return 0
       ;;
     people)
@@ -93,6 +99,14 @@ _draft_completion() {
       ;;
     activity)
       COMPREPLY=( $(compgen -W "list" -- "\$cur") )
+      return 0
+      ;;
+    notifications)
+      COMPREPLY=( $(compgen -W "list done not-mine undo answer" -- "\$cur") )
+      return 0
+      ;;
+    home)
+      COMPREPLY=( $(compgen -W "needs-you" -- "\$cur") )
       return 0
       ;;
     sources)
@@ -183,12 +197,12 @@ _draft() {
           fi
           ;;
         context)
-          local subcmds=('list:List available context dimensions' 'read:Print one or more context dimensions' 'export:Export the full context as markdown files')
+          local subcmds=('list:List available context dimensions' 'read:Print one or more context dimensions' 'export:Export the full context as markdown files' 'edit:Correct part of one document' 'history:Why a document changed')
           _describe 'subcommand' subcmds
           ;;
         people)
           if [[ "\${words[3]}" == "notify" ]]; then
-            _arguments '--personId[Recipient person id]:id:' '--text[Plain text message]:text:' '--html[HTML body]:html:' '--html-file[Read HTML from a file]:file:_files' '--channels[Delivery channels]:channels:(slack email slack,email)' '--subject[Email topic]:subject:' '--link[Link]:url:' '--idempotencyKey[Stable message key]:key:' '--json[Print as JSON]' '--help[Show help]'
+            _arguments '--personId[Recipient person id]:id:' '--text[Plain text message]:text:' '--html[HTML body]:html:' '--html-file[Read HTML from a file]:file:_files' '--channels[Delivery channels]:channels:(slack email slack,email)' '--subject[Email topic]:subject:' '--link[Link]:url:' '--idempotencyKey[Stable message key]:key:' '--type[Type of notification]:type:(message todo question)' '--key[Stable key of a question]:key:' '--answer[Settle a question with this answer]:answer:' '--source-item[Source id, repeatable]:id:' '--quote[Exact words from the source]:quote:' '--json[Print as JSON]' '--help[Show help]'
             return
           elif [[ "\${words[3]}" == "notification-status" ]]; then
             _arguments '--notificationId[Draft notification id]:id:' '--json[Print as JSON]' '--help[Show help]'
@@ -198,7 +212,19 @@ _draft() {
           _describe 'subcommand' subcmds
           ;;
         activity)
+          if [[ "\${words[3]}" == "list" ]]; then
+            _arguments '--cursor[Next page]:cursor:' '--since[Only runs and events from this ISO time]:time:' '--types[Workspace event types, comma separated]:types:' '--json[Print as JSON]'
+            return
+          fi
           local subcmds=('list:What the workspace agents have run')
+          _describe 'subcommand' subcmds
+          ;;
+        notifications)
+          local subcmds=('list:Your notifications' 'done:Mark one done' 'not-mine:Say a to-do is not yours' 'undo:Take back done or not mine' 'answer:Answer a question an agent asked you')
+          _describe 'subcommand' subcmds
+          ;;
+        home)
+          local subcmds=('needs-you:What needs you now')
           _describe 'subcommand' subcmds
           ;;
         workspace)

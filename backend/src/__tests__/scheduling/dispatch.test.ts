@@ -73,6 +73,8 @@ function neverCalledDeps(): DispatchDependencies {
     launchSynthesisRun: mock(shouldNotBeCalled) as unknown as DispatchDependencies["launchSynthesisRun"],
     getPendingSynthesisSourceItemIds: mock(shouldNotBeCalled) as unknown as DispatchDependencies["getPendingSynthesisSourceItemIds"],
     getLatestSynthesisRun: mock(async () => null) as unknown as DispatchDependencies["getLatestSynthesisRun"],
+    countActivitySince: mock(async () => 0) as unknown as DispatchDependencies["countActivitySince"],
+    lastSucceededSynthesisStart: mock(async () => null) as unknown as DispatchDependencies["lastSucceededSynthesisStart"],
     launchSummarizationBatch: mock(shouldNotBeCalled) as unknown as DispatchDependencies["launchSummarizationBatch"],
   };
 }
@@ -258,6 +260,19 @@ describe("dispatchScheduledTask", () => {
     await dispatchScheduledTask({ task, occurrenceAt: task.next_due_at!, config: fakeConfig, client }, deps);
 
     expect(deps.launchSynthesisRun).not.toHaveBeenCalled();
+  });
+
+  it("launches synthesis with no new sources when people or agents did something since the last run", async () => {
+    const task = baseTask({ task_type: "synthesize_workspace" });
+    const client = fakeClient(task);
+    const deps = neverCalledDeps();
+    deps.getPendingSynthesisSourceItemIds = mock(async () => []) as unknown as DispatchDependencies["getPendingSynthesisSourceItemIds"];
+    deps.countActivitySince = mock(async () => 3) as unknown as DispatchDependencies["countActivitySince"];
+    deps.launchSynthesisRun = mock(async () => ({ runId: "run-1", machineId: "machine-1", bundleHash: "hash" })) as unknown as DispatchDependencies["launchSynthesisRun"];
+
+    await dispatchScheduledTask({ task, occurrenceAt: task.next_due_at!, config: fakeConfig, client }, deps);
+
+    expect(deps.launchSynthesisRun).toHaveBeenCalledTimes(1);
   });
 
   it("launches synthesis with the occurrence-derived options when pending items exist", async () => {

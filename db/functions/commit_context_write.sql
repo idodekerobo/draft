@@ -4,6 +4,11 @@
 -- 'stale' answer only means another write landed first: read again and retry.
 -- A synthesis run writes through here too. Its versions carry the reason 'synthesis'
 -- and each adds a context_updated event tied to the run (agent_run_id), like any agent's write.
+-- A person's edit (draft context edit, the context.edit tool) has no run: it passes p_actor_user_id, reason 'manual_edit',
+-- and its event names that person as the actor.
+-- p_changes has one element per written document (path, type, reason, removed_text, added_text, words_before,
+-- words_after), built by the server. The function adds them to context_log in the same transaction, with the same actor
+-- as the version's context_updated event. Seeding and memory stubs pass none, so they are not logged.
 create or replace function commit_context_write(
   p_workspace_id uuid,
   p_expected_version_id uuid,
@@ -11,7 +16,9 @@ create or replace function commit_context_write(
   p_content_hash text,
   p_creation_reason text,
   p_summary text,
-  p_agent_run_id uuid
+  p_agent_run_id uuid,
+  p_actor_user_id uuid default null,
+  p_changes jsonb default '[]'
 )
 returns jsonb
 language plpgsql
@@ -25,8 +32,10 @@ declare
   v_new_version_number bigint;
   v_next_sequence bigint;
   v_now timestamptz := now();
+  v_actor_kind text;
+  v_actor_person uuid;
 begin
-  if p_creation_reason not in ('seed', 'memory_provision', 'agent_write', 'synthesis') then
+  if p_creation_reason not in ('seed', 'memory_provision', 'agent_write', 'synthesis', 'manual_edit') then
     raise exception 'commit_context_write: invalid creation reason %', p_creation_reason;
   end if;
 
@@ -62,19 +71,40 @@ begin
   set current_context_version_id = v_new_version_id
   where id = p_workspace_id;
 
-  -- An agent's or a synthesis run's write is news. Seeding and memory stubs stay out of the feed.
-  if p_creation_reason in ('agent_write', 'synthesis') then
+  -- An agent's, a synthesis run's or a person's write is news. Seeding and memory stubs stay out of the feed.
+  if p_creation_reason in ('agent_write', 'synthesis', 'manual_edit') then
     select coalesce(max(sequence_number), 0) + 1 into v_next_sequence
     from workspace_events
     where workspace_id = p_workspace_id;
 
+    -- The actor is the run, and the person the run acted for (null when it acted for no one).
+    v_actor_kind := case when p_agent_run_id is null then 'person' else 'agent' end;
+    v_actor_person := case when p_agent_run_id is null
+      then (select pe.id from people pe where pe.workspace_id = p_workspace_id and pe.user_id = p_actor_user_id)
+      else (select pe.id from agent_runs ar join people pe on pe.workspace_id = ar.workspace_id and pe.user_id = ar.on_behalf_of_user_id
+            where ar.id = p_agent_run_id and ar.workspace_id = p_workspace_id)
+    end;
+
     insert into workspace_events (
-      workspace_id, sequence_number, event_type, agent_run_id, context_version_id, summary, payload_json, occurred_at
+      workspace_id, sequence_number, event_type, agent_run_id, context_version_id, summary, payload_json, occurred_at,
+      actor_kind, actor_person_id
     ) values (
       p_workspace_id, v_next_sequence, 'context_updated',
       p_agent_run_id,
       v_new_version_id, p_summary,
-      jsonb_build_object('agent_run_id', p_agent_run_id), v_now
+      jsonb_build_object('agent_run_id', p_agent_run_id, 'actor_user_id', p_actor_user_id), v_now,
+      v_actor_kind, v_actor_person
+    );
+
+    insert into context_log (
+      workspace_id, context_version_id, path, type, actor_kind, actor_person_id, agent_run_id,
+      reason, removed_text, added_text, words_before, words_after, created_at
+    )
+    select p_workspace_id, v_new_version_id, c.path, c.type, v_actor_kind, v_actor_person, p_agent_run_id,
+           c.reason, coalesce(c.removed_text, ''), coalesce(c.added_text, ''),
+           c.words_before, c.words_after, v_now
+    from jsonb_to_recordset(p_changes) as c(
+      path text, type text, reason text, removed_text text, added_text text, words_before integer, words_after integer
     );
   end if;
 
@@ -86,5 +116,5 @@ begin
 end;
 $$;
 
-revoke all on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid) from public;
-grant execute on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid) to service_role;
+revoke all on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid, uuid, jsonb) from public;
+grant execute on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid, uuid, jsonb) to service_role;

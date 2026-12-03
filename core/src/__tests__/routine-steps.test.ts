@@ -92,6 +92,20 @@ describe("checkRoutineSteps", () => {
     expect(checkRoutineSteps([step({ model: "haiku" })], { ...context, harness: "codex" })).toEqual({ ok: false, problem: { code: "bad_model", key: "draft_reply" } });
   });
 
+  it("checks a step's own harness, model and effort against that harness", () => {
+    expect(checkRoutineSteps([step({ harness: "codex", model: "gpt-6-luna" })], context).ok).toBe(true);
+    expect(checkRoutineSteps([step({ harness: "codex", model: "haiku" })], context)).toEqual({ ok: false, problem: { code: "bad_model", key: "draft_reply" } });
+    expect(checkRoutineSteps([step({ harness: "gemini" })], context)).toEqual({ ok: false, problem: { code: "bad_harness", key: "draft_reply" } });
+    expect(checkRoutineSteps([step({ effort: "high" })], context).ok).toBe(true);
+    expect(checkRoutineSteps([step({ effort: "turbo" })], context)).toEqual({ ok: false, problem: { code: "bad_effort", key: "draft_reply" } });
+    expect(checkRoutineSteps([step({ harness: "codex", model: "gpt-6-luna", effort: "turbo" })], context)).toEqual({ ok: false, problem: { code: "bad_effort", key: "draft_reply" } });
+  });
+
+  it("reads an older stored step with no harness or effort as the routine's own", () => {
+    const result = checkRoutineSteps([{ key: "a", prompt: "Do a." }], context);
+    expect(result.ok && result.steps[0]).not.toHaveProperty("harness");
+  });
+
   it("keeps the allowPartial flag", () => {
     const result = checkRoutineSteps([step({ allowPartial: true })], context);
     expect(result.ok && result.steps[0]!.allowPartial).toBe(true);

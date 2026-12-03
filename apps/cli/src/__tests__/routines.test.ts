@@ -529,6 +529,40 @@ describe("draft routines run and runs", () => {
     expect(result.stdout).toContain("skipped because: Already ran today");
   });
 
+  test("runs --steps lists each step with its runs, cost and the way to read one", async () => {
+    let seen: unknown;
+    backend.state.toolOutputs["routines.runs"] = (input) => {
+      seen = input;
+      return {
+        run: { id: RUN_ID, status: "completed", startedBy: { type: "manual" }, startedAt: "t", endedAt: "t", result: "ok" },
+        steps: [{ key: "reconcile", status: "done", runs: [{ id: "step-1", label: "product/status.md", status: "succeeded", attempt: 1, summary: null, failureCode: null, usage: { costUsd: 0.25 }, documentsChanged: ["product/status.md"], hasTranscript: true }] }],
+      };
+    };
+    const result = await runCli(["routines", "runs", ROUTINE_ID, "--session-id", RUN_ID, "--steps"], { home, apiUrl: backend.url });
+    expect(result.exitCode).toBe(0);
+    expect(seen).toEqual({ taskId: ROUTINE_ID, sessionId: RUN_ID, steps: true });
+    expect(result.stdout).toContain("Step reconcile");
+    expect(result.stdout).toContain("$0.25");
+    expect(result.stdout).toContain(`draft routines runs ${ROUTINE_ID} --step-run step-1 --transcript`);
+  });
+
+  test("runs --step-run --transcript reads one step run and points to the next page", async () => {
+    let seen: unknown;
+    backend.state.toolOutputs["routines.runs"] = (input) => {
+      seen = input;
+      return { stepRunId: "step-1", transcript: { lines: ["Prompt: go"], nextCursor: 50 } };
+    };
+    const result = await runCli(["routines", "runs", ROUTINE_ID, "--step-run", "step-1", "--transcript"], { home, apiUrl: backend.url });
+    expect(result.exitCode).toBe(0);
+    expect(seen).toEqual({ taskId: ROUTINE_ID, stepRunId: "step-1", transcript: true });
+    expect(result.stdout).toContain(`--step-run step-1 --transcript --cursor 50`);
+  });
+
+  test("runs refuses --steps without a session and --step-run without --transcript", async () => {
+    expect((await runCli(["routines", "runs", ROUTINE_ID, "--steps"], { home, apiUrl: backend.url })).exitCode).not.toBe(0);
+    expect((await runCli(["routines", "runs", ROUTINE_ID, "--step-run", "step-1"], { home, apiUrl: backend.url })).exitCode).not.toBe(0);
+  });
+
   test("runs --transcript prints lines and a hint for the next page", async () => {
     let seen: unknown;
     backend.state.toolOutputs["routines.runs"] = (input) => {

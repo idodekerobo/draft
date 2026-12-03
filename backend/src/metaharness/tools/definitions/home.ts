@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { ACT_REFUSALS, actOnNotification, listNotifications, type NotificationAction } from "../../../notify/inbox/notifications";
+import { ACT_REFUSALS, actOnNotification, answerQuestion, listNotifications, type NotificationAction } from "../../../notify/inbox/notifications";
 import { getNeedsYou } from "../../../notify/inbox/needs-you";
 import { defineTool, refuse } from "../tool-registry";
 import { requireUser } from "./shared";
@@ -45,6 +45,7 @@ export function createHomeTools(client: SupabaseClient) {
       name,
       mcp: true,
       allowedOrigins: ["person"],
+      eventExempt: "act_on_notification writes the event, with the person as actor",
       description,
       input: z.object({ notificationId }),
       auditArguments: (input) => ({ notificationId: input.notificationId }),
@@ -56,11 +57,28 @@ export function createHomeTools(client: SupabaseClient) {
       },
     });
 
+  const answer = defineTool({
+    name: "notifications.answer",
+    mcp: true,
+    allowedOrigins: ["person"],
+    eventExempt: "answer_question writes the event, with the person as actor",
+    description: "Answer a question an agent asked the caller. The answer closes the card and a later context update applies it. A person's answer is final; it replaces an answer an agent settled from sources.",
+    input: z.object({ notificationId, text: z.string().min(1).max(2000).describe("The answer, in plain words.") }),
+    auditArguments: (input) => ({ notificationId: input.notificationId, answerBytes: Buffer.byteLength(input.text, "utf8") }),
+    handler: async ({ caller, input }) => {
+      const user = requireUser(caller, "notifications.answer");
+      const result = await answerQuestion(client, user.workspaceId, user.userId, input.notificationId, input.text);
+      if (!result.ok) return refuse(result.code, ACT_REFUSALS[result.code]);
+      return { status: "ok", output: { state: result.state, changed: result.changed }, summary: "answered" };
+    },
+  });
+
   return [
     needsYou,
     list,
     act("notifications.done", "done", "Mark one of the caller's notifications done. Repeating it changes nothing."),
     act("notifications.not_mine", "not_mine", "Say a routed to-do is not the caller's. It closes the to-do and asks the routine owner to reassign it. Only to-dos have this action."),
+    answer,
     act("notifications.undo", "undo", "Take back done or not mine, which reopens the notification. It is refused once a later action was taken, such as the owner acting on the reassign card."),
   ];
 }

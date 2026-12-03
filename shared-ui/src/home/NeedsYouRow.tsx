@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { NeedsYouRow as Row } from "./types";
 
 export interface RowHandlers {
   busy: boolean;
+  onAnswer: (notificationId: string, text: string) => void;
   onDone: (notificationId: string) => void;
   onDecide: (personId: string, rowId: string, decision: "approve" | "reject") => void;
   onNotMine: (notificationId: string) => void;
@@ -21,7 +22,7 @@ function label(row: Row): { tag: string; text: string; detail?: string } {
     case "failed_delivery": return { tag: "Failed send", text: `${row.channel === "email" ? "Email" : row.channel} to someone failed: ${row.subject}` };
     case "notification": {
       const { notification } = row;
-      const tag = notification.kind === "todo_routed" ? "To-do" : notification.kind === "identity_proposed" ? "Teammate" : notification.kind === "todo_reassign" ? "Reassign" : notification.kind === "connection_attention" ? "Reconnect" : notification.kind === "run_result" ? "Failed run" : "Action";
+      const tag = notification.type === "question" ? "Question" : notification.type === "todo_routed" ? "To-do" : notification.type === "identity_proposed" ? "Teammate" : notification.type === "todo_reassign" ? "Reassign" : notification.type === "connection_attention" ? "Reconnect" : notification.type === "run_failed" ? "Failed run" : "Action";
       return { tag, text: notification.subject, detail: notification.text };
     }
   }
@@ -32,9 +33,11 @@ export function NeedsYouRow({ row, handlers, highlighted = false, leaving = fals
   const { tag, text, detail } = label(row);
   const { busy } = handlers;
   // Fixed by saving the login again, which closes the notice, so it has Reconnect and no Done.
-  const isLoginNotice = row.kind === "notification" && row.notification.kind === "connection_attention" && row.notification.refType === "credential";
-  const isRunNotice = row.kind === "notification" && row.notification.kind === "run_result" && row.notification.refType === "agent_run" && Boolean(row.notification.refId);
+  const isLoginNotice = row.kind === "notification" && row.notification.type === "connection_attention" && row.notification.refType === "credential";
+  const isRunNotice = row.kind === "notification" && row.notification.type === "run_failed" && row.notification.refType === "agent_run" && Boolean(row.notification.refId);
   const element = useRef<HTMLLIElement>(null);
+  const [answerText, setAnswerText] = useState("");
+  const isQuestion = row.kind === "notification" && row.notification.type === "question";
   useEffect(() => {
     if (highlighted) element.current?.scrollIntoView?.({ block: "nearest" });
   }, [highlighted]);
@@ -53,14 +56,20 @@ export function NeedsYouRow({ row, handlers, highlighted = false, leaving = fals
         <span className="ui-home-row__title">{text}{fresh && <span className="ui-home-row__fresh">Updated just now</span>}</span>
         {detail && <span className="ui-home-row__detail">{detail}</span>}
       </div>
+      {isQuestion && row.kind === "notification" && (
+        <form className="ui-home-row__answer" onSubmit={(event) => { event.preventDefault(); if (answerText.trim()) handlers.onAnswer(row.notification.id, answerText.trim()); }}>
+          <textarea className="ui-input" rows={2} maxLength={2000} value={answerText} onChange={(event) => setAnswerText(event.target.value)} disabled={busy} aria-label={`Your answer: ${row.notification.subject}`} placeholder="Your answer" />
+          <button type="submit" className="ui-btn ui-btn--primary" disabled={busy || !answerText.trim()} aria-busy={busy}>{busy ? "Saving…" : "Send answer"}</button>
+        </form>
+      )}
       <div className="ui-home-row__actions">
-        {row.kind === "notification" && row.notification.kind === "todo_routed" && (
+        {row.kind === "notification" && row.notification.type === "todo_routed" && (
           <>
             <button type="button" className="ui-btn ui-btn--primary" disabled={busy} aria-busy={busy} aria-label={`Done: ${row.notification.subject}`} onClick={() => handlers.onDone(row.notification.id)}>{busy ? "Saving…" : "Done"}</button>
             <button type="button" className="ui-link" disabled={busy} aria-label={`Not mine: ${row.notification.subject}`} onClick={() => handlers.onNotMine(row.notification.id)}>Not mine</button>
           </>
         )}
-        {row.kind === "notification" && row.notification.kind === "identity_proposed" && row.notification.refType === "person" && row.notification.refId && (
+        {row.kind === "notification" && row.notification.type === "identity_proposed" && row.notification.refType === "person" && row.notification.refId && (
           <>
             <button type="button" className="ui-btn ui-btn--primary" disabled={busy} aria-busy={busy} aria-label={`Approve: ${row.notification.subject}`} onClick={() => handlers.onDecide(row.notification.refId!, row.notification.id, "approve")}>{busy ? "Saving…" : "Approve"}</button>
             <button type="button" className="ui-link" disabled={busy} aria-label={`Reject: ${row.notification.subject}`} onClick={() => handlers.onDecide(row.notification.refId!, row.notification.id, "reject")}>Reject</button>
@@ -73,7 +82,7 @@ export function NeedsYouRow({ row, handlers, highlighted = false, leaving = fals
           </>
         )}
         {isLoginNotice && <button type="button" className="ui-btn ui-btn--primary" onClick={handlers.onOpenConnections}>Reconnect</button>}
-        {row.kind === "notification" && !isLoginNotice && !isRunNotice && row.notification.kind !== "todo_routed" && !(row.notification.kind === "identity_proposed" && row.notification.refType === "person") && (
+        {row.kind === "notification" && !isLoginNotice && !isRunNotice && row.notification.type !== "todo_routed" && row.notification.type !== "question" && !(row.notification.type === "identity_proposed" && row.notification.refType === "person") && (
           <button type="button" className="ui-btn ui-btn--primary" disabled={busy} aria-busy={busy} aria-label={`Done: ${row.notification.subject}`} onClick={() => handlers.onDone(row.notification.id)}>{busy ? "Saving…" : "Done"}</button>
         )}
         {row.kind === "approval" && <button type="button" className="ui-btn ui-btn--primary" onClick={() => handlers.onOpenSession(row.sessionId)}>Review</button>}

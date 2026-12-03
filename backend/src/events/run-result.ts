@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { eventAudienceForSource, insertEvent } from "./insert-event";
+import { personIdOfUser } from "./tool-events";
 import { onParentRunFinished, type FinishedParentRun } from "../routines/workflow/parent-finished";
 import { notifyAdminsOfFailedRun } from "../notify/senders/product/run-result";
 
@@ -21,6 +22,9 @@ export async function recordRunResult(client: SupabaseClient, run: FinishedParen
     summary: `${label} ${run.status}`,
     agent_run_id: run.id,
     payload_json: { runId: run.id, kind: run.kind, status: run.status, outcome: run.outcome, stepCounts },
+    // The run is the actor, and the person is who it ran for (none for a synthesis run).
+    actor_kind: "agent",
+    actor_person_id: await personIdOfUser(client, run.workspace_id, run.on_behalf_of_user_id),
     ...audience,
   });
 }

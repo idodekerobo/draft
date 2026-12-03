@@ -9,7 +9,7 @@ const INVITE_TTL_MS = 30 * 86_400_000;
 
 export function createWorkspaceTools(client: SupabaseClient) {
   return [defineTool({
-    name: "workspace.invite_link", mcp: true, allowedOrigins: ["person"],
+    name: "workspace.invite_link", eventExempt: "Creating a link changes no shared content", mcp: true, allowedOrigins: ["person"],
     input: z.object({}),
     description: "Get the current workspace invite link, creating one if needed. The active link is reused and expires after 30 days. Share it only with a teammate the person has approved.",
     handler: async ({ caller }) => {

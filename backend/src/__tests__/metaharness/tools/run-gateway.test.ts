@@ -121,7 +121,7 @@ describe("run gateway HTTP tools", () => {
   it("returns a write conflict as a normal answer the agent can act on", async () => {
     const { gateway, request, db } = await setup([{ tool: "context.write" }]);
     db.writeBehindTheScenes({ "a.md": "theirs" });
-    const response = await gateway.callTool(request("/x", { body: { summary: "s", changes: [{ path: "a.md", content: "mine" }] } }), RUN_ID, "context.write");
+    const response = await gateway.callTool(request("/x", { body: { summary: "s", reason: "r", changes: [{ path: "a.md", content: "mine" }] } }), RUN_ID, "context.write");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: "conflict", output: { retryable: true } });
   });

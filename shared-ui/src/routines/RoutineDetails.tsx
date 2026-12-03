@@ -58,7 +58,7 @@ export function RoutineDetails({ workspaceId, routine, canEdit, onClose, onSave,
   useEffect(() => {
     if (!agent || toolsHarness.current === agent.harness) return;
     toolsHarness.current = agent.harness;
-    setSteps((current) => current.map((entry) => ({ ...entry, model: null })));
+    setSteps((current) => current.map((entry) => (entry.harness ? entry : { ...entry, model: null, effort: null })));
     const tools = agent.harness === original?.harness ? originalCapabilities.builtInTools : defaultRoutineBuiltInTools(agent.harness);
     setCapabilities((current) => ({ ...current, builtInTools: tools }));
   }, [agent, original, originalCapabilities]);
@@ -315,7 +315,7 @@ export function RoutineDetails({ workspaceId, routine, canEdit, onClose, onSave,
                 } : {})}
                 renderAgentSetup={renderAgentSetup} refreshAgents={refreshAgents} fieldError={fieldError} />
             </div>
-            {isSynthesis && <SynthesisSteps harness={agent.harness} model={agent.model} />}
+            {isSynthesis && <SynthesisSteps harness={agent.harness} />}
             {scheduleFields}
             {scheduleNotices}
             <p className="ui-routines__notice">Changes apply to the whole team on the next run. {isSynthesis ? "The instructions for each step are managed by Draft." : "Required inputs and output formats are managed by Draft."}</p>
@@ -326,7 +326,7 @@ export function RoutineDetails({ workspaceId, routine, canEdit, onClose, onSave,
               <li>{routine.enabled ? (preset === "custom" ? routine.scheduleDescription : `${scheduleSentence({ preset, time, weekday })} (${zoneLabel(effectiveTimezone)})`) : "Paused. It won’t run until it’s resumed."}</li>
               {nextRun && <li>Next run {formatAbsolute(nextRun.toISOString(), browserTimezone())}</li>}
               <li>Runs on {agentLabel(agent)}</li>
-              {isSynthesis && <li>Runs in three steps: capture, reconcile, then organize</li>}
+              {isSynthesis && <li>Runs in four steps: gather, reconcile, organize, then memory</li>}
               <li>{routine.routineDescription}</li>
             </ul>
           </aside>

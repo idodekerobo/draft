@@ -45,7 +45,7 @@ export async function decidePerson(
     .from("notifications")
     .update({ state: "done", acted_at: new Date().toISOString() })
     .eq("workspace_id", workspaceId)
-    .eq("kind", "identity_proposed")
+    .eq("type", "identity_proposed")
     .eq("ref_type", "person")
     .eq("ref_id", row.id)
     .eq("state", "open");

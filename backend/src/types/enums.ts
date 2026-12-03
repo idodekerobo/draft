@@ -120,9 +120,34 @@ export type WorkspaceEventType =
   | "notification_done"
   | "notification_not_mine"
   | "notification_undone"
-  | "run_result";
+  | "run_result"
+  | "notification_sent"
+  | "question_asked"
+  | "question_settled"
+  | "question_answered"
+  | "routine_created"
+  | "routine_updated"
+  | "routine_deleted"
+  | "person_created"
+  | "person_approved"
+  | "person_rejected"
+  | "person_updated"
+  | "skill_added"
+  | "skill_updated"
+  | "skill_deleted"
+  | "connection_requested"
+  | "connection_channels_joined"
+  | "connection_channels_left"
+  | "connection_disconnected"
+  | "connection_message_posted";
 
 export type WorkspaceEventVisibility = "shared" | "private";
+
+/**
+ * Who acted. "agent": agent_run_id is the run and the person is who it acted for (null when it acted for no one).
+ * "system": ingestion and schedulers.
+ */
+export type WorkspaceEventActorKind = "person" | "agent" | "system";
 
 export type AgentSessionSummaryStatus =
   | "pending"

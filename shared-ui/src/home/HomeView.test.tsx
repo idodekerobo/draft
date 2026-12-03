@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); mock.restore(); try { window.localStorage.clear(); 
 
 const todo = (n: number): NeedsYouRow => ({
   kind: "notification", id: `n${n}`, createdAt: `2026-11-2${n}T10:00:00Z`,
-  notification: { id: `n${n}`, kind: "todo_routed", subject: `Task ${n}`, text: "", link: null, needsAction: true, state: "open", refType: null, refId: null, createdAt: `2026-11-2${n}T10:00:00Z`, actedAt: null },
+  notification: { id: `n${n}`, type: "todo_routed", subject: `Task ${n}`, text: "", link: null, needs: "ack", state: "open", refType: null, refId: null, createdAt: `2026-11-2${n}T10:00:00Z`, actedAt: null },
 });
 
 function renderHome(needsYou: NeedsYou, api: Partial<DraftApi> = {}) {
@@ -106,7 +106,7 @@ test("a proposed teammate can be approved or rejected from Home", async () => {
   const decidePerson = mock(async () => ({ ok: true as const }));
   const row: NeedsYouRow = {
     kind: "notification", id: "p1", createdAt: "2026-11-25T10:00:00Z",
-    notification: { id: "p1", kind: "identity_proposed", subject: "A teammate needs approval", text: "", link: null, needsAction: true, state: "open", refType: "person", refId: "person-9", createdAt: "2026-11-25T10:00:00Z", actedAt: null },
+    notification: { id: "p1", type: "identity_proposed", subject: "A teammate needs approval", text: "", link: null, needs: "choose", state: "open", refType: "person", refId: "person-9", createdAt: "2026-11-25T10:00:00Z", actedAt: null },
   };
   renderHome({ count: 1, rows: [row] }, { decidePerson });
   fireEvent.click(await screen.findByRole("button", { name: "Approve: A teammate needs approval" }));
@@ -117,7 +117,7 @@ test("a proposed teammate can be approved or rejected from Home", async () => {
 test("a stopped login shows Reconnect, not Done, and opens Connections", async () => {
   const row: NeedsYouRow = {
     kind: "notification", id: "c1", createdAt: "2026-11-25T10:00:00Z",
-    notification: { id: "c1", kind: "connection_attention", subject: "Your Claude login stopped working", text: "Reconnect it so Home keeps working.", link: null, needsAction: true, state: "open", refType: "credential", refId: "cred-1", createdAt: "2026-11-25T10:00:00Z", actedAt: null },
+    notification: { id: "c1", type: "connection_attention", subject: "Your Claude login stopped working", text: "Reconnect it so Home keeps working.", link: null, needs: "ack", state: "open", refType: "credential", refId: "cred-1", createdAt: "2026-11-25T10:00:00Z", actedAt: null },
   };
   const nav = renderHome({ count: 1, rows: [row] });
   await screen.findByText("Your Claude login stopped working");
@@ -129,7 +129,7 @@ test("a stopped login shows Reconnect, not Done, and opens Connections", async (
 test("a failed context update shows View run for the run, with a quiet Done", async () => {
   const row: NeedsYouRow = {
     kind: "notification", id: "r1", createdAt: "2026-11-26T10:00:00Z",
-    notification: { id: "r1", kind: "run_result", subject: "A context update failed", text: "Open the run to see why.", link: null, needsAction: true, state: "open", refType: "agent_run", refId: "run-7", createdAt: "2026-11-26T10:00:00Z", actedAt: null },
+    notification: { id: "r1", type: "run_failed", subject: "A context update failed", text: "Open the run to see why.", link: null, needs: "ack", state: "open", refType: "agent_run", refId: "run-7", createdAt: "2026-11-26T10:00:00Z", actedAt: null },
   };
   const nav = renderHome({ count: 1, rows: [row] });
   await screen.findByText("A context update failed");
@@ -152,4 +152,31 @@ test("the checklist goes away once the first to-do has arrived", async () => {
   renderHome({ count: 0, rows: [], getStarted: { meetingSource: true, routine: true, firstTodo: true } });
   await screen.findByText("Nothing needs you right now.");
   expect(screen.queryByText("Get started")).toBeNull();
+});
+
+const question = (n: number): NeedsYouRow => ({
+  kind: "notification", id: `q${n}`, createdAt: `2026-11-2${n}T10:00:00Z`,
+  notification: { id: `q${n}`, type: "question", subject: `Is BIG still a customer? ${n}`, text: "I read the Nov 3 session.", link: null, needs: "ack", state: "open", refType: "question", refId: "customer.big.status", createdAt: `2026-11-2${n}T10:00:00Z`, actedAt: null, key: "customer.big.status" },
+});
+
+test("a question card has an answer box that sends the answer, and no Done", async () => {
+  const success = spyOn(toast, "success").mockImplementation(() => 1);
+  const answerQuestion = mock(async () => ({ ok: true as const, state: "done" as const, changed: true }));
+  renderHome({ count: 1, rows: [question(1)] }, { answerQuestion });
+  expect(screen.queryByRole("button", { name: /^Done/ })).toBeNull();
+  const send = await screen.findByRole("button", { name: "Send answer" });
+  expect((send as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Your answer: Is BIG still a customer? 1"), { target: { value: "No, it ended in November." } });
+  fireEvent.click(send);
+  await waitFor(() => expect(answerQuestion).toHaveBeenCalledWith("q1", "No, it ended in November."));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("Answer saved"));
+});
+
+test("a refused answer shows the reason", async () => {
+  const error = spyOn(toast, "error").mockImplementation(() => 1);
+  const answerQuestion = mock(async () => ({ ok: false as const, code: "already_acted", message: "Already handled." }));
+  renderHome({ count: 1, rows: [question(1)] }, { answerQuestion });
+  fireEvent.change(await screen.findByLabelText(/^Your answer/), { target: { value: "x" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+  await waitFor(() => expect(error).toHaveBeenCalledWith("Already handled."));
 });

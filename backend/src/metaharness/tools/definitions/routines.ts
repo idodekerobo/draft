@@ -203,6 +203,12 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
   return { status: "ok", output: { routine: (await savedRoutine(actor.workspaceId, actor.userId ?? undefined, created.id)) ?? created } };
 }
 
+/** The routine's id and title from a create or update answer, or from the input when the answer has none. */
+function routineOf(output: unknown): { id: string | null; title: string | null } {
+  const routine = (output as { routine?: { id?: unknown; title?: unknown } } | null)?.routine;
+  return { id: typeof routine?.id === "string" ? routine.id : null, title: typeof routine?.title === "string" ? routine.title : null };
+}
+
 export function createRoutineTools(client: SupabaseClient) {
   const list = defineTool({
     name: "routines.list", mcp: true, allowedOrigins: ["person", ...ANY_RUN], input: RoutineListFilter,
@@ -267,7 +273,9 @@ export function createRoutineTools(client: SupabaseClient) {
               step: {
                 key: "required. Unique in the list.",
                 prompt: "required. A self-contained brief for this step.",
-                model: "optional. A model alias of the routine's agent, from agents[].models. null or left out uses the agent's default.",
+                harness: "optional. The agent this step runs on, from agents[].harness. null or left out uses the routine's agent. A step on another agent uses that agent's default model and effort unless it names them.",
+                model: "optional. A model alias of the step's agent, from agents[].models. null or left out uses that agent's default.",
+                effort: "optional. A reasoning effort the step's model accepts, from agents[].models[].reasoningEfforts. null or left out uses the routine's effort on the routine's agent, else the model's default.",
                 fanOut: "optional. {over:'none'} runs once (default). {over:'context_documents', filter:'all_stable'|'with_new_evidence'} runs once for each document in the company context. A step cannot fan out over source batches.",
                 inputsFrom: "optional. Keys of earlier steps whose answers this step reads.",
                 allowPartial: "optional. true lets the routine go on when some runs of a fanned-out step fail, as long as one succeeds.",
@@ -286,6 +294,10 @@ export function createRoutineTools(client: SupabaseClient) {
 
   const create = defineTool({
     name: "routines.create", mcp: true, allowedOrigins: ["person", ...ANY_RUN], input: RoutineInput,
+    event: (_input, output) => {
+      const routine = routineOf(output);
+      return { type: "routine_created", summary: `Routine created: ${routine.title ?? "untitled"}`, payload: { routineId: routine.id } };
+    },
     description: "Create a routine: work Draft runs later. `when` is once (`{in:\"2h\"}` or `{at: ISO}`, at most 365 days ahead), a schedule (`{schedule:{preset…}|{cron,timezone}}`), events (`{events:[…]}`), or a schedule plus events. Use it for follow-ups ('check back in 2 hours') and for recurring work. `prompt` must be a self-contained brief: what to do, why, and what done means. The run that fires can't see this conversation. From a run, settings you leave out are copied from your routine. Call routines.options (people only) for presets, triggers and the step rules. For work that has stages, pass `steps`: an ordered list that runs one step after another, each step a self-contained brief (`{key, prompt}` is enough; add `inputsFrom` to read earlier steps' answers). Without `steps` the routine runs as one agent. Answers with the saved routine.",
     handler: async ({ caller, input }) => {
       const actor = resolveRoutineCaller(caller);
@@ -298,6 +310,7 @@ export function createRoutineTools(client: SupabaseClient) {
 
   const update = defineTool({
     name: "routines.update", mcp: true, allowedOrigins: ["person", ...ANY_RUN], input: z.object({ taskId: UUID, patch: RoutinePatch }),
+    event: (input, output) => ({ type: "routine_updated", summary: `Routine updated: ${routineOf(output).title ?? "untitled"}`, payload: { routineId: input.taskId, fields: Object.keys(input.patch) } }),
     description: "Change a routine. Send only the fields to change. Send `when` to reschedule; a schedule is sent whole, e.g. `{schedule:{preset:'daily',time:'09:00',timezone:'UTC'}}`. A fired one-shot given a new `when` runs again. null turns Slack posting or GitHub access off; `when.events: []` removes every trigger. `steps` replaces the whole step list: read the routine with routines.list, change the list, and send all of it; `steps: null` removes the steps, so the routine runs as one agent again. A run can change only routines its own runs made. Answers with the saved routine.",
     handler: async ({ caller, input }) => {
       const actor = resolveRoutineCaller(caller);
@@ -348,6 +361,7 @@ export function createRoutineTools(client: SupabaseClient) {
 
   const remove = defineTool({
     name: "routines.delete", mcp: true, allowedOrigins: ["person", ...ANY_RUN], destructive: true, input: z.object({ taskId: UUID }),
+    event: (input) => ({ type: "routine_deleted", summary: "Routine deleted", payload: { routineId: input.taskId } }),
     description: "Delete a routine. Confirm with the person first. Its past runs stay readable in the app. A run can delete only routines its own runs made.",
     handler: async ({ caller, input }) => {
       const actor = resolveRoutineCaller(caller);
@@ -367,7 +381,7 @@ export function createRoutineTools(client: SupabaseClient) {
   });
 
   const run = defineTool({
-    name: "routines.run", mcp: true, allowedOrigins: ["person", ...ANY_RUN], input: z.object({ taskId: UUID }),
+    name: "routines.run", eventExempt: "The run leaves its own run_result event", mcp: true, allowedOrigins: ["person", ...ANY_RUN], input: z.object({ taskId: UUID }),
     description: "Start a run of a routine now. Answers with the run's session id; poll routines.runs with that sessionId for its status and result. If a run is already in progress, this run is queued: it starts when that run ends, and the answer has queued: true and no sessionId.",
     handler: async ({ caller, input }) => {
       const actor = resolveRoutineCaller(caller);
@@ -403,13 +417,32 @@ export function createRoutineTools(client: SupabaseClient) {
       taskId: UUID,
       sessionId: UUID.optional().describe("The session id of one run, however old. Omit for the newest runs."),
       cursor: z.string().max(200).optional().describe("Without sessionId: the nextCursor of the previous page, for older runs. With transcript: the transcript's nextCursor."),
-      transcript: z.boolean().optional().describe("With sessionId: include the run's transcript, a page at a time."),
+      transcript: z.boolean().optional().describe("With sessionId: include the run's transcript, a page at a time. With stepRunId: that step run's transcript."),
+      steps: z.boolean().optional().describe("With sessionId: list the run's steps, one entry per step with its runs (id, item, status, model cost, documents changed). Use a step run id as stepRunId to read what it did."),
+      stepRunId: UUID.optional().describe("One step run of this routine, from steps. Add transcript: true to read what it did, a page at a time; pass the previous nextCursor as cursor."),
     }),
-    description: "A routine's runs, newest first, 50 at a time: status, what started it (schedule, Run now or an event), result, and why a skipped run was skipped. Pass nextCursor back as cursor for older runs. Pass sessionId for one run; add transcript: true for what the agent did, in pages.",
+    description: "A routine's runs, newest first, 50 at a time: status, what started it (schedule, Run now or an event), result, and why a skipped run was skipped. Pass nextCursor back as cursor for older runs. Pass sessionId for one run; add transcript: true for what the agent did, in pages. Add steps: true to see a run's steps, then stepRunId with transcript: true for one step run.",
     handler: async ({ caller, input }) => {
       const actor = resolveRoutineCaller(caller);
       try {
         const svc = await scheduleService();
+        if (input.stepRunId) {
+          if (!input.transcript) return refuse("transcript_required", "Pass transcript: true with stepRunId. Use steps: true with sessionId to list step runs.");
+          const stepRun = await client.from("agent_runs").select("parent_run_id").eq("workspace_id", actor.workspaceId).eq("id", input.stepRunId).eq("kind", "step").maybeSingle();
+          if (stepRun.error) throw stepRun.error;
+          const parentId = (stepRun.data as { parent_run_id: string | null } | null)?.parent_run_id;
+          const { getRunDetail, getStepRunTranscript } = await import("../../../activity/run-detail");
+          const parent = parentId ? await getRunDetail(client, actor.workspaceId, parentId, actor.userId) : null;
+          if (!parent?.ok || parent.detail.routineId !== input.taskId) return refuse("not_found", "Step run not found for this routine.");
+          const cursor = input.cursor ? Number(input.cursor) : 0;
+          if (!Number.isInteger(cursor) || cursor < 0) return refuse("invalid_cursor", "A transcript cursor is the nextCursor number from the previous page.");
+          const page = await getStepRunTranscript(client, actor.workspaceId, input.stepRunId, actor.userId, cursor);
+          if (!page) return refuse("not_found", "Step run not found for this routine.");
+          const { eventLine } = await import("../../../routines/run-detail");
+          const lines = page.events.flatMap((event) => eventLine(event) ?? []);
+          return { status: "ok", output: { stepRunId: input.stepRunId, transcript: { lines, nextCursor: page.nextCursor, ...(page.unreadable ? { unreadable: true } : {}) } } };
+        }
+        if (input.steps && !input.sessionId) return refuse("session_required", "Pass sessionId with steps: true. List the runs first to find it.");
         if (!input.sessionId) {
           const { parseCursor } = await import("../../../activity/service");
           const before = parseCursor(input.cursor);
@@ -421,6 +454,14 @@ export function createRoutineTools(client: SupabaseClient) {
         if (!page) return refuse("not_found", "Routine not found.");
         const one = page.runs[0];
         if (!one) return refuse("not_found", "Run not found for this routine.");
+        if (input.steps) {
+          const parent = await client.from("agent_runs").select("id").eq("workspace_id", actor.workspaceId).eq("session_id", one.id).is("parent_run_id", null).maybeSingle();
+          if (parent.error) throw parent.error;
+          const runId = (parent.data as { id: string } | null)?.id;
+          const { getRunDetail } = await import("../../../activity/run-detail");
+          const detail = runId ? await getRunDetail(client, actor.workspaceId, runId, actor.userId) : null;
+          return { status: "ok", output: { run: one, steps: detail?.ok ? detail.detail.steps : [] } };
+        }
         if (!input.transcript) return { status: "ok", output: { run: one } };
         const cursor = input.cursor ? Number(input.cursor) : 0;
         if (!Number.isInteger(cursor) || cursor < 0) return refuse("invalid_cursor", "A transcript cursor is the nextCursor number from the previous page.");

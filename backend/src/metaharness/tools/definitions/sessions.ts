@@ -157,7 +157,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   });
 
   const start = defineTool({
-    name: "sessions.start",
+    name: "sessions.start", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
     allowedOrigins: ["person"],
     description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. If you start several, they work as a team: each is told who its teammates are and what they are doing, and can message them with sessions.send. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer (give a question's answer with sessions.answer once the person has told you what to say), so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
@@ -180,7 +180,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   });
 
   const send = defineTool({
-    name: "sessions.send",
+    name: "sessions.send", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
     allowedOrigins: ["person"],
     description: "Send a message to one of your owner's sessions: one you started, your lead, or a teammate. Give its name or session id. The recipient sees who it is from. It is delivered after the current reply unless steer is true; sleeping cloud sessions wake up. Set watch: true to be told when its reply to this message is done (Draft sessions only). Send only what you need and do not message back and forth in a loop.",
@@ -207,7 +207,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   });
 
   const interrupt = defineTool({
-    name: "sessions.interrupt",
+    name: "sessions.interrupt", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
     allowedOrigins: ["person"],
     description: "Stop a session's current work, by name or id. This also stops telling you about it. Use children: true to stop the sessions it started too.",
@@ -222,7 +222,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   });
 
   const watch = defineTool({
-    name: "sessions.watch",
+    name: "sessions.watch", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
     allowedOrigins: ["person"],
     description: "Be told when a session's reply to a message is done, by name or id. Only needed for sessions you did not start; sessions.start already watches, and sessions.send can watch with watch: true. Only available to Draft sessions.",
@@ -234,7 +234,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   });
 
   const answer = defineTool({
-    name: "sessions.answer",
+    name: "sessions.answer", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
     allowedOrigins: ["person"],
     description: "Answer a question that one of your owner's sessions asked a person, when the person you work for has told you what to say. Only for questions: approving a tool or a plan is a person's decision, so ask the person or give them the session's url. Give the session by name or id, and request_id when it has more than one open request. Never guess an answer.",

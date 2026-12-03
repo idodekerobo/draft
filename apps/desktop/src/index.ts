@@ -1175,6 +1175,18 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         }
       },
 
+      answerQuestion: async ({ id, text }) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) return { ok: false, code: "no_workspace", message: "Sign in to continue." };
+        try {
+          const output = await callServerTool<{ state: "open" | "done" | "not_mine" | "retracted"; changed: boolean }>(workspaceId, "notifications.answer", { notificationId: id, text });
+          return { ok: true, state: output.state, changed: output.changed };
+        } catch (err) {
+          if (err instanceof ServerError) return { ok: false, code: err.code, message: actRefusalMessage(err.code) };
+          throw err;
+        }
+      },
+
       decidePerson: async ({ personId, decision }) => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) return { ok: false, code: "no_workspace", message: "Sign in to continue." };

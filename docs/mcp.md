@@ -47,7 +47,7 @@ A routine is work Draft runs once, on a repeating schedule, on events (such as a
 | `routines.update` | `{ taskId, patch }` | Change only the supplied fields. Timing and triggers go under `patch.when`. `postChannels: null` and `github: null` remove that access. `steps` replaces the whole step list, and `steps: null` removes it. |
 | `routines.delete` | `{ taskId }` | Delete a routine, including cancelling a pending one-time routine. Destructive: confirm with the person first. |
 | `routines.run` | `{ taskId }` | Request an immediate run, including on paused routines and one-time routines that already fired. Returns `sessionId` when started, or `queued: true` and `sessionId: null` when queued behind active work. |
-| `routines.runs` | `{ taskId, cursor?, sessionId?, transcript? }` | Runs, newest first, 50 at a time: status, what started it, result and skip reason. Pass `nextCursor` as `cursor` for older runs. With `sessionId`, return one run; add `transcript: true` for its transcript, using the transcript's own `nextCursor` for more. |
+| `routines.runs` | `{ taskId, cursor?, sessionId?, transcript?, steps?, stepRunId? }` | Runs, newest first, 50 at a time: status, what started it, result and skip reason. Pass `nextCursor` as `cursor` for older runs. With `sessionId`, return one run; add `transcript: true` for its transcript, using the transcript's own `nextCursor` for more. Add `steps: true` with `sessionId` to list the run's steps and their step runs (item, status, cost, documents changed). Add `stepRunId` with `transcript: true` to read one step run, a page at a time. |
 
 #### Set timing with `when`
 
@@ -95,7 +95,9 @@ A step needs only a `key` and a `prompt`:
 | --- | --- |
 | `key` | Names the step. Lowercase letters, digits and underscores, starting with a letter, up to 32 characters. Unique in the list. |
 | `prompt` | What the step does. A self-contained brief: the step's run cannot see the conversation or other steps, except those in `inputsFrom`. |
-| `model` | A model of the routine's agent, from `routines.options`. Default `null`: the agent's default model. |
+| `harness` | The agent this step runs on, from `routines.options`. Default `null`: the routine's agent. A step on another agent uses that agent's default model and effort unless it names them. |
+| `model` | A model of the step's agent, from `routines.options`. Default `null`: that agent's default model. |
+| `effort` | A reasoning effort the step's model accepts, from `agents[].models[].reasoningEfforts`. Default `null`: the routine's effort on the routine's agent, else the model's default. |
 | `fanOut` | `{"over":"none"}` runs the step once (default). `{"over":"context_documents","filter":"all_stable"}` or `"with_new_evidence"` runs it once for each document in the company context. |
 | `inputsFrom` | Keys of earlier steps whose answers this step reads. |
 | `allowPartial` | `true` lets the routine go on when some runs of a fanned-out step fail, as long as one succeeds. |
@@ -139,11 +141,24 @@ A routine runs as the person who created it. A run started by an event only sees
 
 To follow a started run, call `routines.runs` with its returned `sessionId` until its status is no longer `running`. A queued response has no session ID yet; check the routine's runs for the new run after active work ends.
 
+#### Changing context
+
+`context.edit` is open to a signed-in person, their MCP client and agent runs. `context.write` is for agent runs only. A run may be limited to some paths (`pathPrefixes`), and a change outside them is refused.
+
+| Tool | Input | Purpose |
+| --- | --- | --- |
+| `context.edit` | `{ path, summary, reason?, edits: [{ old_text, new_text }] }` | Change part of one existing document. Each edit replaces `old_text`, which must occur exactly once, with `new_text`; an empty `new_text` deletes it. Up to 50 edits apply in order and are saved together, only if all apply. It needs no sha: if another writer changed a different part of the document, the edits still apply (up to 3 tries). The CLI command is `draft context edit`. |
+| `context.write` | `{ summary, reason, changes: [{ path, content, baseSha? }] }` | Agent runs only. Create a document or replace one whole. Send the complete content, with the document's sha as `baseSha` (`null` for a new document). A change to a document that changed since you read it returns the current content and sha; merge and write again, or drop it. |
+
+`reason` (up to 4,000 characters) says why; `summary` (up to 500) is the feed line. A run must give a `reason` and is refused with `reason_required` otherwise; a person who leaves it out gets the summary. A value over its limit is refused with `text_too_long`, naming the limit and the length sent. The server records the text each change removed and added, never the model. Every saved document adds a row to the context log; read it with `context.read` (`paths` with `history`, or `historySearch` to search reasons and changed text across documents). The log keeps removed and added text in full. A read cuts each to 2,000 characters and sets `truncated`; pass an entry's `id` as `logId` to read it whole.
+
+`context.edit` refuses with `document_not_found` (the path does not exist), `old_text_not_found` or `old_text_not_unique` (add surrounding text to make it unique). Each refusal message names the edit (counted from 1), the path and what to do next. Nothing is saved when any edit is refused. A run that has hit 5 conflicted writes is told to stop retrying. Each saved change adds one `context_updated` event: the actor is the person for an edit made by a person or their MCP client, and the run for an edit made by a run.
+
 ### Activity
 
 | Tool | Input | Purpose |
 | --- | --- | --- |
-| `activity.list` | `{ cursor? }` | Everything the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass the returned `nextCursor` as `cursor` for older runs. This is the same list as the Activity page. The first page also has `upcoming`: pending one-time routines ordered by their scheduled time, with who set each one. If that read fails, past runs still return with `upcomingError: true`. |
+| `activity.list` | `{ cursor?, since?, types?, expand? }` | Everything the workspace's agents have run, newest first, 50 at a time. `since` (an ISO time) keeps only runs and events from then on. `types` lists these workspace event types instead, such as `context_updated`, `question_asked`, `question_answered`; each event names its actor: a person, an agent run, or the system. Runs may call it too, and see only the private events their own person may see: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass the returned `nextCursor` as `cursor` for older runs. This is the same list as the Activity page. The first page also has `upcoming`: pending one-time routines ordered by their scheduled time, with who set each one. If that read fails, past runs still return with `upcomingError: true`. Pass `expand: "steps"` to nest each run's steps under it. |
 
 Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`, the visible routines each run created. An Upcoming item includes `id`, `title`, `runAt`, `timezone` and `setBy`, which identifies a person or parent routine. Later pages omit Upcoming.
 
@@ -250,7 +265,7 @@ A Granola workspace key is not a substitute for the person's own key. Granola's 
 | `skills.delete` | Remove a skill from the workspace. A client asks before it runs, because the tool is marked destructive. Fails with `skill_not_found` if the name does not exist. |
 | `people.find`, `people.create`, `people.approve`, `people.reject` | Find the workspace's people, add people, and approve or reject a pending one. |
 | `people.update` | `{ personId, provider, externalId?, replaces?, remove?, handle?, evidence? }`. Record another way to recognise a known person (a Slack id, an email), correct one, or remove one. Give `externalId` to add, `externalId` and `replaces` to swap a wrong id for the right one in one step, or `remove` alone to remove one. What you add is a guess until a connection sees the same id, so it cannot be used to message them. Only a guess can be removed or replaced: an id that comes from a workspace member or a connection is kept in step with that source, and the tool refuses it with `identity_trusted`. `identity_taken` means the id belongs to someone else; an id someone else owns reads as `identity_not_found`. |
-| `people.notify` | Message one active teammate by `personId`. Supports `channels` (`slack`, `email`), `text`, `html`, `subject`, `link`, and `idempotencyKey`. Draft resolves verified recipients and adds attribution. Give text, HTML, or both; HTML-only input gets plain text. Email subjects receive `Draft:` once, defaulting to `Draft: New message`. Returns `notificationId` and per-channel results. |
+| `people.notify` | Message one active teammate by `personId`. Supports `channels` (`slack`, `email`), `text`, `html`, `subject`, `link`, and `idempotencyKey`. Draft resolves verified recipients and adds attribution. Give text, HTML, or both; HTML-only input gets plain text. Email subjects receive `Draft:` once, defaulting to `Draft: New message`. Returns `notificationId` and per-channel results. `type` is `message` (default), `todo` (needs `sourceItemId` and `quote`) or `question`: a card on the person's Home with an answer box, keyed by `key`. Asking again with an open key adds no card and returns `alreadyOpen`. `answer` with `evidence` (source ids) settles an open question from sources; a run only, and never over a person's answer. |
 | `people.notification_status` | Check delivery using the Draft `notificationId` returned by `people.notify`. Email `sent` means provider acceptance; `delivered` means the recipient's mail server accepted it. Reading status does not resend. Returns saved status with `refreshed: false` when the latest status is unavailable. Access is limited to the caller's sent/received messages, messages sent by the calling run, and shared messages. |
 
 `people.notify` reuses saved channel results for the same idempotency key and content, sending only channels without a delivery record. Recorded failures are not retried by repeating the call. Reusing a key with different content or a different recipient is refused. Run callers remain subject to their recipient and per-run send limits.
@@ -258,6 +273,19 @@ A Granola workspace key is not a substitute for the person's own key. Granola's 
 Notification retries preserve each saved channel state (`queued`, `sent`, `delayed`, `delivered`, `bounced`, `complained`, or `failed`). Concurrent calls claim each channel once. A channel with `recording_error` could not be claimed and was not sent by that call; other channels can succeed. Queued deliveries may be in progress or have uncertain provider acceptance and are never automatically resent. When a queued delivery has no provider ID, status returns `refreshed: false`; inspect provider records rather than using a new key to force another send. Provider requests retry with the same key within a bounded attempt budget. Webhooks and automated reconciliation are not included yet.
 
 `people.create` automatically attempts to notify admins when it creates a pending person. That approval notice is generated by Draft; the agent does not compose it or make a separate `people.notify` call. `people.update` only records, corrects, or removes an identity: it does not send a message or make a guessed identity trusted.
+
+#### Home and notifications
+
+These read and change the caller's own notifications, so only a signed-in person may call them. A run cannot.
+
+| Tool | Input | Purpose |
+| --- | --- | --- |
+| `home.needs_you` | `{}` | What needs the caller now, newest first: open approvals, questions an agent asked them, their open to-dos and other action notifications, and failed sends from routines they own. Returns the total count and the rows. Reading changes nothing. |
+| `notifications.list` | `{ needsAction?, state?, limit? }` | The caller's own notifications, newest first, up to 100. Each has a `type` and `needs`: what the caller must do (`ack`, `answer` or `choose`), or null when nothing waits on them. Filter to those that need action, or by `state` (`open`, `done`, `not_mine`, `retracted`). |
+| `notifications.done` | `{ notificationId }` | Mark one done. Repeating it changes nothing. |
+| `notifications.not_mine` | `{ notificationId }` | Say a routed to-do is not the caller's. It closes the to-do and asks the routine owner to reassign it. Only to-dos have this action. |
+| `notifications.undo` | `{ notificationId }` | Take back done or not mine, which reopens the notification. Refused once a later action was taken. |
+| `notifications.answer` | `{ notificationId, text }` | Answer a question an agent asked the caller (`people.notify` with `type: "question"`). The answer closes the card and a later context update applies it. A person's answer is final: it replaces an answer an agent settled from sources. Only the question's recipient may answer; other kinds of notification are refused. |
 
 ## Connect Claude Code
 

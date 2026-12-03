@@ -131,7 +131,7 @@ describe("Draft's thread on Home", () => {
 
 const todo = (n: number): NeedsYouRow => ({
   kind: "notification", id: `n${n}`, createdAt: `2026-11-2${n}T10:00:00Z`,
-  notification: { id: `n${n}`, kind: "todo_routed", subject: `Task ${n}`, text: "", link: null, needsAction: true, state: "open", refType: null, refId: null, createdAt: `2026-11-2${n}T10:00:00Z`, actedAt: null },
+  notification: { id: `n${n}`, type: "todo_routed", subject: `Task ${n}`, text: "", link: null, needs: "ack", state: "open", refType: null, refId: null, createdAt: `2026-11-2${n}T10:00:00Z`, actedAt: null },
 });
 const approval = (sessionId: string): NeedsYouRow => ({ kind: "approval", id: sessionId, sessionId, title: "Draft", openCount: 1, createdAt: "2026-11-26T10:00:00Z" } as NeedsYouRow);
 

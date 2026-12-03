@@ -44,7 +44,7 @@ describe("the synthesis run spec", () => {
 
   it("may read and write context, with Read and Glob in the sandbox, and returns a structured result", () => {
     expect(spec.kind).toBe("synthesis");
-    expect(spec.permissions as unknown).toEqual([{ tool: "context.read" }, { tool: "context.write" }]);
+    expect(spec.permissions as unknown).toEqual([{ tool: "context.read" }, { tool: "context.write" }, { tool: "context.edit" }]);
     expect(spec.output).toEqual({ type: "structured", schema: { type: "object" } });
     expect(spec.inputs.contextVersionId as string).toBe(VERSION);
     expect(spec.execution).toEqual({ target: { type: "sandbox" }, adapterId: "claude-print" });

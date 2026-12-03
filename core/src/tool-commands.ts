@@ -8,6 +8,7 @@ import type { DraftToolName } from "./tools";
 export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "context.read": "context read",
   "context.write": null,
+  "context.edit": "context edit",
   "context.list": "context list",
   "context.export": "context export",
   "sources.search": "sources search",
@@ -56,6 +57,7 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "notifications.done": "notifications done",
   "notifications.not_mine": "notifications not-mine",
   "notifications.undo": "notifications undo",
+  "notifications.answer": "notifications answer",
 };
 
 /**

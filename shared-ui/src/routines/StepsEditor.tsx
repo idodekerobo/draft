@@ -1,8 +1,9 @@
 "use client";
 
-import { getHarness, type HarnessId } from "draft-core/harnesses";
+import { HARNESSES, type HarnessId } from "draft-core/harnesses";
 import { useId, type ReactNode } from "react";
-import { Select } from "../controls/Select";
+import { SectionedPicker } from "../controls/SectionedPicker";
+import { agentPickerSections, agentSummary } from "../controls/agent-picker";
 import type { RoutineStepEdit } from "./types";
 
 export const MAX_STEPS = 10;
@@ -54,8 +55,7 @@ export function StepsEditor({ steps, onChange, harness, goal, disabled, fieldErr
   fieldError: (field: string) => ReactNode;
 }) {
   const ids = useId();
-  const models = getHarness(harness)?.models ?? [];
-  const modelOptions = models.map((model) => ({ value: model.alias ?? "", label: model.alias === null ? "Default for this agent" : model.label }));
+  const routineHarnesses = HARNESSES.filter((option) => option.routineModes.length > 0).map((option) => ({ value: option.id, label: option.label }));
   const problem = stepsProblem(steps);
 
   const update = (index: number, change: Partial<RoutineStepEdit>) => onChange(chainSteps(steps.map((step, at) => (at === index ? { ...step, ...change } : step))));
@@ -106,8 +106,23 @@ export function StepsEditor({ steps, onChange, harness, goal, disabled, fieldErr
                 <textarea value={step.prompt} rows={3} maxLength={20000} disabled={disabled} aria-label={`Instructions for ${label}`} placeholder="Read the new customer notes and list each decision that was made." onChange={(event) => update(index, { prompt: event.target.value })} />
               </label>
               <div className="ui-routines__field">
-                Model
-                <Select<string> label={`Model for ${label}`} value={step.model ?? ""} disabled={disabled} options={modelOptions} onChange={(model) => update(index, { model: model === "" ? null : model })} />
+                Agent, model and reasoning
+                <div>
+                  <SectionedPicker
+                    label={`Agent and model for ${label}`}
+                    align="start"
+                    disabled={disabled}
+                    sections={agentPickerSections({
+                      value: { harness: (step.harness ?? harness) as HarnessId, model: step.model, effort: step.effort ?? null },
+                      // Choosing the routine's own agent stores no harness, so the step follows the routine if its agent changes.
+                      onChange: (next) => update(index, { harness: next.harness === harness ? null : next.harness, model: next.model, effort: next.effort }),
+                      harnesses: routineHarnesses,
+                      topRow: false,
+                    })}
+                  >
+                    {agentSummary(step.harness ?? harness, step.model, step.effort ?? null)}
+                  </SectionedPicker>
+                </div>
               </div>
               <label className="ui-steps__check" htmlFor={`${ids}-${index}-docs`}>
                 <input id={`${ids}-${index}-docs`} type="checkbox" checked={perDocument} disabled={disabled} onChange={(event) => update(index, { fanOut: event.target.checked ? { over: "context_documents", filter: "all_stable" } : { over: "none" } })} />

@@ -1,64 +1,57 @@
 import { describe, expect, it } from "bun:test";
 import { checkRoutineSteps } from "draft-core/routine-steps";
 import { SYNTHESIS_STEP_KEYS } from "draft-core/synthesis-steps";
-import { CAPTURE_OUTPUT_SCHEMA, ORGANIZE_OUTPUT_SCHEMA, RECONCILE_OUTPUT_SCHEMA, synthesisSteps } from "../../../../routines/built-in/synthesis/steps/definitions";
-import { SYNTHESIS_PERMISSIONS } from "draft-core/tools";
+import { SYNTHESIS_PERMISSIONS, type AnyDraftToolPermission } from "draft-core/tools";
 import { isKnownModel } from "draft-core/harnesses";
+import { synthesisSteps } from "../../../../routines/built-in/synthesis/steps/definitions";
 
-const prompts = { capture: "c", reconcile: "r", organize: "o" };
+const prompts = { gather: "g", reconcile: "r", organize: "o", memory: "m" };
+const build = (harness: "claude" | "codex", extra: Partial<Parameters<typeof synthesisSteps>[0]> = {}) => synthesisSteps({ harness, prompts, permissions: SYNTHESIS_PERMISSIONS, ...extra });
 
 describe("synthesisSteps", () => {
-  it("is capture, reconcile, organize, in that order, and a valid step list for synthesis", () => {
+  it("is gather, reconcile, organize, memory, in that order, and a valid step list for synthesis", () => {
     for (const harness of ["claude", "codex"] as const) {
-      const steps = synthesisSteps({ harness, prompts });
+      const steps = build(harness);
       expect(steps.map((step) => step.key)).toEqual([...SYNTHESIS_STEP_KEYS]);
-      expect(checkRoutineSteps(steps, { harness, routinePermissions: SYNTHESIS_PERMISSIONS, allowSourceBatches: true })).toEqual({ ok: true, steps });
+      expect(checkRoutineSteps(steps, { harness, routinePermissions: SYNTHESIS_PERMISSIONS, allowSourceBatches: false })).toEqual({ ok: true, steps });
     }
   });
 
-  it("uses the small model for capture and the larger one for the judgment steps, per harness", () => {
-    expect(synthesisSteps({ harness: "claude", prompts }).map((step) => step.model)).toEqual(["haiku", "sonnet", "sonnet"]);
-    expect(synthesisSteps({ harness: "codex", prompts }).map((step) => step.model)).toEqual(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-terra"]);
-    for (const step of synthesisSteps({ harness: "codex", prompts })) expect(isKnownModel("codex", step.model!)).toBe(true);
-    for (const step of synthesisSteps({ harness: "claude", prompts })) expect(isKnownModel("claude", step.model!)).toBe(true);
+  it("uses the small model for gather and the larger one for the other steps, per harness, at medium effort", () => {
+    expect(build("claude").map((step) => step.model)).toEqual(["haiku", "sonnet", "sonnet", "sonnet"]);
+    expect(build("codex").map((step) => step.model)).toEqual(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-terra", "gpt-6.1-terra"]);
+    for (const harness of ["claude", "codex"] as const) for (const step of build(harness)) expect(isKnownModel(harness, step.model!)).toBe(true);
+    expect(build("claude").map((step) => step.effort)).toEqual(["medium", "medium", "medium", "medium"]);
   });
 
-  it("lets a chosen model replace every default", () => {
-    expect(synthesisSteps({ harness: "claude", prompts, model: "opus" }).map((step) => step.model)).toEqual(["opus", "opus", "opus"]);
+  it("lets a person's setting for one step replace its defaults, including its harness", () => {
+    const steps = build("claude", { settings: { memory: { harness: "codex" }, organize: { model: "opus", effort: "high" } } });
+    expect(steps.find((step) => step.key === "memory")).toMatchObject({ harness: "codex", model: "gpt-6.1-terra" });
+    expect(steps.find((step) => step.key === "organize")).toMatchObject({ model: "opus", effort: "high" });
+    expect(steps.find((step) => step.key === "gather")).not.toHaveProperty("harness");
   });
 
-  it("lets capture pass on partial success and no other step", () => {
-    expect(synthesisSteps({ harness: "claude", prompts }).map((step) => step.allowPartial === true)).toEqual([true, false, false]);
+  it("answers in text for every step", () => {
+    expect(build("claude").map((step) => step.output)).toEqual([{ type: "text" }, { type: "text" }, { type: "text" }, { type: "text" }]);
   });
 
-  it("fans out over source batches, then documents with new evidence, then nothing", () => {
-    expect(synthesisSteps({ harness: "claude", prompts }).map((step) => step.fanOut.over)).toEqual(["source_batches", "context_documents", "none"]);
+  it("checks every stable document, and fans out nowhere else", () => {
+    expect(build("claude").map((step) => step.fanOut)).toEqual([{ over: "none" }, { over: "context_documents", filter: "all_stable" }, { over: "none" }, { over: "none" }]);
   });
 
-  it("gives each step the prompt for its key, and reads outputs from earlier steps only", () => {
-    const steps = synthesisSteps({ harness: "claude", prompts });
-    expect(steps.map((step) => step.prompt)).toEqual(["c", "r", "o"]);
-    expect(steps.map((step) => step.inputsFrom ?? [])).toEqual([[], ["capture"], ["capture", "reconcile"]]);
-  });
-});
-
-describe("the output schemas", () => {
-  const strict = (schema: unknown): void => {
-    const node = schema as { type?: string; properties?: Record<string, unknown>; required?: string[]; items?: unknown; additionalProperties?: unknown };
-    if (node.type === "object") {
-      expect(node.additionalProperties).toBe(false);
-      // Both harnesses make the model fill every property, so each must be listed as required.
-      expect([...(node.required ?? [])].sort()).toEqual(Object.keys(node.properties ?? {}).sort());
-      for (const child of Object.values(node.properties ?? {})) strict(child);
-    }
-    if (node.type === "array") strict(node.items);
-  };
-
-  it("are strict objects with every property required", () => {
-    for (const schema of [CAPTURE_OUTPUT_SCHEMA, RECONCILE_OUTPUT_SCHEMA, ORGANIZE_OUTPUT_SCHEMA]) strict(schema);
+  it("gives each step the prompt for its key, and reads answers from earlier steps only", () => {
+    const steps = build("claude");
+    expect(steps.map((step) => step.prompt)).toEqual(["g", "r", "o", "m"]);
+    expect(steps.map((step) => step.inputsFrom ?? [])).toEqual([[], ["gather"], ["gather", "reconcile"], ["gather", "organize"]]);
   });
 
-  it("make organize answer like a single-pass run did", () => {
-    expect(ORGANIZE_OUTPUT_SCHEMA.required).toEqual(["outcome", "summary", "needs_input"]);
+  it("narrows each step to what the run grants, and adds the code and Slack reads only to steps that check claims", () => {
+    const granted: AnyDraftToolPermission[] = [...SYNTHESIS_PERMISSIONS, { tool: "github.credential", limits: { repos: "connected", access: "read" } }, { tool: "connections.read", provider: "slack" }];
+    const tools = (key: string, permissions: ReadonlyArray<AnyDraftToolPermission>) => build("claude", { permissions }).find((step) => step.key === key)!.permissions!.map((entry) => entry.tool);
+    expect(tools("reconcile", granted)).toContain("github.credential");
+    expect(tools("gather", granted)).not.toContain("github.credential");
+    expect(tools("memory", granted)).not.toContain("github.credential");
+    expect(tools("reconcile", SYNTHESIS_PERMISSIONS)).not.toContain("github.credential");
+    expect(tools("gather", SYNTHESIS_PERMISSIONS)).not.toContain("context.write");
   });
 });

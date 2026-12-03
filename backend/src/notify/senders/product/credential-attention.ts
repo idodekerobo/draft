@@ -58,7 +58,7 @@ export async function notifyCredentialAttention(
         text: TEXT,
         subject: SUBJECT,
         attribution: "Sent by Draft · Workspace connections",
-        action: { kind: "connection_attention", refType: "credential", refId: credentialId },
+        action: { type: "connection_attention", refType: "credential", refId: credentialId },
         idempotencyKey: `credential:${credentialId}:${credential.updated_at}:${recipient.id}`,
         origin: { senderUserId: null, agentRunId: null, scheduledTaskId: null },
       });
@@ -75,7 +75,7 @@ export async function clearCredentialAttention(client: SupabaseClient, workspace
     .from("notifications")
     .update({ state: "done", acted_at: new Date().toISOString() })
     .eq("workspace_id", workspaceId)
-    .eq("kind", "connection_attention")
+    .eq("type", "connection_attention")
     .eq("ref_type", "credential")
     .eq("ref_id", credentialId)
     .eq("state", "open");

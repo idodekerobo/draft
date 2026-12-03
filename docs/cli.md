@@ -71,6 +71,8 @@ If the signed-in account already has a team and there is no unfinished setup, `s
 
 ## Context
 
+`draft context list`, `read`, `history` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. `--summary` is the one-line feed entry; `--reason` (optional for you) is why, kept in the context log with the text removed and added. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
+
 ~~~bash
 draft context list
 draft context read --dimension product
@@ -86,6 +88,10 @@ draft context export                        # extract into ./draft-context
 draft context export --out ~/brain          # extract into another folder
 draft context export --zip draft-context.zip   # save the zip as is
 draft context export --json
+
+# Correct one document. --old must occur exactly once; an empty --new deletes it.
+draft context edit product/index.md --old "Launch is in Q1." --new "Launch moved to Q2." --summary "Launch moved to Q2" --reason "Roadmap changed in standup on Dec 3"
+draft context edit product/index.md --edits-file edits.json --summary "Fix three stale claims"   # [{ "old_text": "...", "new_text": "..." }]
 ~~~
 
 Export writes every document in the current workspace snapshot, including `memory/`, as plain markdown. It adds a `README.md` that explains the layout and a `draft-export.json` with the version, content hash and export time. Open the folder in any agent (for example `cd draft-context && claude`).
@@ -128,6 +134,19 @@ draft context read --dimension product --version <version-id>
 `--paths` reads exact documents (up to 50, comma separated) and cannot be combined with `--dimension`, `--all` or `--period`. Add `--history <n>` (1 to 20) to also list the last `n` versions that changed each document, newest first. Each entry shows the version number, when it changed, why, which run changed it and a short summary. A version id from that list goes into `--version` to read the context as it was then. `--history` needs `--paths`.
 
 Use history to see how old a claim in a document is, and which run wrote it.
+
+### Why a document changed: `draft context history`
+
+The context log keeps, for every change to a document, who made it, the reason they gave, and the text removed and added.
+
+~~~bash
+draft context history product/status.md              # the last 5 changes, newest first
+draft context history product/status.md --last 20    # up to 20
+draft context history --search "Acme"                # across all documents: reasons and removed or added text
+draft context history --entry <id>                   # one entry in full
+~~~
+
+Lists cut long removed and added text and say so; `--entry` with the id they print gives all of it. A change from before the log shows its summary only. `--json` prints the same answer as JSON. The MCP tool is `context.read` with `paths` and `history`, `historySearch` or `logId`.
 
 ## MCP connection
 
@@ -190,6 +209,8 @@ draft routines delete <id>                 # cancel a pending one-time routine, 
 draft routines run <id> [--wait]           # run now; --wait follows a started run and prints its result
 draft routines runs <id> [--cursor <c>]     # 50 at a time; --cursor shows older runs
 draft routines runs <id> --session-id <id> [--transcript [--cursor <n>]]
+draft routines runs <id> --session-id <id> --steps            # one line per step run: item, status, cost, documents changed
+draft routines runs <id> --step-run <id> --transcript [--cursor <n>]   # what one step run did
 ~~~
 
 ### Choose when it runs
@@ -259,7 +280,7 @@ draft routines update <id> --clear-steps
 ]
 ~~~
 
-The other step fields are `model` (default: the agent's default), `fanOut` (`{"over":"none"}` runs once; `{"over":"context_documents","filter":"all_stable"}` runs once for each document in the company context), `inputsFrom`, `allowPartial` and `permissions`. `draft routines options` shows the limits. `--steps` and `--steps-file` replace the whole list on update, so read the routine with `draft routines list <id>`, change the list and send all of it. Use only one of `--steps`, `--steps-file` and `--clear-steps`. `list` shows each routine's step names, and `list <id>` shows every step with its prompt. The same fields work through the [MCP tools](./mcp.md#split-a-routine-into-steps).
+The other step fields are `harness` (the agent the step runs on; default: the routine's agent), `model` (a model of the step's agent; default: that agent's default), `effort` (a reasoning effort the model accepts), `fanOut` (`{"over":"none"}` runs once; `{"over":"context_documents","filter":"all_stable"}` runs once for each document in the company context), `inputsFrom`, `allowPartial` and `permissions`. `draft routines options` shows the limits. `--steps` and `--steps-file` replace the whole list on update, so read the routine with `draft routines list <id>`, change the list and send all of it. Use only one of `--steps`, `--steps-file` and `--clear-steps`. `list` shows each routine's step names, and `list <id>` shows every step with its prompt. The same fields work through the [MCP tools](./mcp.md#split-a-routine-into-steps).
 
 ## People
 
@@ -273,7 +294,7 @@ The other step fields are `model` (default: the agent's default), `fanOut` (`{"o
 | `draft people update <id or name> --provider <p> ...` | Record, correct or remove a way to recognise a person (below) |
 | `draft people pending` | Who is waiting for approval |
 | `draft people approve <id or name>` / `reject <id or name> [--reason <why>]` | Admins only |
-| `draft people notify <id or name> [--text <message>] [--channels slack\|email\|slack,email] [--subject <topic>] [--html-file <path>] [--link <url>] [--idempotencyKey <key>]` | Message one active teammate on their verified channels |
+| `draft people notify <id or name> [--text <message>] [--channels slack\|email\|slack,email] [--subject <topic>] [--html-file <path>] [--link <url>] [--idempotencyKey <key>] [--type message\|todo\|question] [--key <key>] [--answer <text>] [--source-item <id>]... [--quote <words>]` | Message one active teammate on their verified channels, route a to-do, or ask or settle a question |
 | `draft people notification-status <notification id>` | Check delivery without sending again |
 
 Creating a new pending person automatically attempts to notify workspace admins. This is a product-generated approval notice; the caller does not compose it or call `people.notify` separately. Adding or correcting an identity with `people update` does not send a message or verify that identity. A recorded guess cannot be used for delivery until it is trusted.
@@ -282,6 +303,8 @@ Creating a new pending person automatically attempts to notify workspace admins.
 
 ```bash
 draft people notify "Ada Lovelace" --text "Your research is ready" --channels email
+draft people notify <person-id> --type question --key customer.big.pilot_status --text "Is BIG still a customer?"
+draft notifications answer <notification-id> --text "No, it ended in November."
 draft people notify <person-id> --channels email --subject "Your meeting follow-ups" --html-file ./notification.html --idempotencyKey meeting-123-followups --json
 draft people notification-status <notification-id> --json
 ```
@@ -316,6 +339,21 @@ draft people update cory --provider slack --remove U0123
 - An id that belongs to someone else is refused with `identity_taken` when you add or replace. When you remove or replace an id the person doesn't have, the answer is `identity_not_found`, whoever owns it.
 - A replace adds the corrected id first. If it belongs to someone else, the old id stays.
 
+## Home and notifications
+
+`draft home needs-you` lists what needs you now, newest first: open approvals, questions an agent asked you, your open to-dos, and failed sends from routines you own. `draft notifications` works on your own notifications. Each command is the MCP tool of the same name.
+
+~~~bash
+draft home needs-you [--json]
+draft notifications list [--needs-action] [--json]
+draft notifications done <id>
+draft notifications not-mine <id>      # a routed to-do only; the routine owner gets a card to reassign it
+draft notifications undo <id>          # take back done or not-mine, unless a later action was taken
+draft notifications answer <id> --text "<answer>"
+~~~
+
+A question card is something an agent could not settle from the sources or the code (`draft people notify <person> --type question --key <key> --text "<question>"`). `answer` closes the card and a later context update applies your answer. Your answer is final: it replaces an answer an agent settled from sources, and no agent can change it. Only the person the question was sent to can answer it. `done` and `not-mine` do not apply to a question.
+
 ## Activity
 
 `draft activity list` shows everything the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions. It's the same list as the Activity page, and matches the MCP tool `activity.list`.
@@ -323,6 +361,9 @@ draft people update cory --provider slack --remove U0123
 ~~~bash
 draft activity list [--json]
 draft activity list --cursor '<cursor from the last page>'
+draft activity list --since 2026-12-01T00:00:00Z            # only runs and events from then on
+draft activity list --expand steps                          # nest each run's steps under it
+draft activity list --types context_updated,question_answered   # workspace events of these types, with their actors
 ~~~
 
 Each routine run includes the command that shows it, for example `draft routines runs <routine id> --session-id <session id>`.
@@ -413,7 +454,7 @@ draft sources capture disable --dir /path/to/project
 
 The hook reads the completed transcript locally and posts it to Draft. The ingest credential is scoped to this project and provider, and is committed in `.claude/draft/config.json`; anyone with repo access can use it to submit sessions, but it cannot read or search them. Until the config and `.claude/settings.json` hook are committed and pushed, capture only works in the current working copy.
 
-Only Claude Code capture is supported today. The `draft sessions enable|status|rotate|disable` forms remain deprecated aliases. Codex app sessions appear under `draft sessions`; Codex capture as source evidence is not supported.
+Only Claude Code capture is supported today. The `draft sessions enable|status|rotate|disable` forms remain deprecated aliases. Codex app sessions appear under `draft sessions`. A Codex session run in Draft (desktop, web or cloud) is also captured as source evidence after 30 idle minutes; a Codex session you run outside Draft is not captured yet.
 
 ## Output and updates
 

@@ -9,8 +9,8 @@ describe("the synthesis step models", () => {
     }
   });
 
-  it("uses the small model for capture and the larger one for the judgment steps", () => {
-    expect(SYNTHESIS_STEP_KEYS.map((key) => SYNTHESIS_STEP_MODELS[key].claude)).toEqual(["haiku", "sonnet", "sonnet"]);
-    expect(SYNTHESIS_STEP_KEYS.map((key) => SYNTHESIS_STEP_MODELS[key].codex)).toEqual(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-terra"]);
+  it("uses the small model for gather and the larger one for the other steps", () => {
+    expect(SYNTHESIS_STEP_KEYS.map((key) => SYNTHESIS_STEP_MODELS[key].claude)).toEqual(["haiku", "sonnet", "sonnet", "sonnet"]);
+    expect(SYNTHESIS_STEP_KEYS.map((key) => SYNTHESIS_STEP_MODELS[key].codex)).toEqual(["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-terra", "gpt-6.1-terra"]);
   });
 });

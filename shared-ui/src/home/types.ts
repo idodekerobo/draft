@@ -3,16 +3,21 @@ export type NotificationAction = "done" | "not_mine" | "undo";
 
 export interface HomeNotification {
   id: string;
-  kind: string;
+  type: string;
   subject: string;
   text: string;
   link: string | null;
-  needsAction: boolean;
+  /** What the person must do, or null when nothing waits on them. */
+  needs: "ack" | "answer" | "choose" | null;
   state: NotificationState;
   refType: string | null;
   refId: string | null;
   createdAt: string;
   actedAt: string | null;
+  /** Question cards only. */
+  key?: string | null;
+  answer?: string | null;
+  answeredBy?: "person" | "evidence" | null;
 }
 
 export type NeedsYouRow =

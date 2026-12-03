@@ -47,8 +47,8 @@ async function addSession(workspaceId: string, ownerUserId: string, isHome: bool
 async function addTodo(workspaceId: string, recipientPersonId: string, senderUserId: string | null): Promise<string> {
   const key = randomUUID();
   const [row] = await db()<[{ id: string }]>`
-    insert into notifications (workspace_id, recipient_person_id, sender_user_id, kind, subject, body_text, needs_action, idempotency_key, content_hash)
-    values (${workspaceId}, ${recipientPersonId}, ${senderUserId}, 'todo_routed', 'Send the quote', 'body', true, ${key}, 'hash') returning id
+    insert into notifications (workspace_id, recipient_person_id, sender_user_id, type, subject, body_text, needs, idempotency_key, content_hash)
+    values (${workspaceId}, ${recipientPersonId}, ${senderUserId}, 'todo_routed', 'Send the quote', 'body', 'ack', ${key}, 'hash') returning id
   `;
   return row.id;
 }
@@ -121,6 +121,31 @@ describeWithDatabase("workspace events", () => {
     expect(forB.map((r: { summary: string }) => r.summary)).toEqual(["shared one"]);
   });
 
+  test("a private event is also read by its actor, and an event defaults to the system as actor", async () => {
+    const { workspaceId } = await createWorkspace();
+    const actor = await addMember(workspaceId);
+    const audience = await addMember(workspaceId);
+    const other = await addMember(workspaceId);
+    await db()`select append_workspace_event(${workspaceId}, 'notification_sent', 'private one', null, null, null, '{}'::jsonb, 'private', ${audience.personId}, 'person', ${actor.personId})`;
+    await db()`select append_workspace_event(${workspaceId}, 'manual_edit', 'plain one')`;
+    const read = async (userId: string) => (await asUser(userId, (tx) => tx`select summary from workspace_events where workspace_id = ${workspaceId} order by sequence_number`)).map((r: { summary: string }) => r.summary);
+    expect(await read(actor.userId)).toEqual(["private one", "plain one"]);
+    expect(await read(audience.userId)).toEqual(["private one", "plain one"]);
+    expect(await read(other.userId)).toEqual(["plain one"]);
+    const rows = await db()<{ summary: string; actor_kind: string; actor_person_id: string | null }[]>`select summary, actor_kind, actor_person_id from workspace_events where workspace_id = ${workspaceId} order by sequence_number`;
+    expect(rows[0]).toMatchObject({ actor_kind: "person", actor_person_id: actor.personId });
+    expect(rows[1]).toMatchObject({ actor_kind: "system", actor_person_id: null });
+  });
+
+  test("an actor is cleared when their person is deleted, and the event stays", async () => {
+    const { workspaceId } = await createWorkspace();
+    const actor = await addMember(workspaceId);
+    await db()`select append_workspace_event(${workspaceId}, 'person_created', 'added', null, null, null, '{}'::jsonb, 'shared', null, 'person', ${actor.personId})`;
+    await db()`delete from people where id = ${actor.personId}`;
+    const [row] = await db()<[{ actor_kind: string; actor_person_id: string | null }]>`select actor_kind, actor_person_id from workspace_events where workspace_id = ${workspaceId}`;
+    expect(row).toEqual({ actor_kind: "person", actor_person_id: null });
+  });
+
   test("parallel appends give gap-free sequences", async () => {
     const { workspaceId } = await createWorkspace();
     await Promise.all(Array.from({ length: 12 }, (_, i) => db()`select append_workspace_event(${workspaceId}, 'manual_edit', ${`e${i}`})`));
@@ -144,6 +169,16 @@ describeWithDatabase("act_on_notification", () => {
     expect(events[0]).toMatchObject({ visibility: "private", audience_person_id: me.personId });
   });
 
+  test("an action names the person who took it as the event's actor", async () => {
+    const { workspaceId } = await createWorkspace();
+    const owner = await addMember(workspaceId);
+    const me = await addMember(workspaceId);
+    const id = await addTodo(workspaceId, me.personId, owner.userId);
+    await act(workspaceId, id, me.userId, "done");
+    const [event] = await db()<[{ actor_kind: string; actor_person_id: string }]>`select actor_kind, actor_person_id from workspace_events where workspace_id = ${workspaceId} and event_type = 'notification_done'`;
+    expect(event).toEqual({ actor_kind: "person", actor_person_id: me.personId });
+  });
+
   test("not mine creates exactly one reassign card and one event; undo retracts the card", async () => {
     const { workspaceId } = await createWorkspace();
     const owner = await addMember(workspaceId);
@@ -151,7 +186,7 @@ describeWithDatabase("act_on_notification", () => {
     const id = await addTodo(workspaceId, me.personId, owner.userId);
     const first = await act(workspaceId, id, me.userId, "not_mine");
     await act(workspaceId, id, me.userId, "not_mine");
-    const cards = await db()<{ id: string; recipient_person_id: string; state: string }[]>`select id, recipient_person_id, state from notifications where workspace_id = ${workspaceId} and kind = 'todo_reassign'`;
+    const cards = await db()<{ id: string; recipient_person_id: string; state: string }[]>`select id, recipient_person_id, state from notifications where workspace_id = ${workspaceId} and type = 'todo_reassign'`;
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ recipient_person_id: owner.personId, state: "open", id: first.reassignNotificationId });
     expect(await act(workspaceId, id, me.userId, "undo")).toMatchObject({ ok: true, state: "open" });

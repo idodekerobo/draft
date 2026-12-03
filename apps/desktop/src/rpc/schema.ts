@@ -567,6 +567,7 @@ export type AppRPCType = {
       actOnNotification: { params: { id: string; action: NotificationAction }; response: ActResult };
 
       /** Approves or rejects a person Draft found. A refusal comes back as `ok: false`. */
+      answerQuestion: { params: { id: string; text: string }; response: ActResult };
       decidePerson: { params: { personId: string; decision: "approve" | "reject" }; response: DecideResult };
 
       startBrowserSignIn: { params: void; response: ActionResult };

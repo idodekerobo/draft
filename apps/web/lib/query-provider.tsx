@@ -36,6 +36,15 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
         throw error;
       }
     },
+    answerQuestion: async (id, text) => {
+      try {
+        const answer = await apiFetch<{ output: { state: "open" | "done" | "not_mine" | "retracted"; changed: boolean } }>(`/workspaces/${workspaceId}/tools/notifications.answer`, { method: "POST", body: JSON.stringify({ notificationId: id, text }) });
+        return { ok: true, state: answer.output.state, changed: answer.output.changed };
+      } catch (error) {
+        if (error instanceof ApiError && typeof error.detail?.message === "string") return { ok: false, code: typeof error.detail.code === "string" ? error.detail.code : error.code, message: error.detail.message };
+        throw error;
+      }
+    },
     decidePerson: async (personId, decision) => {
       try {
         await apiFetch(`/workspaces/${workspaceId}/tools/people.${decision}`, { method: "POST", body: JSON.stringify({ personId }) });
