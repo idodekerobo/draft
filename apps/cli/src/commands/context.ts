@@ -1,4 +1,4 @@
-// commands/context.ts — draft context list|read|export|edit
+// commands/context.ts — draft context list|read|export|edit|history
 
 import { readFile } from "node:fs/promises";
 import { callPersonTool, discoverDimensions, fetchContextExport, fetchWorkspaceContext, runModeErrorMessage, type ContextDocumentChange, type WorkspaceContextSnapshot } from "../cloud-client.ts";
@@ -467,6 +467,122 @@ export async function runContextEdit(args: string[]): Promise<number> {
   return EXIT_SUCCESS;
 }
 
+const HISTORY_HELP = `${bold("draft context history")} — why a context document changed.
+
+usage: draft context history <path> [--last <n>] [--json]
+       draft context history --search <text> [--json]
+       draft context history --entry <id> [--json]
+
+Reads the context log: for each change, who made it, why, and the text it removed and added.
+
+  <path>          One document, such as product/status.md. Shows its last changes, newest first.
+  --last <n>      How many changes to show (1 to 20, default 5).
+  --search <text> Search every document's log for words in a reason, or in the text removed or added.
+  --entry <id>    One log entry in full, by the id the other views print. Long text is cut in the lists.
+  --json          Print the answer as JSON.
+
+Examples:
+  draft context history product/status.md
+  draft context history --search "Acme"
+  draft context history --entry <id>`;
+
+interface LogEntry {
+  id: string;
+  type: string;
+  by: { kind: string; name: string | null; runId: string | null };
+  reason: string;
+  removed: string;
+  added: string;
+  truncated: boolean;
+  wordsBefore: number;
+  wordsAfter: number;
+}
+type LogChange = { versionNumber: number; createdAt: string; creationReason: string; summary: string; log?: LogEntry };
+type LogMatch = LogEntry & { path: string; versionNumber: number; at: string };
+
+const who = (by: LogEntry["by"]) => (by.kind === "person" ? by.name ?? "a person" : by.kind === "agent" ? `an agent${by.runId ? ` (run ${by.runId})` : ""}` : "the system");
+const quoted = (text: string, mark: "-" | "+") => text.split("\n").map((line) => `    ${mark} ${line}`).join("\n");
+
+function renderEntry(entry: LogEntry, head: string): string {
+  const lines = [`${head}  ${dim(entry.id)}`, `    by ${who(entry.by)}: ${entry.reason || "no reason given"}`];
+  if (entry.removed) lines.push(quoted(entry.removed, "-"));
+  if (entry.added) lines.push(quoted(entry.added, "+"));
+  if (entry.truncated) lines.push(dim(`    (cut. Full text: draft context history --entry ${entry.id})`));
+  return lines.join("\n");
+}
+
+async function runContextHistory(args: string[]): Promise<number> {
+  const json = args.includes("--json");
+  const fail = (code: string, message: string, exit: number) => {
+    if (json) printJsonLine(errorPayload(code, message));
+    else console.error(red(`draft context history: ${message}`));
+    return exit;
+  };
+  let path: string | undefined;
+  let last = 5;
+  let search: string | undefined;
+  let entry: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--json") continue;
+    const value = (name: string) => {
+      const inline = arg.startsWith(`--${name}=`) ? arg.slice(name.length + 3) : undefined;
+      return inline ?? args[++i];
+    };
+    if (arg === "--last" || arg.startsWith("--last=")) {
+      const count = Number(value("last"));
+      if (!Number.isInteger(count) || count < 1 || count > MAX_HISTORY) return fail("invalid_usage", `--last must be a whole number from 1 to ${MAX_HISTORY}`, EXIT_USAGE_ERROR);
+      last = count;
+    } else if (arg === "--search" || arg.startsWith("--search=")) {
+      search = value("search");
+      if (!search) return fail("invalid_usage", "--search requires text", EXIT_USAGE_ERROR);
+    } else if (arg === "--entry" || arg.startsWith("--entry=")) {
+      entry = value("entry");
+      if (!entry || !UUID_PATTERN.test(entry)) return fail("invalid_usage", "--entry must be a log entry id from a history view", EXIT_USAGE_ERROR);
+    } else if (arg.startsWith("--")) {
+      return fail("invalid_usage", `unexpected flag: ${arg}`, EXIT_USAGE_ERROR);
+    } else if (path === undefined) {
+      path = arg;
+    } else {
+      return fail("invalid_usage", `unexpected argument: ${arg}`, EXIT_USAGE_ERROR);
+    }
+  }
+  const modes = [path, search, entry].filter((value) => value !== undefined).length;
+  if (modes !== 1) return fail("invalid_usage", "give one of: a document path, --search <text> or --entry <id>", EXIT_USAGE_ERROR);
+
+  const input = entry ? { logId: entry } : search ? { historySearch: search } : { paths: [path!], history: last };
+  const result = await callPersonTool("context.read", input);
+  if (!result.ok) {
+    const code = result.toolStatus ? (result.refusal ?? result.code) : result.code;
+    const message = result.toolStatus
+      ? (result.message ?? "Could not read the context log.")
+      : runModeErrorMessage(code) ?? (code === "not_authenticated" ? "Not signed in. Run `draft auth login`." : "Could not reach Draft. Retry shortly.");
+    return fail(code, message, EXIT_OPERATIONAL_ERROR);
+  }
+  const output = result.output as { history?: Array<{ path: string; changes: LogChange[] }>; historySearch?: LogMatch[]; logEntry?: LogEntry & { path?: string }; missing?: string[] };
+  if (json) {
+    const { history, historySearch, logEntry, missing } = output;
+    printJsonLine({ ...(history ? { history } : {}), ...(historySearch ? { historySearch } : {}), ...(logEntry ? { logEntry } : {}), ...(missing?.length ? { missing } : {}) });
+    return EXIT_SUCCESS;
+  }
+  if (output.logEntry) {
+    console.log(renderEntry(output.logEntry, bold(output.logEntry.path ?? "Log entry")));
+    return EXIT_SUCCESS;
+  }
+  if (output.historySearch) {
+    console.log(output.historySearch.length ? output.historySearch.map((match) => renderEntry(match, `${bold(match.path)} v${match.versionNumber} ${match.at}`)).join("\n") : "No log entries match.");
+    return EXIT_SUCCESS;
+  }
+  if (output.missing?.length) return fail("not_found", `not found: ${output.missing.join(", ")}`, EXIT_OPERATIONAL_ERROR);
+  const changes = output.history?.[0]?.changes ?? [];
+  console.log(changes.length
+    ? changes.map((change) => change.log
+      ? renderEntry(change.log, `${bold(`v${change.versionNumber}`)} ${change.createdAt}`)
+      : `${bold(`v${change.versionNumber}`)} ${change.createdAt}  ${change.summary}\n    ${dim("from before the context log: no reason or text kept")}`).join("\n")
+    : "No changes in the versions searched.");
+  return EXIT_SUCCESS;
+}
+
 export async function runContext(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
   switch (sub) {
@@ -474,8 +590,9 @@ export async function runContext(args: string[]): Promise<number> {
     case "read": return runContextRead(rest);
     case "export": return runContextExport(rest);
     case "edit": return runContextEdit(rest);
+    case "history": return rest.includes("--help") || rest.includes("-h") ? (console.log(HISTORY_HELP), EXIT_SUCCESS) : runContextHistory(rest);
     default:
-      console.error(red(`draft context: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, export or edit.`));
+      console.error(red(`draft context: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, export, edit or history.`));
       return EXIT_USAGE_ERROR;
   }
 }

@@ -71,7 +71,7 @@ If the signed-in account already has a team and there is no unfinished setup, `s
 
 ## Context
 
-`draft context list`, `read` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. `--summary` is the one-line feed entry; `--reason` (optional for you) is why, kept in the context log with the text removed and added. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
+`draft context list`, `read`, `history` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. `--summary` is the one-line feed entry; `--reason` (optional for you) is why, kept in the context log with the text removed and added. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
 
 ~~~bash
 draft context list
@@ -134,6 +134,19 @@ draft context read --dimension product --version <version-id>
 `--paths` reads exact documents (up to 50, comma separated) and cannot be combined with `--dimension`, `--all` or `--period`. Add `--history <n>` (1 to 20) to also list the last `n` versions that changed each document, newest first. Each entry shows the version number, when it changed, why, which run changed it and a short summary. A version id from that list goes into `--version` to read the context as it was then. `--history` needs `--paths`.
 
 Use history to see how old a claim in a document is, and which run wrote it.
+
+### Why a document changed: `draft context history`
+
+The context log keeps, for every change to a document, who made it, the reason they gave, and the text removed and added.
+
+~~~bash
+draft context history product/status.md              # the last 5 changes, newest first
+draft context history product/status.md --last 20    # up to 20
+draft context history --search "Acme"                # across all documents: reasons and removed or added text
+draft context history --entry <id>                   # one entry in full
+~~~
+
+Lists cut long removed and added text and say so; `--entry` with the id they print gives all of it. A change from before the log shows its summary only. `--json` prints the same answer as JSON. The MCP tool is `context.read` with `paths` and `history`, `historySearch` or `logId`.
 
 ## MCP connection
 

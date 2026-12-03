@@ -103,6 +103,14 @@ describe("context.read history and versions", () => {
     expect(output.historySearch).toEqual([expect.objectContaining({ path: "a.md" })]);
   });
 
+  it("returns no documents for a read that only asks for the log", async () => {
+    const { call } = setup({ "a.md": "Status: open" }, [{ tool: "context.read" }, { tool: "context.edit" }]);
+    await call("context.edit", { path: "a.md", summary: "s", reason: "stale", edits: [{ old_text: "open", new_text: "merged" }] });
+    const read = (await call("context.read", { historySearch: "stale" })) as { output: { documents: unknown[]; historySearch: unknown[] } };
+    expect(read.output.documents).toEqual([]);
+    expect(read.output.historySearch).toHaveLength(1);
+  });
+
   it("returns the recent changes of each requested document, newest first", async () => {
     const { call, db } = setup({ "company/about.md": "About" }, [{ tool: "context.read" }]);
     db.setHistory("company/about.md", [change(3, "reconcile"), change(1, "seed")]);

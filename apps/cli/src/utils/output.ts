@@ -33,6 +33,7 @@ export function printHelp(): void {
     ["context read --dimension memory --period <today|this-week|...>", "Print one memory period (day/week/month)"],
     ["context read --paths <a.md,b.md> [--history <n>] [--version <id>]", "Print exact documents, and the last n versions that changed each"],
     ["context export [--out <dir>|--zip <file>]", "Export the full context as markdown files (--force to overwrite)"],
+    ["context history <path> | --search <text> | --entry <id>", "Why a document changed: who, why, and the text removed and added"],
     ["context edit <path> --old <text> --new <text> --summary <why>", "Correct part of one document (--reason says why; --edits-file for several edits)"],
     ["people find [name] [--me]",  "Find the people in the workspace"],
     ["people create <name>",       "Add a teammate (an admin approves them)"],

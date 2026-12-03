@@ -132,8 +132,11 @@ export function createContextTools(client: SupabaseClient) {
       const wanted = input.dimensions?.length ? new Set(input.dimensions) : null;
       const requested = input.paths ? new Set(input.paths) : null;
       const visible = visibleContext(caller, result.snapshot.documents);
+      // A read that only asks for the log does not carry every document along.
+      const logOnly = Boolean(input.logId || input.historySearch) && !requested && !wanted;
       const documents = Object.entries(visible)
         .filter(([path]) => {
+          if (logOnly) return false;
           if (requested && !requested.has(path)) return false;
           if (!wanted) return true;
           const match = path.match(/^([^/]+)\//);
