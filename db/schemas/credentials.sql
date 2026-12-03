@@ -11,7 +11,8 @@
 -- which the ingest route detects and falls back to workspace-scoped
 -- behavior for -- no backfill, ever.
 -- `lease_run_id`/`lease_expires_at` hold a credential for one run at a time (see
--- acquire_credential_lease). Both are null when no run holds it.
+-- acquire_credential_lease). Both are null when no run holds it. `checkpoint_revision` is the newest refreshed login the
+-- lease holder wrote back (see save_refreshed_credential); it restarts at 0 for each new holder.
 create table credentials (
   id                       uuid primary key default gen_random_uuid(),
   workspace_id             uuid not null references workspaces(id) on delete cascade,
@@ -27,6 +28,7 @@ create table credentials (
   allowed_providers        text[],
   lease_run_id             uuid,
   lease_expires_at         timestamptz,
+  checkpoint_revision      integer not null default 0,
   created_by_user_id       uuid references users(id) on delete set null,
   created_at               timestamptz not null default now(),
   updated_at               timestamptz not null default now(),

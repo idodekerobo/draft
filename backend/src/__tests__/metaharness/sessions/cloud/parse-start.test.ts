@@ -19,6 +19,13 @@ describe("parseCloudStart", () => {
     expect(result.ok && result.input.permissionMode).toBe("plan");
     expect(errorOf(parseCloudStart(body({ permissionMode: "full-access" }), owner))).toBe("invalid_mode");
   });
+  it("takes a Codex approval mode and refuses full access in the cloud", () => {
+    const codex = (extra: Record<string, unknown>) => body({ harness: "codex", model: null, ...extra });
+    const ok = parseCloudStart(codex({ approvalMode: "approve-for-me" }), owner);
+    expect(ok.ok && ok.input.approvalMode).toBe("approve-for-me");
+    expect(errorOf(parseCloudStart(codex({ approvalMode: "full-access" }), owner))).toBe("invalid_mode");
+    expect(errorOf(parseCloudStart(codex({ approvalMode: "nope" }), owner))).toBe("invalid_mode");
+  });
   it("accepts a repo seed and keeps the owner, network and repository scope", () => {
     const result = parseCloudStart(body({ seed: repoSeed({ gitRemote: "https://github.com/acme/app.git" }) }), owner);
     expect(result).toEqual({
@@ -47,8 +54,8 @@ describe("parseCloudStart", () => {
     expect(result.ok && result.input.reasoningEffort).toBe("high");
   });
 
-  it("refuses a harness other than claude, and a model or effort the harness does not list", () => {
-    expect(errorOf(parseCloudStart(body({ harness: "codex" }), owner))).toBe("harness_not_supported");
+  it("refuses a harness with no cloud session, and a model or effort the harness does not list", () => {
+    expect(errorOf(parseCloudStart(body({ harness: "pi" }), owner))).toBe("harness_not_supported");
     expect(errorOf(parseCloudStart(body({ model: "gpt-5" }), owner))).toBe("unknown_model");
     expect(errorOf(parseCloudStart(body({ model: 12 }), owner))).toBe("unknown_model");
     expect(errorOf(parseCloudStart(body({ reasoningEffort: "ultra" }), owner))).toBe("unknown_reasoning_effort");

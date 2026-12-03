@@ -1,6 +1,6 @@
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
-import { RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
+import { CODEX_ROLLOUT_OBJECT, CODEX_ROLLOUT_META_OBJECT, RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
 import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../metaharness/sessions/cloud/login-failure";
 import { canReadParent } from "../metaharness/sessions/access";
 import { notifyWatches } from "../metaharness/sessions/production";
@@ -10,11 +10,14 @@ import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { parseCloudStart } from "../metaharness/sessions/cloud/parse-start";
+import { cloudCredentialSupported } from "../metaharness/sessions/cloud/harness-credentials";
 import { beginCloudSession } from "../metaharness/sessions/cloud/start";
 import { sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
-import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
+import { checkpointCloudLogin, renewCloudLease } from "../metaharness/sessions/cloud/harness-credentials";
+import { LOGIN_LEASE_HEADER } from "draft-core/host/login-lease";
+import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, HARNESSES, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
 import { EVENTS_PAGE_SIZE, splitAuthor, stripAttachedLines } from "draft-core/live-sessions";
 import { loadTurnAttachments } from "../metaharness/sessions/features/attachments/load";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
@@ -35,6 +38,7 @@ type EndRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/end">
 type DeleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId">;
 type ReopenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/reopen">;
 type RawRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw">;
+type RawDownloadRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/download">;
 type RawCompleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/complete">;
 type HostSleepRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/host/sleep">;
 
@@ -42,7 +46,7 @@ const MAX_LINES_PER_POST = 2000;
 const MAX_EVENTS_PAGE = 1000;
 const LIST_LIMIT = 50;
 const TITLE_MAX_CHARS = 120;
-const RAW_FILE = /^(root|subagents\/agent-[A-Za-z0-9_-]+)\.jsonl$/;
+const RAW_FILE = /^(root|subagents\/agent-[A-Za-z0-9_-]+)\.jsonl$|^codex-rollout\.jsonl$|^codex-rollout-meta\.json$/;
 
 /** Postgres text and jsonb reject NUL, so one binary tool output would fail the whole batch on every retry. */
 function stripNul<T>(value: T): T {
@@ -87,6 +91,12 @@ export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
 
 /** A cloud session starts its first run in a sandbox now. A failure ends the session, and the response says why. */
 async function createCloudSession(workspaceId: string, ownerUserId: string, body: Record<string, unknown>): Promise<Response> {
+  // A chat that continues a routine run uses the routine's own harness when a cloud session can run it, and Claude otherwise.
+  const seed = body.seed as { kind?: unknown; sessionId?: unknown } | null | undefined;
+  if (body.harness === undefined && seed?.kind === "routine_run" && typeof seed.sessionId === "string") {
+    const { data } = await serviceClient.from("sessions").select("harness").eq("id", seed.sessionId).eq("workspace_id", workspaceId).maybeSingle<{ harness: string | null }>();
+    if (data?.harness && cloudCredentialSupported(data.harness)) body = { ...body, harness: data.harness };
+  }
   const parsed = parseCloudStart(body, { workspaceId, ownerUserId });
   if (!parsed.ok) return Response.json({ ok: false, error: parsed.error }, { status: 400 });
 
@@ -462,11 +472,32 @@ export const HEARTBEAT = withHostAuth<HeartbeatRequest>(async (req, caller) => {
     if (readyError) return errorResponse("session_ready_failed", 500, readyError, workspaceId, sessionId);
   }
 
+  // A cloud host keeps its harness's login for as long as it beats. When the lease is gone, another run holds the login, and
+  // the host must stop using it. The answer carries a header the host's service layer reads.
+  const leaseLost = caller.kind === "cloud_host" && (await renewLoginLease(workspaceId, sessionId, caller.runId)) === "lost";
+  const withLease = (response: Response): Response => {
+    if (leaseLost) response.headers.set(LOGIN_LEASE_HEADER, "lost");
+    return response;
+  };
+
   // The host says which model and effort it ended up on. The session's own host machine is the only one that may.
   const agent = await reportedAgent(sessionId, workspaceId, hostId, parsed.body);
-  if (agent) return agent;
-  return Response.json({ ok: true, status: data });
+  if (agent) return withLease(agent);
+  return withLease(Response.json({ ok: true, status: data }));
 });
+
+/** Extends the run's lease on its harness's login. A failed renewal is recorded and counts as renewed: the next beat tries again. */
+async function renewLoginLease(workspaceId: string, sessionId: string, runId: string): Promise<"renewed" | "lost" | "none"> {
+  try {
+    const { data, error } = await serviceClient.from("sessions").select("harness").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle();
+    if (error) throw error;
+    const harness = (data as { harness: string | null } | null)?.harness;
+    return harness ? await renewCloudLease(serviceClient, workspaceId, harness, runId) : "none";
+  } catch (error) {
+    await recordError({ workspaceId, sessionId, agentRunId: runId, operation: "session", code: "login_lease_renew_failed", message: "Renewing the login lease of a cloud session failed", error });
+    return "renewed";
+  }
+}
 
 export const END = withHostAuth<EndRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
@@ -516,7 +547,8 @@ async function closeCloudRun(runId: string, reason: string): Promise<{ ok: true 
  * The cloud host says its session is idle and it is stopping. A waiting input refuses the sleep (409 inputs_pending),
  * and the run stays active so the host can deliver it. Otherwise the run succeeds and the session sleeps, in one
  * transaction. A repeat from the same run after the commit answers 200 again, which is how a host that lost the
- * response finds out; the run, not the session's status, decides.
+ * response finds out; the run, not the session's status, decides. The commit finishes the run, so this route is the one
+ * host route that accepts a finished run's token. The database still refuses a finished run that never committed a sleep.
  */
 export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
@@ -528,6 +560,10 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
   if (!parsed.ok) return parsed.response;
   const target = hostIdFor(caller, optionalString(parsed.body.hostId, 200));
   if (!target.ok) return target.response;
+
+  // The final checkpoint goes before the sleep commits, while the run still holds the login. A failed or stale one does not
+  // stop the sleep: the host keeps the newest login on its volume, and the next boot reads that.
+  await checkpointFromHost(workspaceId, sessionId, owned.session.harness, caller.runId, parsed.body);
 
   const outcome = await sleepCloudSession(
     { workspaceId, sessionId, runId: caller.runId },
@@ -545,6 +581,30 @@ export const HOST_SLEEP = withHostAuth<HostSleepRequest>(async (req, caller) => 
     case "failed":
       return Response.json({ ok: false, error: "session_sleep_failed" }, { status: 500 });
   }
+}, { allowFinishedRun: true });
+
+async function checkpointFromHost(workspaceId: string, sessionId: string, harness: string | null, runId: string, body: Record<string, unknown>): Promise<"saved" | "unchanged" | "stale" | "none" | "skipped"> {
+  const revision = body.loginRevision;
+  if (!harness || body.login === undefined || typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1) return "skipped";
+  try {
+    return await checkpointCloudLogin(serviceClient, workspaceId, harness, runId, revision, body.login);
+  } catch (error) {
+    await recordError({ workspaceId, sessionId, agentRunId: runId, operation: "session", code: "login_checkpoint_failed", message: "Keeping the refreshed login of a cloud session failed", error });
+    return "skipped";
+  }
+}
+
+/** The cloud host sends its harness's refreshed login while it runs, so a crash after a refresh does not lose it. */
+export const HOST_LOGIN = withHostAuth<HostSleepRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  if (caller.kind !== "cloud_host") return errorResponse("cloud_host_only", 403);
+  const owned = await authorizeHostSession(workspaceId, sessionId, caller);
+  if (!owned.ok) return owned.response;
+  const parsed = await readBody(req);
+  if (!parsed.ok) return parsed.response;
+  const outcome = await checkpointFromHost(workspaceId, sessionId, owned.session.harness, caller.runId, parsed.body);
+  if (outcome === "skipped") return errorResponse("invalid_login_checkpoint", 400);
+  return Response.json({ ok: true, outcome });
 });
 
 /**
@@ -643,7 +703,8 @@ export const RAW_UPLOAD_COMPLETE = withHostAuth<RawCompleteRequest>(async (req, 
   const prefix = `${workspaceId}/${sessionId}`;
   const { data: objects, error: listError } = await serviceClient.storage.from(RAW_BUCKET).list(prefix);
   if (listError) return errorResponse("raw_list_failed", 500, listError, workspaceId, sessionId);
-  if (!objects?.some((o) => o.name === RAW_SESSION_FILE)) return errorResponse("raw_not_uploaded", 409);
+  const required = owned.session.harness === "codex" ? CODEX_ROLLOUT_OBJECT : RAW_SESSION_FILE;
+  if (!objects?.some((o) => o.name === required)) return errorResponse("raw_not_uploaded", 409);
 
   const { error } = await serviceClient
     .from("sessions")
@@ -652,4 +713,38 @@ export const RAW_UPLOAD_COMPLETE = withHostAuth<RawCompleteRequest>(async (req, 
   if (error) return errorResponse("raw_record_failed", 500, error, workspaceId, sessionId);
 
   return Response.json({ ok: true });
+});
+
+/** Signed links to a Codex session's backup, for a host that started on an empty volume. The host names no path, only the two backup files. */
+export const RAW_DOWNLOAD_URLS = withHostAuth<RawDownloadRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  const owned = await authorizeHostSession(workspaceId, sessionId, caller);
+  if (!owned.ok) return owned.response;
+  if (owned.session.harness !== "codex") return errorResponse("raw_restore_unsupported", 409);
+
+  const parsed = await readBody(req);
+  if (!parsed.ok) return parsed.response;
+  const target = hostIdFor(caller, optionalString(parsed.body.hostId, 200));
+  if (!target.ok) return target.response;
+  if (target.hostId !== owned.session.host_id) return errorResponse("foreign_host", 403);
+
+  const bucket = serviceClient.storage.from(RAW_BUCKET);
+  const downloads: Array<{ file: string; signedUrl: string }> = [];
+  for (const [file, object] of [["codex-rollout.jsonl", CODEX_ROLLOUT_OBJECT], ["codex-rollout-meta.json", CODEX_ROLLOUT_META_OBJECT]] as const) {
+    const { data, error } = await bucket.createSignedUrl(`${workspaceId}/${sessionId}/${object}`, 300);
+    if (error || !data) return Response.json({ ok: true, downloads: [] });
+    downloads.push({ file, signedUrl: data.signedUrl });
+  }
+  return Response.json({ ok: true, downloads });
+});
+
+/** The harnesses a cloud session can start on in this deployment, so a client offers only those. */
+export const CLOUD_HARNESSES = withAuth<WorkspaceRequest>(async (req, caller) => {
+  const denied = await authorize(req.params.id, caller.userId);
+  if (denied) return denied;
+  const harnesses = HARNESSES.map((harness) => harness.id).filter((id) => {
+    const adapter = interactiveAdapterFor(id);
+    return !!adapter && adapterSupportsTarget(adapter, "sandbox") && cloudCredentialSupported(id);
+  });
+  return Response.json({ ok: true, harnesses });
 });

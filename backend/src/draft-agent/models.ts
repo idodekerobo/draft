@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-credential";
+import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { CredentialError } from "../credentials/crypto";
 import { credentialStatus, resolveModelCredential } from "../credentials/harness-credential";
 

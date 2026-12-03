@@ -1,6 +1,6 @@
 -- Saves the workspace's login for a harness provider in one statement, so two first saves at once
--- leave one row. A re-save replaces the secret, reactivates the row, clears the lease and makes the
--- saver the owner. The conflict target must match credentials_one_harness_login_idx.
+-- leave one row. A re-save replaces the secret, reactivates the row, clears the lease and the checkpoint
+-- revision, and makes the saver the owner. The conflict target must match credentials_one_harness_login_idx.
 create or replace function save_harness_credential(
   p_workspace_id uuid,
   p_provider text,
@@ -29,6 +29,7 @@ begin
     status = 'active',
     lease_run_id = null,
     lease_expires_at = null,
+    checkpoint_revision = 0,
     created_by_user_id = excluded.created_by_user_id,
     updated_at = now()
   returning id into v_id;

@@ -6,7 +6,7 @@ import {
   releaseCodexLease,
   resolveCodexCredential,
   saveCodexCredential,
-  updateCodexCredential,
+  saveRefreshedCodexLogin,
 } from "../../credentials/codex-credential";
 import { CredentialError } from "../../credentials/crypto";
 import { fakeClient, fakeDb } from "../routines/fake-client";
@@ -36,9 +36,11 @@ describe("the workspace's Codex login", () => {
   });
 
   it("takes back a login that a run refreshed", async () => {
-    const client = fakeClient(fakeDb());
-    const id = await saveCodexCredential(client, WORKSPACE, chatgpt("r1"), "user-1");
-    await updateCodexCredential(client, id, chatgpt("r9", "later"));
+    const db = fakeDb();
+    const client = fakeClient(db);
+    await saveCodexCredential(client, WORKSPACE, chatgpt("r1"), "user-1");
+    db.tables.credentials![0]!.lease_run_id = "run-1";
+    expect(await saveRefreshedCodexLogin(client, WORKSPACE, "run-1", 1, chatgpt("r9", "later"))).toBe("saved");
     expect((await resolveCodexCredential(client, WORKSPACE)).authJson).toBe(chatgpt("r9", "later"));
   });
 

@@ -5,6 +5,7 @@ import { errorSanitizer, recordError } from "../errors/record-error";
 import type { ErrorOperation } from "../types/enums";
 import { authorize, authorizeHostSession, errorResponse, hostIdFor, knownDbError } from "./sessions-live-shared";
 import { failQueuedInputs } from "./sessions-live-inputs";
+import { failCloudLogin } from "../metaharness/sessions/cloud/harness-credentials";
 
 const uuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const operations = new Set(["ingestion", "scheduling", "queue", "execution", "validation", "commit", "projection", "auth", "read", "session"]);
@@ -68,6 +69,11 @@ export const POST = async (req: Bun.BunRequest<"/workspaces/:id/errors">): Promi
     });
     if (error) return knownDbError(error.message) ?? errorResponse("failure_report_failed", 500, error, workspaceId, sessionId);
     if ((data as { terminal_applied?: boolean })?.terminal_applied) await failQueuedInputs(sessionId, "session_ended");
+    // A dead login pauses the session: no wake or start uses it until someone saves it again, and queued messages wait.
+    if (code === "login_failed" && caller.kind === "cloud_host" && owned.session.harness) {
+      await failCloudLogin(serviceClient, workspaceId, owned.session.harness, caller.runId).catch((cause) =>
+        recordError({ workspaceId, sessionId, agentRunId: caller.runId, operation: "auth", code: "login_pause_failed", message: "Pausing a cloud session whose login stopped working failed", error: cause }));
+    }
     return Response.json({ ok: true });
   }, { allowFinishedRun: true })(request);
 };

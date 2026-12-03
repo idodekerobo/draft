@@ -2,7 +2,8 @@
 
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { SessionStartScreen, useQueryClient, type StartRequest, type StartResult } from "draft-shared-ui";
+import { SessionStartScreen, useQuery, useQueryClient, type StartRequest, type StartResult } from "draft-shared-ui";
+import type { HarnessId } from "draft-core/harnesses";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useSessionEntry } from "@/lib/session-entry";
 import { useWorkspace } from "@/lib/workspace";
@@ -12,14 +13,20 @@ export default function SessionsPage() {
   const router = useRouter();
   const { markInAppNavigation } = useSessionEntry();
   const queryClient = useQueryClient();
+  const harnesses = useQuery({
+    queryKey: ["ws", workspaceId, "cloud-harnesses"],
+    queryFn: () => apiFetch<{ harnesses: HarnessId[] }>(`/workspaces/${workspaceId}/live-sessions/cloud-harnesses`),
+    staleTime: 60_000,
+  }).data?.harnesses;
   const cloud = useMemo(() => ({
+    harnesses,
     folderRemote: async () => null,
     envFiles: async () => [],
     branches: async (repo: string) => {
       const result = await apiFetch<{ defaultBranch: string | null; branches: string[] | null }>(`/workspaces/${workspaceId}/github-branches?repo=${encodeURIComponent(repo)}`);
       return result.defaultBranch && result.branches ? { defaultBranch: result.defaultBranch, branches: result.branches } : null;
     },
-  }), [workspaceId]);
+  }), [workspaceId, harnesses]);
 
   const storageKey = `draft-web-session-start:${workspaceId}:${identity.id}`;
   async function start(request: StartRequest): Promise<StartResult> {
@@ -34,7 +41,7 @@ export default function SessionsPage() {
     try {
       const result = await apiFetch<{ session: { id: string } }>(`/workspaces/${workspaceId}/live-sessions`, {
         method: "POST",
-        body: JSON.stringify({ runtime: "cloud", harness: "claude", firstMessage: request.text, startRequestId: operation.id, model: request.model, reasoningEffort: request.effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), network: request.network, seed: request.gitRemote ? { kind: "repo", gitRemote: request.gitRemote, branch: request.branch } : { kind: "empty" } }),
+        body: JSON.stringify({ runtime: "cloud", harness: request.harness, firstMessage: request.text, startRequestId: operation.id, model: request.model, reasoningEffort: request.effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), ...(request.approvalMode ? { approvalMode: request.approvalMode } : {}), network: request.network, seed: request.gitRemote ? { kind: "repo", gitRemote: request.gitRemote, branch: request.branch } : { kind: "empty" } }),
       });
       try { sessionStorage.removeItem(storageKey); } catch {}
       void queryClient.invalidateQueries({ queryKey: ["ws", workspaceId, "live-sessions"] });

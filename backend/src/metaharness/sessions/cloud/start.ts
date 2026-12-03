@@ -4,14 +4,12 @@ import { randomUUID } from "node:crypto";
 import { requireInteractiveAdapter } from "draft-core/harnesses";
 import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { cloudHostId } from "../../../auth/with-host-auth";
-import { CredentialError } from "../../../credentials/crypto";
 import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
 import { recordError } from "../../../errors/record-error";
 import { createAgentRun } from "../../runs/agent-run-store";
 import type { SandboxRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
-import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
-import { claudeCredentialRules } from "./claude-credential";
+import { releaseCloudCredential, reserveCloudCredential } from "./harness-credentials";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps } from "./launch";
 import type { CloudSeed, CloudStartInput } from "./parse-start";
 import { loadRoutineRunSource, type RoutineRunSource } from "./routine-seed";
@@ -66,7 +64,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   // A snapshot's session id is its object key's, so the upload sits under the session that starts from it.
   const sessionId = deps.admittedSessionId ?? (seed.kind === "snapshot" ? seed.sessionId : input.startRequestId ?? newId());
   const runId = newId();
-  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
+  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}), network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
   if (input.firstMessage !== undefined) {
     if (input.startRequestId !== sessionId) return { ok: false, status: 409, error: "start_request_conflict" };
     try {
@@ -107,18 +105,15 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     routineSource = loaded.source;
   }
 
-  // Checked before any row exists, so a workspace without a Claude login gets no empty, ended session.
-  let claudeToken: string;
-  try {
-    ({ secret: claudeToken } = await resolveCredential(client, workspaceId, claudeCredentialRules));
-  } catch (cause) {
-    if (cause instanceof CredentialError) {
-      await reportCredentialFailure(client, workspaceId, cause);
-      return { ok: false, status: 409, error: "claude_not_connected" };
-    }
-    await recordError({ client, workspaceId, operation: "session", code: "claude_credential_failed", message: "Reading the workspace's Claude Code login failed", error: cause });
+  // Checked before any row exists, so a workspace without a login for the harness gets no empty, ended session.
+  const reserved = await reserveCloudCredential(client, workspaceId, input.harness, runId, ownerUserId, resolveCredential);
+  if (!reserved.ok) {
+    if (reserved.kind === "unsupported") return { ok: false, status: 409, error: "harness_not_supported" };
+    if (reserved.kind === "not_connected" || reserved.kind === "busy" || reserved.kind === "owner_only") return { ok: false, status: 409, error: reserved.code };
+    await recordError({ client, workspaceId, operation: "session", code: reserved.code, message: reserved.message, error: reserved.cause });
     return { ok: false, status: 502, error: START_FAILED };
   }
+  const credential = { envVar: reserved.envVar, secret: reserved.secret };
 
   const sessionFields = {
       id: sessionId,
@@ -128,6 +123,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       model: input.model,
       reasoning_effort: input.reasoningEffort,
       ...(input.permissionMode ? { permission_mode: input.permissionMode } : {}),
+      ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
       host_id: cloudHostId(sessionId),
       // A sandbox has no machine name to show; the app names the place from the execution target.
       host_name: null,
@@ -175,6 +171,9 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       }
     }
     if (runCreated) await failRun(client, { workspaceId, sessionId, runId, code: failure.code, message: failure.message, now });
+    // A run that was never created has no row to finish, so its lease is given back here.
+    await releaseCloudCredential(client, workspaceId, input.harness, runId).catch((cause) =>
+      recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "login_release_failed", message: "Releasing the login of a cloud session that did not start failed", error: cause }));
     await endCloudSession(client, { workspaceId, sessionId, reason: START_FAILED, now });
     // A session that did not start can never start again, so its snapshot is no longer needed.
     if (seed.kind === "snapshot") await discardSnapshot(snapshots, seed.storageKey, { client, workspaceId, sessionId });
@@ -232,7 +231,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
 
     let created: SandboxRef;
     try {
-      const env = cloudRunEnv({ sessionId, workspaceId, runId, claudeToken, seed: hostSeed, network: input.network }, deps);
+      const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, network: input.network }, deps);
       created = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { sizeGb: CLOUD_VOLUME_GB } });
     } catch (cause) {
       return abandon({ status: 502, response: START_FAILED, code: "sandbox_create_failed", operation: "execution", message: "Creating the sandbox of a cloud session failed", cause });

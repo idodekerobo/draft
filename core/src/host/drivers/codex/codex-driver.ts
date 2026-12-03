@@ -9,13 +9,14 @@ import { findHarnessBin } from "../../find-bin";
 import { LaunchError, type DriverHost, type SessionMcpConnection, type HarnessDriver, type HarnessLauncher, type HarnessRegistration, type HostInput } from "../harness-driver";
 import type { PendingInput } from "../../input-delivery";
 import { LiveTextRelay } from "../../live-text-relay";
-import { hostServices } from "../../services";
+import { hostServices, runsInSandbox } from "../../services";
 import { shellQuote } from "../../launch";
 import { codexRequest } from "./approvals";
 import { DEFAULT_APPROVAL, DEFAULT_COLLABORATION, approvalOverrides, collaborationUpdate, isApproval, isCollaboration, type CodexApproval, type CodexCollaboration } from "./modes";
 import { startAppServer, type AppServer } from "./app-server-process";
 import { CODEX_MISSING_MESSAGE, CODEX_SIGNED_OUT_MESSAGE, readCodexAuth, readCodexVersion } from "./codex-check";
 import { codexPollMs } from "./poll-interval";
+import { backupRollout } from "./rollout-backup";
 import { RpcClient, type RpcHandlers } from "./rpc-client";
 
 const THREAD_STREAM = "thread";
@@ -85,11 +86,17 @@ class CodexConnection {
   }
 }
 
+const CLOUD_LOGIN_NOTE = "Codex's login stopped working. A workspace admin needs to reconnect it, then send a message again.";
+
 const live = new Map<string, CodexConnection>();
 
 process.on("exit", () => {
   for (const connection of live.values()) connection.server.stop();
 });
+
+/** The thread's sandbox. A sandbox machine omits it, so its permission profile in config.toml decides. */
+const sandboxParam = (): Record<string, unknown> => (runsInSandbox() ? {} : { sandbox: "workspace-write" });
+const sandboxedOptions = () => ({ sandboxed: runsInSandbox() });
 
 async function connect(server: AppServer, handlers: RpcHandlers): Promise<RpcClient> {
   const rpc = await RpcClient.connect(server.url, server.token, handlers);
@@ -99,8 +106,8 @@ async function connect(server: AppServer, handlers: RpcHandlers): Promise<RpcCli
 }
 
 /** Starts an app server and connects to it. Notifications reach the connection once the caller sets `route.connection`. */
-async function openServer(bin: string, sessionId: string, mcp?: SessionMcpConnection) {
-  const server = await startAppServer(bin, sessionId, mcp);
+async function openServer(bin: string, sessionId: string, mcp?: SessionMcpConnection, folderPath?: string) {
+  const server = await startAppServer(bin, sessionId, mcp, runsInSandbox() && folderPath ? folderPath : undefined);
   const route: { connection: CodexConnection | null } = { connection: null };
   try {
     const rpc = await connect(server, {
@@ -129,14 +136,14 @@ async function sessionMcpConfig(rpc: RpcClient, mcp: SessionMcpConnection, sessi
 
 /** Starts a new app server and resumes a thread from disk on it. The thread keeps the folder it ran in. */
 async function resumeConnection(input: { mcp?: SessionMcpConnection; bin: string; sessionId: string; threadId: string; folderPath: string; model: string | null; effort: string | null }): Promise<CodexConnection> {
-  const { server, rpc, route } = await openServer(input.bin, input.sessionId, input.mcp);
+  const { server, rpc, route } = await openServer(input.bin, input.sessionId, input.mcp, input.folderPath);
   try {
     const resumed = await rpc.request<ThreadResumeResult>("thread/resume", {
       threadId: input.threadId,
       ...(input.mcp ? { config: await sessionMcpConfig(rpc, input.mcp, input.sessionId) } : {}),
       ...(input.folderPath ? { cwd: input.folderPath } : {}),
       approvalPolicy: "on-request",
-      sandbox: "workspace-write",
+      ...sandboxParam(),
       ...(input.model ? { model: input.model } : {}),
     });
     const connection = new CodexConnection(server, input.threadId, input.folderPath || resumed.cwd || "", input.bin);
@@ -170,6 +177,7 @@ export class CodexDriver implements HarnessDriver {
   private reported = new Map<string, string>();
   private readonly steerFailed = new Set<string>();
   private waiting = false;
+  private loginFailureReported = false;
   private halted = false;
   private lastActivityAt = Date.now();
   private ownedConnection: CodexConnection | null = null;
@@ -273,6 +281,7 @@ export class CodexDriver implements HarnessDriver {
       return;
     }
     if (p.threadId !== connection.threadId) return;
+    if (method === "error" || method === "turn/completed") this.checkUnauthorized(method, params);
     if (method === "item/agentMessage/delta" || method === "item/plan/delta") {
       const { itemId, delta } = params as { itemId?: unknown; delta?: unknown };
       if (typeof itemId === "string" && typeof delta === "string") this.relay.push(itemId, delta, false);
@@ -287,17 +296,33 @@ export class CodexDriver implements HarnessDriver {
       connection.busy = true;
       connection.turnId = p.turn?.id ?? connection.turnId;
       connection.hasTurned = true;
+      this.loginFailureReported = false;
     } else if (method === "turn/completed") {
       connection.busy = false;
       connection.turnId = null;
       if (this.waiting) this.host.wake();
+      void this.backUp();
     }
     if (method === "item/completed" || method === "turn/completed") this.enqueue({ method, params });
   }
 
   /** Tells viewers to sign in again. A failed turn is never retried silently. */
   private noteSignedOut(): void {
-    this.note("Codex is signed out. Run codex login in a terminal, then send a message again.");
+    this.note(runsInSandbox() ? CLOUD_LOGIN_NOTE : "Codex is signed out. Run codex login in a terminal, then send a message again.");
+  }
+
+  /**
+   * A login that cannot refresh does not send `account/updated`. The app server reports the turn as failed with
+   * `codexErrorInfo: "unauthorized"`, first as an `error` and then in `turn/completed`. It is reported once per turn.
+   */
+  private checkUnauthorized(method: string, params: unknown): void {
+    const info = method === "error"
+      ? (params as { error?: { codexErrorInfo?: unknown } } | null)?.error?.codexErrorInfo
+      : (params as { turn?: { error?: { codexErrorInfo?: unknown } | null } } | null)?.turn?.error?.codexErrorInfo;
+    if (info !== "unauthorized" || this.loginFailureReported) return;
+    this.loginFailureReported = true;
+    this.noteSignedOut();
+    this.host.reportFailure?.("login_failed");
   }
 
   private note(text: string): void {
@@ -437,7 +462,7 @@ export class CodexDriver implements HarnessDriver {
     try {
       await connection.rpc.request("thread/settings/update", {
         ...(collaboration ? collaborationUpdate(connection.threadId, collaboration, connection.model!, connection.effort) : { threadId: connection.threadId }),
-        ...(approval ? approvalOverrides(approval) : {}),
+        ...(approval ? approvalOverrides(approval, sandboxedOptions()) : {}),
       });
     } catch (error) {
       return `Codex did not accept the mode settings: ${error instanceof Error ? error.message : "unknown error"}`;
@@ -548,7 +573,7 @@ export class CodexDriver implements HarnessDriver {
         input,
         ...(connection.effort ? { effort: connection.effort } : {}),
         ...(connection.modelChosen && connection.model ? { model: connection.model } : {}),
-        ...(connection.approvalChosen ? approvalOverrides(connection.approval) : {}),
+        ...(connection.approvalChosen ? approvalOverrides(connection.approval, sandboxedOptions()) : {}),
         ...(connection.collaborationChosen && connection.model ? { collaborationMode: collaborationUpdate(connection.threadId, connection.collaboration, connection.model, connection.effort).collaborationMode } : {}),
       });
       connection.busy = true;
@@ -581,6 +606,10 @@ export class CodexDriver implements HarnessDriver {
     }
   }
 
+  async turnRunning(): Promise<boolean> {
+    return this.connection?.busy ?? false;
+  }
+
   pollMs(): number {
     return codexPollMs({ busy: this.connection?.busy ?? false, lastActivityAt: this.lastActivityAt, now: Date.now() });
   }
@@ -592,7 +621,14 @@ export class CodexDriver implements HarnessDriver {
   clearRotation(): void {}
 
   async finalize(): Promise<boolean> {
-    return this.drain();
+    return (await this.drain()) && (await this.backUp());
+  }
+
+  /** A sandbox's volume can be lost, so the thread's rollout is kept on the server. A person's own computer keeps it. */
+  private async backUp(): Promise<boolean> {
+    const connection = this.connection;
+    if (!runsInSandbox() || !connection?.hasTurned) return true;
+    return backupRollout(this.host, connection.threadId);
   }
 
   /** Stops the running turn, then the app server. Codex keeps the thread on disk. */
@@ -639,14 +675,14 @@ const launcher: HarnessLauncher = {
     }
   },
   async launch({ mcp, sessionId, workspace: { path: folderPath }, model, effort, options: { bin, permissionMode, approvalMode } }) {
-    const { server, rpc, route } = await openServer(bin, sessionId, mcp);
+    const { server, rpc, route } = await openServer(bin, sessionId, mcp, folderPath);
     try {
       const started = await rpc.request<ThreadStartResult>("thread/start", {
         ...(mcp ? { config: await sessionMcpConfig(rpc, mcp, sessionId) } : {}),
         ...(model ? { model } : {}),
         cwd: folderPath,
         approvalPolicy: "on-request",
-        sandbox: "workspace-write",
+        ...sandboxParam(),
       }).catch((error: Error) => {
         throw new LaunchError(`Codex could not start the session: ${error.message}`);
       });
@@ -660,7 +696,7 @@ const launcher: HarnessLauncher = {
       if (collaboration || approval) {
         await rpc.request("thread/settings/update", {
           ...(collaboration ? collaborationUpdate(started.thread.id, collaboration, connection.model!, effort) : { threadId: started.thread.id }),
-          ...(approval ? approvalOverrides(approval) : {}),
+          ...(approval ? approvalOverrides(approval, sandboxedOptions()) : {}),
         });
       }
       if (collaboration) { connection.collaboration = collaboration; connection.collaborationChosen = true; }

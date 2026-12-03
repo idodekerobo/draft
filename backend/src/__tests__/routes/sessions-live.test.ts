@@ -209,7 +209,7 @@ describe("live session routes", () => {
     const sessionsBefore = tables.sessions!.length;
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ runtime: "gcp", hostId: "host-1" }, "unknown_runtime"],
-      [{ runtime: "cloud", harness: "codex", seed: { kind: "repo", gitRemote: "https://github.com/acme/app", branch: "main" } }, "harness_not_supported"],
+      [{ runtime: "cloud", harness: "pi", seed: { kind: "repo", gitRemote: "https://github.com/acme/app", branch: "main" } }, "harness_not_supported"],
       [{ runtime: "cloud", seed: { kind: "repo", gitRemote: "http://github.com/acme/app", branch: "main" } }, "invalid_seed"],
       [{ runtime: "cloud", seed: { kind: "snapshot", storageKey: `${WS}/snap.tgz` } }, "invalid_seed"],
     ];
@@ -923,6 +923,25 @@ describe("cloud host requests", () => {
     expect((await routes.HEARTBEAT(cloudPost({}, sessionId))).status).toBe(403);
   });
 
+  it("pauses a codex session whose login stopped working by marking the login expired, and leaves a Claude session's login alone", async () => {
+    const sessionId = crypto.randomUUID();
+    tables.sessions![0]!.id = sessionId;
+    tables.sessions![0]!.host_id = `cloud:${sessionId}`;
+    tables.agent_runs![0]!.session_id = sessionId;
+    const report = () => cloudPost({ id: crypto.randomUUID(), sessionId, operation: "session", code: "login_failed", message: "login", detail: { phase: "login_failed" }, sessionFailure: { requestId: null, at: new Date().toISOString(), terminal: false } }, sessionId);
+    tables.sessions![0]!.harness = "codex";
+    tables.credentials = [{ id: "cred-1", workspace_id: CLOUD_WS, provider: "codex_chatgpt_auth", status: "active", lease_run_id: RUN }];
+    rpcResult = { data: { terminal_applied: false }, error: null };
+    const first = await failures.POST(report());
+    expect([first.status, await first.text()]).toEqual([200, '{"ok":true}']);
+    expect(updates.some((u) => u.table === "credentials" && u.payload.status === "expired")).toBe(true);
+
+    updates = [];
+    tables.sessions![0]!.harness = "claude";
+    expect((await failures.POST(report())).status).toBe(200);
+    expect(updates.some((u) => u.table === "credentials")).toBe(false);
+  });
+
   it("posts lines under the cloud host id, and refuses a body that names a desktop host", async () => {
     expect((await routes.LINES(cloudPost({ lines: [userLine("u1", "hi")] }))).status).toBe(200);
     expect(rpcCalls[0]).toMatchObject({ fn: "append_session_events", args: { p_session_id: SESSION, p_workspace_id: CLOUD_WS, p_host_id: CLOUD_HOST } });
@@ -1006,6 +1025,59 @@ describe("cloud host requests", () => {
     expect((await routes.LINES(cloudPost({ lines: [userLine("u1", "hi")] }))).status).toBe(200);
   });
 
+  describe("a codex host's login", () => {
+    beforeEach(() => {
+      tables.sessions![0]!.harness = "codex";
+      tables.credentials = [{ id: "cred-1", workspace_id: CLOUD_WS, provider: "codex_chatgpt_auth" }];
+    });
+
+    it("tells the host when another run took the login, and says nothing while the lease renews", async () => {
+      rpcResult = { data: "live", error: null };
+      const lost = await routes.HEARTBEAT(cloudPost({}));
+      expect(lost.status).toBe(200);
+      expect(lost.headers.get("x-draft-login-lease")).toBe("lost");
+      expect(rpcCalls.map((c) => c.fn)).toContain("acquire_credential_lease");
+      expect(rpcCalls.find((c) => c.fn === "acquire_credential_lease")!.args).toMatchObject({ p_credential_id: "cred-1", p_run_id: RUN });
+
+      rpcResult = { data: true, error: null };
+      const renewed = await routes.HEARTBEAT(cloudPost({}));
+      expect(renewed.headers.get("x-draft-login-lease")).toBeNull();
+    });
+
+    it("leaves a Claude host's heartbeat alone", async () => {
+      tables.sessions![0]!.harness = "claude";
+      rpcResult = { data: "live", error: null };
+      const res = await routes.HEARTBEAT(cloudPost({}));
+      expect(res.headers.get("x-draft-login-lease")).toBeNull();
+      expect(rpcCalls.map((c) => c.fn)).toEqual(["heartbeat_session"]);
+    });
+
+    it("still sleeps when the login it sends back is unusable", async () => {
+      rpcResult = { data: "committed", error: null };
+      const res = await routes.HOST_SLEEP(cloudPost({ hostId: CLOUD_HOST, login: "not a login", loginRevision: 3 }));
+      expect(res.status).toBe(200);
+      expect(rpcCalls.map((c) => c.fn)).toEqual(["sleep_cloud_session"]);
+    });
+
+    it("refuses a checkpoint with no revision", async () => {
+      const res = await routes.HOST_LOGIN(cloudPost({ login: "x" }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ ok: false, error: "invalid_login_checkpoint" });
+    });
+
+    it("accepts a checkpoint from a host whose harness has no lease and changes nothing", async () => {
+      tables.sessions![0]!.harness = "claude";
+      const res = await routes.HOST_LOGIN(cloudPost({ login: "x", loginRevision: 1 }));
+      expect(await res.json()).toEqual({ ok: true, outcome: "none" });
+      expect(rpcCalls).toEqual([]);
+    });
+
+    it("refuses a checkpoint from a user", async () => {
+      const res = await routes.HOST_LOGIN(post("/x", { login: "x", loginRevision: 1 }, { id: CLOUD_WS, sessionId: SESSION }));
+      expect(res.status).toBe(403);
+    });
+  });
+
   describe("sleep", () => {
     const sleepCalls = () => rpcCalls.filter((c) => c.fn === "sleep_cloud_session");
 
@@ -1024,6 +1096,24 @@ describe("cloud host requests", () => {
         tables.sessions = [session({ workspace_id: CLOUD_WS, execution_target: "sandbox", host_id: CLOUD_HOST, status })];
         expect((await routes.HOST_SLEEP(cloudPost({}))).status).toBe(200);
       }
+    });
+
+    it("answers a repeat from a run that the commit already finished, which the other host routes refuse", async () => {
+      rpcResult = { data: "committed", error: null };
+      tables.agent_runs = [{ id: RUN, workspace_id: CLOUD_WS, kind: "interactive", status: "succeeded", session_id: SESSION }];
+      const replay = await routes.HOST_SLEEP(cloudPost({ hostId: CLOUD_HOST }));
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toEqual({ ok: true, status: "sleeping" });
+      expect(sleepCalls()).toHaveLength(1);
+      expect((await routes.HEARTBEAT(cloudPost({}))).status).toBe(403);
+    });
+
+    it("lets the database refuse a finished run that never committed a sleep", async () => {
+      rpcResult = { data: "changed", error: null };
+      tables.agent_runs = [{ id: RUN, workspace_id: CLOUD_WS, kind: "interactive", status: "failed", session_id: SESSION }];
+      const res = await routes.HOST_SLEEP(cloudPost({}));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ ok: false, error: "session_changed" });
     });
 
     it("refuses a user caller, since only a cloud host sleeps its session", async () => {

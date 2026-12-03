@@ -47,6 +47,7 @@ export interface HostSessionState {
   /** Written by an earlier build, which kept one. Read once, as a one-item list. */
   pendingTurn?: { turnKey: string; outcome: "completed" | "interrupted" | "failed" };
   initialPermissionMode?: string;
+  initialApprovalMode?: string;
   codexApprovalMode?: string;
   codexPermissionMode?: string;
 }

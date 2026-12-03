@@ -51,10 +51,10 @@ export interface LocalStartRequest extends StartFields {
   folderPath: string;
 }
 
-/** A session in Draft Cloud that starts from a GitHub repository. Only Claude Code runs there. */
+/** A session in Draft Cloud that starts from a GitHub repository. */
 export interface CloudStartRequest extends StartFields {
   runtime: "cloud";
-  harness: "claude";
+  harness: HarnessId;
   source: "repo";
   /** The https address of the GitHub repository. Empty starts an empty project. */
   gitRemote: string;
@@ -65,7 +65,7 @@ export interface CloudStartRequest extends StartFields {
 /** A session in Draft Cloud that starts from a copy of a folder. Only the `.env` files in `includeEnvFiles` are copied. */
 export interface CloudSnapshotStartRequest extends StartFields {
   runtime: "cloud";
-  harness: "claude";
+  harness: HarnessId;
   source: "snapshot";
   folderPath: string;
   /** Paths relative to the folder, as the checklist listed them. */
@@ -233,6 +233,8 @@ export function SessionStartScreen({
     githubConnected?: boolean | null;
     /** Opens the place to connect GitHub. */
     onConnectGithub?: () => void;
+    /** The harnesses a cloud session can start on. Without it, Claude Code only. */
+    harnesses?: readonly HarnessId[];
   };
   recentFolders: string[];
   onBrowse: () => Promise<string | null>;
@@ -283,8 +285,8 @@ export function SessionStartScreen({
   const cloudOn = cloud !== undefined && (cloudOnly || runtime === "cloud");
   const inputLimit = MAX_INPUT_CHARS;
   const snapshotOn = cloudOn && !cloudOnly && source === "snapshot";
-  // Cloud sessions run Claude Code wherever the computer's own setup is, so the local harness picks no longer apply.
-  const activeHarness: HarnessId = cloudOn ? "claude" : harness;
+  const cloudHarnesses: readonly HarnessId[] = cloud?.harnesses ?? ["claude"];
+  const activeHarness: HarnessId = cloudOn && !cloudHarnesses.includes(harness) ? "claude" : harness;
   const attachments = useAttachments(null, null);
   const takesFiles = canAttach && interactiveAdapterFor(activeHarness)?.capabilities.attachments.images === true;
   const attach = useAttachInputs(takesFiles ? attachments : undefined);
@@ -393,7 +395,7 @@ export function SessionStartScreen({
   function chooseRuntime(next: Runtime) {
     setFailure(null);
     setRuntime(next);
-    if (next === "cloud" && harness !== "claude") {
+    if (next === "cloud" && !cloudHarnesses.includes(harness)) {
       setHarness("claude");
       setModel(null);
       setEffort(null);
@@ -438,13 +440,13 @@ export function SessionStartScreen({
         ? {
             ...fields,
             runtime: "cloud",
-            harness: "claude",
+            harness: activeHarness,
             source: "snapshot",
             folderPath: folder!,
             includeEnvFiles: (envFiles ?? []).filter((file) => includeEnv.includes(file)),
             network: openNetwork ? "open" : "restricted",
           }
-        : { ...fields, runtime: "cloud", harness: "claude", source: "repo", gitRemote: repoValue, branch: emptyProject ? "" : branch.trim(), network: openNetwork ? "open" : "restricted" }
+        : { ...fields, runtime: "cloud", harness: activeHarness, source: "repo", gitRemote: repoValue, branch: emptyProject ? "" : branch.trim(), network: openNetwork ? "open" : "restricted" }
       : { ...fields, harness, folderPath: folder! };
     setStarting(true);
     setFailure(null);
@@ -657,9 +659,8 @@ export function SessionStartScreen({
                   value: { harness: activeHarness, model, effort },
                   defaults,
                   onChange: (next) => { harnessChosen.current = true; setHarness(next.harness); setModel(next.model); setEffort(next.effort); },
-                  // Draft Cloud runs Claude Code only for now; the others show as coming soon.
                   harnesses: HARNESSES.map((option) =>
-                    cloudOn && option.id !== "claude"
+                    cloudOn && !cloudHarnesses.includes(option.id)
                       ? { value: option.id, label: option.label, hint: "Coming soon", disabled: true }
                       : { value: option.id, label: option.label, hint: availability[option.id] && (availability[option.id] !== "untested_version" || devOnly) ? PROBLEM_HINTS[availability[option.id]!] : undefined },
                   ),
@@ -677,7 +678,7 @@ export function SessionStartScreen({
               {modes.approval.length > 0 && <ModeMenu
                 label="Approvals"
                 showLabel
-                options={[{ value: "harness-default", label: "Harness default", description: "Uses the harness's starting approvals" }, ...modes.approval]}
+                options={[{ value: "harness-default", label: "Harness default", description: "Uses the harness's starting approvals" }, ...modes.approval.filter((option) => !cloudOn || option.value !== "full-access")]}
                 value={selectedModes.approvalMode ?? "harness-default"}
                 onSelect={(value) => chooseMode({ approvalMode: value === "harness-default" ? undefined : value })}
               />}

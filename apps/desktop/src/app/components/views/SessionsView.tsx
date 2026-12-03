@@ -3,7 +3,7 @@ import { beginStartOperation, readStartOperation, saveStartOperation, type Sessi
 // SessionsView.tsx — live Claude Code sessions of the workspace
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { isTestedVersion } from "draft-core/harnesses";
+import { isTestedVersion, type HarnessId } from "draft-core/harnesses";
 import { harnessForModelProvider } from "draft-core/model-provider";
 import { SessionStartScreen, prefillSessionStart, prependToDraft, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
@@ -111,7 +111,8 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
   const githubConnected = apps ? apps.integrations.github.connected : null;
   const workspaceKey = useWorkspaceKey();
   const startOptions = useQuery({ queryKey: ["ws", workspaceKey, "session-start-options"], queryFn: () => rpc.request.getSessionStartOptions() }).data;
-  const cloud = useMemo(() => ({ ...cloudStart, githubConnected, onConnectGithub: onOpenConnections }), [githubConnected, onOpenConnections]);
+  const cloudHarnesses = useQuery({ queryKey: ["cloud-session-harnesses"], queryFn: () => rpc.request.getCloudSessionHarnesses(), staleTime: 60_000 }).data?.harnesses as HarnessId[] | undefined;
+  const cloud = useMemo(() => ({ ...cloudStart, githubConnected, onConnectGithub: onOpenConnections, harnesses: cloudHarnesses }), [githubConnected, onOpenConnections, cloudHarnesses]);
   const startScope = `${workspaceKey}:${startOptions?.userId ?? "unresolved"}`;
 
   // The workspace's lab decides which harness a new session starts with. A failed read leaves Claude, the default.
@@ -177,7 +178,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
 
   /** A repository is sent as it is. A folder is packed and uploaded first, and the start names the upload it made. */
   async function startCloud(request: CloudStartRequest | CloudSnapshotStartRequest, operation: SessionStartOperation, progress?: (step: string) => void, deferFirstMessage = false): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; detail?: string }> {
-    const common = { firstMessage: request.text, ...(deferFirstMessage ? { deferFirstMessage: true } : {}), startRequestId: operation.id, runtime: "cloud" as const, model: request.model, effort: request.effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), network: request.network };
+    const common = { firstMessage: request.text, ...(deferFirstMessage ? { deferFirstMessage: true } : {}), startRequestId: operation.id, runtime: "cloud" as const, harness: request.harness, model: request.model, effort: request.effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), ...(request.approvalMode ? { approvalMode: request.approvalMode } : {}), network: request.network };
     if (request.source === "repo") {
       if (!request.gitRemote) return rpc.request.startLiveSession({ ...common, seed: { kind: "empty" as const } });
       return rpc.request.startLiveSession({ ...common, seed: { kind: "repo" as const, gitRemote: request.gitRemote, branch: request.branch } });

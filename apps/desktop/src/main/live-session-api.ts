@@ -16,7 +16,7 @@ export type CloudSeedParams =
   | { kind: "routine_run"; sessionId: string }
   | { kind: "empty" };
 
-export type CloudStartParams = { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime: "cloud"; model: string | null; effort: string | null; permissionMode?: string; network: "restricted" | "open"; seed: CloudSeedParams };
+export type CloudStartParams = { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime: "cloud"; harness?: string; model: string | null; effort: string | null; permissionMode?: string; approvalMode?: string; network: "restricted" | "open"; seed: CloudSeedParams };
 
 /** The server calls a desktop makes to create a cloud session. Injected so tests can run without a signed-in host. */
 export interface CloudStartDeps {
@@ -67,10 +67,11 @@ export async function startCloudLiveSession(params: CloudStartParams, deps: Clou
       body: JSON.stringify({
         runtime: "cloud",
         ...(params.firstMessage !== undefined ? { firstMessage: params.firstMessage, deferFirstMessage: params.deferFirstMessage, startRequestId: params.seed.kind === "snapshot" ? params.seed.sessionId : params.startRequestId } : {}),
-        harness: "claude",
+        ...(params.harness ? { harness: params.harness } : {}),
         model: params.model,
         reasoningEffort: params.effort,
         ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
+        ...(params.approvalMode ? { approvalMode: params.approvalMode } : {}),
         network: params.network,
         ...sessionFields,
         seed: seedBody,
@@ -79,6 +80,18 @@ export async function startCloudLiveSession(params: CloudStartParams, deps: Clou
     return { ok: true, sessionId: body.session.id };
   } catch (error) {
     return { ok: false, error: error instanceof ServerError ? error.code : "start_failed" };
+  }
+}
+
+/** The harnesses this deployment starts cloud sessions on. A server that cannot answer leaves the list to Claude Code. */
+export async function cloudSessionHarnesses(deps: CloudStartDeps = hostCloudStartDeps): Promise<string[]> {
+  const workspaceId = deps.workspaceId();
+  if (!workspaceId) return ["claude"];
+  try {
+    const body = await deps.fetchServerJSON<{ harnesses?: string[] }>(`workspaces/${workspaceId}/live-sessions/cloud-harnesses`);
+    return Array.isArray(body.harnesses) && body.harnesses.length > 0 ? body.harnesses : ["claude"];
+  } catch {
+    return ["claude"];
   }
 }
 

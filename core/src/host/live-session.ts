@@ -671,7 +671,7 @@ async function attachSession(state: HostSessionState, mode: "launch" | "resume")
   if (!checked.ok) return { ok: false, error: checked.error };
   const model = state.model ?? null;
   const effort = state.reasoningEffort ?? null;
-  const options = { bin: checked.bin, ...(mode === "launch" && state.initialPermissionMode ? { permissionMode: state.initialPermissionMode } : {}) };
+  const options = { bin: checked.bin, ...(mode === "launch" && state.initialPermissionMode ? { permissionMode: state.initialPermissionMode } : {}), ...(mode === "launch" && state.initialApprovalMode ? { approvalMode: state.initialApprovalMode } : {}) };
   const mcp = await hostServices().prepareMcp?.(state.sessionId, state.workspaceId, state.hostId, state.harness === "claude" ? state.hookId : undefined);
   const started =
     mode === "resume"

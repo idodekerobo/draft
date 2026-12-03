@@ -1,6 +1,6 @@
 import { withAuth } from "../auth/withAuth";
 import { assertWorkspaceAccess } from "../auth/workspace-access";
-import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-credential";
+import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { credentialStatus } from "../credentials/harness-credential";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";

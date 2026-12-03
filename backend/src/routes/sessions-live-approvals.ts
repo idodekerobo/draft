@@ -5,6 +5,7 @@ import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { isHomeModel } from "../draft-agent/models";
+import { CLOUD_BLOCKED_APPROVAL } from "../metaharness/sessions/cloud/parse-start";
 import type { SessionInputRow } from "../types/tables";
 import { authorName, authorize, authorizeHostSession, denyForeignHome, errorResponse, hostIdFor, knownDbError, optionalString, readBody } from "./sessions-live-shared";
 
@@ -243,6 +244,7 @@ export const MODE = withAuth<ModeRequest>(async (req, caller) => {
   for (const [field, asked, options] of [["permissionMode", permissionMode, modes.permission], ["approvalMode", approvalMode, modes.approval]] as const) {
     if (asked === undefined) continue;
     if (typeof asked !== "string" || !options.some((m) => m.value === asked)) return errorResponse("invalid_mode", 400);
+    if (field === "approvalMode" && asked === CLOUD_BLOCKED_APPROVAL && session.execution_target === "sandbox") return errorResponse("invalid_mode", 400);
     payload[field] = asked;
   }
 

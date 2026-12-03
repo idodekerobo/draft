@@ -7,7 +7,7 @@ import {
   decryptCredentialPayload,
   encryptCredentialPayload,
 } from "../credentials/crypto";
-import { claudeCredentialRules } from "../metaharness/sessions/cloud/claude-credential";
+import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { saveCredential } from "../credentials/harness-credential";
 import { resolveProviderCredential } from "../credentials/resolve-provider-credential";
 import { loadConfig } from "../config";

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { NotifyChannelId, NotifyMessage } from "draft-core/notify";
-import { claudeCredentialRules } from "../../../../metaharness/sessions/cloud/claude-credential";
+import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { CredentialError } from "../../../../credentials/crypto";
 import { resolveCredential, saveCredential } from "../../../../credentials/harness-credential";
 import type { NotifyChannel } from "../../../../notify/outbound/delivery/types";

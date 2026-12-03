@@ -31,6 +31,8 @@ export interface HostServices {
   /** Null until someone signs in. */
   workspaceId(): string | null;
   hostId(): string;
+  /** True when the host runs inside a sandbox machine whose own permission profile limits the agent's commands. */
+  readonly sandboxed?: boolean;
   prepareMcp?(sessionId: string, workspaceId: string, hostId: string, endpointId?: string): Promise<SessionMcpConnection | undefined>;
   transferMcp?(fromSessionId: string, sessionId: string, workspaceId: string, hostId: string): Promise<void>;
   releaseMcp?(sessionId: string): void;
@@ -43,6 +45,9 @@ let installed: HostServices | null = null;
 export function installHostServices(services: HostServices): void {
   installed = services;
 }
+
+/** True when the host runs in a sandbox machine. False before the services are installed. */
+export const runsInSandbox = (): boolean => installed?.sandboxed === true;
 
 export function hostServices(): HostServices {
   if (!installed) throw new Error("host_services_not_installed");

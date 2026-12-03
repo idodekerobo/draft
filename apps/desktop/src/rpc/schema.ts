@@ -398,9 +398,12 @@ export type AppRPCType = {
       startLiveSession: {
         params:
           | { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime?: "local"; harness?: string; folderPath: string; model?: string | null; effort?: string | null; permissionMode?: string; approvalMode?: string }
-          | { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime: "cloud"; model: string | null; effort: string | null; permissionMode?: string; network: "restricted" | "open"; seed: CloudSessionSeed };
+          | { firstMessage?: string; deferFirstMessage?: boolean; startRequestId?: string; runtime: "cloud"; harness?: string; model: string | null; effort: string | null; permissionMode?: string; approvalMode?: string; network: "restricted" | "open"; seed: CloudSessionSeed };
         response: { ok: true; sessionId: string } | { ok: false; error: string; sessionId?: string };
       };
+
+      /** The harnesses a cloud session can start on in this deployment. */
+      getCloudSessionHarnesses: { params: void; response: { harnesses: string[] } };
 
       /** The `.env*` files in a folder, nested ones included, for the snapshot checklist. All start unticked by the caller. */
       listSessionEnvFiles: { params: { folderPath: string }; response: { ok: true; files: string[] } | { ok: false; error: string } };

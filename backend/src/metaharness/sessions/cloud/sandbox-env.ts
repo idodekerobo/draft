@@ -21,7 +21,8 @@ export interface CloudSandboxEnvInput {
   runToken: string;
   /** The agent's token. It can call Draft tools but not the host endpoints, so the agent may keep it. */
   mcpToken: string;
-  claudeToken: string;
+  /** The harness's workspace login, under the name the harness reads it by. */
+  credential: { envVar: string; secret: string };
   /** What the host fetches. A snapshot carries a short-lived download link, so this value is secret too. */
   seed: SeedSpec;
   network: "restricted" | "open";
@@ -43,7 +44,7 @@ export function cloudSandboxEnv(input: CloudSandboxEnvInput): Record<string, str
     DRAFT_API_BASE_URL: apiBase,
     DRAFT_MCP_URL: new URL(`/runs/${input.runId}/mcp`, apiBase).toString(),
     DRAFT_MCP_TOKEN: input.mcpToken,
-    CLAUDE_CODE_OAUTH_TOKEN: input.claudeToken,
+    [input.credential.envVar]: input.credential.secret,
     DRAFT_SEED: JSON.stringify(input.seed),
     DRAFT_NETWORK: input.network,
     DRAFT_EGRESS_HOSTS: hosts.join(","),

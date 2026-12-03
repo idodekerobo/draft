@@ -13,6 +13,7 @@ export const SESSION_FAILURES = {
   host_connection_lost: { message: "The agent connection was lost. Draft is trying to reconnect.", retryable: true },
   heartbeat_failed: { message: "Draft could not report that the session is online.", retryable: true },
   forwarding_failed: { message: "Draft could not sync the latest session activity.", retryable: true },
+  login_failed: { message: "The agent's login stopped working. A workspace admin needs to reconnect it.", retryable: false },
   upload_failed: { message: "Draft could not back up the session files. It will retry.", retryable: true },
 } as const;
 

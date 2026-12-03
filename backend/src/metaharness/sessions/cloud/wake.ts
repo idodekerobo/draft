@@ -1,15 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { isHarnessId } from "draft-core/harnesses";
+import { cloudHostId } from "../../../auth/with-host-auth";
 import { ACTIVE_AGENT_RUN_STATUSES, networkOf } from "draft-core/run-spec";
-import { CredentialError } from "../../../credentials/crypto";
 import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
 import { recordError } from "../../../errors/record-error";
 import { createAgentRun, specFromRow } from "../../runs/agent-run-store";
 import type { SandboxRef, VolumeRef } from "../../sandbox/providers";
 import type { ErrorOperation } from "../../../types/enums";
 import type { AgentRunRow, SessionRow } from "../../../types/tables";
-import { reportCredentialFailure } from "../../../notify/senders/product/credential-attention";
-import { claudeCredentialRules } from "./claude-credential";
+import { reserveCloudCredential } from "./harness-credentials";
 import { SANDBOX_UNAVAILABLE, isTransientProviderFailure } from "./provider-failure";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";
 import { parseGitHubRemote } from "./parse-start";
@@ -17,10 +16,17 @@ import type { SeedSpec } from "../../../sandbox/host/config";
 
 /** A sleeping session whose last runs all failed is ended, so a broken sandbox cannot wake it forever. */
 export const RESTART_LIMIT = 3;
-const CLAUDE_NOT_CONNECTED = "claude_not_connected";
 const RUNS_SCANNED_PER_LIMIT = 10;
-/** Failures that say nothing about the session itself. */
-const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set([CLAUDE_NOT_CONNECTED, SANDBOX_UNAVAILABLE]);
+/** Failures that say nothing about the session itself: no usable login, a login another run is using, or no machine to be had. */
+/** What a person sees when a wake is refused because of the harness login. The queued messages are kept and send once it is fixed. */
+const LOGIN_REFUSALS: Readonly<Record<string, string>> = {
+  claude_not_connected: "Claude's login is not connected, so this session cannot wake. A workspace admin needs to reconnect it. Your messages are saved and will send afterward.",
+  codex_not_connected: "Codex's login is not connected or stopped working, so this session cannot wake. A workspace admin needs to reconnect it. Your messages are saved and will send afterward.",
+  login_owner_only: "Only the person who saved the workspace's Codex login can wake this session. Your messages are saved.",
+  login_in_use: "The workspace's Codex login is in use by another run. Your messages are saved and will send when it is free.",
+};
+
+const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set(["claude_not_connected", "codex_not_connected", "login_in_use", "login_owner_only", SANDBOX_UNAVAILABLE]);
 
 export interface WakeCloudSessionInput {
   workspaceId: string;
@@ -34,7 +40,7 @@ interface WakeFailure {
   code: string;
   message: string;
   cause?: unknown;
-  /** A refusal (no Claude login) marks the run and session but records no error row. */
+  /** A refusal (no login, or a login in use) marks the run and session but records no error row. */
   refusal?: boolean;
 }
 
@@ -82,6 +88,13 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
       }
     }
     if (runCreated) await failRun(client, { workspaceId, sessionId, runId, code: failure.code, message: failure.message, now });
+    // A refused wake leaves messages queued, so the session says why. One note per half hour, however many messages arrive.
+    if (LOGIN_REFUSALS[failure.code]) {
+      await client.rpc("append_session_events", {
+        p_session_id: sessionId, p_workspace_id: workspaceId, p_host_id: cloudHostId(sessionId),
+        p_events: [{ source_id: `wake-refused:${failure.code}:${Math.floor(now() / 1_800_000)}`, kind: "session_note", payload: { text: LOGIN_REFUSALS[failure.code] } }],
+      }).then(() => undefined, () => undefined);
+    }
     const { error } = await client.from("sessions").update({ status: "sleeping" }).eq("id", sessionId).eq("status", "starting").eq("wake_run_id", runId);
     if (error) {
       await recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "session_sleep_restore_failed", message: "Returning a cloud session to sleeping after a failed wake failed", error });
@@ -158,16 +171,12 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "run_create_failed", message: "Creating the run of a woken cloud session failed", cause });
   }
 
-  let claudeToken: string;
-  try {
-    ({ secret: claudeToken } = await resolveCredential(client, workspaceId, claudeCredentialRules));
-  } catch (cause) {
-    if (cause instanceof CredentialError) {
-      await reportCredentialFailure(client, workspaceId, cause);
-      return abandon({ operation: "session", code: CLAUDE_NOT_CONNECTED, message: "The workspace has no usable Claude Code login", cause, refusal: true });
-    }
-    return abandon({ operation: "session", code: "claude_credential_failed", message: "Reading the workspace's Claude Code login failed", cause });
+  const reserved = await reserveCloudCredential(client, workspaceId, harness, runId, session.owner_user_id, resolveCredential);
+  if (!reserved.ok) {
+    if (reserved.kind === "unsupported") return abandon({ operation: "session", code: "harness_not_supported", message: "The session's harness cannot run in the cloud", cause: new Error(harness) });
+    return abandon({ operation: "session", code: reserved.code, message: reserved.message, cause: reserved.cause, ...(reserved.kind === "not_connected" || reserved.kind === "busy" || reserved.kind === "owner_only" ? { refusal: true } : {}) });
   }
+  const credential = { envVar: reserved.envVar, secret: reserved.secret };
 
   // The first link has expired. The host downloads this one only when the workspace is missing from the volume.
   let hostSeed: SeedSpec;
@@ -196,7 +205,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
 
   let machine: SandboxRef;
   try {
-    const env = cloudRunEnv({ sessionId, workspaceId, runId, claudeToken, seed: hostSeed, network }, deps);
+    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, network }, deps);
     machine = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { existing: volume } });
   } catch (cause) {
     return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });
