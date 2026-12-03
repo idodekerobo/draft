@@ -350,6 +350,9 @@ describe("wakeCloudSession", () => {
     expect(runById(NEW_RUN)).toMatchObject({ status: "failed", failure_code: "claude_not_connected" });
     expect(session()).toMatchObject({ status: "sleeping" });
     expect(errorCodes()).toEqual([]);
+    const notes = db.rpcCalls.filter((call) => call.name === "append_session_events");
+    expect(notes).toHaveLength(1);
+    expect(JSON.stringify(notes[0]!.args)).toContain("wake-refused:claude_not_connected");
   });
 
   it("refuses a second active run for the session in the database, records it, and sleeps the session again", async () => {

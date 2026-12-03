@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isHarnessId } from "draft-core/harnesses";
+import { cloudHostId } from "../../../auth/with-host-auth";
 import { ACTIVE_AGENT_RUN_STATUSES, networkOf } from "draft-core/run-spec";
 import { resolveCredential as resolveHarnessCredential } from "../../../credentials/harness-credential";
 import { recordError } from "../../../errors/record-error";
@@ -17,6 +18,14 @@ import type { SeedSpec } from "../../../sandbox/host/config";
 export const RESTART_LIMIT = 3;
 const RUNS_SCANNED_PER_LIMIT = 10;
 /** Failures that say nothing about the session itself: no usable login, a login another run is using, or no machine to be had. */
+/** What a person sees when a wake is refused because of the harness login. The queued messages are kept and send once it is fixed. */
+const LOGIN_REFUSALS: Readonly<Record<string, string>> = {
+  claude_not_connected: "Claude's login is not connected, so this session cannot wake. A workspace admin needs to reconnect it. Your messages are saved and will send afterward.",
+  codex_not_connected: "Codex's login is not connected or stopped working, so this session cannot wake. A workspace admin needs to reconnect it. Your messages are saved and will send afterward.",
+  login_owner_only: "Only the person who saved the workspace's Codex login can wake this session. Your messages are saved.",
+  login_in_use: "The workspace's Codex login is in use by another run. Your messages are saved and will send when it is free.",
+};
+
 const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set(["claude_not_connected", "codex_not_connected", "login_in_use", "login_owner_only", SANDBOX_UNAVAILABLE]);
 
 export interface WakeCloudSessionInput {
@@ -79,6 +88,13 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
       }
     }
     if (runCreated) await failRun(client, { workspaceId, sessionId, runId, code: failure.code, message: failure.message, now });
+    // A refused wake leaves messages queued, so the session says why. One note per half hour, however many messages arrive.
+    if (LOGIN_REFUSALS[failure.code]) {
+      await client.rpc("append_session_events", {
+        p_session_id: sessionId, p_workspace_id: workspaceId, p_host_id: cloudHostId(sessionId),
+        p_events: [{ source_id: `wake-refused:${failure.code}:${Math.floor(now() / 1_800_000)}`, kind: "session_note", payload: { text: LOGIN_REFUSALS[failure.code] } }],
+      }).then(() => undefined, () => undefined);
+    }
     const { error } = await client.from("sessions").update({ status: "sleeping" }).eq("id", sessionId).eq("status", "starting").eq("wake_run_id", runId);
     if (error) {
       await recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "session_sleep_restore_failed", message: "Returning a cloud session to sleeping after a failed wake failed", error });
