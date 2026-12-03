@@ -3,6 +3,7 @@ import { assertWorkspaceAccess } from "../auth/workspace-access";
 import { parseCodexAuthJson } from "draft-core/harnesses/codex/credential";
 import { codexCredentialStatus, saveCodexCredential } from "../credentials/codex-credential";
 import { serviceClient } from "../db/client";
+import { wakeSessionsWaitingForLogin } from "../metaharness/sessions/cloud/wake-waiting";
 import { recordRouteError } from "../errors/route-error";
 
 type Request = Bun.BunRequest<"/workspaces/:id/codex-credential">;
@@ -42,6 +43,8 @@ export const PUT = withAuth<Request>(async (req, caller) => {
 
   try {
     await saveCodexCredential(serviceClient, req.params.id, authJson, caller.userId);
+    // Messages a refused wake left queued send now that the login works again.
+    void wakeSessionsWaitingForLogin(serviceClient, req.params.id, "codex");
     return Response.json({ ok: true });
   } catch (error) {
     return failure("credential_save_failed", 500, error, req.params.id);
