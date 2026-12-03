@@ -14,7 +14,7 @@ const MAX_ERROR_DETAIL = 500;
 const NEEDS = {
   todo_routed: "ack",
   connection_attention: "ack",
-  run_result: "ack",
+  run_failed: "ack",
   question: "answer",
   identity_proposed: "choose",
 } as const;
@@ -27,7 +27,7 @@ export type DeliverInput = {
   idempotencyKey?: string;
   attribution: string;
   /** Set when the recipient must act. It names what the notification is about and, for a to-do, the identity match that routed it. */
-  action?: { type: "todo_routed" | "identity_proposed" | "connection_attention" | "run_result" | "question"; refType: string; refId: string; matchedIdentityId?: string | null; key?: string };
+  action?: { type: "todo_routed" | "identity_proposed" | "connection_attention" | "run_failed" | "question"; refType: string; refId: string; matchedIdentityId?: string | null; key?: string };
   requested?: ReadonlyArray<NotifyChannelId>;
   /** The human whose authority the send used, and where it came from. Both are set by the gateway, not the model. */
   origin: { senderUserId: string | null; agentRunId: string | null; scheduledTaskId: string | null };

@@ -22,7 +22,7 @@ function label(row: Row): { tag: string; text: string; detail?: string } {
     case "failed_delivery": return { tag: "Failed send", text: `${row.channel === "email" ? "Email" : row.channel} to someone failed: ${row.subject}` };
     case "notification": {
       const { notification } = row;
-      const tag = notification.type === "question" ? "Question" : notification.type === "todo_routed" ? "To-do" : notification.type === "identity_proposed" ? "Teammate" : notification.type === "todo_reassign" ? "Reassign" : notification.type === "connection_attention" ? "Reconnect" : notification.type === "run_result" ? "Failed run" : "Action";
+      const tag = notification.type === "question" ? "Question" : notification.type === "todo_routed" ? "To-do" : notification.type === "identity_proposed" ? "Teammate" : notification.type === "todo_reassign" ? "Reassign" : notification.type === "connection_attention" ? "Reconnect" : notification.type === "run_failed" ? "Failed run" : "Action";
       return { tag, text: notification.subject, detail: notification.text };
     }
   }
@@ -34,7 +34,7 @@ export function NeedsYouRow({ row, handlers, highlighted = false, leaving = fals
   const { busy } = handlers;
   // Fixed by saving the login again, which closes the notice, so it has Reconnect and no Done.
   const isLoginNotice = row.kind === "notification" && row.notification.type === "connection_attention" && row.notification.refType === "credential";
-  const isRunNotice = row.kind === "notification" && row.notification.type === "run_result" && row.notification.refType === "agent_run" && Boolean(row.notification.refId);
+  const isRunNotice = row.kind === "notification" && row.notification.type === "run_failed" && row.notification.refType === "agent_run" && Boolean(row.notification.refId);
   const element = useRef<HTMLLIElement>(null);
   const [answerText, setAnswerText] = useState("");
   const isQuestion = row.kind === "notification" && row.notification.type === "question";

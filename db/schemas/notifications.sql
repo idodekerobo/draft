@@ -7,7 +7,7 @@ create table notifications (
   -- The human whose authority the send used (routine owner or caller). Null for system rows.
   sender_user_id      uuid references users(id) on delete set null,
   type                text not null
-                        check (type in ('message', 'todo_routed', 'run_result', 'connection_attention', 'identity_proposed', 'todo_reassign', 'question')),
+                        check (type in ('message', 'todo_routed', 'run_failed', 'connection_attention', 'identity_proposed', 'todo_reassign', 'question')),
   subject             text not null check (char_length(subject) between 1 and 200),
   body_text           text not null,
   body_html           text,

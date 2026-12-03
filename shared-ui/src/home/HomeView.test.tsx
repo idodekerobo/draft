@@ -129,7 +129,7 @@ test("a stopped login shows Reconnect, not Done, and opens Connections", async (
 test("a failed context update shows View run for the run, with a quiet Done", async () => {
   const row: NeedsYouRow = {
     kind: "notification", id: "r1", createdAt: "2026-11-26T10:00:00Z",
-    notification: { id: "r1", type: "run_result", subject: "A context update failed", text: "Open the run to see why.", link: null, needs: "ack", state: "open", refType: "agent_run", refId: "run-7", createdAt: "2026-11-26T10:00:00Z", actedAt: null },
+    notification: { id: "r1", type: "run_failed", subject: "A context update failed", text: "Open the run to see why.", link: null, needs: "ack", state: "open", refType: "agent_run", refId: "run-7", createdAt: "2026-11-26T10:00:00Z", actedAt: null },
   };
   const nav = renderHome({ count: 1, rows: [row] });
   await screen.findByText("A context update failed");
