@@ -57,7 +57,7 @@ How:
 1. Read the gather answer. It points to changes. It is not proof.
 2. Read your document. For each claim ask: is it still true today, and is its status right? Old claims the gather list does not mention go stale too.
 3. Check product and engineering claims in the code and the other claims in the sources before you change or keep them.
-4. Change the document with \`context.edit\`.
+4. Change the document with \`context.edit\`. Every edit needs a \`reason\`: say why, and cite the source ids that support it. The server keeps the removed and added text with your reason, so write it for a reader who has only the log.
 
 ${ACTION_ITEM_RULES}
 
@@ -75,7 +75,7 @@ The reconcile step changed each stable document in parallel, one agent per docum
 3. Where two documents disagree, or one settled a question another still marks as open, fix the weaker one using the evidence the reconcile answers cite. Settle an open question yourself when the sources or the code answer it.
 4. Where two documents repeat the same content, keep it in its right home and leave a short pointer in the other.
 5. Delete stale content you find.
-6. If the gather answer describes something durable that has no document yet, create one with \`context.write\`. Do not create a document for something that belongs only in memory.
+6. If the gather answer describes something durable that has no document yet, create one with \`context.write\` (it needs a \`reason\` too). Do not create a document for something that belongs only in memory.
 7. Keep the roster right (below).
 8. Handle questions (below).
 
@@ -92,7 +92,7 @@ export const MEMORY_PROMPT = `# Your task: memory
 Keep the memory log current, so a person can ask "what happened this week?" and get a short, true answer.
 
 1. Read the gather answer. If it says NOTHING NEW, stop.
-2. Open the memory files for the dates in the gather list. Create a missing one with \`context.write\` and the same frontmatter block (period, start, end) as its neighbours.
+2. Open the memory files for the dates in the gather list. Create a missing one with \`context.write\` (with a \`reason\`) and the same frontmatter block (period, start, end) as its neighbours.
 3. Add one short line per thing that mattered: decisions, launches, direction changes, customer facts, owners of open action items. Skip small fixes and anything the file already says. Update the day, week and month files together.
 
 ${MEMORY_RULES}
