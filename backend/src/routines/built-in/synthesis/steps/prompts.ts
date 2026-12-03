@@ -56,13 +56,15 @@ Rules for the document:
 How:
 1. Read the gather answer. It points to changes. It is not proof.
 2. Read your document. For each claim ask: is it still true today, and is its status right? Old claims the gather list does not mention go stale too.
-3. Check product and engineering claims in the code and the other claims in the sources before you change or keep them.
-4. Change the document with \`context.edit\`. Every edit needs a \`reason\`: say why, and cite the source ids that support it. The server keeps the removed and added text with your reason, so write it for a reader who has only the log.
+3. Check product and engineering claims in the code and the other claims in the sources before you change or keep them. Read what you cite: open the source or the file before you put its id in a reason or an evidence line. Never cite something you only saw in a list.
+4. A claim you cannot check in a source or the code stays in the document, marked open. Do not delete it, and do not call it settled. Put it under Open questions.
+5. Before you remove a claim, see why it is there: \`context.read\` with \`paths\` and \`history\` shows who changed the document and why, and \`historySearch\` finds a reason or removed text across documents. Remove it only when a source or the code shows it is wrong or no longer matters.
+6. Change the document with \`context.edit\`. Every edit needs a \`reason\`: say why, and cite the source ids that support it. The server keeps the removed and added text with your reason, so write it for a reader who has only the log.
 
 ${ACTION_ITEM_RULES}
 
 Answer with three short lists:
-- Evidence: each status you set or kept, with the commit sha, pull request number or source_item_id that proves it.
+- Evidence: each status you set or kept, with the commit sha, pull request number or source_item_id that proves it, each one something you opened.
 - Changes: what you changed or removed, and why.
 - Open questions: claims you could not settle, and what you checked.`;
 

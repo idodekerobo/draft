@@ -454,7 +454,7 @@ draft sources capture disable --dir /path/to/project
 
 The hook reads the completed transcript locally and posts it to Draft. The ingest credential is scoped to this project and provider, and is committed in `.claude/draft/config.json`; anyone with repo access can use it to submit sessions, but it cannot read or search them. Until the config and `.claude/settings.json` hook are committed and pushed, capture only works in the current working copy.
 
-Only Claude Code capture is supported today. The `draft sessions enable|status|rotate|disable` forms remain deprecated aliases. Codex app sessions appear under `draft sessions`; Codex capture as source evidence is not supported.
+Only Claude Code capture is supported today. The `draft sessions enable|status|rotate|disable` forms remain deprecated aliases. Codex app sessions appear under `draft sessions`. A Codex session run in Draft (desktop, web or cloud) is also captured as source evidence after 30 idle minutes; a Codex session you run outside Draft is not captured yet.
 
 ## Output and updates
 
