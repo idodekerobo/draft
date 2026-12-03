@@ -4,12 +4,14 @@ import { assertWorkspaceAccess } from "../auth/workspace-access";
 import { resolveIngestCredentialScope } from "../credentials/session-ingest-token";
 import { CLAUDE_SESSION_CONNECTION_KEY } from "../ingestion/captured-sessions/constants";
 import { parseClaudeCodeJsonl } from "draft-core/harnesses/claude/parse-transcript";
+import { parseCodexRolloutJsonl } from "draft-core/harnesses/codex/parse-rollout";
 import { persistCapturedSession } from "../ingestion/captured-sessions/persist-session";
 import { recordRouteError } from "../errors/route-error";
 
 // The ingest route's `source` literal for Claude Code sessions -- same
 // fragile-but-scoped string match already implicit elsewhere in this path.
 const CLAUDE_CODE_SESSION_SOURCE = "claude-code-session";
+const CODEX_SESSION_SOURCE = "codex-session";
 
 async function isSessionTrackingEnabled(workspaceId: string, source: string): Promise<boolean> {
   if (source !== CLAUDE_CODE_SESSION_SOURCE) return true;
@@ -153,7 +155,7 @@ export const POST = async (req: SessionsIngestRequest): Promise<Response> => {
     return errorResponse("invalid_body", 400, undefined, workspaceId);
   }
 
-  const parsed = parseClaudeCodeJsonl(raw);
+  const parsed = source === CODEX_SESSION_SOURCE ? parseCodexRolloutJsonl(raw) : parseClaudeCodeJsonl(raw);
   if (parsed.messages.length === 0) return Response.json({ ok: true, skipped: "empty" });
 
   const startedAt = parsed.startedAt ?? parsed.endedAt ?? new Date().toISOString();

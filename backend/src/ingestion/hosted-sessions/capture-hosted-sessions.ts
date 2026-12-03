@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseClaudeCodeJsonl } from "draft-core/harnesses/claude/parse-transcript";
+import { parseCodexRolloutJsonl } from "draft-core/harnesses/codex/parse-rollout";
 import { persistCapturedSession } from "../captured-sessions/persist-session";
 import { CLAUDE_SESSION_CONNECTION_KEY } from "../captured-sessions/constants";
 import { RAW_BUCKET, RAW_SESSION_FILE, rawFolderOf } from "../../metaharness/sessions/raw";
@@ -46,7 +47,6 @@ async function readRawTranscript(client: SupabaseClient, session: CaptureCandida
 }
 
 // A Draft-hosted session is captured like a hooked local one: same provider and external id, so the two never duplicate.
-// Codex transcripts have no parser yet, so they are marked captured and left out.
 export async function captureHostedSessions(client: SupabaseClient, now: Date = new Date()): Promise<CaptureHostedSessionsResult> {
   const result: CaptureHostedSessionsResult = { captured: 0, skipped: 0, failed: 0 };
   const { data, error } = await client.rpc("sessions_to_capture", {
@@ -60,12 +60,14 @@ export async function captureHostedSessions(client: SupabaseClient, now: Date = 
     try {
       if (!tracking.has(session.workspace_id)) tracking.set(session.workspace_id, await trackingEnabled(client, session.workspace_id));
       let captured = false;
-      if (session.harness === "claude" && tracking.get(session.workspace_id)) {
-        const parsed = parseClaudeCodeJsonl(await readRawTranscript(client, session));
+      const provider = session.harness === "claude" ? "claude-code-session" : session.harness === "codex" ? "codex-session" : null;
+      if (provider && tracking.get(session.workspace_id)) {
+        const raw = await readRawTranscript(client, session);
+        const parsed = provider === "codex-session" ? parseCodexRolloutJsonl(raw) : parseClaudeCodeJsonl(raw);
         if (parsed.messages.length > 0) {
           await persistCapturedSession(client, {
             workspace_id: session.workspace_id,
-            provider: "claude-code-session",
+            provider,
             external_session_id: session.native_session_id,
             user_id: session.owner_user_id,
             contributor_id: null,

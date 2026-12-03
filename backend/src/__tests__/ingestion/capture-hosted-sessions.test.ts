@@ -13,7 +13,11 @@ function candidate(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function stubClient(rows: unknown[], options: { tracking?: string | null } = {}) {
+const rolloutLine = (timestamp: string, role: string, kind: string, text: string) =>
+  JSON.stringify({ timestamp, type: "response_item", payload: { type: "message", role, content: [{ type: kind, text }] } });
+const ROLLOUT = [rolloutLine("2026-12-02T10:00:00Z", "user", "input_text", "is Acme a customer?"), rolloutLine("2026-12-02T10:05:00Z", "assistant", "output_text", "yes, since Nov")].join("\n");
+
+function stubClient(rows: unknown[], options: { tracking?: string | null; transcript?: string } = {}) {
   const calls = { rpc: [] as Array<[string, any]>, marked: [] as unknown[], downloads: [] as string[] };
   const tracking = options.tracking === undefined ? "active" : options.tracking;
   const client: any = {
@@ -26,7 +30,7 @@ function stubClient(rows: unknown[], options: { tracking?: string | null } = {})
       select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: tracking ? { status: tracking } : null }) }) }) }) }),
       update: (values: unknown) => ({ eq: async () => { if (table === "sessions") calls.marked.push(values); return { error: null }; } }),
     }),
-    storage: { from: () => ({ download: async (path: string) => { calls.downloads.push(path); return { data: new Blob([gzipSync(TRANSCRIPT)]), error: null }; } }) },
+    storage: { from: () => ({ download: async (path: string) => { calls.downloads.push(path); return { data: new Blob([gzipSync(options.transcript ?? TRANSCRIPT)]), error: null }; } }) },
   };
   return { client, calls };
 }
@@ -52,11 +56,20 @@ describe("captureHostedSessions", () => {
     expect(calls.marked).toEqual([{ captured_through: "2026-12-02T10:06:00Z" }]);
   });
 
-  it("marks a Codex session captured without persisting it", async () => {
-    const { client, calls } = stubClient([candidate({ harness: "codex" })]);
-    expect(await captureHostedSessions(client)).toEqual({ captured: 0, skipped: 1, failed: 0 });
-    expect(calls.rpc.some(([name]) => name === "replace_captured_session_messages")).toBe(false);
+  it("persists a Codex session from its rollout file under the codex-session provider", async () => {
+    const { client, calls } = stubClient([candidate({ harness: "codex" })], { transcript: ROLLOUT });
+    expect(await captureHostedSessions(client)).toEqual({ captured: 1, skipped: 0, failed: 0 });
+    const persist = calls.rpc.find(([name]) => name === "replace_captured_session_messages")![1];
+    expect(persist.p_provider).toBe("codex-session");
+    expect(persist.p_messages).toHaveLength(2);
     expect(calls.marked).toHaveLength(1);
+  });
+
+  it("marks a session with no messages captured without persisting it, and skips other harnesses", async () => {
+    const empty = stubClient([candidate({ harness: "codex" }), candidate({ id: "s2", harness: "gemini" })], { transcript: "" });
+    expect(await captureHostedSessions(empty.client)).toEqual({ captured: 0, skipped: 2, failed: 0 });
+    expect(empty.calls.rpc.some(([name]) => name === "replace_captured_session_messages")).toBe(false);
+    expect(empty.calls.marked).toHaveLength(2);
   });
 
   it("persists nothing when the workspace turned session tracking off", async () => {
