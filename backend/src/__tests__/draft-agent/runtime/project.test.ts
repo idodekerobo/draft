@@ -27,6 +27,8 @@ describe("projecting an outbox row into the transcript", () => {
     expect(decided.events[0]).toMatchObject({ source_id: "permres:call-1", payload: { reason: "decided", decision: "allow", by_name: "Uzo" } });
     const cancelled = await projectRow(row("x", { kind: "permission_resolved", toolCallId: "call-2", decision: "cancelled" }), context);
     expect(cancelled.events[0]).toMatchObject({ source_id: "permres:call-2", payload: { reason: "cancelled", decision: null, by_name: null } });
+    const expired = await projectRow(row("x", { kind: "permission_resolved", toolCallId: "call-3", decision: "expired" }), context);
+    expect(expired.events[0]).toMatchObject({ source_id: "permres:call-3", payload: { reason: "expired", decision: null, by_name: null } });
   });
 
   it("writes tool use and its result", async () => {

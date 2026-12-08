@@ -77,7 +77,7 @@ export class PiEmbeddedAgent implements EmbeddedAgentAdapter {
       onCommitted: () => this.#committed(),
     });
     const registry = createRegistry();
-    const hooks = { open: (card: CardRequest & { toolCallId: string; taskId: number }) => this.#openAsk(card), cancel: (toolCallId: string) => this.#cancelAsk(toolCallId) };
+    const hooks = { open: (card: CardRequest & { toolCallId: string; taskId: number }) => this.#openAsk(card), cancel: (toolCallId: string) => this.#cancelAsk(toolCallId), expire: (toolCallId: string) => this.#expireAsk(toolCallId) };
     const gate = createGate(hooks);
     registry.install(createAskExtension(hooks, gate));
     const extra = this.#deps.tools?.(this.#context, gate, this.#lifecycle) ?? [];
@@ -148,7 +148,11 @@ export class PiEmbeddedAgent implements EmbeddedAgentAdapter {
       if (!row || row.resolved) return { applied: false, reason: "not_waiting" };
       const text = answer.answers ? Object.values(answer.answers).join("; ") : undefined;
       const result = await this.#harness.signal(row.taskId as never, AskAnswer, toolCallId, { decision: answer.decision, ...(text ? { text } : {}) }, ctx);
-      if (result !== "delivered" && result !== "duplicate") return { applied: false, reason: "not_waiting" };
+      if (result !== "delivered" && result !== "duplicate") {
+        // The tool moved on without this card (its wait ran out, or the task is gone), so the card would stay open forever.
+        await this.#closeAsk(toolCallId, "expired");
+        return { applied: false, reason: "not_waiting" };
+      }
       await this.#closeAsk(toolCallId, answer.decision, answer.answers);
       return { applied: true };
     });
@@ -264,7 +268,12 @@ export class PiEmbeddedAgent implements EmbeddedAgentAdapter {
     await this.#closeAsk(toolCallId, "cancelled");
   }
 
-  async #closeAsk(toolCallId: string, decision: "allow" | "deny" | "cancelled", answers?: Readonly<Record<string, string>>): Promise<void> {
+  async #expireAsk(toolCallId: string): Promise<void> {
+    if ((await this.#askRow(toolCallId))?.resolved) return;
+    await this.#closeAsk(toolCallId, "expired");
+  }
+
+  async #closeAsk(toolCallId: string, decision: "allow" | "deny" | "cancelled" | "expired", answers?: Readonly<Record<string, string>>): Promise<void> {
     await this.#sideWrite(
       async (client) => {
         await client.query(`update embedded_agent_state set payload = payload || '{"resolved": true}'::jsonb, updated_at = now() where session_id = $1 and kind = $2 and key = $3`, [this.#context.sessionId, ASK, toolCallId]);
