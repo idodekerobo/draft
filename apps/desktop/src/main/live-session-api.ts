@@ -219,6 +219,16 @@ export async function markLiveSessionSeen(sessionId: string, seq: number): Promi
   }
 }
 
+/** Resumes the owner's ended cloud session on its kept disk. */
+export async function resumeCloudLiveSession(sessionId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await hostServices().fetchServer(`${sessionBase(sessionId)}/resume`, { method: "POST", body: "{}" });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "session_resume_failed" };
+  }
+}
+
 /** Sends a teammate's decision on an open permission request. */
 export async function decideLiveSessionApproval(
   sessionId: string,

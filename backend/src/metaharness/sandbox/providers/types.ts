@@ -1,6 +1,9 @@
 /** A volume that outlives one machine. */
 export type VolumeRef = { provider: string; id: string; region: string };
 
+/** A saved copy of a volume that outlives the volume. The provider keeps it until `expiresAt`. */
+export type SnapshotRef = { provider: string; id: string; region: string; sizeGb: number; createdAt: string; expiresAt: string | null };
+
 /** Everything a provider needs to create one sandbox. It holds no provider detail: no image, region or machine size. */
 export interface SandboxSpec {
   runId: string;
@@ -39,6 +42,12 @@ export interface SandboxProvider {
   /** Deletes only the machine, so its volume can mount a new machine. A machine that is already gone counts as deleted. */
   destroyMachine(ref: SandboxRef): Promise<void>;
   status(ref: SandboxRef): Promise<"running" | "stopped" | "missing">;
+  /** Saves a copy of the volume that outlives it. Returns when the copy is ready. Absent for a provider that cannot. */
+  snapshotVolume?(volume: VolumeRef): Promise<SnapshotRef>;
+  /** Makes a new volume from a snapshot. It creates no machine: a wake mounts the volume on one. */
+  createVolumeFromSnapshot?(snapshot: SnapshotRef): Promise<VolumeRef>;
+  /** Deletes only a volume. A volume that is already gone counts as deleted. */
+  destroyVolume?(volume: VolumeRef): Promise<void>;
   /** The sandbox created with this metadata pair, if one still exists. It lets a caller that crashed after creating a machine find it again. */
   find?(metadata: { key: string; value: string }): Promise<SandboxRef | null>;
   /** The address of a port the sandbox exposes. Absent for a provider that cannot expose one. The backend still checks the machine's token. */

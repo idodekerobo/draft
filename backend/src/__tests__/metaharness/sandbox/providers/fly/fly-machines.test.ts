@@ -156,6 +156,34 @@ describe("FlyMachinesClient", () => {
     expect(calls).toBe(3);
   });
 
+  it("sends the volume snapshot calls Fly expects", async () => {
+    const calls: Array<{ url: string; method?: string; body?: string }> = [];
+    const client = new FlyMachinesClient({
+      app: "draft",
+      token: "token",
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), method: init?.method, body: init?.body as string | undefined });
+        if (String(url).endsWith("/snapshots") && init?.method === "GET") return Response.json([{ id: "vs_1", status: "created", created_at: "t" }, { bad: true }]);
+        if (init?.method === "POST" && String(url).endsWith("/volumes")) return Response.json({ id: "vol_2", region: "iad" });
+        return Response.json({});
+      },
+    });
+
+    await client.setSnapshotRetention("vol_1", 30);
+    await client.createVolumeSnapshot("vol_1");
+    expect(await client.listVolumeSnapshots("vol_1")).toEqual([{ id: "vs_1", status: "created", created_at: "t" }]);
+    await client.createVolume({ name: "session_restore", region: "iad", sizeGb: 10, snapshotId: "vs_1", snapshotRetentionDays: 30 });
+
+    expect(calls.map((c) => `${c.method} ${c.url.replace("https://api.machines.dev/v1/apps/draft", "")}`)).toEqual([
+      "PUT /volumes/vol_1",
+      "POST /volumes/vol_1/snapshots",
+      "GET /volumes/vol_1/snapshots",
+      "POST /volumes",
+    ]);
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ snapshot_retention: 30 });
+    expect(JSON.parse(calls[3]!.body!)).toEqual({ name: "session_restore", region: "iad", size_gb: 10, snapshot_retention: 30, snapshot_id: "vs_1" });
+  });
+
   it("force-deletes with the encoded machine id", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const client = new FlyMachinesClient({

@@ -50,6 +50,16 @@ create table sessions (
   -- Cloud only: the sandbox volume's provider reference, and the seed the sandbox starts from.
   sandbox_volume     jsonb,
   seed               jsonb,
+  -- When the reconcile sweep removed the machine of this ended session and kept its volume. A revive clears it.
+  sandbox_machine_released_at timestamptz,
+  -- When the owner last resumed this session after it ended. The wake counts failed runs toward its limit only after it.
+  resumed_at         timestamptz,
+  -- The provider snapshot saved at expiry, { provider, id, region, sizeGb, createdAt, expiresAt }. Provider ids only.
+  sandbox_snapshot   jsonb,
+  -- Held while an expiry or a restore changes the disk. A lock older than 30 minutes is taken over. A failed expiry
+  -- clears sandbox_op_id but keeps sandbox_op_at, and the sweep waits 6 hours before it tries that session again.
+  sandbox_op_id      uuid,
+  sandbox_op_at      timestamptz,
   raw_storage_path   text,
   raw_uploaded_at    timestamptz,
   -- The raw_uploaded_at last captured as a coding session (captured_sessions). A resumed session uploads again and is captured again.
@@ -104,6 +114,8 @@ create index sessions_started_via_idx on sessions (owner_user_id)
   where started_via = 'session_control' and status <> 'ended';
 create unique index sessions_parent_name_idx on sessions (parent_session_id, agent_name)
   where parent_session_id is not null and agent_name is not null;
+create index sessions_expiry_idx on sessions (coalesce(last_event_at, ended_at, started_at))
+  where execution_target = 'sandbox' and sandbox_volume is not null and deleted_at is null and status in ('sleeping', 'ended');
 create index sessions_scheduled_task_idx on sessions (scheduled_task_id, started_at desc)
   where scheduled_task_id is not null;
 

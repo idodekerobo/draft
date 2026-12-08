@@ -107,6 +107,9 @@ function fakeFlyClient(overrides: {
     createVolume: notCalled,
     getVolume: notCalled,
     deleteVolume: notCalled,
+    setSnapshotRetention: notCalled,
+    createVolumeSnapshot: notCalled,
+    listVolumeSnapshots: notCalled,
   };
   return { client, forceDeleted };
 }

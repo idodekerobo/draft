@@ -27,6 +27,9 @@ const SEND_ERRORS: Partial<Record<LiveSessionErrorCode, string>> = {
 
 const ACTION_ERRORS: Partial<Record<string, string>> = {
   session_ended: "This session has ended, so this message can't be sent.",
+  owner_must_resume: "This session has ended. Ask its owner to resume it, then resend.",
+  session_not_resumable: "This session's disk is gone, so it can't be resumed. Start a new session.",
+  session_busy: "This session is still shutting down. Try again in a moment.",
   input_not_actionable: "This message can no longer be resent or dismissed.",
 };
 

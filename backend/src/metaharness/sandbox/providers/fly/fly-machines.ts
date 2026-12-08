@@ -62,6 +62,18 @@ export interface CreateFlyVolumeInput {
   name: string;
   region: string;
   sizeGb: number;
+  /** Days Fly keeps each snapshot of the volume, 1 to 60. Fly's default is 5. */
+  snapshotRetentionDays?: number;
+  /** Makes the volume from this snapshot. */
+  snapshotId?: string;
+}
+
+export interface FlyVolumeSnapshot {
+  id: string;
+  status: string;
+  created_at: string;
+  retention_days?: number;
+  [key: string]: unknown;
 }
 
 export type SandboxFileContents = string | Uint8Array;
@@ -369,9 +381,38 @@ export class FlyMachinesClient {
     const response = await this.request(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: input.name, region: input.region, size_gb: input.sizeGb }),
+      body: JSON.stringify({
+        name: input.name,
+        region: input.region,
+        size_gb: input.sizeGb,
+        ...(input.snapshotRetentionDays === undefined ? {} : { snapshot_retention: input.snapshotRetentionDays }),
+        ...(input.snapshotId === undefined ? {} : { snapshot_id: input.snapshotId }),
+      }),
     });
     return this.readVolume(response, "POST", url);
+  }
+
+  async setSnapshotRetention(volumeId: string, days: number): Promise<void> {
+    assertNonEmpty(volumeId, "volumeId");
+    const url = `${this.appMachinesUrl()}/volumes/${encodeURIComponent(volumeId)}`;
+    await this.request(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ snapshot_retention: days }) });
+  }
+
+  /** Starts an on-demand snapshot. Fly answers before it is ready; it shows in listVolumeSnapshots as created once done. */
+  async createVolumeSnapshot(volumeId: string): Promise<void> {
+    assertNonEmpty(volumeId, "volumeId");
+    const url = `${this.appMachinesUrl()}/volumes/${encodeURIComponent(volumeId)}/snapshots`;
+    await this.request(url, { method: "POST" });
+  }
+
+  /** The snapshots of a volume. They stay listed after the volume is deleted, until each one expires. */
+  async listVolumeSnapshots(volumeId: string): Promise<FlyVolumeSnapshot[]> {
+    assertNonEmpty(volumeId, "volumeId");
+    const url = `${this.appMachinesUrl()}/volumes/${encodeURIComponent(volumeId)}/snapshots`;
+    const response = await this.request(url, { method: "GET" });
+    const body = (await response.json()) as unknown;
+    if (!Array.isArray(body)) throw new Error(`Fly Machines API GET ${url} returned something other than a list`);
+    return body.filter((snapshot): snapshot is FlyVolumeSnapshot => typeof snapshot === "object" && snapshot !== null && typeof (snapshot as { id?: unknown }).id === "string");
   }
 
   /** The machines whose metadata has this key and value, which Fly filters for us. */

@@ -326,6 +326,21 @@ describe("wakeCloudSession", () => {
     expect(errorCodes()).toEqual([]);
   });
 
+  it("wakes a resumed session whose failed runs all came before the resume, from its last run", async () => {
+    db.tables.agent_runs = failedRuns();
+    session()!.resumed_at = "2026-11-18T09:30:00.000Z";
+    const outcome = await wakeCloudSession(INPUT, depsFor(fakeProvider({ status: "missing" }).provider));
+
+    expect(outcome).toEqual({ status: "woken", runId: NEW_RUN });
+    expect(errorCodes()).not.toContain("restart_limit_reached");
+  });
+
+  it("still ends a resumed session whose failed runs all came after the resume", async () => {
+    db.tables.agent_runs = failedRuns();
+    session()!.resumed_at = "2026-11-18T05:00:00.000Z";
+    expect(await wakeCloudSession(INPUT, depsFor(fakeProvider().provider))).toEqual({ status: "ended" });
+  });
+
   it("keeps waking a session when one of its last runs succeeded", async () => {
     db.tables.agent_runs = [
       run({ id: RUN_OLDEST, status: "failed", created_at: "2026-11-18T07:00:00.000Z" }),

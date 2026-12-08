@@ -16,6 +16,8 @@ import { beginCloudSession } from "../metaharness/sessions/cloud/start";
 import { sleepCloudSession } from "../metaharness/sessions/cloud/sleep";
 import { discardSnapshot, snapshotKeyOf, storageSnapshotStore } from "../metaharness/sessions/cloud/snapshot-seed";
 import { wakeCloudSession } from "../metaharness/sessions/cloud/wake";
+import { resumableSessionIds } from "../metaharness/sessions/cloud/resume";
+import { reviveAndWake } from "./sessions-live-resume";
 import { checkpointCloudLogin, renewCloudLease } from "../metaharness/sessions/cloud/harness-credentials";
 import { LOGIN_LEASE_HEADER } from "draft-core/host/login-lease";
 import { CLAUDE_LAUNCH_ONLY_MODES, DEFAULT_HARNESS_ID, HARNESSES, adapterSupportsTarget, getAdapter, harnessModeValues, interactiveAdapterFor, isEffortFor, isHarnessId, isKnownModel } from "draft-core/harnesses";
@@ -39,6 +41,7 @@ type EndRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/end">
 type DeleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId">;
 type SeenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/seen">;
 type ReopenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/reopen">;
+type ResumeCloudRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/resume">;
 type RawRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw">;
 type RawDownloadRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/download">;
 type RawCompleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/complete">;
@@ -64,8 +67,14 @@ function stripNul<T>(value: T): T {
 async function withOwnerNames(workspaceId: string, sessions: SessionRow[], callerId: string) {
   const names = await loadDisplayNames(serviceClient, [...new Set([callerId, ...sessions.map((s) => s.owner_user_id)])], []);
   if (!names.ok) return errorResponse(names.code, 500, names.detail, workspaceId);
+  let resumable: Set<string>;
+  try {
+    resumable = await resumableSessionIds(serviceClient, workspaceId, sessions, callerId);
+  } catch (error) {
+    return errorResponse("sessions_lookup_failed", 500, error, workspaceId);
+  }
   return {
-    sessions: sessions.map((s) => ({ ...s, owner_name: names.users.get(s.owner_user_id) ?? null, mine: s.owner_user_id === callerId })),
+    sessions: sessions.map((s) => ({ ...s, owner_name: names.users.get(s.owner_user_id) ?? null, mine: s.owner_user_id === callerId, can_resume: resumable.has(s.id) })),
     viewer: { id: callerId, name: names.users.get(callerId) ?? "A teammate" },
   };
 }
@@ -283,14 +292,16 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   if (!viewerInputs.ok) return errorResponse("inputs_lookup_failed", 500, viewerInputs.error, workspaceId, sessionId);
 
   const rows = (events ?? []) as Partial<SessionEventRow>[];
-  const [links, authors, recent, files, startedBy] = await Promise.all([
+  const [links, authors, recent, files, startedBy, resumable] = await Promise.all([
     loadSessionLinks(workspaceId, session),
     loadTurnAuthors(workspaceId, sessionId, rows, viewerId),
     loadRecentAuthors(workspaceId, sessionId),
     loadTurnAttachments(workspaceId, sessionId, rows),
     loadSessionStartedBy(workspaceId, sessionId, viewerId),
+    resumableSessionIds(serviceClient, workspaceId, [session], viewerId).then((ids) => ({ ok: true as const, ids }), (error: unknown) => ({ ok: false as const, error })),
   ]);
   if (links instanceof Response) return links;
+  if (!resumable.ok) return errorResponse("session_lookup_failed", 500, resumable.error, workspaceId, sessionId);
   if (!startedBy.ok) return errorResponse("session_lookup_failed", 500, startedBy.error, workspaceId, sessionId);
   if (!authors.ok) return errorResponse("inputs_lookup_failed", 500, authors.error, workspaceId, sessionId);
   if (!files.ok) return errorResponse("inputs_lookup_failed", 500, files.error, workspaceId, sessionId);
@@ -318,7 +329,7 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   const inputs = viewerInputs.inputs.map((i) => ({ ...i, author_name: names.users.get(i.author_user_id) ?? i.author_name }));
   const authorList = recent.rows.map((r) => ({ seq: r.consumed_seq, author_user_id: r.author_user_id, author_name: names.users.get(r.author_user_id) ?? null }));
   return Response.json({
-    session: { ...session, owner_name: names.users.get(session.owner_user_id) ?? null, mine: session.owner_user_id === viewerId, ...links, started_by: startedBy.started_by },
+    session: { ...session, owner_name: names.users.get(session.owner_user_id) ?? null, mine: session.owner_user_id === viewerId, can_resume: resumable.ids.has(sessionId), ...links, started_by: startedBy.started_by },
     viewer: { id: viewerId, name: names.users.get(viewerId) ?? "A teammate" },
     events: withAuthors,
     inputs,
@@ -673,7 +684,7 @@ export const REOPEN = withAuth<ReopenRequest>(async (req, caller) => {
   const owned = await authorizeOwned(workspaceId, sessionId, caller.userId);
   if (!owned.ok) return owned.response;
 
-  // A cloud session's volume is removed once it ends, so it cannot be reopened.
+  // A cloud session resumes through RESUME_CLOUD, which wakes it on its kept disk.
   if (owned.session.execution_target === "sandbox") return errorResponse("cloud_session_ended", 409);
 
   const parsed = await readBody(req);
@@ -700,6 +711,24 @@ export const REOPEN = withAuth<ReopenRequest>(async (req, caller) => {
   if (error) return errorResponse("session_reopen_failed", 500, error, workspaceId, sessionId);
   if (requestId && !data) return errorResponse("session_already_running", 409);
   return Response.json({ ok: true, session: data ?? { ...session, status: "live" } });
+});
+
+/**
+ * The owner resumes an ended cloud session on its kept disk: it goes back to sleep, and a wake starts its next run.
+ * The answer comes once the wake is claimed. A boot that fails later puts the session back to sleep with a failed run.
+ */
+export const RESUME_CLOUD = withAuth<ResumeCloudRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  const owned = await authorizeOwned(workspaceId, sessionId, caller.userId);
+  if (!owned.ok) return owned.response;
+  if (owned.session.execution_target !== "sandbox") return errorResponse("not_cloud_session", 409);
+
+  const revived = await reviveAndWake(workspaceId, sessionId, caller.userId);
+  if (revived instanceof Response) return revived;
+
+  const { data, error } = await serviceClient.from("sessions").select(SESSION_COLUMNS).eq("id", sessionId).maybeSingle<SessionRow>();
+  if (error || !data) return errorResponse("session_lookup_failed", 500, error, workspaceId, sessionId);
+  return Response.json({ ok: true, session: { ...data, mine: true, can_resume: false } });
 });
 
 export const RAW_UPLOAD_URLS = withHostAuth<RawRequest>(async (req, caller) => {
