@@ -19,7 +19,7 @@ import { wakeSession } from "./wake";
 const LAST_REPLY_BYTES = 2_048;
 const TITLE_CHARS = 80;
 const CHILDREN_LIMIT = 20;
-const KNOWN_ADMISSION_REFUSALS = ["too_deep", "too_many_children", "outside_limits", "name_taken"];
+const KNOWN_ADMISSION_REFUSALS = ["too_deep", "too_many_children", "outside_limits", "name_taken", "request_conflict"];
 /** The harnesses a started session can run: the ones a cloud session can start on in this deployment. Claude is always first. */
 function startableHarnesses(): string[] {
   return HARNESSES.map((h) => h.id).filter((id) => {
@@ -39,6 +39,8 @@ export interface StartInput {
   title?: string;
   /** A short handle, unique among the caller's children. Defaults to agent-1, agent-2 and so on. */
   name?: string;
+  /** Sessions started with the same team work together: each is told about the others. Without one, a session works alone. */
+  team?: string;
   model?: string;
   repo?: string;
   branch?: string;
@@ -117,28 +119,38 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
       return own.parent_session_id;
     }
     const parents = [caller.sessionId, ...(own?.parent_session_id ? [own.parent_session_id] : [])];
-    const { data, error } = await client.from("sessions").select("id").eq("owner_user_id", caller.userId).eq("agent_name", ref).is("deleted_at", null).in("parent_session_id", parents);
+    const { data, error } = await client.from("sessions").select("id, parent_session_id, team_name").eq("owner_user_id", caller.userId).eq("agent_name", ref).is("deleted_at", null).in("parent_session_id", parents);
     if (error) throw error;
-    const found = (data ?? []) as Array<{ id: string }>;
+    // The caller's own children always resolve. A sibling resolves only when both are in the same team.
+    const found = ((data ?? []) as Array<{ id: string; parent_session_id: string; team_name: string | null }>)
+      .filter((row) => row.parent_session_id === caller.sessionId || (own?.team_name != null && row.team_name === own.team_name));
     if (found.length === 0) throw new ControlRefusal("session_not_found", `No session named "${ref}" among yours or your teammates'.`);
     if (found.length > 1) throw new ControlRefusal("name_ambiguous", `"${ref}" names more than one session. Use the session id.`);
     return found[0]!.id;
   }
 
   /** The caller's children, for choosing a free name and for telling a new session who its teammates are. */
-  async function childrenOf(caller: ControlCaller): Promise<Array<{ id: string; agent_name: string | null; status: string; task_summary: string | null }>> {
-    const { data, error } = await client.from("sessions").select("id, agent_name, status, task_summary").eq("parent_session_id", caller.sessionId!).is("deleted_at", null);
+  type Child = { id: string; agent_name: string | null; status: string; task_summary: string | null; team_name: string | null };
+  async function childrenOf(caller: ControlCaller): Promise<Child[]> {
+    const { data, error } = await client.from("sessions").select("id, agent_name, status, task_summary, team_name").eq("parent_session_id", caller.sessionId!).is("deleted_at", null);
     if (error) throw error;
-    return (data ?? []) as Array<{ id: string; agent_name: string | null; status: string; task_summary: string | null }>;
+    return (data ?? []) as Child[];
   }
+
+  /** The working members of a team under the caller, as a new session's brief lists them. */
+  const teamMembers = (children: Child[], team: string, except?: string): TeamMember[] =>
+    children.filter((s) => s.team_name === team && s.status !== "ended" && s.agent_name && s.id !== except).map((s) => ({ id: s.id, name: s.agent_name!, status: s.status, summary: s.task_summary }));
 
   const freeName = (taken: Set<string>): string => {
     for (let n = 1; ; n++) if (!taken.has(`agent-${n}`)) return `agent-${n}`;
   };
 
-  /** Tells the teammates that are still working about a new one. A failed message is recorded and never fails the start. */
-  async function announce(caller: ControlCaller, newcomer: TeamMember, others: Array<{ id: string }>): Promise<void> {
-    for (const other of others) {
+  /**
+   * Queues a team update for each session in `to`. It does not wake a sleeping session: the update arrives with its next turn.
+   * A failed message is recorded and never fails the start.
+   */
+  async function tellTeam(caller: ControlCaller, about: TeamMember, to: Array<{ id: string }>): Promise<void> {
+    for (const other of to) {
       try {
         const { error } = await client.rpc("create_session_input", {
           p_session_id: other.id,
@@ -146,14 +158,28 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
           p_author_user_id: caller.userId,
           p_author_name: "Draft",
           p_kind: "message",
-          p_payload: { text: teammateJoined(newcomer), steer: false },
-          p_request_id: `team:${newcomer.id}:${other.id}`,
+          p_payload: { text: teammateJoined(about), steer: false, source: { type: "team_update", sessionId: about.id, name: about.name } },
+          p_request_id: `team:${about.id}:${other.id}`,
         });
         if (error) throw error;
-        await wakeSession(deps, caller.workspaceId, other.id);
       } catch (error) {
         await recordError({ client, workspaceId: caller.workspaceId, sessionId: other.id, operation: "session", code: "team_update_failed", message: "Telling a teammate about a new session failed", error });
       }
+    }
+  }
+
+  /**
+   * Tells the team about a new member, and the new member about any teammate its brief missed. Two sessions started at the
+   * same moment each read the roster before the other existed, so the roster is read again once this one is admitted.
+   */
+  async function announce(caller: ControlCaller, newcomer: TeamMember, team: string, briefed: TeamMember[]): Promise<void> {
+    try {
+      const members = teamMembers(await childrenOf(caller), team, newcomer.id);
+      const known = new Set(briefed.map((m) => m.id));
+      await tellTeam(caller, newcomer, members);
+      for (const missed of members.filter((m) => !known.has(m.id))) await tellTeam(caller, missed, [{ id: newcomer.id }]);
+    } catch (error) {
+      await recordError({ client, workspaceId: caller.workspaceId, sessionId: newcomer.id, operation: "session", code: "team_update_failed", message: "Reading a team to announce a new session failed", error });
     }
   }
 
@@ -207,14 +233,18 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     if (input.name !== undefined && (!NAME_PATTERN.test(input.name) || RESERVED_NAMES.has(input.name))) {
       throw new ControlRefusal("invalid_name", "A name is up to 40 lowercase letters, digits, - or _, and is not parent, lead or self.");
     }
+    if (input.team !== undefined && !NAME_PATTERN.test(input.team)) {
+      throw new ControlRefusal("invalid_team", "A team is up to 40 lowercase letters, digits, - or _.");
+    }
     const sessionId = newId();
     const watch = (input.watch ?? true) && (await canBeTold(caller));
     const parentSession = caller.sessionId ? await loadSession(client, caller.workspaceId, caller.sessionId) : null;
     const siblings = parentSession ? await childrenOf(caller) : [];
     const name = input.name ?? (parentSession ? freeName(new Set(siblings.map((s) => s.agent_name).filter((n): n is string => n !== null))) : null);
-    const teammates: TeamMember[] = siblings.filter((s) => s.status !== "ended" && s.agent_name).map((s) => ({ id: s.id, name: s.agent_name!, status: s.status, summary: s.task_summary }));
-    // A session another session started is told who it is, who its lead and teammates are, and how to reach them.
-    const task = parentSession && name ? `${input.task}\n\n${teamBrief({ name, parent: { id: parentSession.id, label: peerLabel(parentSession) }, teammates })}` : input.task;
+    const team = parentSession ? input.team ?? null : null;
+    const teammates = team ? teamMembers(siblings, team) : [];
+    // A session another session started is told who it is and who its lead is; in a team, also who its teammates are.
+    const task = parentSession && name ? `${input.task}\n\n${teamBrief({ name, parent: { id: parentSession.id, label: peerLabel(parentSession) }, team, teammates })}` : input.task;
     const { data, error } = await client.rpc("admit_delegated_session", {
       p_workspace_id: caller.workspaceId,
       p_owner_user_id: caller.userId,
@@ -223,6 +253,8 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
       p_request_id: input.requestId,
       p_task: task,
       p_name: name,
+      p_team_name: team,
+      p_source: parentSession ? { type: "delegated_task", fromSessionId: parentSession.id } : null,
       p_session: {
         task_summary: taskSummary(input.task),
         id: sessionId,
@@ -248,7 +280,7 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     // Only the request that admitted the session launches it.
     if (!admitted.existing) {
       void launch(caller, admitted.session_id, parsed.input);
-      if (parentSession && admitted.name) void announce(caller, { id: admitted.session_id, name: admitted.name, status: admitted.status, summary: taskSummary(input.task) }, teammates);
+      if (parentSession && admitted.name && team) void announce(caller, { id: admitted.session_id, name: admitted.name, status: admitted.status, summary: taskSummary(input.task) }, team, teammates);
     }
     return {
       session_id: admitted.session_id,
@@ -314,8 +346,8 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     for (const result of [reply, running, children]) if (result.error) throw result.error;
     const replyRow = reply.data as { seq: number; payload: { text?: string } } | null;
     let siblings: InspectResult["siblings"] = [];
-    if (parent) {
-      const { data, error } = await client.from("sessions").select("id, agent_name, title, status, task_summary").eq("parent_session_id", parent.id).is("deleted_at", null).neq("status", "ended").neq("id", session.id).limit(CHILDREN_LIMIT);
+    if (parent && session.team_name) {
+      const { data, error } = await client.from("sessions").select("id, agent_name, title, status, task_summary").eq("parent_session_id", parent.id).eq("team_name", session.team_name).is("deleted_at", null).neq("status", "ended").neq("id", session.id).limit(CHILDREN_LIMIT);
       if (error) throw error;
       siblings = ((data ?? []) as Array<{ id: string; agent_name: string | null; title: string | null; status: string; task_summary: string | null }>)
         .map((row) => ({ session_id: row.id, name: row.agent_name, title: row.title, status: row.status, doing: row.task_summary }));
@@ -502,6 +534,7 @@ const ADMISSION_MESSAGES: Record<string, string> = {
   too_many_children: "Five started sessions are already running for your owner. Wait for one to finish.",
   outside_limits: "This run has already started three sessions.",
   name_taken: "One of your sessions already has that name. Names are unique among the sessions you started.",
+  request_conflict: "That request_id already started a different session. Use a new request_id for a new session.",
 };
 
 /** Maps the database's refusals to the codes the tools and routes use. */

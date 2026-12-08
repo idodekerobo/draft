@@ -112,7 +112,8 @@ export async function loadViewerInputs(workspaceId: string, sessionId: string, u
   const rows = (data ?? []) as unknown as SessionInputRow[];
   try {
     const files = await loadAttachmentsByInput(workspaceId, sessionId, rows.map((row) => row.id));
-    return { ok: true, inputs: rows.map((row) => ({ ...publicInput(row, files.get(row.id)), mine: row.author_user_id === userId })) };
+    // A message Draft wrote for the session (a lead's task, a team update) is stored under the owner but is not theirs.
+    return { ok: true, inputs: rows.map((row) => ({ ...publicInput(row, files.get(row.id)), mine: row.author_user_id === userId && !row.payload.source })) };
   } catch (failure) {
     return { ok: false, error: failure };
   }

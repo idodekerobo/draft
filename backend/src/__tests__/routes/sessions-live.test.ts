@@ -503,6 +503,38 @@ describe("live session routes", () => {
     expect(body.events[1]).toMatchObject({ author_name: "Draft", source: { type: "watch_waiting", childSessionId: "kid" } });
   });
 
+  it("names a lead only to a viewer who may read it, and passes team updates through", async () => {
+    tables.sessions.push(
+      session({ id: "lead-open", title: "Research", agent_name: "boss" }),
+      session({ id: "lead-home", title: "Priya's Home", is_home: true, owner_user_id: "user-9" }),
+    );
+    tables.session_events.push(
+      { session_id: SESSION, workspace_id: WS, seq: 12, kind: "user_message", payload: { text: "Do it" }, created_at: "t12" },
+      { session_id: SESSION, workspace_id: WS, seq: 13, kind: "user_message", payload: { text: "Do that" }, created_at: "t13" },
+      { session_id: SESSION, workspace_id: WS, seq: 14, kind: "user_message", payload: { text: "[Team update] joined" }, created_at: "t14" },
+    );
+    tables.session_inputs = [
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 12, author_user_id: "user-1", payload: { source: { type: "delegated_task", fromSessionId: "lead-open" } } },
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 13, author_user_id: "user-1", payload: { source: { type: "delegated_task", fromSessionId: "lead-home" } } },
+      { session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 14, author_user_id: "user-1", payload: { source: { type: "team_update", sessionId: "s2", name: "writer" } } },
+    ];
+    const req = Object.assign(new Request("http://localhost/x?after=11"), { params: { id: WS, sessionId: SESSION } }) as never;
+    const body = (await (await routes.EVENTS(req)).json()) as { events: Row[] };
+    expect(body.events[0]).toMatchObject({ source: { type: "delegated_task", fromSessionId: "lead-open", fromName: "boss" } });
+    expect(body.events[1]).toMatchObject({ source: { type: "delegated_task", fromSessionId: "lead-home", fromName: "Draft" } });
+    expect(body.events[2]).toMatchObject({ source: { type: "team_update", sessionId: "s2", name: "writer" } });
+  });
+
+  it("never marks a waiting message Draft wrote as the viewer's own", async () => {
+    tables.session_inputs = [
+      { id: "i-task", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", payload: { text: "task", source: { type: "delegated_task", fromSessionId: "x" } }, created_at: "t", updated_at: "t", author_user_id: "user-1", author_name: "Draft", dismissed_at: null },
+      { id: "i-mine", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", payload: { text: "mine" }, created_at: "t2", updated_at: "t2", author_user_id: "user-1", author_name: "Maya", dismissed_at: null },
+    ];
+    const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
+    const body = (await (await routes.EVENTS(req)).json()) as { inputs: Row[] };
+    expect(body.inputs.map((i) => [i.id, i.mine])).toEqual([["i-task", false], ["i-mine", true]]);
+  });
+
   it("returns the senders of consumed messages with their current names", async () => {
     tables.users.push({ id: "user-9", display_name: "Priya Shah", email: "priya@example.test" });
     tables.session_inputs = [

@@ -1,0 +1,74 @@
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { setupDbIntegrationTest } from "./support";
+
+const { describeWithDatabase, db, createWorkspace } = setupDbIntegrationTest("delegated sessions", "delegated");
+
+setDefaultTimeout(60_000);
+
+const userIds: string[] = [];
+
+afterEach(async () => {
+  if (userIds.length === 0) return;
+  const ids = userIds.splice(0);
+  await db()`delete from auth.users where id = any(${db().array(ids, "uuid")})`;
+});
+
+async function lead(): Promise<{ workspaceId: string; ownerId: string; leadId: string }> {
+  const { workspaceId } = await createWorkspace();
+  const ownerId = randomUUID();
+  userIds.push(ownerId);
+  await db()`insert into auth.users (id, email) values (${ownerId}, ${`${ownerId}@example.test`})`;
+  const [row] = await db()<[{ id: string }]>`
+    insert into sessions (workspace_id, owner_user_id, host_id, execution_target, adapter_id, status)
+    values (${workspaceId}, ${ownerId}, 'cloud:lead', 'sandbox', 'claude-terminal', 'live')
+    returning id
+  `;
+  return { workspaceId, ownerId, leadId: row.id };
+}
+
+async function admit(f: { workspaceId: string; ownerId: string; leadId: string }, input: { requestId: string; team?: string | null; source?: unknown; summary?: string }) {
+  const id = randomUUID();
+  const session = {
+    id, harness: "claude", model: null, reasoning_effort: null, host_id: `cloud:${id}`, git_remote: null, folder_name: null,
+    title: "t", seed: { kind: "empty" }, execution_target: "sandbox", adapter_id: "claude-terminal", task_summary: input.summary ?? "Do it",
+  };
+  const [row] = await db()<[{ result: { session_id: string; input_id: string; existing: boolean; team: string | null } }]>`
+    select admit_delegated_session(
+      p_workspace_id => ${f.workspaceId}, p_owner_user_id => ${f.ownerId}, p_caller_session_id => ${f.leadId},
+      p_requesting_run_id => null, p_request_id => ${input.requestId}, p_task => 'Do it', p_session => ${JSON.stringify(session)}::text::jsonb,
+      p_watch => false, p_name => null, p_team_name => ${input.team ?? null},
+      p_source => ${input.source === undefined ? null : JSON.stringify(input.source)}::text::jsonb
+    ) as result
+  `;
+  return row.result;
+}
+
+const payloadOf = async (inputId: string) => (await db()<[{ payload: Record<string, unknown> }]>`select payload from session_inputs where id = ${inputId}`)[0].payload;
+
+describeWithDatabase("admit_delegated_session teams and sources", () => {
+  test("stores the team and tags the task with its source", async () => {
+    const f = await lead();
+    const admitted = await admit(f, { requestId: "r1", team: "memo", source: { type: "delegated_task", fromSessionId: f.leadId } });
+    expect(admitted.team).toBe("memo");
+    const [session] = await db()<[{ team_name: string | null }]>`select team_name from sessions where id = ${admitted.session_id}`;
+    expect(session.team_name).toBe("memo");
+    expect(await payloadOf(admitted.input_id)).toEqual({ text: "Do it", source: { type: "delegated_task", fromSessionId: f.leadId } });
+  });
+
+  test("leaves a solo session without a team and its task without a source key", async () => {
+    const f = await lead();
+    const admitted = await admit(f, { requestId: "r1" });
+    expect(admitted.team).toBeNull();
+    expect(await payloadOf(admitted.input_id)).toEqual({ text: "Do it" });
+  });
+
+  test("returns the same session for a retry, and refuses a retry that asks for a different one", async () => {
+    const f = await lead();
+    const first = await admit(f, { requestId: "r1", team: "memo" });
+    const again = await admit(f, { requestId: "r1", team: "memo" });
+    expect(again).toMatchObject({ session_id: first.session_id, existing: true });
+    await expect(admit(f, { requestId: "r1", team: "other" })).rejects.toThrow(/request_conflict/);
+    await expect(admit(f, { requestId: "r1", team: "memo", summary: "Something else" })).rejects.toThrow(/request_conflict/);
+  });
+});
