@@ -1,9 +1,9 @@
 import type { HostWait } from "./input-status";
-import { splitAuthor, stripAttachedLines, type AttachmentInfo } from "draft-core/live-sessions";
+import { TEAM_BRIEF_MARKER, splitAuthor, stripAttachedLines, type AttachmentInfo } from "draft-core/live-sessions";
 import type { AnswerValue, ApprovalKind, ComposerInput, LiveQuestion, LiveSessionEvent } from "./types";
 
 export type StreamItem =
-  | { type: "user"; seq: number; at: string; text: string; /** The files sent with the message, in order. */ attachments: AttachmentInfo[]; agentId: string | null; /** Set when someone sent it through Draft. */ author: string | null; authorUserId: string | null; /** The sender's current name. Wins over `author`, a name saved in the text at send time. */ authorName: string | null; /** Set when Draft wrote it for the session: a watched result, a note that a watched session is waiting, or a teammate's message. */ source: import("draft-core/live-sessions").MessageSource | null }
+  | { type: "user"; seq: number; at: string; text: string; /** The files sent with the message, in order. */ attachments: AttachmentInfo[]; agentId: string | null; /** Set when someone sent it through Draft. */ author: string | null; authorUserId: string | null; /** The sender's current name. Wins over `author`, a name saved in the text at send time. */ authorName: string | null; /** Set when Draft wrote it for the session: a watched result, a note that a watched session is waiting, a teammate's message, a lead's task or a team update. */ source: import("draft-core/live-sessions").MessageSource | null; /** For a lead's task: the brief Draft added after it, shown apart. */ brief?: string | null }
   | { type: "assistant"; seq: number; at: string; text: string; agentId: string | null }
   | { type: "thinking"; seq: number; text: string; agentId: string | null }
   | { type: "note"; seq: number; text: string; interruptedBy?: { id: string; name: string } }
@@ -51,6 +51,13 @@ export type StreamItem =
       children?: StreamItem[];
       agent?: import("./types").SessionAgentSummary;
     };
+
+/** Splits the brief Draft adds after a started session's task from the task itself. */
+export function splitBrief(text: string): { task: string; brief: string | null } {
+  const at = text.indexOf(TEAM_BRIEF_MARKER);
+  if (at < 0) return { task: text, brief: null };
+  return { task: text.slice(0, at).trimEnd(), brief: text.slice(at + TEAM_BRIEF_MARKER.length).trim() };
+}
 
 /** A session an agent started, as its start result names it. */
 export interface DelegatedSession {
@@ -173,7 +180,9 @@ export function buildStreamItems(events: LiveSessionEvent[], scoped = false): St
         {
           const sent = splitAuthor(payload.text ?? "");
           // A message sent through Draft has the host's path lines after it. They mean nothing to a viewer, who sees the files.
-          items.push({ type: "user", seq: event.seq, at: event.created_at, ...sent, text: sent.author ? stripAttachedLines(sent.text) : sent.text, attachments: event.attachments ?? [], authorUserId: event.author_user_id ?? null, source: event.source ?? null, authorName: event.author_name ?? null, agentId });
+          const text = sent.author ? stripAttachedLines(sent.text) : sent.text;
+          const { task, brief } = splitBrief(text);
+          items.push({ type: "user", seq: event.seq, at: event.created_at, ...sent, text: task, brief, attachments: event.attachments ?? [], authorUserId: event.author_user_id ?? null, source: event.source ?? null, authorName: event.author_name ?? null, agentId });
         }
         break;
       case "assistant_text": {
