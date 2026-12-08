@@ -103,6 +103,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     return this;
   }
   gt(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) > value); return this; }
+  gte(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) >= value); return this; }
   lt(column: string, value: string | number) { this.filters.push((r) => r[column] !== null && r[column] !== undefined && (r[column] as string | number) < value); return this; }
   /** jsonb @>: every key of the value is in the column, and an array holds every item of the value's array. */
   contains(column: string, value: Row) {

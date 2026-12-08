@@ -292,6 +292,8 @@ export interface SessionRow {
   start_request?: { fingerprint: string; first_input_id: string } | null;
   waking?: boolean;
   wake_run_id?: string | null;
+  /** When the current start attempt began: the insert, or the latest wake claim. */
+  attempt_started_at?: string;
   resume_request_id?: string | null;
   last_failure?: import("draft-core/session-failure").SessionFailure | null;
   id: string;

@@ -128,10 +128,10 @@ describe("deliverWatches", () => {
 });
 
 describe("sweepWatches", () => {
-  it("ends stuck starts, then delivers watches that settled without a trigger", async () => {
+  it("delivers watches that settled without a trigger, and leaves stuck starts to the cloud reconciler", async () => {
     const { db, deps } = seed({ events: [reply(2, "Done."), turn(3, "completed", [INPUT])] });
     await sweepWatches(deps);
-    expect(db.rpcCalls.map((call) => call.name)).toContain("fail_stuck_delegated_start");
+    expect(db.rpcCalls.map((call) => call.name)).not.toContain("fail_stuck_delegated_start");
     expect(db.tables.session_watches![0]!.status).toBe("delivered");
   });
 });

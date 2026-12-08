@@ -1,17 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ACTIVE_AGENT_RUN_STATUSES } from "draft-core/run-spec";
 import { recordError } from "../../../errors/record-error";
 import type { SandboxProvider } from "../../sandbox/providers";
-import { endCloudSession } from "./launch";
 import { latestMachineId, parseVolumeRef } from "./session-sandbox";
 import { type CloudSessionRef, wakeIfUndelivered } from "./undelivered-inputs";
 import { storageSnapshotStore, type SnapshotStore } from "./snapshot-seed";
 
-/** A host silent this long is stuck. A run younger than this may still be booting, so it is left alone. */
+/** A start attempt of a session that has slept before gets this long, and a silent host this long is lost. */
 export const RECONCILE_AFTER_MS = 10 * 60 * 1000;
+/** A first start that has not got going this long after it began is ended. */
+export const FIRST_START_TIMEOUT_MS = 3 * 60 * 1000;
 const RECONCILE_BATCH = 50;
 const STUCK_STATUSES = ["starting", "host_offline"];
-const ACTIVE_STATUSES: readonly string[] = ACTIVE_AGENT_RUN_STATUSES;
 export const HOST_LOST = "host_lost";
 /** A snapshot with no session row is left alone for a day, since its upload may still be starting a session. */
 export const SEED_ORPHAN_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -30,8 +29,8 @@ export interface ReconcileCloudSessionsDeps {
 }
 
 export interface ReconcileCloudSessionsResult {
-  /** Stuck hosts whose machine was gone. Each run failed, and each session sleeps. */
-  hostsLost: number;
+  /** Stuck start attempts that were settled: the session slept, or it ended because it never ran. */
+  startsRecovered: number;
   /** Ended sessions whose sandbox volume was destroyed. */
   volumesDestroyed: number;
   /** Snapshots of ended sessions, or of uploads that never started a session, that were deleted. */
@@ -40,21 +39,20 @@ export interface ReconcileCloudSessionsResult {
   failed: number;
 }
 
-type StuckOutcome = "lost" | "skipped" | "failed";
+type StuckOutcome = "slept" | "ended" | "skipped" | "failed";
 
 interface StuckSessionRow {
   id: string;
   workspace_id: string;
-  status: string;
   last_seen: string;
   sandbox_volume: unknown;
+  attempt_started_at: string;
+  wake_run_id: string | null;
 }
 
-interface LatestRunRow {
+interface AttemptRunRow {
   id: string;
-  status: string;
   sandbox_machine_id: string | null;
-  created_at: string;
 }
 
 interface LeakedSessionRow {
@@ -64,14 +62,14 @@ interface LeakedSessionRow {
 }
 
 /**
- * Repairs two leaks the other sweeps leave. A stuck host whose machine is gone keeps its run active, so its session
- * never sleeps: the run fails and the session sleeps. An ended session can keep its volume: the volume is destroyed.
+ * Repairs what the other sweeps leave: a start attempt that never got going (see recoverStuckStarts), the volume of an
+ * ended session, and snapshots no session needs.
  */
 export async function reconcileCloudSessions(deps: ReconcileCloudSessionsDeps): Promise<ReconcileCloudSessionsResult> {
-  const hosts = await reconcileStuckHosts(deps);
+  const starts = await recoverStuckStarts(deps);
   const volumes = await reconcileLeakedVolumes(deps);
   const seeds = await reconcileStaleSeeds(deps);
-  return { hostsLost: hosts.lost, volumesDestroyed: volumes.destroyed, seedsRemoved: seeds.removed, failed: hosts.failed + volumes.failed + seeds.failed };
+  return { startsRecovered: starts.recovered, volumesDestroyed: volumes.destroyed, seedsRemoved: seeds.removed, failed: starts.failed + volumes.failed + seeds.failed };
 }
 
 /**
@@ -100,122 +98,113 @@ async function reconcileStaleSeeds(deps: ReconcileCloudSessionsDeps): Promise<{ 
   }
 }
 
-async function reconcileStuckHosts(deps: ReconcileCloudSessionsDeps): Promise<{ lost: number; failed: number }> {
+/**
+ * Settles start attempts (a first start or a wake) that never got going. An attempt is timed from
+ * sessions.attempt_started_at, never from the session's first start: 3 minutes for a session that never slept, 10 for
+ * one that has. A machine that still runs is left to its host unless the host has been silent for 10 minutes. The
+ * decision is made under the row lock (recover_stuck_cloud_start), which skips a session whose attempt changed.
+ */
+async function recoverStuckStarts(deps: ReconcileCloudSessionsDeps): Promise<{ recovered: number; failed: number }> {
   const now = (deps.now ?? (() => new Date()))();
-  // Routine sessions send no heartbeat, so a silent one is not stuck.
+  // Routine sessions send no heartbeat, and the tick fails them on its own timeout.
   const { data, error } = await deps.client
     .from("sessions")
-    .select("id, workspace_id, status, last_seen, sandbox_volume")
+    .select("id, workspace_id, last_seen, sandbox_volume, attempt_started_at, wake_run_id")
     .eq("execution_target", "sandbox")
     .eq("session_type", "interactive")
     .is("deleted_at", null)
     .in("status", STUCK_STATUSES)
-    .order("last_seen", { ascending: true })
+    .lt("attempt_started_at", new Date(now.getTime() - FIRST_START_TIMEOUT_MS).toISOString())
+    .order("attempt_started_at", { ascending: true })
     .limit(RECONCILE_BATCH);
   if (error) throw error;
 
-  const cutoff = now.getTime() - RECONCILE_AFTER_MS;
-  const stuck = ((data ?? []) as StuckSessionRow[]).filter((s) => s.status === "host_offline" || Date.parse(s.last_seen) < cutoff);
-  let lost = 0;
+  let recovered = 0;
   let failed = 0;
-  for (const session of stuck) {
+  for (const session of (data ?? []) as StuckSessionRow[]) {
     let outcome: StuckOutcome;
     try {
-      outcome = await reconcileStuckHost(deps, session, now);
+      outcome = await recoverStuckStart(deps, session, now);
     } catch (error) {
-      await recordError({ client: deps.client, workspaceId: session.workspace_id, sessionId: session.id, operation: "session", code: "host_reconcile_failed", message: "Reconciling a stuck cloud host failed", error });
+      await recordError({ client: deps.client, workspaceId: session.workspace_id, sessionId: session.id, operation: "session", code: "start_recovery_failed", message: "Recovering a stuck cloud session start failed", error });
       outcome = "failed";
     }
-    if (outcome === "lost") lost += 1;
+    if (outcome === "slept" || outcome === "ended") recovered += 1;
     if (outcome === "failed") failed += 1;
   }
-  return { lost, failed };
+  return { recovered, failed };
 }
 
-async function reconcileStuckHost(deps: ReconcileCloudSessionsDeps, session: StuckSessionRow, now: Date): Promise<StuckOutcome> {
+async function recoverStuckStart(deps: ReconcileCloudSessionsDeps, session: StuckSessionRow, now: Date): Promise<StuckOutcome> {
   const { client, provider, providerName, wake } = deps;
   const ref: CloudSessionRef = { workspaceId: session.workspace_id, sessionId: session.id };
 
+  const { data: history, error: historyError } = await client
+    .from("agent_runs")
+    .select("id")
+    .eq("session_id", session.id)
+    .not("sleep_committed_at", "is", null)
+    .limit(1);
+  if (historyError) throw historyError;
+  const hasHistory = (history ?? []).length > 0;
+  if (hasHistory && Date.parse(session.attempt_started_at) > now.getTime() - RECONCILE_AFTER_MS) return "skipped";
+
+  // The run of this attempt, if it was created. A wake creates its run after its claim, so there may be none yet.
   const { data: runData, error: runError } = await client
     .from("agent_runs")
-    .select("id, status, sandbox_machine_id, created_at")
+    .select("id, sandbox_machine_id")
     .eq("session_id", session.id)
     .eq("workspace_id", session.workspace_id)
+    .gte("created_at", session.attempt_started_at)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (runError) {
-    await recordError({ client, ...ref, operation: "session", code: "host_run_lookup_failed", message: "Reading the latest run of a stuck cloud session failed", error: runError });
-    return "failed";
-  }
-  const run = runData as LatestRunRow | null;
-  if (!run) {
-    const { data, error } = await client.rpc("fail_interrupted_session_start", { p_session_id: session.id, p_workspace_id: session.workspace_id, p_before: new Date(now.getTime() - RECONCILE_AFTER_MS).toISOString() });
-    if (error) { await recordError({ client, ...ref, operation: "session", code: "start_reconcile_failed", message: "Ending an interrupted session start failed", error }); return "failed"; }
-    return data === true ? "lost" : "skipped";
-  }
-  if (!ACTIVE_STATUSES.includes(run.status)) {
-    const { data, error } = await client.rpc("recover_cloud_session_wake", { p_session_id: session.id, p_workspace_id: session.workspace_id, p_before: new Date(now.getTime() - RECONCILE_AFTER_MS).toISOString() });
-    if (error) return "failed";
-    if (data === true) { await wakeIfUndelivered(client, ref, wake); return "lost"; }
-    return "skipped";
-  }
-  // The sweep marks a host offline before its first heartbeat, so a young run may still be booting.
-  if (Date.parse(run.created_at) > now.getTime() - RECONCILE_AFTER_MS) return "skipped";
+  if (runError) throw runError;
+  const run = runData as AttemptRunRow | null;
 
   const volume = parseVolumeRef(session.sandbox_volume);
   let state: "running" | "stopped" | "missing" = "missing";
-  if (run.sandbox_machine_id) {
+  if (run?.sandbox_machine_id) {
+    const machine = { provider: volume?.provider ?? providerName, machine: run.sandbox_machine_id, volume };
     try {
-      state = await provider.status({ provider: volume?.provider ?? providerName, machine: run.sandbox_machine_id, volume });
+      state = await provider.status(machine);
+      if (state === "running") {
+        if (Date.parse(session.last_seen) > now.getTime() - RECONCILE_AFTER_MS) return "skipped";
+        // Running, but its host has been silent too long. The machine goes; the volume stays.
+        await provider.destroyMachine(machine);
+      }
     } catch (error) {
-      await recordError({ client, ...ref, agentRunId: run.id, operation: "execution", code: "host_status_failed", message: "Reading the machine of a stuck cloud host failed", error });
+      await recordError({ client, ...ref, agentRunId: run.id, operation: "execution", code: "host_status_failed", message: "Reading or removing the machine of a stuck cloud start failed", error });
       return "failed";
     }
   }
-  // The heartbeat sweep owns a host whose machine still runs.
-  if (state === "running") return "skipped";
 
-  // Guarded on active, so a run that ended on its own is left as it is.
-  const { data: failedRun, error: failError } = await client
-    .from("agent_runs")
-    .update({ status: "failed", completed_at: now.toISOString(), failure_code: HOST_LOST, failure_detail: `The sandbox machine was ${state} while its run was active` })
-    .eq("id", run.id)
-    .in("status", ACTIVE_AGENT_RUN_STATUSES)
-    .select("id")
-    .maybeSingle();
-  if (failError) {
-    await recordError({ client, ...ref, agentRunId: run.id, operation: "session", code: "run_fail_update_failed", message: "Marking the run of a lost cloud host as failed failed", error: failError });
+  const { data: outcome, error: recoverError } = await client.rpc("recover_stuck_cloud_start", {
+    p_session_id: session.id,
+    p_workspace_id: session.workspace_id,
+    p_attempt_started_at: session.attempt_started_at,
+    p_wake_run_id: session.wake_run_id,
+    p_first_start_timeout: `${FIRST_START_TIMEOUT_MS / 1000} seconds`,
+    p_wake_timeout: `${RECONCILE_AFTER_MS / 1000} seconds`,
+    p_detail: `The sandbox machine was ${state} while its start attempt was stuck`,
+  });
+  if (recoverError) {
+    await recordError({ client, ...ref, agentRunId: run?.id ?? null, operation: "session", code: "start_recovery_failed", message: "Settling a stuck cloud session start failed", error: recoverError });
     return "failed";
   }
-  if (!failedRun) return "skipped";
-  await recordError({ client, ...ref, agentRunId: run.id, operation: "session", code: HOST_LOST, message: "The host of a cloud session was lost, so its run was failed", detail: { machine_state: state } });
-
-  if (!volume) {
-    await endCloudSession(client, { ...ref, reason: "start_failed", now: () => now.getTime() });
-    return "lost";
+  if (outcome === "ended") {
+    await recordError({ client, ...ref, agentRunId: run?.id ?? null, operation: "session", code: "cloud_start_timed_out", message: "A cloud session never started, so it was ended", detail: { machine_state: state } });
+    return "ended";
   }
+  if (outcome !== "slept") return "skipped";
 
-  const { data: slept, error: sleepError } = await client
-    .from("sessions")
-    .update({ status: "sleeping" })
-    .eq("id", session.id)
-    .eq("workspace_id", session.workspace_id)
-    .in("status", STUCK_STATUSES)
-    .select("id")
-    .maybeSingle();
-  if (sleepError) {
-    await recordError({ client, ...ref, agentRunId: run.id, operation: "session", code: "session_sleep_failed", message: "Sleeping the session of a lost cloud host failed", error: sleepError });
-    return "failed";
-  }
-  if (!slept) return "lost";
-
+  await recordError({ client, ...ref, agentRunId: run?.id ?? null, operation: "session", code: "cloud_wake_timed_out", message: "A cloud session's host was lost, so it was put back to sleep", detail: { machine_state: state } });
   try {
     await wakeIfUndelivered(client, ref, wake);
   } catch (error) {
-    await recordError({ client, ...ref, agentRunId: run.id, operation: "session", code: "host_wake_failed", message: "Waking a lost cloud session for its undelivered input failed", error });
+    await recordError({ client, ...ref, operation: "session", code: "host_wake_failed", message: "Waking a recovered cloud session for its undelivered input failed", error });
   }
-  return "lost";
+  return "slept";
 }
 
 async function reconcileLeakedVolumes(deps: ReconcileCloudSessionsDeps): Promise<{ destroyed: number; failed: number }> {

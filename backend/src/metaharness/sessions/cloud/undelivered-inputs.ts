@@ -37,3 +37,17 @@ export async function wakeIfUndelivered(
   }
   return true;
 }
+
+/**
+ * Fails every undelivered input of a session that Draft stopped trying to wake. The session keeps its history; the sender
+ * sees why and can resend, which wakes it again. Throws when the update fails.
+ */
+export async function failUndeliveredInputs(client: SupabaseClient, { workspaceId, sessionId }: CloudSessionRef, reason: "wake_failed"): Promise<void> {
+  const { error } = await client
+    .from("session_inputs")
+    .update({ state: "failed", reason, updated_at: new Date().toISOString() })
+    .eq("session_id", sessionId)
+    .eq("workspace_id", workspaceId)
+    .in("state", UNDELIVERED_STATES);
+  if (error) throw error;
+}

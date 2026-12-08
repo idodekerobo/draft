@@ -17,6 +17,7 @@ const FAILED: Partial<Record<InputFailReason, string>> = {
   pane_unavailable: "the session was not reachable",
   mode_failed: "the requested mode could not be applied",
   attachment_failed: "a file could not be downloaded to the computer",
+  wake_failed: "the session could not wake",
 };
 
 /**

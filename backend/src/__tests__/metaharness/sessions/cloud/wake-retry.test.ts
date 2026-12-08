@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { retryUndeliveredWakes, WAKE_RETRY_MAX_ATTEMPTS } from "../../../../metaharness/sessions/cloud/wake-retry";
 import { FlyMachinesApiError } from "../../../../metaharness/sandbox/providers/fly/fly-machines";
 import { isTransientProviderFailure, SANDBOX_UNAVAILABLE } from "../../../../metaharness/sessions/cloud/provider-failure";
-import { fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
+import { failingOn, fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
 
 function setup(claimed: Array<{ session_id: string; workspace_id: string; attempts: number }>, claimError?: string) {
   const settled: Array<{ id: unknown; ok: unknown }> = [];
@@ -45,10 +45,24 @@ describe("retryUndeliveredWakes", () => {
     expect(errorCodes(db)).toEqual(["wake_retry_failed"]);
   });
 
-  it("records once, loudly, when a session has used all its tries", async () => {
-    const { client, db } = setup([row("a", WAKE_RETRY_MAX_ATTEMPTS)]);
+  it("after the last try, fails the waiting messages, records once, and resets the retry count", async () => {
+    const { client, db, settled } = setup([row("a", WAKE_RETRY_MAX_ATTEMPTS)]);
+    db.tables.session_inputs = [
+      { id: "i1", session_id: "a", workspace_id: "ws", state: "queued" },
+      { id: "i2", session_id: "a", workspace_id: "ws", state: "consumed" },
+    ];
     await retryUndeliveredWakes({ client, wake: async () => ({ status: "failed" }) });
     expect(errorCodes(db)).toEqual(["wake_retry_exhausted"]);
+    expect(db.tables.session_inputs!.map((input) => [input.state, input.reason ?? null])).toEqual([["failed", "wake_failed"], ["consumed", null]]);
+    expect(settled).toEqual([{ id: "a", ok: true }]);
+  });
+
+  it("keeps the retry count when the waiting messages could not be failed", async () => {
+    const { db, settled } = setup([row("a", WAKE_RETRY_MAX_ATTEMPTS)]);
+    const client = failingOn(fakeClient(db), "session_inputs", "inputs down");
+    await retryUndeliveredWakes({ client, wake: async () => ({ status: "failed" }) });
+    expect(errorCodes(db)).toEqual(["wake_retry_exhausted", "wake_inputs_failed"]);
+    expect(settled).toEqual([{ id: "a", ok: false }]);
   });
 
   it("throws when the batch cannot be claimed, so the scheduler records the step as failed", async () => {

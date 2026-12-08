@@ -9,7 +9,6 @@ import type { ControlDeps } from "./types";
 const REPLY_CHARS = 4_000;
 const SWEEP_PAGE = 100;
 const SWEEP_MAX_PAGES = 50;
-const STUCK_START = "3 minutes";
 
 interface WatchRow {
   id: string;
@@ -231,13 +230,12 @@ export async function deliverWaiting(deps: ControlDeps, workspaceId: string, tar
 }
 
 /**
- * The once-a-minute safety net: ends delegated starts that never launched, then retries every active watch. It pages through
+ * The once-a-minute safety net: retries every active watch. A start that never launched is ended by the cloud
+ * reconciler (recoverStuckStarts), and its watch settles here as "failed to start". It pages through
  * all of them by id, so a watch that never settles cannot keep the ones after it from being looked at.
  */
 export async function sweepWatches(deps: ControlDeps): Promise<void> {
   const { client } = deps;
-  const { error } = await client.rpc("fail_stuck_delegated_start", { p_older_than: STUCK_START });
-  if (error) throw error;
   const seen = new Set<string>();
   let after = "";
   for (let page = 0; page < SWEEP_MAX_PAGES; page++) {

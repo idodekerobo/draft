@@ -124,8 +124,25 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: unknown }> {
   }
 }
 
+/** claim_idle_cloud_session_expiry against the fake tables. Its failure is a failed sessions update. */
+function claimExpiry(state: FakeState, args: Record<string, unknown>): { data: unknown; error: unknown } {
+  if (state.failWhen?.("sessions", "update")) return { data: null, error: new Error("sessions update failed") };
+  const session = state.tables.sessions?.find((row) => row.id === args.p_session_id && row.workspace_id === args.p_workspace_id);
+  const waiting = (state.tables.session_inputs ?? []).some((row) => row.session_id === args.p_session_id && ["queued", "delivering"].includes(row.state as string));
+  const idle = typeof session?.last_event_at === "string" && session.last_event_at < (args.p_cutoff as string);
+  if (!session || session.status !== "sleeping" || !idle || waiting) return { data: false, error: null };
+  Object.assign(session, { status: "ended", end_reason: "expired", ended_at: NOW.toISOString() });
+  return { data: true, error: null };
+}
+
 function fakeSupabase(state: FakeState): SupabaseClient {
-  return { from: (table: string) => new FakeQuery(table, state) } as unknown as SupabaseClient;
+  return {
+    from: (table: string) => new FakeQuery(table, state),
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name !== "claim_idle_cloud_session_expiry") throw new Error(`unexpected rpc ${name}`);
+      return claimExpiry(state, args);
+    },
+  } as unknown as SupabaseClient;
 }
 
 /** A provider whose destroy records each machine it deletes. A machine in `failing` makes destroy throw. */
@@ -252,6 +269,18 @@ describe("expireIdleCloudSessions", () => {
     expect(destroyed).toEqual([]);
     expect(db.tables.sessions[0]).toMatchObject({ status: "starting", end_reason: null, sandbox_volume: volumeOf("s1") });
     expect(db.tables.errors).toEqual([]);
+  });
+
+  it("leaves a session with a message waiting for it, and destroys nothing", async () => {
+    const db = state([session("s1")], [run("s1", "machine-s1")]);
+    db.tables.session_inputs = [{ id: "i1", session_id: "s1", state: "queued" }];
+    const { provider, destroyed } = fakeProvider();
+
+    const result = await expireIdleCloudSessions({ client: fakeSupabase(db), provider, now: () => NOW });
+
+    expect(result).toEqual({ expired: 0, skipped: 1, failed: 0 });
+    expect(destroyed).toEqual([]);
+    expect(db.tables.sessions[0]).toMatchObject({ status: "sleeping" });
   });
 
   it("expires a session with no machine on any run, deleting only its volume", async () => {
