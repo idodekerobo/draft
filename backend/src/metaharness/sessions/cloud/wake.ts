@@ -14,6 +14,8 @@ import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, host
 import { parseGitHubRemote } from "./parse-start";
 import { failUndeliveredInputs } from "./undelivered-inputs";
 import { hasActiveGithubConnection } from "../../tools/definitions/github";
+import { loadCloudEnvironmentForRun, type ResolvedCloudEnvironment } from "../../../cloud-environments/store";
+import { CloudEnvironmentError } from "../../../cloud-environments/validate";
 import type { SeedSpec } from "../../../sandbox/host/config";
 
 /**
@@ -24,11 +26,12 @@ export const RESTART_LIMIT = 3;
 const RUNS_SCANNED_PER_LIMIT = 10;
 /** Failures that say nothing about the session itself: no usable login, a login another run is using, or no machine to be had. */
 /** What a person sees when a wake is refused because of the harness login. The queued messages are kept and send once it is fixed. */
-const LOGIN_REFUSALS: Readonly<Record<string, string>> = {
+const WAKE_REFUSALS: Readonly<Record<string, string>> = {
   claude_not_connected: "Claude's login is not connected, so this session cannot wake. A workspace admin needs to reconnect it. Your messages are saved and will send afterward.",
   codex_not_connected: "Codex's login is not connected or stopped working, so this session cannot wake. A workspace admin needs to reconnect it. Your messages are saved and will send afterward.",
   login_owner_only: "Only the person who saved the workspace's Codex login can wake this session. Your messages are saved.",
   login_in_use: "The workspace's Codex login is in use by another run. Your messages are saved and will send when it is free.",
+  cloud_environment_unavailable: "This session's cloud environment was deleted, so it cannot wake. Start a new session to continue.",
 };
 
 const NOT_COUNTED_FAILURES: ReadonlySet<string> = new Set(["claude_not_connected", "codex_not_connected", "login_in_use", "login_owner_only", SANDBOX_UNAVAILABLE]);
@@ -94,10 +97,10 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     }
     if (runCreated) await failRun(client, { workspaceId, sessionId, runId, code: failure.code, message: failure.message, now });
     // A refused wake leaves messages queued, so the session says why. One note per half hour, however many messages arrive.
-    if (LOGIN_REFUSALS[failure.code]) {
+    if (WAKE_REFUSALS[failure.code]) {
       await client.rpc("append_session_events", {
         p_session_id: sessionId, p_workspace_id: workspaceId, p_host_id: cloudHostId(sessionId),
-        p_events: [{ source_id: `wake-refused:${failure.code}:${Math.floor(now() / 1_800_000)}`, kind: "session_note", payload: { text: LOGIN_REFUSALS[failure.code] } }],
+        p_events: [{ source_id: `wake-refused:${failure.code}:${Math.floor(now() / 1_800_000)}`, kind: "session_note", payload: { text: WAKE_REFUSALS[failure.code] } }],
       }).then(() => undefined, () => undefined);
     }
     await restoreSleep(agentRunId, failure.code !== "stale_wake");
@@ -196,6 +199,17 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "session", code: "run_create_failed", message: "Creating the run of a woken cloud session failed", cause });
   }
 
+  // Read again on every wake, so changed variables and destinations apply. A deleted environment never falls back to none.
+  let cloudEnvironment: ResolvedCloudEnvironment | null = null;
+  if (session.cloud_environment_id) {
+    try {
+      cloudEnvironment = await loadCloudEnvironmentForRun(client, workspaceId, session.cloud_environment_id);
+    } catch (cause) {
+      if (cause instanceof CloudEnvironmentError && cause.code === "not_found") return abandon({ operation: "session", code: "cloud_environment_unavailable", message: cause.message, refusal: true });
+      return abandon({ operation: "session", code: "cloud_environment_unavailable", message: "Reading the cloud environment of a waking session failed", cause });
+    }
+  }
+
   const reserved = await reserveCloudCredential(client, workspaceId, harness, runId, session.owner_user_id, resolveCredential);
   if (!reserved.ok) {
     if (reserved.kind === "unsupported") return abandon({ operation: "session", code: "harness_not_supported", message: "The session's harness cannot run in the cloud", cause: new Error(harness) });
@@ -230,7 +244,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
 
   let machine: SandboxRef;
   try {
-    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network }, deps);
+    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network, cloudEnvironment }, deps);
     machine = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { existing: volume } });
   } catch (cause) {
     return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });

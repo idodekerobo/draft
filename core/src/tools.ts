@@ -67,6 +67,14 @@ export const DRAFT_TOOLS = [
   { name: "webhooks.list", access: "read" },
   { name: "webhooks.create", access: "write", needsApproval: true },
   { name: "webhooks.revoke", access: "write", needsApproval: true },
+  { name: "cloud.list_environments", access: "read" },
+  { name: "cloud.read_environment", access: "read" },
+  // Changing what a cloud session may reach, or the secrets it gets, is always a person's decision.
+  { name: "cloud.create_environment", access: "write", needsApproval: true },
+  { name: "cloud.update_environment", access: "write", needsApproval: true },
+  { name: "cloud.delete_environment", access: "write", needsApproval: true },
+  { name: "cloud.set_variables", access: "write", needsApproval: true },
+  { name: "cloud.unset_variables", access: "write", needsApproval: true },
 ] as const;
 export type DraftToolName = (typeof DRAFT_TOOLS)[number]["name"];
 export type DraftToolAccess = (typeof DRAFT_TOOLS)[number]["access"];
@@ -144,6 +152,13 @@ export interface DraftToolLimits {
   "webhooks.list": Record<string, never>;
   "webhooks.create": Record<string, never>;
   "webhooks.revoke": Record<string, never>;
+  "cloud.list_environments": Record<string, never>;
+  "cloud.read_environment": Record<string, never>;
+  "cloud.create_environment": Record<string, never>;
+  "cloud.update_environment": Record<string, never>;
+  "cloud.delete_environment": Record<string, never>;
+  "cloud.set_variables": Record<string, never>;
+  "cloud.unset_variables": Record<string, never>;
 }
 
 export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {

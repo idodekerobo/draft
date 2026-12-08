@@ -5,7 +5,8 @@ import type { SnapshotStore } from "../../../../metaharness/sessions/cloud/snaps
 import type { SandboxDeploymentConfig } from "../../../../metaharness/sandbox/config";
 import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../../../metaharness/sandbox/providers";
 import { verifyAgentRunToken } from "../../../../metaharness/runs/run-token";
-import { CredentialError } from "../../../../credentials/crypto";
+import { CURRENT_CREDENTIAL_KEY_VERSION, CredentialError, encryptCredentialPayload } from "../../../../credentials/crypto";
+import { randomBytes } from "node:crypto";
 import { fakeClient, fakeDb, type FakeDb } from "../../../routines/fake-client";
 import { FlyMachinesApiError } from "../../../../metaharness/sandbox/providers/fly/fly-machines";
 
@@ -380,6 +381,36 @@ describe("wakeCloudSession", () => {
     expect(outcome).toEqual({ status: "ended" });
     expect(fly.calls).toEqual([]);
     expect(errorCodes()).toEqual(["restart_limit_reached"]);
+  });
+
+  describe("with a cloud environment", () => {
+    const ENVIRONMENT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const withEnvironment = (deletedAt: string | null) => {
+      process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= randomBytes(32).toString("base64");
+      db = newDb({
+        sessions: [sleepingSession({ cloud_environment_id: ENVIRONMENT })],
+        workspace_cloud_environments: [{ id: ENVIRONMENT, workspace_id: WS, name: "prod-ro", allowed_destinations: ["db.example.com:5432"], deleted_at: deletedAt }],
+        workspace_cloud_environment_variables: [{ cloud_environment_id: ENVIRONMENT, name: "DATABASE_URL", encrypted_value: encryptCredentialPayload("postgres://ro", CURRENT_CREDENTIAL_KEY_VERSION), encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION }],
+      });
+    };
+
+    it("gives the new machine its variables and destinations, read again on this wake", async () => {
+      withEnvironment(null);
+      const fly = fakeProvider();
+      expect(await wakeCloudSession(INPUT, depsFor(fly.provider))).toEqual({ status: "woken", runId: NEW_RUN });
+      expect(fly.created[0]!.env).toMatchObject({ DRAFT_CLOUD_ENV_VARS: JSON.stringify({ DATABASE_URL: "postgres://ro" }), DRAFT_EGRESS_DESTINATIONS: "db.example.com:5432" });
+    });
+
+    it("refuses to wake when the environment was deleted, keeps the session asleep and says why", async () => {
+      withEnvironment("2026-11-18T09:00:00.000Z");
+      const fly = fakeProvider();
+      expect(await wakeCloudSession(INPUT, depsFor(fly.provider))).toEqual({ status: "failed" });
+      expect(fly.calls).toEqual([]);
+      expect(runById(NEW_RUN)).toMatchObject({ status: "failed", failure_code: "cloud_environment_unavailable" });
+      expect(session()).toMatchObject({ status: "sleeping" });
+      expect(errorCodes()).toEqual([]);
+      expect(JSON.stringify(db.rpcCalls.filter((call) => call.name === "append_session_events"))).toContain("wake-refused:cloud_environment_unavailable");
+    });
   });
 
   it("fails the run as a refusal when the workspace has no Claude login, and records no error", async () => {

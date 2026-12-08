@@ -26,6 +26,8 @@ export interface CloudSandboxEnvInput {
   /** What the host fetches. A snapshot carries a short-lived download link, so this value is secret too. */
   seed: SeedSpec;
   network: "restricted" | "open";
+  /** The session's Workspace Cloud Environment, when its start named one. Its values are secrets. */
+  cloudEnvironment?: { variables: Record<string, string>; destinations: string[] } | null;
   /** The deployment's callback URL. Only its origin is the API base. */
   callbackUrl: string;
   supabaseUrl: string;
@@ -51,5 +53,10 @@ export function cloudSandboxEnv(input: CloudSandboxEnvInput): Record<string, str
     DRAFT_NETWORK: input.network,
     DRAFT_EGRESS_HOSTS: hosts.join(","),
     ...(input.githubConnected ? { DRAFT_GITHUB_ACCESS: "1" } : {}),
+    // The host hands these to the agent only and drops them from its own environment (see backend/src/sandbox/host.ts).
+    ...(input.cloudEnvironment ? {
+      DRAFT_CLOUD_ENV_VARS: JSON.stringify(input.cloudEnvironment.variables),
+      DRAFT_EGRESS_DESTINATIONS: input.cloudEnvironment.destinations.join(","),
+    } : {}),
   };
 }

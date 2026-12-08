@@ -454,9 +454,29 @@ draft sessions watch <session>
 draft sessions answer <session> "main" [--question <request-id>] [--decline]
 ~~~
 
-`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--harness` (only `claude` today; `codex` and `pi` are refused with an explanation, so commands keep working when more are added), `--name` (a short handle, unique among the sessions you start), `--team`, `--title`, `--model`, `--network open` (default restricted) and `--request-id`. A session works alone and reports back to you. Give sessions the same `--team` to have them work together: each is told who its teammates are and what they are doing, and can message them. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. `<session>` is a session id. Inside a Draft session it can also be a name, or `parent` for the session that started you. You can start, message and stop your own sessions, and message your lead and teammates; messages show who sent them.
+`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--harness` (only `claude` today; `codex` and `pi` are refused with an explanation, so commands keep working when more are added), `--name` (a short handle, unique among the sessions you start), `--team`, `--title`, `--model`, `--network open` (default restricted), `--cloud-env` (a cloud environment's variables and destinations, see below) and `--request-id`. A session works alone and reports back to you. Give sessions the same `--team` to have them work together: each is told who its teammates are and what they are doing, and can message them. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. `<session>` is a session id. Inside a Draft session it can also be a name, or `parent` for the session that started you. You can start, message and stop your own sessions, and message your lead and teammates; messages show who sent them.
 
 A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. A long reply comes in pages of 8,000 characters (`--reply-limit` up to 20,000): `last_reply_next_offset` says where the next page starts, and `--reply-offset` reads on from there. `--reply-seq` reads the exact reply a "Cut" note names. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` and `sessions.watch`. `answer` replies to a question a session asked a person, only when the person has told you what to say. Approving a tool or a plan stays with a person. `watch` and `send --watch` work only inside a Draft session, and a Draft session is told automatically when a session it started finishes a reply or stops for a person's approval or answer.
+
+### Cloud environments: `draft cloud env`
+
+~~~bash
+draft cloud env create prod-ro --destination db.example.com:5432
+draft cloud env vars set prod-ro DATABASE_URL          # hidden prompt
+printf '%s' "$VALUE" | draft cloud env vars set prod-ro API_KEY --stdin
+draft cloud env vars set prod-ro --from-file .env.cloud
+draft cloud env list | show <env> | delete <env>
+draft cloud env update <env> [--name <new>] [--destination <host:port>]... [--no-destinations] [--dockerfile-file <path> | --no-dockerfile]
+draft cloud env vars unset <env> KEY...
+draft sessions start "Check last night's errors" --cloud-env prod-ro
+~~~
+
+A cloud environment is a workspace's env vars and allowed destinations for its cloud sessions. Every workspace member can see and change it. A session's start names one with `--cloud-env`; the session keeps it, and gets its current variables and destinations each time it starts or wakes. A deleted environment stops its sessions from waking.
+
+- Values are write-only. They never go on the command line, and `show`, `list` and every tool answer give names only. In the session, the host masks each value of 8 or more characters in what it sends back to Draft.
+- `--destination` is a `host:port` the session may reach on the restricted network, on that port only. Use a hostname, not an IP. An address in a private, loopback or metadata range is refused when the session starts. On `update`, the list given replaces the old one.
+- `--dockerfile-file` saves Dockerfile text for a custom image. It is saved only: sessions still boot Draft's image, which includes `psql`, `supabase` and `vercel`.
+- `list` and `show` match the MCP tools `cloud.list_environments` and `cloud.read_environment`. Changes go through this CLI or Home, which asks you to approve each one. They are never offered over MCP, so a cloud session or an outside agent cannot make them.
 
 ## Sources
 

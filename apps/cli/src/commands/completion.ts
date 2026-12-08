@@ -34,7 +34,7 @@ _draft_completion() {
   local cur prev commands flags
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
-  commands="add auth context people routines activity workspace home notifications rooms webhooks files sources sessions skills connections update uninstall completion"
+  commands="add auth context people routines activity workspace cloud home notifications rooms webhooks files sources sessions skills connections update uninstall completion"
 
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
@@ -67,9 +67,10 @@ _draft_completion() {
       connections:delete) flags="--provider --event-id --calendar-id --scope --email-guests --json" ;;
       activity:list) flags="--cursor --since --types --mine --json" ;;
       workspace:invite-link) flags="--json" ;;
+      cloud:env) flags="--destination --dockerfile-file --name --no-destinations --no-dockerfile --stdin --from-file --json --help" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
       sessions:read) flags="--after-seq --limit --json" ;;
-      sessions:start) flags="--name --team --harness --title --repo --branch --model --network --request-id --json --help" ;;
+      sessions:start) flags="--name --team --harness --title --repo --branch --model --network --cloud-env --request-id --json --help" ;;
       sessions:send) flags="--steer --watch --request-id --json --help" ;;
       sessions:inspect) flags="--reply-seq --reply-offset --reply-limit --json --help" ;;
       sessions:watch) flags="--json --help" ;;
@@ -110,6 +111,18 @@ _draft_completion() {
       ;;
     activity)
       COMPREPLY=( $(compgen -W "list" -- "\$cur") )
+      return 0
+      ;;
+    cloud)
+      COMPREPLY=( $(compgen -W "env" -- "\$cur") )
+      return 0
+      ;;
+    env)
+      COMPREPLY=( $(compgen -W "list show create update delete vars" -- "\$cur") )
+      return 0
+      ;;
+    vars)
+      COMPREPLY=( $(compgen -W "set unset" -- "\$cur") )
       return 0
       ;;
     notifications)
@@ -198,6 +211,7 @@ _draft() {
         'routines:Manage routines'
         'activity:What the workspace agents have run'
         'workspace:Get a workspace invite link'
+        'cloud:Configure cloud environments for cloud sessions'
         'sources:Search and read cross-provider source evidence'
         'sessions:Manage coding session capture'
         'skills:Discover and manage the company skill marketplace'
@@ -270,6 +284,14 @@ _draft() {
           ;;
         workspace)
           local subcmds=('invite-link:Get the reusable workspace invite link')
+          _describe 'subcommand' subcmds
+          ;;
+        cloud)
+          if (( CURRENT == 3 )); then
+            local subcmds=('env:Cloud environments: env vars and destinations for cloud sessions')
+          else
+            local subcmds=('list:List cloud environments' 'show:Show one cloud environment' 'create:Create a cloud environment' 'update:Change a cloud environment' 'delete:Delete a cloud environment' 'vars:Set or unset variables')
+          fi
           _describe 'subcommand' subcmds
           ;;
         routines)

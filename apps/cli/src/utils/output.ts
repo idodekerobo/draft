@@ -44,6 +44,7 @@ export function printHelp(): void {
     ["routines list|options|create|update|delete|run|runs", "Routines: work Draft runs once, on a schedule, or when something happens"],
     ["activity list",              "What the workspace's agents have run, newest first"],
     ["workspace invite-link",      "Get a reusable invite link for an approved teammate"],
+    ["cloud env list",             "Cloud environments: env vars and destinations for cloud sessions"],
     ["home needs-you",             "What needs you now: approvals, questions, to-dos, failed sends"],
     ["notifications list", "Your notifications, newest first"],
     ["notifications respond <id> --action <a> [--message <text>]", "Answer, mark done, pass on or undo a notification"],

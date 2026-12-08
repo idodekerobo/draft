@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { SandboxProvider, SandboxRef, SandboxSpec } from "../../../../metaharness/sandbox/providers";
 import type { SandboxDeploymentConfig } from "../../../../metaharness/sandbox/config";
-import { CredentialError } from "../../../../credentials/crypto";
+import { CURRENT_CREDENTIAL_KEY_VERSION, CredentialError, encryptCredentialPayload } from "../../../../credentials/crypto";
+import { randomBytes } from "node:crypto";
 import { verifyAgentRunToken } from "../../../../metaharness/runs/run-token";
 import { beginCloudSession, startCloudSession, type StartCloudSessionDeps } from "../../../../metaharness/sessions/cloud/start";
 import type { CloudStartInput } from "../../../../metaharness/sessions/cloud/parse-start";
@@ -331,6 +332,24 @@ describe("startCloudSession", () => {
     release();
     expect(await (begun as Extract<typeof begun, { ok: true }>).launch).toEqual({ ok: true, sessionId: SESSION });
     expect(run()).toMatchObject({ status: "running" });
+  });
+
+  it("refuses an unknown cloud environment before any row exists", async () => {
+    const fly = fakeProvider();
+    expect(await startCloudSession({ ...input, cloudEnvironment: "missing" }, deps({ provider: fly.provider }))).toEqual({ ok: false, status: 404, error: "cloud_environment_not_found" });
+    expect(fly.calls).toEqual([]);
+    expect(db.tables.sessions).toEqual([]);
+  });
+
+  it("pins the cloud environment's id on the session and gives the machine its variables and destinations", async () => {
+    process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= randomBytes(32).toString("base64");
+    const ENVIRONMENT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    db.tables.workspace_cloud_environments = [{ id: ENVIRONMENT, workspace_id: WS, name: "prod-ro", allowed_destinations: ["db.example.com:5432"], deleted_at: null }];
+    db.tables.workspace_cloud_environment_variables = [{ cloud_environment_id: ENVIRONMENT, name: "DATABASE_URL", encrypted_value: encryptCredentialPayload("postgres://ro", CURRENT_CREDENTIAL_KEY_VERSION), encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION }];
+    const fly = fakeProvider();
+    expect((await startCloudSession({ ...input, cloudEnvironment: "prod-ro" }, deps({ provider: fly.provider }))).ok).toBe(true);
+    expect(session().cloud_environment_id).toBe(ENVIRONMENT);
+    expect(fly.created[0]!.env).toMatchObject({ DRAFT_CLOUD_ENV_VARS: JSON.stringify({ DATABASE_URL: "postgres://ro" }), DRAFT_EGRESS_DESTINATIONS: "db.example.com:5432" });
   });
 
   it("refuses with 409 when the workspace has no Claude login, and creates no session or run", async () => {

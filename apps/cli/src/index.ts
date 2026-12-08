@@ -6,6 +6,7 @@ import { reportUnexpectedIntegrationFailure } from "./integrations/safe-output.t
 
 import { runActivity } from "./commands/activity.ts";
 import { runWorkspace } from "./commands/workspace.ts";
+import { runCloud } from "./commands/cloud.ts";
 import { runHome } from "./commands/home.ts";
 import { runNotifications } from "./commands/notifications.ts";
 import { runAdd } from "./commands/add.ts";
@@ -76,6 +77,8 @@ if (command === "--version" || command === "-v") {
       break;
     case "files":
       process.exitCode = await runFiles(rest);
+    case "cloud":
+      process.exitCode = await runCloud(rest);
       break;
     case "home":
       process.exitCode = await runHome(rest);

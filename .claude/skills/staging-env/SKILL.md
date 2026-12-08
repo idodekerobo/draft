@@ -5,6 +5,9 @@ description: Switch between the staging and prod Supabase environments — run t
 
 # Skill: staging-env
 
+In this skill "environment" means a Dev Environment (staging or production), never a
+Workspace Cloud Environment (see `GLOSSARY.md`).
+
 Two Supabase projects exist. Staging is the default for bare commands; prod is
 opt-in and always explicit.
 

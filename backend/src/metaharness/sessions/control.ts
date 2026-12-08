@@ -9,6 +9,8 @@ import { beginCloudSession, folderNameOf, storedSeedOf } from "./cloud/start";
 import { endCloudSession, START_FAILED } from "./cloud/launch";
 import { parseCloudStart } from "./cloud/parse-start";
 import { recordError } from "../../errors/record-error";
+import { resolveCloudEnvironmentId } from "../../cloud-environments/store";
+import { CloudEnvironmentError } from "../../cloud-environments/validate";
 import { assertCanControl, assertCanRead, assertOwnSession, canReadParent, loadSession, type SessionAccessRow } from "./access";
 import { messageUrl, sessionUrl } from "./links";
 import { ControlRefusal, type ControlCaller, type ControlDeps, type AnswerResult, type InspectInput, type InspectResult, type InterruptResult, type SendResult, type StartResult, type WatchResult } from "./types";
@@ -46,6 +48,8 @@ export interface StartInput {
   branch?: string;
   network?: "restricted" | "open";
   watch?: boolean;
+  /** A Workspace Cloud Environment of the workspace, by name or id: its variables and destinations go to the session. */
+  cloudEnvironment?: string;
 }
 
 export interface SendInput {
@@ -223,6 +227,17 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     );
     if (!parsed.ok) throw new ControlRefusal(parsed.error === "harness_not_supported" ? "not_supported" : "invalid_start", `Could not start the session: ${parsed.error}.`);
     const { seed } = parsed.input;
+    let cloudEnvironmentId: string | null = null;
+    if (input.cloudEnvironment !== undefined) {
+      try {
+        cloudEnvironmentId = await resolveCloudEnvironmentId(client, caller.workspaceId, input.cloudEnvironment);
+      } catch (error) {
+        if (error instanceof CloudEnvironmentError) throw new ControlRefusal("cloud_environment_not_found", error.message);
+        throw error;
+      }
+      // Launch reads the pinned id, so a rename between admission and launch changes nothing.
+      parsed.input.cloudEnvironment = cloudEnvironmentId;
+    }
     if (input.name !== undefined && (!NAME_PATTERN.test(input.name) || RESERVED_NAMES.has(input.name))) {
       throw new ControlRefusal("invalid_name", "A name is up to 40 lowercase letters, digits, - or _, and is not parent, lead or self.");
     }
@@ -261,6 +276,7 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
         seed: storedSeedOf(seed),
         execution_target: "sandbox",
         adapter_id: requireInteractiveAdapter(parsed.input.harness).id,
+        ...(cloudEnvironmentId ? { cloud_environment_id: cloudEnvironmentId } : {}),
       },
       p_watch: watch,
     });

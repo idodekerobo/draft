@@ -5,6 +5,9 @@ description: Rebuild, push and roll out the Fly sandbox image after changing its
 
 # Skill: fly-sandbox-image
 
+In this skill "environment" means a Dev Environment (staging or production), never a
+Workspace Cloud Environment (see `GLOSSARY.md`).
+
 A backend deploy does not rebuild the sandbox image. Each environment runs the
 digest in its `FLY_SANDBOX_IMAGE` setting, so an old image keeps running old
 runner code with no error. A stale prod image once hid a summarization failure

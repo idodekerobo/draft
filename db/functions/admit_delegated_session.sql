@@ -38,7 +38,8 @@ begin
   if found then
     v_existing := true;
     -- A retry must ask for the same session. Different arguments under one request id are refused, never applied.
-    if v_session.team_name is distinct from v_team or v_session.task_summary is distinct from p_session->>'task_summary' then
+    if v_session.team_name is distinct from v_team or v_session.task_summary is distinct from p_session->>'task_summary'
+       or v_session.cloud_environment_id is distinct from (p_session->>'cloud_environment_id')::uuid then
       raise exception 'request_conflict';
     end if;
   else
@@ -79,13 +80,13 @@ begin
     insert into sessions (
       id, workspace_id, owner_user_id, harness, model, reasoning_effort, host_id, host_name, git_remote, folder_name,
       title, seed, execution_target, adapter_id, status, parent_session_id, requested_by_run_id, idempotency_key, started_via,
-      agent_name, task_summary, team_name
+      agent_name, task_summary, team_name, cloud_environment_id
     ) values (
       (p_session->>'id')::uuid, p_workspace_id, p_owner_user_id, p_session->>'harness', p_session->>'model',
       p_session->>'reasoning_effort', p_session->>'host_id', null, p_session->>'git_remote', p_session->>'folder_name',
       p_session->>'title', p_session->'seed', p_session->>'execution_target', p_session->>'adapter_id', 'starting',
       p_caller_session_id, p_requesting_run_id, v_key, 'session_control',
-      v_name, p_session->>'task_summary', v_team
+      v_name, p_session->>'task_summary', v_team, (p_session->>'cloud_environment_id')::uuid
     )
     returning * into v_session;
   end if;
