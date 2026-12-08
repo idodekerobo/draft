@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SESSIONS_CONTROL_HELP, parseControlArgs } from "../commands/sessions-control.ts";
+import { SESSIONS_CONTROL_HELP, conditionOf, describeControlResult, parseControlArgs } from "../commands/sessions-control.ts";
 
 describe("draft sessions argument parsing", () => {
   it("reads the start options, including a name, and takes the task as one argument", () => {
@@ -34,5 +34,30 @@ describe("draft sessions argument parsing", () => {
 
   it("explains names, teams and who is told what in the help", () => {
     for (const phrase of ["--name", "work as a team", "--watch", "teammate", "parent", "stops for a person"]) expect(SESSIONS_CONTROL_HELP).toContain(phrase);
+  });
+});
+
+describe("draft sessions inspect output", () => {
+  const output = {
+    session_id: "s1", name: "builder", title: "Onboarding", status: "ended", turn: "idle", url: "https://app.test/s1",
+    condition: { key: "start_failed", label: "Could not start", detail: "The machine could not be set up. Start a new session to try again." },
+    undelivered: [
+      { input_id: "i2", mine: false, line: "Not delivered: the session could not wake" },
+      { input_id: "i1", mine: true, line: "Not delivered: the session ended" },
+    ],
+  };
+
+  it("prints the label, the reason and each message that was not delivered", () => {
+    const text = describeControlResult("inspect", output);
+    expect(text).toContain("Could not start");
+    expect(text).toContain("The machine could not be set up.");
+    expect(text).toContain("Not delivered: the session ended");
+    expect(text).toContain("Not delivered: the session could not wake (a teammate's message)");
+  });
+
+  it("falls back to the raw status from an older backend", () => {
+    const { condition: _c, undelivered: _u, ...old } = output;
+    expect(describeControlResult("inspect", old)).toContain("ended");
+    expect(conditionOf(undefined)).toBeNull();
   });
 });

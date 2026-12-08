@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { displayStatus, sessionCondition, type ConditionSession } from "draft-core/session-condition";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requestingRunOf, type ToolCaller } from "draft-core/tools";
@@ -87,7 +88,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
       if (input.cursor && !cursor) return refuse("invalid_cursor", "That cursor is invalid or belongs to different filters.");
 
       let query = client.from("sessions")
-        .select("id, harness, model, title, status, started_at, ended_at, last_event_at, folder_name, owner_user_id")
+        .select("id, harness, model, title, status, started_at, ended_at, last_event_at, folder_name, owner_user_id, execution_target, waking, end_reason, open_approval_count, last_seq")
         .eq("workspace_id", user.workspaceId)
         .eq("session_type", "interactive")
         .is("deleted_at", null)
@@ -104,7 +105,11 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
       if (error) throw new Error("App session listing failed.");
 
       const rows = (data ?? []) as Array<Record<string, unknown>>;
-      const sessions = rows.slice(0, limit).map(({ owner_user_id, ...row }) => ({ ...row, mine: owner_user_id === user.userId }));
+      const now = Date.now();
+      const sessions = rows.slice(0, limit).map(({ owner_user_id, execution_target, waking, end_reason, open_approval_count, last_seq, ...row }) => {
+        const { key, label } = displayStatus({ ...row, execution_target, waking, end_reason, open_approval_count, last_seq } as ConditionSession, now);
+        return { ...row, condition: { key, label }, mine: owner_user_id === user.userId };
+      });
       const last = rows.length > limit ? rows[limit - 1] : null;
       const nextCursor = last ? Buffer.from(JSON.stringify({
         v: 1, binding, started_at: last.started_at, id: last.id,
@@ -126,7 +131,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     handler: async ({ input, caller }) => {
       const user = requireUser(caller, "sessions.read");
       const { data: session, error: sessionError } = await client.from("sessions")
-        .select("id, harness, model, title, status, started_at, ended_at, end_reason, last_event_at, folder_name, git_remote, harness_version, is_home, owner_user_id")
+        .select("id, harness, model, title, status, started_at, ended_at, end_reason, last_event_at, folder_name, git_remote, harness_version, is_home, owner_user_id, execution_target, waking, open_approval_count, last_seq")
         .eq("id", input.session_id)
         .eq("workspace_id", user.workspaceId)
         .eq("session_type", "interactive")
@@ -134,8 +139,9 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
         .maybeSingle();
       if (sessionError) throw new Error("App session read failed.");
       // A Home session is its owner's alone, and anyone else is told it does not exist.
-      const { is_home: isHome, owner_user_id: ownerUserId, ...visible } = (session ?? {}) as Record<string, unknown>;
+      const { is_home: isHome, owner_user_id: ownerUserId, execution_target, waking, open_approval_count, last_seq, ...visible } = (session ?? {}) as Record<string, unknown>;
       if (!session || (isHome && ownerUserId !== user.userId)) return refuse("session_not_found", "Draft app session not found.");
+      const condition = sessionCondition({ ...visible, execution_target, waking, open_approval_count, last_seq } as ConditionSession, [], Date.now());
 
       const after = input.after_seq ?? 0;
       const limit = input.limit ?? READ_MAX_LIMIT;
@@ -151,7 +157,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
       const page = rows.slice(0, limit);
       return {
         status: "ok" as const,
-        output: { session: visible, events: page, next_after_seq: rows.length > limit ? page.at(-1)?.seq ?? null : null },
+        output: { session: { ...visible, condition: { key: condition.key, label: condition.label, detail: condition.detail } }, events: page, next_after_seq: rows.length > limit ? page.at(-1)?.seq ?? null : null },
       };
     },
   });

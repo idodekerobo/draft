@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordError } from "../../../errors/record-error";
-import type { CloudSessionRef } from "./undelivered-inputs";
+import { type CloudSessionRef, failUndeliveredInputs } from "./undelivered-inputs";
 
 const BATCH = 20;
 const LEASE = "2 minutes";
@@ -48,13 +48,22 @@ export async function retryUndeliveredWakes(deps: RetryUndeliveredWakesDeps): Pr
     } catch (cause) {
       await recordError({ client, ...session, operation: "session", code: "wake_retry_failed", message: "Waking a sleeping cloud session for its waiting message failed", error: cause });
     }
+    // The last try failed: the session keeps sleeping, its waiting messages fail so the sender can resend, and the
+    // retry count resets so a resend starts fresh.
+    let gaveUp = false;
     if (!succeeded) {
       result.failed++;
       if (row.attempts >= WAKE_RETRY_MAX_ATTEMPTS) {
-        await recordError({ client, ...session, operation: "session", code: "wake_retry_exhausted", message: `A sleeping cloud session could not be woken for its waiting message after ${row.attempts} tries` });
+        await recordError({ client, ...session, operation: "session", code: "wake_retry_exhausted", message: `A sleeping cloud session could not be woken for its waiting message after ${row.attempts} tries, so the message failed` });
+        try {
+          await failUndeliveredInputs(client, session, "wake_failed");
+          gaveUp = true;
+        } catch (cause) {
+          await recordError({ client, ...session, operation: "session", code: "wake_inputs_failed", message: "Failing the waiting messages of a cloud session that could not wake failed", error: cause });
+        }
       }
     }
-    const { error: settleError } = await client.rpc("settle_wake_retry", { p_session_id: row.session_id, p_succeeded: succeeded });
+    const { error: settleError } = await client.rpc("settle_wake_retry", { p_session_id: row.session_id, p_succeeded: succeeded || gaveUp });
     if (settleError) await recordError({ client, ...session, operation: "session", code: "wake_retry_settle_failed", message: "Recording the result of a wake retry failed", error: settleError });
   }
   return result;

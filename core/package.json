@@ -11,6 +11,7 @@
     "./exec":                 "./src/exec.ts",
     "./session-failure": "./src/session-failure.ts",
     "./live-sessions":        "./src/live-sessions.ts",
+    "./session-condition":    "./src/session-condition.ts",
     "./model-provider":       "./src/model-provider.ts",
     "./harnesses":            "./src/harnesses/index.ts",
     "./harnesses/*":          "./src/harnesses/*.ts",

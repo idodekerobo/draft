@@ -7,7 +7,7 @@ type Row = Record<string, unknown>;
 
 const WS = "ws-1";
 const NOW = new Date("2026-11-18T10:00:00.000Z");
-/** An hour before now: past the ten-minute grace for a run or a silent host. */
+/** An hour before now: past every timeout of a start attempt or a silent host. */
 const LONG_AGO = "2026-11-18T09:00:00.000Z";
 /** Five minutes before now: inside the grace. */
 const RECENT = "2026-11-18T09:55:00.000Z";
@@ -21,6 +21,8 @@ function session(id: string, overrides: Row = {}): Row {
     session_type: "interactive",
     status: "host_offline",
     last_seen: LONG_AGO,
+    attempt_started_at: LONG_AGO,
+    wake_run_id: null,
     deleted_at: null,
     sandbox_volume: VOLUME_OF(id),
     ...overrides,
@@ -46,9 +48,10 @@ function input(sessionId: string, state: string): Row {
 type MachineState = "running" | "stopped" | "missing";
 
 /** A provider that answers each machine's state from a map. A machine in `statusFails` or `destroyFails` makes that call throw. */
-function fakeProvider(options: { states?: Record<string, MachineState>; statusFails?: string[]; destroyFails?: string[] } = {}) {
+function fakeProvider(options: { states?: Record<string, MachineState>; statusFails?: string[]; destroyFails?: string[]; onStatus?: () => void } = {}) {
   const statusCalls: SandboxRef[] = [];
   const destroyed: SandboxRef[] = [];
+  const destroyedMachines: SandboxRef[] = [];
   const provider: SandboxProvider = {
     async create() {
       throw new Error("not used by the reconcile sweep");
@@ -63,16 +66,17 @@ function fakeProvider(options: { states?: Record<string, MachineState>; statusFa
       if (options.destroyFails?.includes(ref.machine)) throw new Error("Fly is unavailable");
       destroyed.push(ref);
     },
-    async destroyMachine() {
-      throw new Error("not used by the reconcile sweep");
+    async destroyMachine(ref) {
+      destroyedMachines.push(ref);
     },
     async status(ref) {
       statusCalls.push(ref);
+      options.onStatus?.();
       if (options.statusFails?.includes(ref.machine)) throw new Error("Fly returned 503");
       return options.states?.[ref.machine] ?? "running";
     },
   };
-  return { provider, destroyed, statusCalls };
+  return { provider, destroyed, destroyedMachines, statusCalls };
 }
 
 function deps(db: FakeDb, provider: SandboxProvider, wake = mock(async () => ({ status: "woken" }))) {
@@ -84,156 +88,197 @@ const runById = (db: FakeDb, id: string) => db.tables.agent_runs!.find((row) => 
 const errorRows = (db: FakeDb) => db.tables.errors!;
 const errorCodes = (db: FakeDb) => errorRows(db).map((row) => (row.detail_json as { code?: string }).code);
 
-describe("reconcileCloudSessions: stuck hosts", () => {
-  it("ends an interrupted first launch that has no recoverable volume", async () => {
-    const db = fakeDb({ sessions: [session("s1", { status: "starting", last_seen: LONG_AGO, sandbox_volume: null })], agent_runs: [run("s1", { sandbox_machine_id: null })], session_inputs: [], errors: [] });
-    const { provider } = fakeProvider();
+/** A run that slept, so its session has history. Older than every attempt in these tests. */
+const sleptRun = (sessionId: string): Row => run(sessionId, { id: `slept-${sessionId}`, status: "succeeded", sleep_committed_at: "2026-11-18T07:30:00.000Z", sandbox_machine_id: `old-${sessionId}`, created_at: "2026-11-18T07:00:00.000Z" });
+
+const seconds = (value: unknown) => Number(String(value).split(" ")[0]) * 1000;
+
+/** What recover_stuck_cloud_start does, against the fake tables. The real function has its own database tests. */
+function recoverRpc(db: FakeDb) {
+  return (args: Record<string, unknown>) => {
+    const session = db.tables.sessions!.find((row) => row.id === args.p_session_id);
+    if (!session || !["starting", "host_offline"].includes(session.status as string)) return { data: "skipped" };
+    if (session.attempt_started_at !== args.p_attempt_started_at || (session.wake_run_id ?? null) !== (args.p_wake_run_id ?? null)) return { data: "skipped" };
+    const hasHistory = db.tables.agent_runs!.some((row) => row.session_id === session.id && row.sleep_committed_at);
+    const timeout = seconds(hasHistory ? args.p_wake_timeout : args.p_first_start_timeout);
+    if (Date.parse(session.attempt_started_at as string) > NOW.getTime() - timeout) return { data: "skipped" };
+    for (const row of db.tables.agent_runs!) {
+      if (row.session_id === session.id && ["queued", "preparing", "running"].includes(row.status as string)) Object.assign(row, { status: "failed", failure_code: "host_lost", failure_detail: args.p_detail });
+    }
+    if (hasHistory && session.sandbox_volume) {
+      Object.assign(session, { status: "sleeping", waking: false });
+      return { data: "slept" };
+    }
+    Object.assign(session, { status: "ended", end_reason: "start_failed", waking: false });
+    for (const row of db.tables.session_inputs!) {
+      if (row.session_id === session.id && ["queued", "delivering"].includes(row.state as string)) Object.assign(row, { state: "failed", reason: "session_ended" });
+    }
+    return { data: "ended" };
+  };
+}
+
+function stuckDb(tables: Record<string, Row[]>) {
+  const db = fakeDb({ session_inputs: [], errors: [], agent_runs: [], ...tables });
+  db.rpcs.recover_stuck_cloud_start = recoverRpc(db);
+  return db;
+}
+
+describe("reconcileCloudSessions: stuck start attempts", () => {
+  it("leaves a delegated session that was woken seconds ago, though it first started long ago", async () => {
+    const db = stuckDb({
+      sessions: [session("s1", { status: "starting", waking: true, wake_run_id: "wake-1", started_at: LONG_AGO, attempt_started_at: "2026-11-18T09:59:54.000Z", last_seen: "2026-11-18T09:59:54.000Z" })],
+      agent_runs: [sleptRun("s1")],
+      session_inputs: [input("s1", "queued")],
+    });
+    const { provider, statusCalls } = fakeProvider();
+
     const result = await reconcileCloudSessions(deps(db, provider));
-    expect(result.hostsLost).toBe(1);
-    expect(byId(db).s1).toMatchObject({ status: "ended", end_reason: "start_failed" });
+
+    expect(result.startsRecovered).toBe(0);
+    expect(statusCalls).toEqual([]);
+    expect(byId(db).s1).toMatchObject({ status: "starting" });
+    expect(db.tables.session_inputs![0]).toMatchObject({ state: "queued" });
+    expect(db.rpcCalls.map((call) => call.name)).not.toContain("recover_stuck_cloud_start");
   });
 
-  it("fails the run and sleeps the session of a host whose machine is missing", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1")], session_inputs: [], errors: [] });
-    const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });
+  it("ends a first start that has not got going after three minutes, fails its message and records an error", async () => {
+    const db = stuckDb({ sessions: [session("s1", { status: "starting", sandbox_volume: null, attempt_started_at: "2026-11-18T09:56:00.000Z" })], session_inputs: [input("s1", "queued")] });
+    const { provider } = fakeProvider();
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 1, volumesDestroyed: 0, seedsRemoved: 0, failed: 0 });
-    expect(runById(db, "run-s1")).toMatchObject({ status: "failed", failure_code: "host_lost", completed_at: NOW.toISOString() });
-    expect(byId(db).s1).toMatchObject({ status: "sleeping" });
-    expect(errorRows(db)[0]).toMatchObject({ agent_run_id: "run-s1", session_id: "s1" });
-    expect(errorRows(db)[0]!.detail_json).toMatchObject({ code: "host_lost", machine_state: "missing" });
+    expect(result).toEqual({ startsRecovered: 1, volumesDestroyed: 0, seedsRemoved: 0, failed: 0 });
+    expect(byId(db).s1).toMatchObject({ status: "ended", end_reason: "start_failed" });
+    expect(db.tables.session_inputs![0]).toMatchObject({ state: "failed", reason: "session_ended" });
+    expect(errorCodes(db)).toEqual(["cloud_start_timed_out"]);
+  });
+
+  it("leaves a first start younger than three minutes", async () => {
+    const db = stuckDb({ sessions: [session("s1", { status: "starting", attempt_started_at: "2026-11-18T09:58:00.000Z" })] });
+    const { provider } = fakeProvider();
+
+    expect((await reconcileCloudSessions(deps(db, provider))).startsRecovered).toBe(0);
+    expect(byId(db).s1).toMatchObject({ status: "starting" });
+  });
+
+  it("puts a session with history back to sleep when its wake machine is gone, and wakes it for its waiting message", async () => {
+    const db = stuckDb({
+      sessions: [session("s1", { status: "starting", waking: true, wake_run_id: "run-s1", attempt_started_at: "2026-11-18T09:45:00.000Z" })],
+      agent_runs: [sleptRun("s1"), run("s1", { created_at: "2026-11-18T09:45:01.000Z" })],
+      session_inputs: [input("s1", "queued")],
+    });
+    const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });
+    const wake = mock(async () => ({ status: "woken" }));
+
+    const result = await reconcileCloudSessions(deps(db, provider, wake));
+
+    expect(result.startsRecovered).toBe(1);
+    expect(runById(db, "run-s1")).toMatchObject({ status: "failed", failure_code: "host_lost" });
+    expect(byId(db).s1).toMatchObject({ status: "sleeping", waking: false });
+    expect(wake).toHaveBeenCalledWith({ workspaceId: WS, sessionId: "s1" });
+    expect(errorCodes(db)).toEqual(["cloud_wake_timed_out"]);
+    expect(errorRows(db)[0]!.detail_json).toMatchObject({ machine_state: "missing" });
   });
 
   it("treats a stopped machine the same way as a missing one", async () => {
-    const db = fakeDb({ sessions: [session("s1", { status: "starting", last_seen: LONG_AGO })], agent_runs: [run("s1")], session_inputs: [], errors: [] });
+    const db = stuckDb({ sessions: [session("s1")], agent_runs: [sleptRun("s1"), run("s1")] });
     const { provider } = fakeProvider({ states: { "machine-s1": "stopped" } });
 
-    const result = await reconcileCloudSessions(deps(db, provider));
+    await reconcileCloudSessions(deps(db, provider));
 
-    expect(result.hostsLost).toBe(1);
-    expect(runById(db, "run-s1")).toMatchObject({ status: "failed", failure_code: "host_lost" });
     expect(byId(db).s1).toMatchObject({ status: "sleeping" });
     expect(errorRows(db)[0]!.detail_json).toMatchObject({ machine_state: "stopped" });
   });
 
-  it("leaves a host whose machine still runs to the heartbeat sweep", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1")], session_inputs: [], errors: [] });
-    const { provider, statusCalls } = fakeProvider({ states: { "machine-s1": "running" } });
+  it("recovers a wake whose run was never created, without asking the provider", async () => {
+    const db = stuckDb({ sessions: [session("s1", { status: "starting", wake_run_id: "lost-run", attempt_started_at: "2026-11-18T09:45:00.000Z" })], agent_runs: [sleptRun("s1")] });
+    const { provider, statusCalls } = fakeProvider();
 
-    const result = await reconcileCloudSessions(deps(db, provider));
+    await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 0 });
-    expect(statusCalls).toHaveLength(1);
-    expect(runById(db, "run-s1")).toMatchObject({ status: "running" });
-    expect(byId(db).s1).toMatchObject({ status: "host_offline" });
-    expect(errorRows(db)).toEqual([]);
+    expect(statusCalls).toEqual([]);
+    expect(byId(db).s1).toMatchObject({ status: "sleeping" });
   });
 
-  it("skips a young run, since the host may still be booting", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1", { created_at: RECENT })], session_inputs: [], errors: [] });
+  it("gives a session with history ten minutes before it counts as stuck", async () => {
+    const db = stuckDb({ sessions: [session("s1", { attempt_started_at: RECENT })], agent_runs: [sleptRun("s1"), run("s1", { created_at: RECENT })] });
     const { provider, statusCalls } = fakeProvider({ states: { "machine-s1": "missing" } });
 
-    const result = await reconcileCloudSessions(deps(db, provider));
-
-    expect(result.hostsLost).toBe(0);
+    expect((await reconcileCloudSessions(deps(db, provider))).startsRecovered).toBe(0);
     expect(statusCalls).toEqual([]);
     expect(byId(db).s1).toMatchObject({ status: "host_offline" });
   });
 
-  it("reads a starting session as stuck only once its last_seen is ten minutes old", async () => {
-    const db = fakeDb({
-      sessions: [
-        session("fresh", { status: "starting", last_seen: "2026-11-18T09:58:00.000Z" }),
-        session("stale", { status: "starting", last_seen: LONG_AGO }),
-      ],
-      agent_runs: [run("fresh"), run("stale")],
-      session_inputs: [],
-      errors: [],
-    });
-    const { provider } = fakeProvider({ states: { "machine-fresh": "missing", "machine-stale": "missing" } });
+  it("ends a session with history that has no volume to wake on", async () => {
+    const db = stuckDb({ sessions: [session("s1", { sandbox_volume: null })], agent_runs: [sleptRun("s1"), run("s1")] });
+    const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });
+
+    await reconcileCloudSessions(deps(db, provider));
+
+    expect(byId(db).s1).toMatchObject({ status: "ended", end_reason: "start_failed" });
+  });
+
+  it("leaves a running machine whose host was heard from in the last ten minutes", async () => {
+    const db = stuckDb({ sessions: [session("s1", { last_seen: RECENT })], agent_runs: [sleptRun("s1"), run("s1")] });
+    const { provider, destroyedMachines } = fakeProvider({ states: { "machine-s1": "running" } });
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result.hostsLost).toBe(1);
-    expect(byId(db).fresh).toMatchObject({ status: "starting" });
-    expect(byId(db).stale).toMatchObject({ status: "sleeping" });
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 0 });
+    expect(destroyedMachines).toEqual([]);
+    expect(runById(db, "run-s1")).toMatchObject({ status: "running" });
+    expect(errorRows(db)).toEqual([]);
+  });
+
+  it("removes a running machine whose host has been silent for ten minutes, keeping its volume, then recovers", async () => {
+    const db = stuckDb({ sessions: [session("s1", { last_seen: LONG_AGO })], agent_runs: [sleptRun("s1"), run("s1")] });
+    const { provider, destroyedMachines, destroyed } = fakeProvider({ states: { "machine-s1": "running" } });
+
+    await reconcileCloudSessions(deps(db, provider));
+
+    expect(destroyedMachines.map((ref) => ref.machine)).toEqual(["machine-s1"]);
+    expect(destroyed).toEqual([]);
+    expect(byId(db).s1).toMatchObject({ status: "sleeping" });
+  });
+
+  it("changes nothing when a newer attempt began after the session was read", async () => {
+    const db = stuckDb({ sessions: [session("s1")], agent_runs: [sleptRun("s1"), run("s1")] });
+    const { provider } = fakeProvider({
+      states: { "machine-s1": "missing" },
+      // A wake claims the session while the provider is asked about the old machine.
+      onStatus: () => Object.assign(byId(db).s1!, { status: "starting", attempt_started_at: NOW.toISOString(), wake_run_id: "newer" }),
+    });
+
+    const result = await reconcileCloudSessions(deps(db, provider));
+
+    expect(result.startsRecovered).toBe(0);
+    expect(byId(db).s1).toMatchObject({ status: "starting", wake_run_id: "newer" });
+    expect(errorRows(db)).toEqual([]);
   });
 
   it("ignores live sessions, routine sessions, and sessions that are not cloud", async () => {
-    const db = fakeDb({
+    const db = stuckDb({
       sessions: [
         session("live", { status: "live" }),
         session("routine", { status: "starting", session_type: "routine" }),
         session("local", { execution_target: "host", status: "host_offline" }),
       ],
       agent_runs: [run("live"), run("routine"), run("local")],
-      session_inputs: [],
-      errors: [],
     });
     const { provider, statusCalls } = fakeProvider({ states: { "machine-live": "missing", "machine-routine": "missing", "machine-local": "missing" } });
 
-    const result = await reconcileCloudSessions(deps(db, provider));
-
-    expect(result.hostsLost).toBe(0);
+    expect((await reconcileCloudSessions(deps(db, provider))).startsRecovered).toBe(0);
     expect(statusCalls).toEqual([]);
-    expect(byId(db).live).toMatchObject({ status: "live" });
     expect(byId(db).routine).toMatchObject({ status: "starting" });
   });
 
-  it("skips a session whose latest run already ended", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1", { status: "succeeded" })], session_inputs: [], errors: [] });
-    const { provider, statusCalls } = fakeProvider({ states: { "machine-s1": "missing" } });
-
-    expect((await reconcileCloudSessions(deps(db, provider))).hostsLost).toBe(0);
-    expect(statusCalls).toEqual([]);
-  });
-
-  it("lets a lost session with an undelivered input wake, so the input is delivered", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1")], session_inputs: [input("s1", "queued")], errors: [] });
-    const { provider } = fakeProvider({ states: { "machine-s1": "stopped" } });
-    const wake = mock(async () => ({ status: "woken" }));
-
-    const result = await reconcileCloudSessions(deps(db, provider, wake));
-
-    expect(result.hostsLost).toBe(1);
-    expect(wake).toHaveBeenCalledWith({ workspaceId: WS, sessionId: "s1" });
-  });
-
-  it("does not wake a lost session whose inputs were all taken", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1")], session_inputs: [input("s1", "consumed")], errors: [] });
-    const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });
-    const wake = mock(async () => ({ status: "woken" }));
-
-    await reconcileCloudSessions(deps(db, provider, wake));
-
-    expect(wake).not.toHaveBeenCalled();
-  });
-
-  it("treats a run with no machine on record as having no machine, and does not ask Fly", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1", { sandbox_machine_id: null })], session_inputs: [], errors: [] });
-    const { provider, statusCalls } = fakeProvider();
-
-    const result = await reconcileCloudSessions(deps(db, provider));
-
-    expect(result.hostsLost).toBe(1);
-    expect(statusCalls).toEqual([]);
-    expect(byId(db).s1).toMatchObject({ status: "sleeping" });
-  });
-
   it("records a failed machine read, and keeps sweeping the other sessions", async () => {
-    const db = fakeDb({
-      sessions: [session("s1"), session("s2")],
-      agent_runs: [run("s1"), run("s2")],
-      session_inputs: [],
-      errors: [],
-    });
+    const db = stuckDb({ sessions: [session("s1"), session("s2")], agent_runs: [sleptRun("s1"), run("s1"), sleptRun("s2"), run("s2")] });
     const { provider } = fakeProvider({ states: { "machine-s2": "missing" }, statusFails: ["machine-s1"] });
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 1, volumesDestroyed: 0, seedsRemoved: 0, failed: 1 });
+    expect(result).toEqual({ startsRecovered: 1, volumesDestroyed: 0, seedsRemoved: 0, failed: 1 });
     expect(byId(db).s1).toMatchObject({ status: "host_offline" });
     expect(runById(db, "run-s1")).toMatchObject({ status: "running" });
     expect(byId(db).s2).toMatchObject({ status: "sleeping" });
@@ -243,14 +288,25 @@ describe("reconcileCloudSessions: stuck hosts", () => {
   });
 
   it("records a failed run read for a stuck session, and sweeps on", async () => {
-    const db = fakeDb({ sessions: [session("s1")], agent_runs: [run("s1")], session_inputs: [], errors: [] });
+    const db = stuckDb({ sessions: [session("s1")], agent_runs: [run("s1")] });
     const client = failingOn(fakeClient(db), "agent_runs", "runs down");
     const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });
 
     const result = await reconcileCloudSessions({ ...deps(db, provider), client });
 
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 1 });
-    expect(errorCodes(db)).toEqual(["host_run_lookup_failed"]);
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 1 });
+    expect(errorCodes(db)).toEqual(["start_recovery_failed"]);
+  });
+
+  it("records a failed recovery call", async () => {
+    const db = stuckDb({ sessions: [session("s1")], agent_runs: [run("s1")] });
+    db.rpcs.recover_stuck_cloud_start = () => ({ error: { message: "db down" } });
+    const { provider } = fakeProvider({ states: { "machine-s1": "missing" } });
+
+    const result = await reconcileCloudSessions(deps(db, provider));
+
+    expect(result.failed).toBe(1);
+    expect(errorCodes(db)).toEqual(["start_recovery_failed"]);
   });
 });
 
@@ -266,7 +322,7 @@ describe("reconcileCloudSessions: leaked volumes", () => {
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 1, seedsRemoved: 0, failed: 0 });
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 1, seedsRemoved: 0, failed: 0 });
     expect(destroyed).toEqual([{ provider: "fly", machine: "machine-e1", volume: VOLUME_OF("e1") }]);
     expect(byId(db).e1).toMatchObject({ status: "ended", sandbox_volume: null });
     expect(errorRows(db)).toEqual([]);
@@ -298,7 +354,7 @@ describe("reconcileCloudSessions: leaked volumes", () => {
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 1, seedsRemoved: 0, failed: 1 });
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 1, seedsRemoved: 0, failed: 1 });
     expect(destroyed.map((ref) => ref.machine)).toEqual(["machine-e2"]);
     expect(byId(db).e1).toMatchObject({ sandbox_volume: VOLUME_OF("e1") });
     expect(byId(db).e2).toMatchObject({ sandbox_volume: null });
@@ -317,7 +373,7 @@ describe("reconcileCloudSessions: leaked volumes", () => {
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 1 });
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 1 });
     expect(destroyed).toEqual([]);
     expect(errorCodes(db)).toEqual(["sandbox_volume_invalid"]);
   });
@@ -336,7 +392,7 @@ describe("reconcileCloudSessions: leaked volumes", () => {
 
     const result = await reconcileCloudSessions(deps(db, provider));
 
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 0 });
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 0, seedsRemoved: 0, failed: 0 });
     expect(destroyed).toEqual([]);
     expect(byId(db).asleep).toMatchObject({ status: "sleeping", sandbox_volume: VOLUME_OF("asleep") });
   });
@@ -395,7 +451,7 @@ describe("reconcileCloudSessions: folder snapshots no session needs", () => {
 
     expect(calls).toEqual([{ p_orphan_before: "2026-11-17T10:00:00.000Z", p_limit: 50 }]);
     expect(store.removed).toEqual([[KEY("s1"), KEY("s2")]]);
-    expect(result).toEqual({ hostsLost: 0, volumesDestroyed: 0, seedsRemoved: 2, failed: 0 });
+    expect(result).toEqual({ startsRecovered: 0, volumesDestroyed: 0, seedsRemoved: 2, failed: 0 });
   });
 
   it("deletes nothing and touches no storage when the database names no snapshot", async () => {

@@ -146,7 +146,8 @@ export type InputFailReason =
   | "host_restarted"
   | "request_not_open"
   | "mode_failed"
-  | "attachment_failed";
+  | "attachment_failed"
+  | "wake_failed";
 
 export type InputReason = InputBlockReason | InputFailReason;
 

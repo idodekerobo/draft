@@ -77,7 +77,14 @@ function fail(command: string, json: boolean, code: string, message: string, exi
   return exitCode;
 }
 
-function describe(sub: string, output: Record<string, unknown>): string {
+/** The condition a newer backend sends with a session, or null. */
+export function conditionOf(value: unknown): { label: string; detail: string | null } | null {
+  if (!value || typeof value !== "object") return null;
+  const { label, detail } = value as { label?: unknown; detail?: unknown };
+  return typeof label === "string" ? { label, detail: typeof detail === "string" ? detail : null } : null;
+}
+
+export function describeControlResult(sub: string, output: Record<string, unknown>): string {
   const str = (key: string) => (typeof output[key] === "string" ? (output[key] as string) : "");
   switch (sub) {
     case "answer":
@@ -93,7 +100,11 @@ function describe(sub: string, output: Record<string, unknown>): string {
       return stopped ? `Stopped ${stopped} session${stopped === 1 ? "" : "s"}.` : "Nothing was running to stop.";
     }
     default: {
-      const lines = [`${str("name") ? `${str("name")} · ` : ""}${str("title") || "Untitled"}  ${dim(str("status"))}  ${str("turn")}`];
+      const condition = conditionOf(output.condition);
+      const lines = [`${str("name") ? `${str("name")} · ` : ""}${str("title") || "Untitled"}  ${dim(condition?.label ?? str("status"))}  ${str("turn")}`];
+      if (condition?.detail) lines.push(condition.detail);
+      const undelivered = Array.isArray(output.undelivered) ? (output.undelivered as Array<{ mine?: boolean; line?: string }>) : [];
+      if (undelivered.length) lines.push("", ...undelivered.map((input) => `${input.line ?? "Not delivered"}${input.mine ? "" : " (a teammate's message)"}`));
       const team = Array.isArray(output.siblings) ? (output.siblings as Array<{ name?: string; status?: string; doing?: string }>) : [];
       if (team.length) lines.push("", "Teammates:", ...team.map((mate) => `  ${mate.name ?? "unnamed"} (${mate.status ?? ""})${mate.doing ? `: ${mate.doing}` : ""}`));
       if (typeof output.open_approvals === "number" && output.open_approvals > 0) lines.push(`${output.open_approvals} approval${output.open_approvals === 1 ? "" : "s"} waiting`);
@@ -135,6 +146,6 @@ export async function runSessionsControl(sub: "start" | "send" | "inspect" | "in
   }
   const output = result.output as Record<string, unknown>;
   if (json) printJsonLine(output);
-  else console.log(describe(sub, output));
+  else console.log(describeControlResult(sub, output));
   return EXIT_SUCCESS;
 }

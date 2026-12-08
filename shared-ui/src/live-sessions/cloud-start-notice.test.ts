@@ -10,7 +10,7 @@ describe("cloudStartNotice", () => {
   });
 
   it("says a session with history is waking", () => {
-    expect(cloudStartNotice({ ...base, last_seq: 12 })?.title).toBe("Waking this session");
+    expect(cloudStartNotice({ ...base, last_seq: 12, waking: true })?.title).toBe("Waking this session");
   });
 
   it("explains a start that failed, and nothing for a session that ended normally or ran on a computer", () => {
@@ -25,7 +25,7 @@ describe("cloudStartNotice", () => {
 describe("hostWaitOf", () => {
   it("tells starting, waking, restarting and an offline computer apart", () => {
     expect(hostWaitOf(base)).toBe("cloud_starting");
-    expect(hostWaitOf({ ...base, last_seq: 3 })).toBe("cloud_waking");
+    expect(hostWaitOf({ ...base, last_seq: 3, waking: true })).toBe("cloud_waking");
     expect(hostWaitOf({ ...base, status: "host_offline" })).toBe("cloud");
     expect(hostWaitOf({ ...base, status: "host_offline", execution_target: "host" })).toBe("local");
     expect(hostWaitOf({ ...base, status: "live" })).toBe(false);

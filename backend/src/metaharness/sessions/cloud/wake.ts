@@ -12,9 +12,13 @@ import { reserveCloudCredential } from "./harness-credentials";
 import { SANDBOX_UNAVAILABLE, isTransientProviderFailure } from "./provider-failure";
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";
 import { parseGitHubRemote } from "./parse-start";
+import { failUndeliveredInputs } from "./undelivered-inputs";
 import type { SeedSpec } from "../../../sandbox/host/config";
 
-/** A sleeping session whose last runs all failed is ended, so a broken sandbox cannot wake it forever. */
+/**
+ * After this many failed runs in a row, Draft stops waking the session. One that never slept is ended; one that has slept
+ * keeps its history and sleeps, and its waiting messages fail so the sender can resend.
+ */
 export const RESTART_LIMIT = 3;
 const RUNS_SCANNED_PER_LIMIT = 10;
 /** Failures that say nothing about the session itself: no usable login, a login another run is using, or no machine to be had. */
@@ -95,11 +99,16 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
         p_events: [{ source_id: `wake-refused:${failure.code}:${Math.floor(now() / 1_800_000)}`, kind: "session_note", payload: { text: LOGIN_REFUSALS[failure.code] } }],
       }).then(() => undefined, () => undefined);
     }
-    const { error } = await client.from("sessions").update({ status: "sleeping" }).eq("id", sessionId).eq("status", "starting").eq("wake_run_id", runId);
-    if (error) {
-      await recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "session_sleep_restore_failed", message: "Returning a cloud session to sleeping after a failed wake failed", error });
-    }
+    await restoreSleep(agentRunId, failure.code !== "stale_wake");
     return { status: "failed" };
+  };
+
+  // The refusal note above sets the session live, so live counts too. This wake's machine is gone, so it cannot be live.
+  const restoreSleep = async (agentRunId: string | null, expectMatch: boolean) => {
+    const { data, error } = await client.from("sessions").update({ status: "sleeping" }).eq("id", sessionId).in("status", ["starting", "live"]).eq("wake_run_id", runId).select("id").maybeSingle();
+    if (error || (expectMatch && !data)) {
+      await recordError({ client, workspaceId, sessionId, agentRunId, operation: "session", code: "session_sleep_restore_failed", message: "Returning a cloud session to sleeping after a failed wake failed", error: error ?? new Error("The session was no longer this wake's") });
+    }
   };
 
   const ownsWake = async () => {
@@ -126,6 +135,18 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
   if (recentError) return abandon({ operation: "session", code: "wake_run_lookup_failed", message: "Reading the runs of a sleeping cloud session failed", cause: recentError });
   const runs = ((recent ?? []) as AgentRunRow[]).filter((run) => !NOT_COUNTED_FAILURES.has(run.failure_code ?? "")).slice(0, RESTART_LIMIT);
   if (runs.length === RESTART_LIMIT && runs.every((run) => run.status === "failed")) {
+    const { data: slept, error: historyError } = await client.from("agent_runs").select("id").eq("session_id", sessionId).not("sleep_committed_at", "is", null).limit(1);
+    if (historyError) return abandon({ operation: "session", code: "wake_history_lookup_failed", message: "Reading whether a cloud session has slept before failed", cause: historyError });
+    if ((slept ?? []).length > 0) {
+      try {
+        await failUndeliveredInputs(client, { workspaceId, sessionId }, "wake_failed");
+      } catch (cause) {
+        await recordError({ client, workspaceId, sessionId, operation: "session", code: "wake_inputs_failed", message: "Failing the waiting messages of a cloud session that could not wake failed", error: cause });
+      }
+      await restoreSleep(null, true);
+      await recordError({ client, workspaceId, sessionId, operation: "session", code: "restart_limit_reached", message: `A cloud session failed its last ${RESTART_LIMIT} runs, so it was left sleeping and its waiting messages failed` });
+      return { status: "failed" };
+    }
     await endCloudSession(client, { workspaceId, sessionId, reason: START_FAILED, now });
     const { error: inputsError } = await client
       .from("session_inputs")

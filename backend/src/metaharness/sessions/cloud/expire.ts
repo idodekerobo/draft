@@ -98,19 +98,18 @@ async function expireSession(deps: ExpireIdleCloudSessionsDeps, session: IdleSes
     return "failed";
   }
 
-  // Claimed before the destroy, so a wake that wins the claim keeps its volume. A wake after the claim finds the session ended.
-  const { data: claimed, error: claimError } = await client
-    .from("sessions")
-    .update({ status: "ended", end_reason: "expired", ended_at: now().toISOString() })
-    .eq("id", session.id)
-    .eq("status", "sleeping")
-    .select("id")
-    .maybeSingle();
+  // Claimed before the destroy, so a wake that wins the claim keeps its volume. A wake after the claim finds the session
+  // ended. The claim is refused while a message waits, or when the session had an event since the cutoff.
+  const { data: claimed, error: claimError } = await client.rpc("claim_idle_cloud_session_expiry", {
+    p_session_id: session.id,
+    p_workspace_id: session.workspace_id,
+    p_cutoff: new Date(now().getTime() - CLOUD_SESSION_EXPIRY_MS).toISOString(),
+  });
   if (claimError) {
     await fail("session", "session_expire_failed", "Ending an idle cloud session failed", claimError);
     return "failed";
   }
-  if (!claimed) return "skipped";
+  if (claimed !== true) return "skipped";
 
   try {
     await provider.destroy({ provider: volume.provider, machine, volume });

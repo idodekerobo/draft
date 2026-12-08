@@ -297,6 +297,35 @@ describe("wakeCloudSession", () => {
     expect(errorCodes()).toEqual(["restart_limit_reached"]);
   });
 
+  it("keeps a session that has slept before asleep when its last runs all failed, and fails its waiting messages", async () => {
+    db.tables.agent_runs = [run({ id: crypto.randomUUID(), status: "succeeded", sleep_committed_at: "2026-11-18T05:30:00.000Z", created_at: "2026-11-18T05:00:00.000Z" }), ...failedRuns()];
+    db.tables.session_inputs = [{ id: "input-1", session_id: SESSION, workspace_id: WS, kind: "message", state: "queued" }];
+    const fly = fakeProvider();
+    const outcome = await wakeCloudSession(INPUT, depsFor(fly.provider));
+
+    expect(outcome).toEqual({ status: "failed" });
+    expect(session()).toMatchObject({ status: "sleeping" });
+    expect(session().end_reason).toBeUndefined();
+    expect(db.tables.session_inputs![0]).toMatchObject({ state: "failed", reason: "wake_failed" });
+    expect(fly.calls).toEqual([]);
+    expect(errorCodes()).toEqual(["restart_limit_reached"]);
+  });
+
+  it("puts a refused wake back to sleep even after its note set the session live", async () => {
+    db.rpcs.append_session_events = () => {
+      session().status = "live";
+      return { data: null };
+    };
+    const outcome = await wakeCloudSession(
+      INPUT,
+      depsFor(fakeProvider().provider, { resolveCredential: async () => { throw new CredentialError("Workspace has no Claude Code login", "missing"); } }),
+    );
+
+    expect(outcome).toEqual({ status: "failed" });
+    expect(session()).toMatchObject({ status: "sleeping" });
+    expect(errorCodes()).toEqual([]);
+  });
+
   it("keeps waking a session when one of its last runs succeeded", async () => {
     db.tables.agent_runs = [
       run({ id: RUN_OLDEST, status: "failed", created_at: "2026-11-18T07:00:00.000Z" }),
