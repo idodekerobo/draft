@@ -909,6 +909,27 @@ describe("session view route", () => {
     expect(viewRoutes.parseViewQuery(new URLSearchParams("after=0&through=20&state=false"))).toMatchObject({after:0,through:20,state:false});
   });
 
+  it("takes a light view only for the latest root window", () => {
+    for (const query of ["light=true&through=5", "light=true&before=5", "light=true&around=5", "light=true&agentId=a1", "light=yes"]) {
+      expect(viewRoutes.parseViewQuery(new URLSearchParams(query))).toBeNull();
+    }
+    expect(viewRoutes.parseViewQuery(new URLSearchParams("after=7&light=true"))).toMatchObject({after:7,light:true,state:false});
+  });
+
+  it("returns a light view with an enriched page and the light state, without the full snapshot", async () => {
+    tables.users.push({ id: "user-9", display_name: "Priya Shah", email: "priya@example.test" });
+    const event = { seq: 4, source_id: "s4", kind: "user_message", payload: { text: "hi" }, created_at: "t" };
+    const light = { session: { id: SESSION, last_seq: 4, last_turn_settled_seq: 3, last_event_at: "t", status: "running", waking: null, open_approval_count: 0, last_failure: null, raw_uploaded_at: null, harness_version: "2.1.0" }, approvals: [] };
+    rpcResult = { data: { page: { agentId: null, events: [event], dependencies: [], before: 4, after: 4, hasOlder: true, hasNewer: false, through: 4, readThrough: 4 }, light }, error: null };
+    tables.session_inputs = [{ id: "in-4", session_id: SESSION, workspace_id: WS, kind: "message", state: "consumed", consumed_seq: 4, author_user_id: "user-9", payload: {}, created_at: "t", updated_at: "t" }];
+    const request = Object.assign(new Request("https://test/view?after=3&light=true"), { params: { id: WS, sessionId: SESSION } });
+    const body = (await (await viewRoutes.VIEW(request as never)).json()) as { page: { events: Row[] }; light: unknown; snapshot?: unknown };
+    expect(rpcCalls[0]).toMatchObject({ fn: "read_session_light", args: { p_session_id: SESSION, p_workspace_id: WS, p_after: 3, p_viewer_user_id: "user-1" } });
+    expect(body.light).toEqual(light);
+    expect(body.snapshot).toBeUndefined();
+    expect(body.page.events[0]).toMatchObject({ author_user_id: "user-9", author_name: "Priya Shah" });
+  });
+
   it("authorizes before reading the scoped transcript", async () => {
     accessResult = Response.json({error:"forbidden"},{status:403});
     const request = Object.assign(new Request("https://test/view"),{params:{id:WS,sessionId:SESSION}});

@@ -496,6 +496,8 @@ export interface SessionViewQuery {
   through?: number;
   limit?: number;
   state?: boolean;
+  /** The latest root page with the light state instead of the full snapshot. Takes no cursor but `after`. */
+  light?: boolean;
 }
 
 export interface SessionTranscriptPage {
@@ -534,7 +536,16 @@ export interface SessionViewSnapshot {
   authors?: LiveSessionEventsPage["authors"];
 }
 
+/** The session fields that change during a turn. A light view carries only these. */
+export type SessionLightFields = Pick<LiveSession, "id" | "last_seq" | "last_turn_settled_seq" | "last_event_at" | "status" | "waking" | "open_approval_count" | "last_failure" | "raw_uploaded_at" | "harness_version">;
+
+export interface SessionLightState {
+  session: SessionLightFields;
+  approvals: LiveSessionEvent[];
+}
+
 export interface SessionViewResponse {
   page: SessionTranscriptPage;
   snapshot?: SessionViewSnapshot;
+  light?: SessionLightState;
 }
