@@ -15,7 +15,7 @@ import {
   rotateSessionIngestToken,
   runModeErrorMessage,
 } from "../cloud-client.ts";
-import { runSessionsControl } from "./sessions-control.ts";
+import { conditionOf, runSessionsControl } from "./sessions-control.ts";
 import { getCliRuntimeConfig } from "../runtime-config.ts";
 import { EXIT_OPERATIONAL_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR, errorPayload, printJsonLine } from "../utils/json-output.ts";
 import { bold, cyan, dim, red } from "../utils/output.ts";
@@ -833,7 +833,7 @@ export async function runSessionsList(args: string[]): Promise<number> {
     return EXIT_SUCCESS;
   }
   for (const session of result.value.sessions) {
-    console.log(`${session.id}  ${session.started_at}  ${session.harness}  ${session.status}${session.title ? `  ${session.title}` : ""}`);
+    console.log(`${session.id}  ${session.started_at}  ${session.harness}  ${session.condition?.label ?? session.status}${session.title ? `  ${session.title}` : ""}`);
   }
   if (result.value.next_cursor) console.log(`More sessions: --cursor ${result.value.next_cursor}`);
   return EXIT_SUCCESS;
@@ -874,7 +874,9 @@ export async function runSessionsRead(args: string[]): Promise<number> {
     return EXIT_SUCCESS;
   }
   const session = result.value.session;
-  console.log(`${String(session.harness)}  ${String(session.status)}  ${String(session.started_at)}${typeof session.title === "string" ? `  ${session.title}` : ""}`);
+  const condition = conditionOf(session.condition);
+  console.log(`${String(session.harness)}  ${condition?.label ?? String(session.status)}  ${String(session.started_at)}${typeof session.title === "string" ? `  ${session.title}` : ""}`);
+  if (condition?.detail) console.log(condition.detail);
   for (const event of result.value.events) console.log(`${event.seq}  ${event.created_at}  ${event.kind}  ${JSON.stringify(event.payload)}`);
   if (result.value.next_after_seq !== null) console.log(`More events: --after-seq ${result.value.next_after_seq}`);
   return EXIT_SUCCESS;

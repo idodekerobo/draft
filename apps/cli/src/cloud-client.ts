@@ -1085,6 +1085,8 @@ export interface AppSessionSummary {
   last_event_at: string | null;
   folder_name: string | null;
   mine: boolean;
+  /** What the status means to a person. An older backend does not send it. */
+  condition?: { key: string; label: string };
 }
 
 export interface AppSessionEventsPage {

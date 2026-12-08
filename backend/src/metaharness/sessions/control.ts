@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { sessionCondition } from "draft-core/session-condition";
+import type { LiveSession, LiveSessionStatus } from "draft-core/live-sessions";
+import { listUndeliveredInputs } from "./viewer-inputs";
 import { HARNESSES, adapterSupportsTarget, interactiveAdapterFor, isHarnessId, requireInteractiveAdapter } from "draft-core/harnesses";
 import { cloudCredentialSupported } from "./cloud/harness-credentials";
 import { cloudHostId } from "../../auth/with-host-auth";
@@ -301,11 +304,12 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
   async function inspect(caller: ControlCaller, input: { sessionId: string }): Promise<InspectResult> {
     const session = assertCanRead(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
     const settled = await lastSettled(session.id);
-    const [reply, running, children, parent] = await Promise.all([
+    const [reply, running, children, parent, failedInputs] = await Promise.all([
       client.from("session_events").select("seq, payload").eq("session_id", session.id).eq("kind", "assistant_text").order("seq", { ascending: false }).limit(1).maybeSingle(),
       client.from("session_inputs").select("id", { count: "exact", head: true }).eq("session_id", session.id).eq("kind", "message").or(`state.eq.delivering,consumed_seq.gt.${settled?.seq ?? 0}`),
       client.from("sessions").select("id, agent_name, title, status").eq("parent_session_id", session.id).is("deleted_at", null).order("started_at", { ascending: false }).limit(CHILDREN_LIMIT),
       session.parent_session_id ? canReadParent(client, caller.workspaceId, caller.userId, session.parent_session_id) : Promise.resolve(null),
+      listUndeliveredInputs(client, caller.workspaceId, session.id, caller.userId),
     ]);
     for (const result of [reply, running, children]) if (result.error) throw result.error;
     const replyRow = reply.data as { seq: number; payload: { text?: string } } | null;
@@ -317,11 +321,14 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
         .map((row) => ({ session_id: row.id, name: row.agent_name, title: row.title, status: row.status, doing: row.task_summary }));
     }
     const awake = session.status === "live" || session.status === "starting";
+    const condition = sessionCondition({ ...session, status: session.status as LiveSessionStatus, execution_target: session.execution_target as LiveSession["execution_target"] }, failedInputs, Date.now());
     return {
       session_id: session.id,
       name: session.agent_name,
       title: session.title,
       status: session.status,
+      condition: { key: condition.key, label: condition.label, detail: condition.detail },
+      undelivered: condition.undelivered.map((input) => ({ input_id: input.inputId, mine: input.mine, line: input.line })),
       harness: session.harness,
       turn: awake && (running.count ?? 0) > 0 ? "running" : "idle",
       open_approvals: session.open_approval_count,

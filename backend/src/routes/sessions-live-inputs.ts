@@ -1,4 +1,5 @@
 import { enqueueSessionMessage, type QueuedSessionMessage } from "../metaharness/sessions/features/inputs/enqueue";
+import { VIEWER_INPUT_LIMIT, viewerMessageInputs } from "../metaharness/sessions/viewer-inputs";
 import { notifyWatches } from "../metaharness/sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
@@ -19,7 +20,7 @@ type InputRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inp
 type InputStateRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs/:inputId/state">;
 
 const INPUT_COLUMNS = "id, author_user_id, author_name, kind, payload, state, reason, consumed_seq, created_at, updated_at";
-const VIEWER_LIMIT = 20;
+const VIEWER_LIMIT = VIEWER_INPUT_LIMIT;
 const REASON_MAX_CHARS = 100;
 const HOST_TARGET_STATES = new Set<SessionInputState>(["queued", "delivering", "failed", "uncertain", "consumed"]);
 const HOST_SOURCE_STATES = new Set<SessionInputState>(["queued", "delivering"]);
@@ -106,18 +107,9 @@ export type ViewerInputs = { ok: true; inputs: Array<ReturnType<typeof publicInp
 
 /** The caller's messages that Claude has not yet taken, plus those of teammates. */
 export async function loadViewerInputs(workspaceId: string, sessionId: string, userId: string): Promise<ViewerInputs> {
-  const { data, error } = await serviceClient
-    .from("session_inputs")
-    .select(INPUT_COLUMNS)
-    .eq("session_id", sessionId)
-    .eq("workspace_id", workspaceId)
-    .eq("kind", "message")
-    .in("state", ["queued", "delivering", "failed", "uncertain"])
-    .is("dismissed_at", null)
-    .order("created_at", { ascending: true })
-    .limit(VIEWER_LIMIT);
+  const { data, error } = await viewerMessageInputs(serviceClient, workspaceId, sessionId, ["queued", "delivering", "failed", "uncertain"], INPUT_COLUMNS);
   if (error) return { ok: false, error };
-  const rows = (data ?? []) as SessionInputRow[];
+  const rows = (data ?? []) as unknown as SessionInputRow[];
   try {
     const files = await loadAttachmentsByInput(workspaceId, sessionId, rows.map((row) => row.id));
     return { ok: true, inputs: rows.map((row) => ({ ...publicInput(row, files.get(row.id)), mine: row.author_user_id === userId })) };

@@ -81,6 +81,10 @@ export interface InspectResult {
   name: string | null;
   title: string | null;
   status: string;
+  /** What the status means to a person, the same label and detail the app shows. */
+  condition: { key: string; label: string; detail: string | null };
+  /** The latest messages that were not delivered, newest first, each with the line its sender sees. */
+  undelivered: Array<{ input_id: string; mine: boolean; line: string }>;
   harness: string;
   turn: "running" | "idle";
   open_approvals: number;

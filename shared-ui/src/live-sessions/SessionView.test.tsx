@@ -976,7 +976,7 @@ describe("SessionView for a cloud session", () => {
   });
 
   it("names a waking session Waking up, and keeps Stop for it", async () => {
-    render(<SessionView api={withSession(cloud({ status: "starting", last_seq: 9 }))} sessionId="s1" />);
+    render(<SessionView api={withSession(cloud({ status: "starting", last_seq: 9, waking: true }))} sessionId="s1" />);
     expect(await screen.findByText(/Waking up/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });

@@ -50,8 +50,10 @@ describe("displayStatus", () => {
     expect(displayStatus({ ...base, status: "starting", execution_target: "sandbox" }, NOW).key).toBe("starting");
   });
 
-  it("shows Waking up for a cloud session that starts again after it had events", () => {
-    expect(displayStatus({ ...base, status: "starting", execution_target: "sandbox", last_seq: 14 }, NOW)).toEqual({ key: "waking", label: "Waking up" });
+  it("shows Waking up only for a cloud session a wake claimed", () => {
+    expect(displayStatus({ ...base, status: "starting", execution_target: "sandbox", waking: true }, NOW)).toEqual({ key: "waking", label: "Waking up" });
+    // Events alone no longer mean waking: the server keeps waking true only while a wake starts.
+    expect(displayStatus({ ...base, status: "starting", execution_target: "sandbox", last_seq: 14 }, NOW).key).toBe("starting");
   });
 
   it("never shows Waking up for a computer session, whatever its event count", () => {

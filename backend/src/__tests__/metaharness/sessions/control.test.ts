@@ -151,6 +151,24 @@ describe("names and teammates", () => {
   });
 });
 
+describe("inspect", () => {
+  it("says why a session could not start, and lists the message that was not delivered", async () => {
+    const { control, db } = setup([{ id: GONE, ...base, owner_user_id: ME, status: "ended", end_reason: "start_failed", started_at: "2026-12-08T09:00:00Z", last_event_at: null }]);
+    db.tables.session_inputs!.push(
+      { id: "lost", session_id: GONE, workspace_id: WS, kind: "message", state: "failed", reason: "session_ended", author_user_id: ME, dismissed_at: null, created_at: "2026-12-08T09:01:00Z" },
+      { id: "theirs", session_id: GONE, workspace_id: WS, kind: "message", state: "failed", reason: "wake_failed", author_user_id: "teammate", dismissed_at: null, created_at: "2026-12-08T09:02:00Z" },
+      { id: "gone", session_id: GONE, workspace_id: WS, kind: "message", state: "failed", reason: "session_ended", author_user_id: ME, dismissed_at: "2026-12-08T09:03:00Z", created_at: "2026-12-08T09:00:30Z" },
+    );
+    const seen = await control.inspect(person, { sessionId: GONE });
+    expect(seen.status).toBe("ended");
+    expect(seen.condition).toEqual({ key: "start_failed", label: "Could not start", detail: "The machine could not be set up. Start a new session to try again." });
+    expect(seen.undelivered).toEqual([
+      { input_id: "theirs", mine: false, line: "Not delivered: the session could not wake" },
+      { input_id: "lost", mine: true, line: "Not delivered: the session ended" },
+    ]);
+  });
+});
+
 describe("watch", () => {
   it("is unavailable to a person, a caller with no session, and a session on someone's computer", async () => {
     const { control } = setup();
