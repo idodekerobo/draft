@@ -44,6 +44,8 @@ export async function launchSummarizationBatch(
   // Before any session is claimed: a claim counts an attempt, and a session is skipped for good after three.
   const admission = await checkRunAllowed(options.workspaceId, options.client, settings.harness, "summarization");
   if (!admission.ok) {
+    // Only the schedule starts a batch, so a setup state would be logged on every tick until a person fixes it.
+    if (admission.setup) return null;
     await recordError({
       client: options.client,
       workspaceId: options.workspaceId,
