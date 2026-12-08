@@ -2,7 +2,7 @@
 
 // SlackChannelPicker.tsx — channel checkbox list for Slack connection and membership management.
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useIntegrationActions } from "./IntegrationActionsContext";
 import type { SlackChannelOption } from "../types";
 
@@ -17,38 +17,26 @@ export interface SlackChannelPickerProps {
 
 export function SlackChannelPicker({ botToken, memberChannelIds, selected, onChange }: SlackChannelPickerProps) {
   const { listSlackChannels } = useIntegrationActions();
-  const [channels, setChannels] = useState<SlackChannelOption[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const membershipKey = memberChannelIds?.join(",") ?? "";
   const isManageMode = memberChannelIds !== undefined;
-
-  useEffect(() => {
-    let cancelled = false;
-    setChannels(null);
-    setError(null);
-    if (!botToken && !isManageMode) {
-      setChannels([]);
-      setError("No saved Slack credential is available. Connect Slack again to choose channels.");
-      return () => { cancelled = true; };
-    }
-    listSlackChannels({ botToken })
-      .then((result) => {
-        if (cancelled) return;
-        if (!result.ok) {
-          setError(result.error ?? "Could not load channels.");
-          setChannels([]);
-          return;
-        }
-        setChannels(result.channels ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError("Could not load channels.");
-          setChannels([]);
-        }
-      });
-    return () => { cancelled = true; };
-  }, [botToken, membershipKey, isManageMode, listSlackChannels]);
+  const canLoad = !!botToken || isManageMode;
+  const { data } = useQuery({
+    // The key names a token by a short hash, so the token itself never sits in the cache key.
+    queryKey: ["slack-channels", botToken ? tokenHash(botToken) : "saved", membershipKey],
+    queryFn: async (): Promise<{ channels: SlackChannelOption[]; error: string | null }> => {
+      try {
+        const result = await listSlackChannels({ botToken });
+        return result.ok ? { channels: result.channels ?? [], error: null } : { channels: [], error: result.error ?? "Could not load channels." };
+      } catch {
+        return { channels: [], error: "Could not load channels." };
+      }
+    },
+    enabled: canLoad,
+    retry: false,
+    gcTime: botToken ? 0 : undefined,
+  });
+  const channels = canLoad ? data?.channels ?? null : [];
+  const error = canLoad ? data?.error ?? null : "No saved Slack credential is available. Connect Slack again to choose channels.";
 
   function toggle(id: string) {
     onChange(selected.includes(id) ? selected.filter((c) => c !== id) : [...selected, id]);
@@ -76,4 +64,11 @@ export function SlackChannelPicker({ botToken, memberChannelIds, selected, onCha
       ))}
     </div>
   );
+}
+
+/** A short, one-way label for a token, so two tokens get two cache entries. */
+function tokenHash(token: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < token.length; i++) hash = Math.imul(hash ^ token.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(36);
 }

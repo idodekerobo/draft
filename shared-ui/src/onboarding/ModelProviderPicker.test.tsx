@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { render } from "../test-render";
 import { ModelProviderPicker, type ModelProviderView } from "./ModelProviderPicker";
 
 afterEach(cleanup);

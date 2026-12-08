@@ -9,6 +9,7 @@ import { mergeTranscriptPage, transcriptEvents } from "./transcript-pages";
 import { useSessionViewStates } from "./view-state";
 import { SESSION_DISCONNECTED_POLL_MS, SESSION_SAFETY_POLL_MS, useSignals } from "./signals";
 import { syncSessionIntoLists } from "./sessions-list";
+import { streamCoordinator } from "./stream-coordinator";
 import type { LiveSession, LiveSessionEvent, LiveSessionEventsPage, LiveSessionInput, LiveSessionViewer, LiveSessionsApi, SessionTranscriptPage, SessionAgentSummary } from "./types";
 
 export interface SessionStreamData {
@@ -55,10 +56,13 @@ export const STREAM_PREFETCH_FRESH_MS = 2_000;
 export const sessionPollMs = (connected: boolean) => connected ? SESSION_SAFETY_POLL_MS : SESSION_DISCONNECTED_POLL_MS;
 
 /** Development only: how long a session took to load, and whether a catch-up replaced the range. No content is logged. */
-function logStreamTiming(sessionId: string, timing: { firstMs: number; totalMs: number; replaced: boolean; cached: boolean }) {
+export function logStreamTiming(sessionId: string, timing: { mode: "light" | "full"; firstMs: number; totalMs: number; replaced: boolean; cached: boolean }) {
   if (typeof process === "undefined" || process.env.NODE_ENV === "production") return;
-  console.debug(`[session-view] ${sessionId.slice(0, 8)} first page ${timing.firstMs} ms, shown ${timing.totalMs} ms, cached=${timing.cached}, replaced=${timing.replaced}`);
+  console.debug(`[session-view] ${sessionId.slice(0, 8)} mode=${timing.mode} first page ${timing.firstMs} ms, shown ${timing.totalMs} ms, cached=${timing.cached}, replaced=${timing.replaced}`);
 }
+
+/** A signal batch with only new events gets a light refresh; anything else changed the session's state. */
+export const onlyNewEvents = (events: Set<string>) => events.size > 0 && [...events].every((event) => event === "events");
 
 /** What the stream fetch needs from the view that runs it. A prefetch runs it with the defaults. */
 export interface StreamFetchOptions {
@@ -74,9 +78,10 @@ export const streamQueryKey = (api: LiveSessionsApi, sessionId: string, scope?: 
 export function streamQueryFn(api: LiveSessionsApi, sessionId: string, key: readonly string[], options: StreamFetchOptions = PREFETCH_OPTIONS) {
   return async ({ client }: { client: QueryClient }): Promise<SessionStreamData> => {
       const previous = client.getQueryData<SessionStreamData>(key);
-      if (api.fetchView) {
-        const startedAt = Date.now();
-        const response = await api.fetchView(sessionId, previous?.page ? { after: previous.page.readThrough } : {});
+      const fetchView = api.fetchView;
+      if (fetchView) return streamCoordinator(client, key).trackFull(async (startedAt) => {
+        const coordinator = streamCoordinator(client, key);
+        const response = await fetchView(sessionId, previous?.page ? { after: previous.page.readThrough } : {});
         const firstAt = Date.now();
         if (!response.snapshot) throw new Error("Session state was missing");
         let page = mergeTranscriptPage(previous?.page, response.page);
@@ -91,24 +96,29 @@ export function streamQueryFn(api: LiveSessionsApi, sessionId: string, key: read
             !previous?.inputs.some((old) => old.id === input.id) && !snapshot.inputs.some((fresh) => fresh.id === input.id)
             && !events.some((event) => event.kind === "user_message" && !event.payload.agent_id && !!splitAuthor(event.payload.text ?? "").inputRef && input.id.startsWith(splitAuthor(event.payload.text ?? "").inputRef!))) : [];
           const generation = (current?.generation ?? 0) + (replaced ? 1 : 0);
-          return { session: snapshot.session, viewer: snapshot.viewer, inputs: [...snapshot.inputs, ...localInputs], events, page,
+          // A send changed status or waking after this read started: keep the local values until a newer read.
+          const session = current && !coordinator.ownsStatus(startedAt) ? { ...snapshot.session, status: current.session.status, waking: current.session.waking } : snapshot.session;
+          return { session, viewer: snapshot.viewer, inputs: [...snapshot.inputs, ...localInputs], events, page,
             agents: snapshot.agents, approvals: snapshot.approvals, inputRevision: current?.inputRevision, stateNeedsRefresh: localInputs.length > 0, generation };
 
         };
-        syncSessionIntoLists(client, snapshot.session);
+        const commit = (data: SessionStreamData) => {
+          syncSessionIntoLists(client, data.session, false, startedAt);
+          return data;
+        };
         if (page.hasNewer && options.isActive()) {
           if (previous?.page && options.readerAway()) {
             // The reader is up in the history: keep their range, and catch up once they are back at the bottom.
-            return { ...makeData(), catchUpPending: true };
+            return commit({ ...makeData(), catchUpPending: true });
           }
           // More new messages than one page: show the newest page now; older ones load when the reader scrolls up.
-          const tail = await api.fetchView(sessionId, { through: response.page.through, state: false });
+          const tail = await fetchView(sessionId, { through: response.page.through, state: false });
           page = tail.page;
           replaced = true;
         }
-        logStreamTiming(sessionId, { firstMs: firstAt - startedAt, totalMs: Date.now() - startedAt, replaced, cached: !!previous?.page });
-        return makeData();
-      }
+        logStreamTiming(sessionId, { mode: "full", firstMs: firstAt - startedAt, totalMs: Date.now() - startedAt, replaced, cached: !!previous?.page });
+        return commit(makeData());
+      });
       let events = previous?.events ?? [];
       let page: LiveSessionEventsPage;
       let grew = false;
@@ -158,11 +168,19 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
     staleTime: 0,
     refetchInterval: sessionPollMs(connected),
   });
+  const coordinator = useMemo(() => streamCoordinator(client, key), [client, key]);
+  useEffect(() => coordinator.attach(api, sessionId), [coordinator, api, sessionId]);
   const refresh = useCallback(async () => {
-    const response = await refetch({ cancelRefetch: false });
-    if (response.data?.stateNeedsRefresh) await refetch({ cancelRefetch: false });
-  }, [refetch]);
-  useSignals(api.watchSignals, sessionSignalTopic(sessionId), refresh);
+    if (!api.fetchView) {
+      const response = await refetch({ cancelRefetch: false });
+      if (response.data?.stateNeedsRefresh) await refetch({ cancelRefetch: false });
+      return;
+    }
+    await coordinator.requestFull();
+    if (client.getQueryData<SessionStreamData>(key)?.stateNeedsRefresh) await coordinator.requestFull();
+  }, [api, refetch, coordinator, client, key]);
+  const onSignal = useCallback((events: Set<string>) => api.fetchView && onlyNewEvents(events) ? coordinator.requestLight() : refresh(), [api, coordinator, refresh]);
+  useSignals(api.watchSignals, sessionSignalTopic(sessionId), onSignal);
   const catchUpPending = data.catchUpPending === true;
   const setReaderAway = useCallback((away: boolean) => {
     readerAway.current = away;

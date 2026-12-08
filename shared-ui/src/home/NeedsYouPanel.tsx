@@ -2,7 +2,7 @@
 
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { DataBoundary } from "../query/DataBoundary";
 import { useDraftApi, useDraftTrack } from "../query/api";
 import { queryKeys } from "../query/keys";
@@ -43,7 +43,6 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
   const { data } = useSuspenseQuery(needsYouQueryOptions(api, workspaceId));
   const [expanded, setExpanded] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [pending, setPending] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [focusHeading, setFocusHeading] = useState(false);
@@ -62,11 +61,14 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
   }, [focusHeading]);
 
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.needsYou(workspaceId) });
+  const actMutation = useMutation({ mutationFn: ({ id, action }: { id: string; action: NotificationAction }) => api.actOnNotification(id, action) });
+  const answerMutation = useMutation({ mutationFn: ({ id, text }: { id: string; text: string }) => api.answerQuestion(id, text) });
+  const decideMutation = useMutation({ mutationFn: ({ personId, decision }: { personId: string; rowId: string; decision: "approve" | "reject" }) => api.decidePerson(personId, decision) });
+  const pending = actMutation.isPending ? actMutation.variables.id : answerMutation.isPending ? answerMutation.variables.id : decideMutation.isPending ? decideMutation.variables.rowId : null;
 
   async function act(id: string, action: NotificationAction) {
-    setPending(id);
     try {
-      const result = await api.actOnNotification(id, action);
+      const result = await actMutation.mutateAsync({ id, action });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -81,16 +83,14 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save that. Try again.");
     } finally {
-      setPending(null);
       await refresh();
       setLeaving(null);
     }
   }
 
   async function answer(id: string, text: string) {
-    setPending(id);
     try {
-      const result = await api.answerQuestion(id, text);
+      const result = await answerMutation.mutateAsync({ id, text });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -102,16 +102,14 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save that. Try again.");
     } finally {
-      setPending(null);
       await refresh();
       setLeaving(null);
     }
   }
 
   async function decide(personId: string, rowId: string, decision: "approve" | "reject") {
-    setPending(rowId);
     try {
-      const result = await api.decidePerson(personId, decision);
+      const result = await decideMutation.mutateAsync({ personId, rowId, decision });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -123,7 +121,6 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save that. Try again.");
     } finally {
-      setPending(null);
       await refresh();
       setLeaving(null);
     }
@@ -131,7 +128,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
 
   const handlers = (id: string): RowHandlers => ({
     onDecide: (personId, rowId, decision) => void decide(personId, rowId, decision),
-    busy: pending === id,
+    busy: pending === id || leaving === id,
     onAnswer: (notificationId, text) => void answer(notificationId, text),
     onDone: (notificationId) => void act(notificationId, "done"),
     onNotMine: (notificationId) => void act(notificationId, "not_mine"),

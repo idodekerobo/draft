@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { isUnread } from "draft-core/live-sessions";
-import { applySessionActivity, keepNewerActivity, liveSessionsQueryKey, markSeenInLists, sessionTitle, syncSessionIntoLists } from "./sessions-list";
+import { applySessionActivity, keepNewerActivity, liveSessionsQueryKey, markSeenInLists, patchSessionFields, sessionTitle, syncSessionIntoLists } from "./sessions-list";
 import type { LiveSession } from "./types";
 
 describe("sessionTitle", () => {
@@ -137,5 +137,29 @@ describe("cached transcripts on a signal", () => {
     applySessionActivity(t.client, signal, streamKey);
     await new Promise((r) => setTimeout(r, 10));
     expect(t.fetches()).toBe(1);
+  });
+});
+
+describe("sidebar freshness", () => {
+  const key = liveSessionsQueryKey("w1");
+  const first = (client: QueryClient) => client.getQueryData<{ sessions: LiveSession[] }>(key)!.sessions[0]!;
+
+  it("a full snapshot read before a newer write does not undo its title, even when activity ties", () => {
+    const client = new QueryClient();
+    client.setQueryData(key, { sessions: [row("a", "2026-10-27T10:00:00Z")] });
+    syncSessionIntoLists(client, { ...row("a", "2026-10-27T10:00:00Z"), title: "new" }, false, 200);
+    syncSessionIntoLists(client, { ...row("a", "2026-10-27T10:00:00Z"), title: "old", last_seq: 5 }, false, 100);
+    expect(first(client).title).toBe("new");
+    expect(first(client).last_seq).toBe(5);
+  });
+
+  it("a field patch moves forward fields always and changeable fields only from a newer read", () => {
+    const client = new QueryClient();
+    client.setQueryData(key, { sessions: [row("a", "2026-10-27T10:00:00Z")] });
+    patchSessionFields(client, "a", { status: "sleeping" }, 200);
+    patchSessionFields(client, "a", { status: "live", last_seq: 9, last_event_at: "2026-10-27T11:00:00Z" }, 100);
+    expect(first(client)).toMatchObject({ status: "sleeping", last_seq: 9, last_event_at: "2026-10-27T11:00:00Z" });
+    patchSessionFields(client, "a", { status: "starting" });
+    expect(first(client).status).toBe("starting");
   });
 });

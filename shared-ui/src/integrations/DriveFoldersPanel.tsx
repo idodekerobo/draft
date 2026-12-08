@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useIntegrationActions } from "./IntegrationActionsContext";
 import type { DriveFolderOption, SyncedGoogleDriveFolder } from "../types";
 
@@ -25,34 +26,29 @@ export interface SyncedGoogleDriveFoldersState {
   reload: () => Promise<void>;
 }
 
+const syncedFoldersKey = ["integrations", "google-drive", "synced-folders"] as const;
+const folderOptionsKey = (parent: string) => ["integrations", "google-drive", "folder-options", parent] as const;
+
 /** Loads the caller's synced Google Drive folders while Drive is connected. The row status and the panel share it. */
 export function useSyncedGoogleDriveFolders(enabled: boolean): SyncedGoogleDriveFoldersState {
   const { listSyncedGoogleDriveFolders } = useIntegrationActions();
-  const [state, setState] = useState<Omit<SyncedGoogleDriveFoldersState, "reload">>({ status: "idle", folders: [], lastSuccessAt: null, reauthRequired: false, error: null });
-  const generation = useRef(0);
-
-  const reload = useCallback(async () => {
-    const current = ++generation.current;
-    if (!enabled) {
-      setState({ status: "idle", folders: [], lastSuccessAt: null, reauthRequired: false, error: null });
-      return;
-    }
-    setState((previous) => ({ ...previous, status: previous.status === "ready" ? "ready" : "loading", error: null }));
-    try {
-      const result = await listSyncedGoogleDriveFolders();
-      if (current !== generation.current) return;
-      if (!result.ok) {
-        setState((previous) => ({ ...previous, status: "error", error: driveErrorMessage(result.error, "Could not load your synced folders.") }));
-        return;
-      }
-      setState({ status: "ready", folders: result.folders ?? [], lastSuccessAt: result.lastSuccessAt ?? null, reauthRequired: result.reauthRequired ?? false, error: null });
-    } catch {
-      if (current === generation.current) setState((previous) => ({ ...previous, status: "error", error: "Could not load your synced folders." }));
-    }
-  }, [enabled, listSyncedGoogleDriveFolders]);
-
-  useEffect(() => { void reload(); }, [reload]);
-  return { ...state, reload };
+  const query = useQuery({
+    queryKey: syncedFoldersKey,
+    queryFn: async () => {
+      const result = await listSyncedGoogleDriveFolders().catch(() => null);
+      if (!result) throw new Error("Could not load your synced folders.");
+      if (!result.ok) throw new Error(driveErrorMessage(result.error, "Could not load your synced folders."));
+      return { folders: result.folders ?? [], lastSuccessAt: result.lastSuccessAt ?? null, reauthRequired: result.reauthRequired ?? false };
+    },
+    enabled,
+    retry: false,
+  });
+  const { refetch } = query;
+  const reload = useCallback(async () => { if (enabled) await refetch(); }, [enabled, refetch]);
+  if (!enabled) return { status: "idle", folders: [], lastSuccessAt: null, reauthRequired: false, error: null, reload };
+  const data = query.data;
+  const status = query.isError && !query.isFetching ? "error" : data ? "ready" : "loading";
+  return { status, folders: data?.folders ?? [], lastSuccessAt: data?.lastSuccessAt ?? null, reauthRequired: data?.reauthRequired ?? false, error: status === "error" ? query.error?.message ?? null : null, reload };
 }
 
 function formatSyncTime(iso: string): string {
@@ -62,7 +58,8 @@ function formatSyncTime(iso: string): string {
 export function DriveFoldersPanel({ state }: { state: SyncedGoogleDriveFoldersState }) {
   const { removeSyncedGoogleDriveFolder, track } = useIntegrationActions();
   const [browsing, setBrowsing] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const removal = useMutation({ mutationFn: (folder: SyncedGoogleDriveFolder) => removeSyncedGoogleDriveFolder({ id: folder.id }) });
+  const removing = removal.isPending ? removal.variables.id : null;
   const [removeError, setRemoveError] = useState<{ id: string; message: string } | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const autoOpened = useRef(false);
@@ -81,10 +78,9 @@ export function DriveFoldersPanel({ state }: { state: SyncedGoogleDriveFoldersSt
   }
 
   async function remove(folder: SyncedGoogleDriveFolder) {
-    setRemoving(folder.id);
     setRemoveError(null);
     try {
-      const result = await removeSyncedGoogleDriveFolder({ id: folder.id });
+      const result = await removal.mutateAsync(folder);
       if (!result.ok) {
         setRemoveError({ id: folder.id, message: driveErrorMessage(result.error, "Could not remove this folder. Try again.") });
         return;
@@ -94,8 +90,6 @@ export function DriveFoldersPanel({ state }: { state: SyncedGoogleDriveFoldersSt
       requestAnimationFrame(() => addRef.current?.focus());
     } catch {
       setRemoveError({ id: folder.id, message: "Could not remove this folder. Try again." });
-    } finally {
-      setRemoving(null);
     }
   }
 
@@ -158,37 +152,27 @@ interface Level {
 export function DriveFolderBrowser({ synced, onAdded }: { synced: SyncedGoogleDriveFolder[]; onAdded: () => Promise<void> }) {
   const { listDriveFolderOptions, addSyncedGoogleDriveFolder, track } = useIntegrationActions();
   const [path, setPath] = useState<Level[]>([{ parent: "top", name: "Google Drive" }]);
-  const [options, setOptions] = useState<DriveFolderOption[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [adding, setAdding] = useState<string | null>(null);
+  const addition = useMutation({ mutationFn: (option: DriveFolderOption) => addSyncedGoogleDriveFolder({ folderKind: option.folderKind, googleFolderId: option.googleFolderId, name: option.name }) });
+  const adding = addition.isPending ? addition.variables.googleFolderId : null;
   const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
   const headingRef = useRef<HTMLSpanElement>(null);
   const level = path[path.length - 1]!;
 
-  useEffect(() => {
-    let cancelled = false;
-    setOptions(null);
-    setError(null);
-    const parents = level.parent === "top" ? ["shared", "root"] : [level.parent];
-    Promise.all(parents.map((parent) => listDriveFolderOptions({ parent })))
-      .then((results) => {
-        if (cancelled) return;
-        const failed = results.find((result) => !result.ok);
-        if (failed) {
-          setError(driveErrorMessage(failed.error, "Could not load your Google Drive folders."));
-          setOptions([]);
-          return;
-        }
-        setOptions(results.flatMap((result) => result.options ?? []));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setError("Could not load your Google Drive folders.");
-        setOptions([]);
-      });
-    return () => { cancelled = true; };
-  }, [level.parent, attempt, listDriveFolderOptions]);
+  const optionsQuery = useQuery({
+    queryKey: folderOptionsKey(level.parent),
+    queryFn: async () => {
+      const parents = level.parent === "top" ? ["shared", "root"] : [level.parent];
+      const results = await Promise.all(parents.map((parent) => listDriveFolderOptions({ parent }))).catch(() => null);
+      if (!results) throw new Error("Could not load your Google Drive folders.");
+      const failed = results.find((result) => !result.ok);
+      if (failed) throw new Error(driveErrorMessage(failed.error, "Could not load your Google Drive folders."));
+      return results.flatMap((result) => result.options ?? []);
+    },
+    retry: false,
+  });
+  const loadingOptions = optionsQuery.isPending || (optionsQuery.isError && optionsQuery.isFetching);
+  const options = loadingOptions ? null : optionsQuery.data ?? [];
+  const error = optionsQuery.isError && !optionsQuery.isFetching ? optionsQuery.error.message : null;
 
   function go(next: Level[]) {
     setAddError(null);
@@ -197,10 +181,9 @@ export function DriveFolderBrowser({ synced, onAdded }: { synced: SyncedGoogleDr
   }
 
   async function add(option: DriveFolderOption) {
-    setAdding(option.googleFolderId);
     setAddError(null);
     try {
-      const result = await addSyncedGoogleDriveFolder({ folderKind: option.folderKind, googleFolderId: option.googleFolderId, name: option.name });
+      const result = await addition.mutateAsync(option);
       if (!result.ok) {
         setAddError({ id: option.googleFolderId, message: result.message ?? driveErrorMessage(result.error, "Could not add this folder. Try again.") });
         return;
@@ -209,8 +192,6 @@ export function DriveFolderBrowser({ synced, onAdded }: { synced: SyncedGoogleDr
       await onAdded();
     } catch {
       setAddError({ id: option.googleFolderId, message: "Could not add this folder. Try again." });
-    } finally {
-      setAdding(null);
     }
   }
 
@@ -231,7 +212,7 @@ export function DriveFolderBrowser({ synced, onAdded }: { synced: SyncedGoogleDr
       {error && (
         <div className="ui-drive__notice">
           <span className="ui-panel__validation" role="alert">{error}</span>
-          <button type="button" className="ui-btn" onClick={() => setAttempt((value) => value + 1)}>Try again</button>
+          <button type="button" className="ui-btn" onClick={() => void optionsQuery.refetch()}>Try again</button>
         </div>
       )}
       {options !== null && !error && options.length === 0 && (

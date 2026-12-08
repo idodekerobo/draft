@@ -4,7 +4,8 @@ import { useMutation, useMutationState } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { TrackFn } from "../analytics/events";
 import { useQueryClient } from "../query";
-import { syncSessionIntoLists } from "./sessions-list";
+import { patchSessionFields } from "./sessions-list";
+import { streamCoordinator } from "./stream-coordinator";
 import { sessionStreamKey, type SessionStreamData } from "./useSessionStream";
 import type { AttachmentInfo } from "draft-core/live-sessions";
 import type { ComposerInput, LiveSessionInput, LiveSessionsApi } from "./types";
@@ -52,8 +53,9 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
       if (session) track?.("session_message_sent", { live_session_id: sessionId, is_owner: session.mine === true });
       if (input) {
         if (input.wake === "claimed") {
+          if (api.fetchView) streamCoordinator(client, cacheKey).markLocal();
           client.setQueryData<SessionStreamData>(cacheKey, (data) => data && data.session.status === "sleeping" ? { ...data, session: { ...data.session, status: "starting", waking: true } } : data);
-          if (session && session.status === "sleeping") syncSessionIntoLists(client, { ...session, status: "starting", waking: true, last_event_at: new Date().toISOString() });
+          if (session && session.status === "sleeping") patchSessionFields(client, sessionId, { status: "starting", waking: true, last_event_at: new Date().toISOString() });
         }
         client.setQueryData<SessionStreamData>(cacheKey, (data) => (data && !data.inputs.some((i) => i.id === input.id) ? { ...data, inputs: [...data.inputs, input], ...(api.fetchView ? { inputRevision: (data.inputRevision ?? 0) + 1 } : {}) } : data));
         void refresh().catch(() => {});
@@ -64,7 +66,7 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
     onMutate: () => {
       const session = client.getQueryData<SessionStreamData>(cacheKey)?.session;
       if (!session) return undefined;
-      syncSessionIntoLists(client, { ...session, last_event_at: new Date().toISOString() });
+      patchSessionFields(client, sessionId, { last_event_at: new Date().toISOString() });
       return { session };
     },
     retry: false,
