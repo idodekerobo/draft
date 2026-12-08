@@ -154,6 +154,9 @@ create trigger sessions_signal_update
     or old.end_reason is distinct from new.end_reason
     or old.host_name is distinct from new.host_name
     or old.deleted_at is distinct from new.deleted_at
+    or old.last_failure is distinct from new.last_failure
+    or old.raw_uploaded_at is distinct from new.raw_uploaded_at
+    or old.harness_version is distinct from new.harness_version
   )
   execute function signal_session_row();
 
