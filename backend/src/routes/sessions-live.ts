@@ -3,6 +3,7 @@ import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "
 import { CODEX_ROLLOUT_OBJECT, CODEX_ROLLOUT_META_OBJECT, RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
 import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../metaharness/sessions/cloud/login-failure";
 import { canReadParent } from "../metaharness/sessions/access";
+import { peerLabel } from "../metaharness/sessions/team";
 import { notifyWatches } from "../metaharness/sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
@@ -255,7 +256,7 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
   const rows = (events ?? []) as Partial<SessionEventRow>[];
   const [links, authors, recent, files, startedBy] = await Promise.all([
     loadSessionLinks(workspaceId, session),
-    loadTurnAuthors(workspaceId, sessionId, rows),
+    loadTurnAuthors(workspaceId, sessionId, rows, viewerId),
     loadRecentAuthors(workspaceId, sessionId),
     loadTurnAttachments(workspaceId, sessionId, rows),
     loadSessionStartedBy(workspaceId, sessionId, viewerId),
@@ -317,7 +318,8 @@ export async function loadRecentAuthors(workspaceId: string, sessionId: string) 
 export type TurnSource = import("draft-core/live-sessions").MessageSource;
 
 /** Who sent each user turn that came through Draft, by event seq. A turn typed in the terminal has no entry. */
-export async function loadTurnAuthors(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[]) {
+/** Who sent each turn and, for a message Draft wrote, its source. A lead's name shows only to a viewer who may read the lead. */
+export async function loadTurnAuthors(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[], viewerId: string) {
   const seqs = events.filter((e) => e.kind === "user_message").map((e) => e.seq as number);
   const bySeq = new Map<number, string>();
   const sourceBySeq = new Map<number, TurnSource>();
@@ -335,7 +337,15 @@ export async function loadTurnAuthors(workspaceId: string, sessionId: string, ev
     const source = row.payload?.source;
     if ((source?.type === "watch_result" || source?.type === "watch_waiting") && typeof source.childSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: source.type, childSessionId: source.childSessionId });
     else if (source?.type === "peer_message" && typeof source.fromSessionId === "string" && typeof source.fromName === "string") sourceBySeq.set(row.consumed_seq, { type: "peer_message", fromSessionId: source.fromSessionId, fromName: source.fromName });
+    else if (source?.type === "team_update" && typeof source.sessionId === "string" && typeof source.name === "string") sourceBySeq.set(row.consumed_seq, { type: "team_update", sessionId: source.sessionId, name: source.name });
+    else if (source?.type === "delegated_task" && typeof source.fromSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: "delegated_task", fromSessionId: source.fromSessionId, fromName: "Draft" });
   }
+  const leads = [...new Set([...sourceBySeq.values()].flatMap((s) => (s.type === "delegated_task" ? [s.fromSessionId] : [])))];
+  const labels = new Map(await Promise.all(leads.map(async (id) => {
+    const lead = await canReadParent(serviceClient, workspaceId, viewerId, id);
+    return [id, lead ? peerLabel(lead) : "Draft"] as const;
+  })));
+  for (const [seq, s] of sourceBySeq) if (s.type === "delegated_task") sourceBySeq.set(seq, { ...s, fromName: labels.get(s.fromSessionId) ?? "Draft" });
   return { ok: true as const, bySeq, sourceBySeq };
 }
 

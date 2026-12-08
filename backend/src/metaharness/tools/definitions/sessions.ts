@@ -166,12 +166,13 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.start", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. If you start several, they work as a team: each is told who its teammates are and what they are doing, and can message them with sessions.send. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer (give a question's answer with sessions.answer once the person has told you what to say), so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
+    description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. It works alone and reports back to you. To have sessions work together, give them the same team: each is told who its teammates are and what they are doing, and can message them with sessions.send. Leave team out for unrelated tasks. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer (give a question's answer with sessions.answer once the person has told you what to say), so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
     input: z.object({
       task: z.string().min(1).max(10_000).describe("The full task. The new session sees nothing else."),
       request_id: z.string().min(1).max(200).describe("Any unique string. Reuse it to retry without starting twice."),
       name: z.string().max(40).optional().describe("A short handle such as researcher or reviewer: lowercase letters, digits, - and _. Unique among the sessions you start. Defaults to agent-1, agent-2 and so on."),
       title: z.string().max(200).optional().describe("A longer title shown in lists."),
+      team: z.string().max(40).optional().describe("A team name such as triage: lowercase letters, digits, - and _. Sessions you start with the same team are teammates. Omit for a session that works alone."),
       harness: z.enum(["claude", "codex", "pi"]).optional().describe("The coding agent to run. Only claude can run as a started session today; the others are refused with a clear error, so this shape will not change when more are added. Defaults to claude."),
       model: z.string().optional().describe("A model alias of the harness. Omit for the default."),
       repo: z.string().optional().describe("A GitHub repository URL to start from. Needs branch."),
@@ -181,7 +182,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     }),
     auditArguments: (input) => ({ ...input, task: input.task.slice(0, AUDIT_TEXT_CHARS) }),
     handler: ({ input, caller }) => controlled(async () => (await sessionControl()).start(controlCaller(caller, "sessions.start"), {
-      task: input.task, requestId: input.request_id, name: input.name, title: input.title, harness: input.harness, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
+      task: input.task, requestId: input.request_id, name: input.name, team: input.team, title: input.title, harness: input.harness, model: input.model, repo: input.repo, branch: input.branch, network: input.network, watch: input.watch,
     })),
   });
 

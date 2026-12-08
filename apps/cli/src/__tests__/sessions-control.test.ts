@@ -21,6 +21,7 @@ describe("draft sessions argument parsing", () => {
 
   it("refuses a missing value, an unknown option and the wrong number of arguments", () => {
     expect(parseControlArgs("start", ["task", "--name"])).toBe("--name needs a value");
+    expect(parseControlArgs("start", ["task", "--team", "triage"])).toMatchObject({ values: { "--team": "triage" } });
     expect(parseControlArgs("start", ["task", "--bogus"])).toBe("unknown option --bogus");
     expect(parseControlArgs("start", ["a", "b"])).toBe("give the task as one quoted argument");
     expect(parseControlArgs("inspect", [])).toBe("expected 1 argument");
@@ -33,7 +34,7 @@ describe("draft sessions argument parsing", () => {
   });
 
   it("explains names, teams and who is told what in the help", () => {
-    for (const phrase of ["--name", "work as a team", "--watch", "teammate", "parent", "stops for a person"]) expect(SESSIONS_CONTROL_HELP).toContain(phrase);
+    for (const phrase of ["--name", "--team", "named team", "--watch", "teammate", "parent", "stops for a person"]) expect(SESSIONS_CONTROL_HELP).toContain(phrase);
   });
 });
 

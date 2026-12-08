@@ -393,7 +393,14 @@ export interface LiveSessionEventPayload {
 export type MessageSource =
   | { type: "watch_result"; childSessionId: string }
   | { type: "watch_waiting"; childSessionId: string }
-  | { type: "peer_message"; fromSessionId: string; fromName: string };
+  | { type: "peer_message"; fromSessionId: string; fromName: string }
+  /** The task a lead session started this one with. `fromName` is what this viewer may see of the lead. */
+  | { type: "delegated_task"; fromSessionId: string; fromName: string }
+  /** A note that a teammate joined this session's team. */
+  | { type: "team_update"; sessionId: string; name: string };
+
+/** The first line of the brief Draft adds after a started session's task. The app shows the brief apart from the task. */
+export const TEAM_BRIEF_MARKER = "---\n[Draft team brief]";
 
 export interface LiveSessionEvent {
   seq: number;

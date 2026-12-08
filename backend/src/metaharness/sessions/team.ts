@@ -1,3 +1,4 @@
+import { TEAM_BRIEF_MARKER } from "draft-core/live-sessions";
 /** A name is a short handle: lowercase letters, digits, "-" and "_". Unique among one parent's children. */
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,23 +18,35 @@ const flat = (text: string, max: number) => text.replace(/\s+/g, " ").trim().sli
 
 export const taskSummary = (task: string): string => flat(task, SUMMARY_CHARS);
 
-/** How a session is shown to a teammate: its name, or its title when it has none. */
-export const peerLabel = (session: { agent_name: string | null; title: string | null }): string => session.agent_name ?? (flat(session.title ?? "", 60) || "lead");
+/** How a session is shown to a teammate: its name, or its title when it has none. A Home is always "Home", so its private title never reaches a shared transcript. */
+export const peerLabel = (session: { agent_name: string | null; title: string | null; is_home?: boolean }): string =>
+  session.is_home ? "Home" : session.agent_name ?? (flat(session.title ?? "", 60) || "lead");
+
 
 const memberLine = (member: TeamMember) =>
   `- "${member.name}" (session ${member.id}), ${member.status}${member.summary ? `, working on: ${flat(member.summary, ONE_LINE_CHARS)}` : ""}`;
 
 /**
- * What a delegated session is told when it starts: who it is, who started it, what its teammates are doing and how to
- * message them. It is added to the task, so a teammate that exists later is told by `teammateJoined`.
+ * What a delegated session is told when it starts: who it is and who started it. A session in a team is also told what its
+ * teammates are doing and how to message them; a teammate that exists later is told by `teammateJoined`.
  */
-export function teamBrief(input: { name: string; parent: { id: string; label: string }; teammates: TeamMember[] }): string {
+export function teamBrief(input: { name: string; parent: { id: string; label: string }; team: string | null; teammates: TeamMember[] }): string {
+  const lead = `You are "${input.name}", started by ${input.parent.label} (session ${input.parent.id}), your lead.`;
+  if (!input.team) {
+    return [
+      TEAM_BRIEF_MARKER,
+      lead,
+      "",
+      "- When you finish, just finish: your lead is told automatically. If you are blocked on a person's answer or approval, ask in this session; your lead is told that too.",
+      "- Message your lead with the Draft sessions.send tool (or `draft sessions send`) only when you need something from it.",
+    ].join("\n");
+  }
   const mates = input.teammates.length > 0
-    ? ["Your teammates (started by the same lead):", ...input.teammates.map(memberLine)]
-    : ["You have no teammates yet. You are told if one joins."];
+    ? [`Your teammates in team "${input.team}":`, ...input.teammates.map(memberLine)]
+    : [`You are in team "${input.team}". You have no teammates yet. You are told if one joins.`];
   return [
-    "---",
-    `You are "${input.name}", started by ${input.parent.label} (session ${input.parent.id}), your lead.`,
+    TEAM_BRIEF_MARKER,
+    lead,
     ...mates,
     "",
     "Working with them:",

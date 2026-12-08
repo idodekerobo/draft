@@ -36,3 +36,34 @@ describe("a session Draft started, in the thread", () => {
     expect(container.querySelector(".ui-stream__item--human")).toBeNull();
   });
 });
+
+describe("a session another session started, in its own thread", () => {
+  const brief = '---\n[Draft team brief]\nYou are "prod-errors", started by Home (session h1), your lead.\nYour teammates in team "triage":\n- "writer" (session w1), live, working on: Draft it';
+  const lead = (extra: Partial<LiveSessionEvent> = {}): LiveSessionEvent => ({ seq: 1, source_id: "a", kind: "user_message", payload: { text: `[Draft via Draft #abcd1234] Read the errors table\n\n${brief}` }, author_user_id: "owner", author_name: "Draft", source: { type: "delegated_task", fromSessionId: "h1", fromName: "Home" }, created_at: "2026-12-08T00:00:00Z", ...extra });
+
+  it("shows the lead's task as a teammate's message from an agent, never as the viewer's own", () => {
+    const { container } = render(<SessionStream items={buildStreamItems([lead()])} viewerId="owner" viewerName="Maya" viewerIsOwner />);
+    expect(container.querySelector(".ui-stream__item--theirs")).not.toBeNull();
+    expect(screen.getByText("Home")).toBeTruthy();
+    expect(screen.getByText("Agent")).toBeTruthy();
+    expect(screen.getByText("Read the errors table")).toBeTruthy();
+  });
+
+  it("keeps the brief closed in its own row with a one-line summary", () => {
+    const { container } = render(<SessionStream items={buildStreamItems([lead()])} viewerId="owner" viewerName="Maya" viewerIsOwner />);
+    expect(screen.getByText("Team brief")).toBeTruthy();
+    expect(screen.getByText("you are prod-errors · lead: Home · team triage · 1 teammate")).toBeTruthy();
+    expect(container.textContent).not.toContain("Working with them");
+    expect(container.querySelector(".ui-stream__bubble")!.textContent).toBe("Read the errors table");
+  });
+
+  it("shows a team update as one short row", () => {
+    const update: LiveSessionEvent = { seq: 2, source_id: "b", kind: "user_message", payload: { text: '[Draft via Draft] [Team update] A new teammate joined: "writer"' }, author_user_id: "owner", source: { type: "team_update", sessionId: "w1", name: "writer" }, created_at: "2026-12-08T00:00:01Z" };
+    const open = mock(() => {});
+    const { container } = render(<SessionStream items={buildStreamItems([update])} viewerId="owner" viewerName="Maya" viewerIsOwner onOpenSession={open} />);
+    expect(container.querySelector(".ui-stream__bubble")).toBeNull();
+    expect(container.textContent).toContain("writer joined the team");
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(open.mock.calls).toEqual([["w1"]]);
+  });
+});

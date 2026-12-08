@@ -8,7 +8,7 @@ import { bold, dim, red } from "../utils/output.ts";
 
 export const SESSIONS_CONTROL_HELP = `${bold("draft sessions")} — start and steer Claude cloud sessions.
 
-usage: draft sessions start "<task>" [--name <name>] [--harness claude] [--repo <github-url> --branch <b>] [--title <t>] [--model <m>] [--network open] [--request-id <id>] [--json]
+usage: draft sessions start "<task>" [--name <name>] [--team <team>] [--harness claude] [--repo <github-url> --branch <b>] [--title <t>] [--model <m>] [--network open] [--request-id <id>] [--json]
        draft sessions send <session> "<text>" [--steer] [--watch] [--request-id <id>] [--json]
        draft sessions inspect <session> [--json]
        draft sessions interrupt <session> [--children] [--request-id <id>] [--json]
@@ -16,8 +16,8 @@ usage: draft sessions start "<task>" [--name <name>] [--harness claude] [--repo 
        draft sessions answer <session> "<answer>" [--question <request-id>] [--decline] [--json]
 
   start      Start a Claude cloud session for you. Give the full task: it sees nothing else. Visible to your team.
-             --name gives it a short handle (a-z, 0-9, - and _), unique among the sessions you start. Start several
-             and they work as a team: each is told who its teammates are and what they are doing.
+             --name gives it a short handle (a-z, 0-9, - and _), unique among the sessions you start. A session works
+             alone; --team puts it in a named team, and sessions with the same team are told about each other.
              --harness chooses the coding agent. Only claude runs as a started session today; codex and pi are
              refused with an explanation, so commands written now keep working when more are added.
   send       Message a session you started, your lead or a teammate. It is delivered after the current reply
@@ -38,7 +38,7 @@ Reuse --request-id to retry without doing the same thing twice. One is made for 
 type Spec = { value: string[]; flags: string[]; booleans: string[]; positionals: number };
 
 const SPECS: Record<string, Spec> = {
-  start: { value: ["--name", "--harness", "--repo", "--branch", "--title", "--model", "--network", "--request-id"], flags: [], booleans: ["--json"], positionals: 1 },
+  start: { value: ["--name", "--team", "--harness", "--repo", "--branch", "--title", "--model", "--network", "--request-id"], flags: [], booleans: ["--json"], positionals: 1 },
   send: { value: ["--request-id"], flags: [], booleans: ["--steer", "--watch", "--json"], positionals: 2 },
   inspect: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
   interrupt: { value: ["--request-id"], flags: [], booleans: ["--children", "--json"], positionals: 1 },
@@ -129,7 +129,7 @@ export async function runSessionsControl(sub: "start" | "send" | "inspect" | "in
   const [first, second] = parsed.positionals;
   const input: Record<string, unknown> =
     sub === "start" ? {
-      task: first, request_id: requestId, name: parsed.values["--name"], harness: parsed.values["--harness"], title: parsed.values["--title"], model: parsed.values["--model"], repo: parsed.values["--repo"], branch: parsed.values["--branch"],
+      task: first, request_id: requestId, name: parsed.values["--name"], team: parsed.values["--team"], harness: parsed.values["--harness"], title: parsed.values["--title"], model: parsed.values["--model"], repo: parsed.values["--repo"], branch: parsed.values["--branch"],
       network: parsed.values["--network"],
     }
     : sub === "send" ? { session_id: first, text: second, request_id: requestId, ...(parsed.booleans.has("--steer") ? { steer: true } : {}), ...(parsed.booleans.has("--watch") ? { watch: true } : {}) }

@@ -71,6 +71,8 @@ create table sessions (
   agent_name         text,
   -- The first 300 characters of the task a delegated session was started with, so peers can say what it is doing.
   task_summary       text,
+  -- The team a delegated session joined under its parent. Null for a solo session: it has a lead but no teammates.
+  team_name          text,
   -- The scheduled retry of a sleeping session with a message waiting: when it may next try, and how many times it has tried.
   wake_retry_at      timestamptz,
   wake_retry_attempts integer not null default 0,

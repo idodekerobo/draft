@@ -8,22 +8,32 @@ import { MessageActions } from "./MessageActions";
 import { messageDomId } from "./share-links";
 import { isPromptBlock } from "draft-core/live-sessions";
 import { inputStatusLine, isBlocked } from "./input-status";
-import { approvalOutcome, delegatedStatus, isMine, oneLine, type DelegatedSession, type DelegatedStatus, type StreamItem } from "./stream-items";
+import { approvalOutcome, delegatedStatus, isMine, oneLine, splitBrief, type DelegatedSession, type DelegatedStatus, type StreamItem } from "./stream-items";
 
 const NO_SESSIONS: ReadonlySet<string> = new Set();
 const STATUS_LABELS: Record<DelegatedStatus, string> = { running: "Running", waiting: "Waiting for you", finished: "Finished", failed: "Failed", unclear: "Check it" };
 
 /** The label and body of a message Draft wrote for the session, without the bracketed lead-in the agent reads. */
-function describeSource(source: NonNullable<Extract<StreamItem, { type: "user" }>["source"]>, text: string): { who: string; body: string } {
+type NoticeSource = Extract<NonNullable<Extract<StreamItem, { type: "user" }>["source"]>, { type: "watch_result" | "watch_waiting" }>;
+
+function describeSource(source: NoticeSource, text: string): { who: string; body: string } {
   const withoutOpen = text.replace(/\nOpen: https?:\/\/\S+$/, "");
   switch (source.type) {
-    case "peer_message":
-      return { who: `message from ${source.fromName}`, body: withoutOpen.replace(/^\[From "[^\n]*?" \(session [^)]*\)\] /, "") };
     case "watch_waiting":
       return { who: "a session it started is waiting for a person", body: withoutOpen.replace(/^\[Session "[^\n]*?" is waiting for a person — ([\s\S]*?)\] /, "$1. ") };
     default:
       return { who: "result from a session it started", body: withoutOpen.replace(/^\[Result from session "[^\n]*?"(?: \(id [^)]*\))? — ([\s\S]*?)\]\s*/, "") || withoutOpen };
   }
+}
+
+/** One line about a brief: who the session is, its lead and its team. */
+function briefSummary(brief: string): string {
+  const you = /You are "([^"]+)", started by (.+?) \(session/.exec(brief);
+  const team = /team "([^"]+)"/.exec(brief);
+  const mates = brief.split("\n").filter((line) => /^- "[^"]+" \(session /.test(line)).length;
+  const parts = you ? [`you are ${you[1]}`, `lead: ${you[2]}`] : [];
+  if (team) parts.push(`team ${team[1]}`, `${mates} teammate${mates === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 /** A session this thread started: its name, how it is going, and a way to open it. */
@@ -81,7 +91,7 @@ function PendingBubble({ item, mine, harness, onSteer, onCancel, onShowRequest, 
   return (
     <>
       {!mine && <span className="ui-stream__who">{item.author}</span>}
-      {input.text && <p className="ui-stream__bubble">{input.text}</p>}
+      {input.text && <p className="ui-stream__bubble">{splitBrief(input.text).task}</p>}
       <AttachmentChips attachments={input.attachments} />
       {showNote && <span className="ui-muted ui-stream__pending-note" role="status">{inputStatusLine(input, item.ownerName, now, item.hostWait, harness)}</span>}
       {onSteer && input.mine && input.state === "queued" && input.reason === "composer_busy" && !action && (
@@ -116,9 +126,30 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSessio
           </>
         );
       }
+      if (item.source?.type === "delegated_task" || item.source?.type === "peer_message") {
+        const fromId = item.source.fromSessionId;
+        const body = item.source.type === "peer_message" ? item.text.replace(/^\[From "[^\n]*?" \(session [^)]*\)\] /, "") : item.text;
+        // A lead or teammate is an agent: it reads like a teammate's message, marked so nobody takes it for a person.
+        return (
+          <>
+            <span className="ui-stream__who">{item.source.fromName} <span className="ui-stream__chip ui-stream__chip--agent">Agent</span>{onOpenSession && item.source.fromName !== "Draft" && <> · <button type="button" className="ui-link" onClick={() => onOpenSession(fromId)}>Open</button></>}</span>
+            {body && <p className="ui-stream__bubble">{body}</p>}
+            {item.brief && (
+              <Disclosure seq={item.seq} summary={<><span className="ui-stream__tool">Team brief</span><span className="ui-stream__summary ui-muted">{briefSummary(item.brief)}</span></>}>
+                {() => <p className="ui-stream__text ui-muted">{item.brief}</p>}
+              </Disclosure>
+            )}
+            <MessageActions text={body} at={item.at} linkUrl={linkFor?.(item.seq)} />
+          </>
+        );
+      }
+      if (item.source?.type === "team_update") {
+        const joinedId = item.source.sessionId;
+        return <p className="ui-stream__note">{item.source.name} joined the team{onOpenSession && <> · <button type="button" className="ui-link" onClick={() => onOpenSession(joinedId)}>Open</button></>}</p>;
+      }
       if (item.source) {
         const open = /^Open: (https?:\/\/\S+)$/m.exec(item.text)?.[1];
-        const openId = item.source.type === "peer_message" ? item.source.fromSessionId : item.source.childSessionId;
+        const openId = item.source.childSessionId;
         const { who, body } = describeSource(item.source, item.text);
         return (
           <>
@@ -314,9 +345,11 @@ const StreamList = memo(function StreamList({
     <ol className="ui-stream">
       {items.map((item) => {
         // A message Draft wrote for the session (a result, a teammate, a notice) reads as the agent's, not as something a person typed.
-        const fromDraft = item.type === "user" && item.source !== null;
+        // A lead's task or a teammate's message sits where a teammate's would. Other notes Draft wrote read as the agent's.
+        const fromAgent = item.type === "user" && (item.source?.type === "delegated_task" || item.source?.type === "peer_message");
+        const fromDraft = item.type === "user" && item.source !== null && !fromAgent;
         const human = (item.type === "user" || item.type === "pending") && !fromDraft;
-        const mine = human ? isMine(item, { id: viewerId, name: viewerName, isOwner: viewerIsOwner }) : true;
+        const mine = fromAgent ? false : human ? isMine(item, { id: viewerId, name: viewerName, isOwner: viewerIsOwner }) : true;
         return (
           <li
             key={keyOf(item)}

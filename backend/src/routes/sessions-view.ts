@@ -45,7 +45,7 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   const result = data as { page: SessionTranscriptPage; snapshot?: { session: SessionRow; approvals: LiveSessionEvent[]; agents: SessionAgentSummary[] } };
   const rows = [...result.page.events, ...result.page.dependencies];
   const [authors, files, inputs, recent, links, startedBy] = await Promise.all([
-    loadTurnAuthors(workspaceId, sessionId, rows),
+    loadTurnAuthors(workspaceId, sessionId, rows, caller.userId),
     loadTurnAttachments(workspaceId, sessionId, rows),
     query.state ? loadViewerInputs(workspaceId, sessionId, caller.userId) : null,
     query.state ? loadRecentAuthors(workspaceId, sessionId) : null,

@@ -7,8 +7,8 @@ import { fakeClient, fakeDb, type FakeDb } from "../../routines/fake-client";
 const WS = "ws-1";
 const ME = "me";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-const HOME = id(1), MINE = id(2), LOCAL = id(3), TEAM = id(4), THEIR_HOME = id(5), KID = id(6), GONE = id(7), ZZZ = id(8), LEAD = id(9), A = id(10), B = id(11), C = id(12);
-const base = { workspace_id: WS, is_home: false, session_type: "interactive", status: "live", execution_target: "sandbox", harness: "claude", parent_session_id: null, agent_name: null, task_summary: null, open_approval_count: 0, last_seq: 0, deleted_at: null, title: "t" };
+const HOME = id(1), MINE = id(2), LOCAL = id(3), TEAM = id(4), THEIR_HOME = id(5), KID = id(6), GONE = id(7), ZZZ = id(8), LEAD = id(9), A = id(10), B = id(11), C = id(12), D = id(13);
+const base = { workspace_id: WS, is_home: false, session_type: "interactive", status: "live", execution_target: "sandbox", harness: "claude", parent_session_id: null, agent_name: null, team_name: null, task_summary: null, open_approval_count: 0, last_seq: 0, deleted_at: null, title: "t" };
 
 function setup(extraSessions: Array<Record<string, unknown>> = []) {
   const db: FakeDb = fakeDb(
@@ -96,10 +96,20 @@ describe("send", () => {
 describe("names and teammates", () => {
   const team = () => setup([
     { id: LEAD, ...base, owner_user_id: ME, title: "Lead", agent_name: "boss" },
-    { id: A, ...base, owner_user_id: ME, parent_session_id: LEAD, agent_name: "researcher", status: "live", task_summary: "Read the papers" },
-    { id: B, ...base, owner_user_id: ME, parent_session_id: LEAD, agent_name: "writer", status: "live", task_summary: "Draft the memo" },
+    { id: A, ...base, owner_user_id: ME, parent_session_id: LEAD, agent_name: "researcher", team_name: "memo", status: "live", task_summary: "Read the papers" },
+    { id: B, ...base, owner_user_id: ME, parent_session_id: LEAD, agent_name: "writer", team_name: "memo", status: "live", task_summary: "Draft the memo" },
     { id: C, ...base, owner_user_id: ME, parent_session_id: id(99), agent_name: "researcher" },
+    { id: D, ...base, owner_user_id: ME, parent_session_id: LEAD, agent_name: "loner", status: "live", task_summary: "Something else" },
   ]);
+
+  it("keeps a session outside the team out of reach by name, and out of the teammates list", async () => {
+    const { control, db } = team();
+    expect(await refusal(control.send(agent(A), { sessionId: "loner", text: "x", requestId: "r" }))).toBe("session_not_found");
+    expect(await refusal(control.send(agent(D), { sessionId: "writer", text: "x", requestId: "r" }))).toBe("session_not_found");
+    await control.send(agent(LEAD), { sessionId: "loner", text: "go", requestId: "r2" });
+    expect(db.rpcCalls.at(-1)!.args.p_session_id).toBe(D);
+    expect((await control.inspect(agent(D), { sessionId: D })).siblings).toEqual([]);
+  });
 
   it("addresses a teammate and the lead by name, and tags the message with its sender", async () => {
     const { control, db } = team();
@@ -272,26 +282,85 @@ describe("start", () => {
     expect(watchFlags).toEqual([true, false, false, false]);
   });
 
+  const teamOfHome = () => setup([
+    { id: A, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: "agent-1", team_name: "memo", task_summary: "Read the papers" },
+    { id: B, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: "writer", team_name: "memo", task_summary: "Draft the memo", status: "ended" },
+    { id: D, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: "loner", task_summary: "Unrelated", status: "sleeping" },
+  ]);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
   it("names the session, tells it who its lead and teammates are, and keeps a summary of its task", async () => {
-    const { control, db } = setup([
-      { id: A, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: "agent-1", task_summary: "Read the papers" },
-      { id: B, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: "writer", task_summary: "Draft the memo", status: "ended" },
-    ]);
+    const { control, db } = teamOfHome();
     let call: Record<string, unknown> = {};
     db.rpcs.admit_delegated_session = (args) => {
       call = args;
       return { data: admitted({ name: args.p_name }) };
     };
-    const started = await control.start(agent(HOME), { task: "Review the memo", requestId: "r" });
+    const started = await control.start(agent(HOME), { task: "Review the memo", requestId: "r", team: "memo" });
     expect(started.name).toBe("agent-2");
-    expect(call.p_name).toBe("agent-2");
+    expect(call).toMatchObject({ p_name: "agent-2", p_team_name: "memo", p_source: { type: "delegated_task", fromSessionId: HOME } });
     const task = call.p_task as string;
-    expect(task.startsWith("Review the memo\n\n---")).toBe(true);
+    expect(task.startsWith("Review the memo\n\n---\n[Draft team brief]")).toBe(true);
     expect(task).toContain('You are "agent-2", started by Home');
     expect(task).toContain(`"agent-1" (session ${A}), live, working on: Read the papers`);
     expect(task).not.toContain('"writer"');
+    expect(task).not.toContain('"loner"');
     expect(task).toContain("sessions.send");
     expect((call.p_session as { task_summary: string }).task_summary).toBe("Review the memo");
+  });
+
+  it("starts a session without a team alone: no teammates in its brief, and nobody is told", async () => {
+    const { control, db } = teamOfHome();
+    let call: Record<string, unknown> = {};
+    db.rpcs.admit_delegated_session = (args) => {
+      call = args;
+      return { data: admitted({ name: args.p_name }) };
+    };
+    await control.start(agent(HOME), { task: "Check the errors table", requestId: "r" });
+    await settle();
+    expect(call.p_team_name).toBeNull();
+    const task = call.p_task as string;
+    expect(task).toContain('You are "agent-2", started by Home');
+    expect(task).not.toContain("agent-1");
+    expect(task).not.toContain("teammate");
+    expect(db.rpcCalls.filter((c) => c.name === "create_session_input")).toHaveLength(0);
+  });
+
+  it("tells the team about a new member as a team update, without waking anyone", async () => {
+    const { control, db, woken } = teamOfHome();
+    db.rpcs.admit_delegated_session = (args) => {
+      const row = { id: KID, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: args.p_name, team_name: args.p_team_name, status: "starting", task_summary: "Review" };
+      db.tables.sessions!.push(row);
+      return { data: admitted({ session_id: KID, name: args.p_name, existing: false }) };
+    };
+    await control.start(agent(HOME), { task: "Review", requestId: "r", team: "memo" });
+    await settle();
+    const updates = db.rpcCalls.filter((c) => c.name === "create_session_input").map((c) => c.args);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({ p_session_id: A, p_payload: { source: { type: "team_update", sessionId: KID, name: "agent-2" } } });
+    expect(woken).toEqual([]);
+  });
+
+  it("tells a new member about a teammate that joined while it was being admitted", async () => {
+    const { control, db } = teamOfHome();
+    db.rpcs.admit_delegated_session = (args) => {
+      // Another session in the team was admitted between this one's roster read and its admission.
+      db.tables.sessions!.push({ id: C, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: "late", team_name: "memo", status: "starting", task_summary: "Late" });
+      db.tables.sessions!.push({ id: KID, ...base, owner_user_id: ME, parent_session_id: HOME, agent_name: args.p_name, team_name: "memo", status: "starting", task_summary: "Review" });
+      return { data: admitted({ session_id: KID, name: args.p_name, existing: false }) };
+    };
+    await control.start(agent(HOME), { task: "Review", requestId: "r", team: "memo" });
+    await settle();
+    const updates = db.rpcCalls.filter((c) => c.name === "create_session_input").map((c) => c.args);
+    expect(updates.map((u) => u.p_session_id).sort()).toEqual([A, C, KID].sort());
+    expect(updates.find((u) => u.p_session_id === KID)).toMatchObject({ p_payload: { source: { type: "team_update", sessionId: C, name: "late" } } });
+  });
+
+  it("refuses an invalid team, and a retry that asks for a different session", async () => {
+    const { control, db } = setup();
+    expect(await refusal(control.start(agent(HOME), { task: "t", requestId: "r", team: "Bad Team" }))).toBe("invalid_team");
+    db.rpcs.admit_delegated_session = () => ({ error: { message: "request_conflict" } });
+    expect(await refusal(control.start(agent(HOME), { task: "t", requestId: "r" }))).toBe("request_conflict");
   });
 
   it("gives a session started from a terminal no team brief", async () => {
