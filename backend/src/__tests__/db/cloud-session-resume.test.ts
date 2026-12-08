@@ -181,10 +181,27 @@ describeWithDatabase("cloud session snapshots", () => {
     expect(await claimRestore(withDisk)).toBe("has_volume");
   });
 
-  test("the new functions are not exposed to authenticated database clients", async () => {
-    for (const signature of ["claim_cloud_session_snapshot(uuid,uuid,timestamptz,uuid)", "claim_cloud_session_restore(uuid,uuid,uuid,uuid)", "list_expiring_cloud_sessions(timestamptz,integer)"]) {
-      const [grant] = await db()<[{ allowed: boolean }]>`select has_function_privilege('authenticated', ${signature}, 'execute') as allowed`;
-      expect(grant.allowed).toBe(false);
+  test("the new functions and the seed list are not exposed to anon or authenticated database clients", async () => {
+    for (const signature of ["claim_cloud_session_snapshot(uuid,uuid,timestamptz,uuid)", "claim_cloud_session_restore(uuid,uuid,uuid,uuid)", "list_expiring_cloud_sessions(timestamptz,integer)", "list_stale_session_seeds(timestamptz,integer)", "cloud_snapshot_expires_at(jsonb)"]) {
+      for (const role of ["anon", "authenticated"]) {
+        const [grant] = await db()<[{ allowed: boolean }]>`select has_function_privilege(${role}, ${signature}, 'execute') as allowed`;
+        expect(grant.allowed).toBe(false);
+      }
     }
+  });
+
+  test("a session whose expiry failed is not listed again for 6 hours", async () => {
+    const f = await endedCloudSession();
+    await db()`update sessions set sandbox_op_at = now() - interval '1 hour' where id = ${f.sessionId}`;
+    const listed = async () => (await db()<Array<{ id: string }>>`select id from list_expiring_cloud_sessions(now() + interval '1 minute', 100000)`).map((r) => r.id);
+    expect(await listed()).not.toContain(f.sessionId);
+    await db()`update sessions set sandbox_op_at = now() - interval '7 hours' where id = ${f.sessionId}`;
+    expect(await listed()).toContain(f.sessionId);
+  });
+
+  test("a malformed snapshot expiry counts as expired and does not break the claim", async () => {
+    const f = await endedCloudSession({ volume: false });
+    await setSnapshot(f, "not a date");
+    expect(await claimRestore(f)).toBe("not_resumable");
   });
 });

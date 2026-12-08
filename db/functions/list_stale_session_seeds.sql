@@ -22,12 +22,12 @@ as $$
   where (
       ss.status = 'ended'
       and ss.sandbox_volume is null
-      and (ss.sandbox_snapshot is null or coalesce((ss.sandbox_snapshot->>'expiresAt')::timestamptz, 'infinity') <= now())
+      and (ss.sandbox_snapshot is null or cloud_snapshot_expires_at(ss.sandbox_snapshot) <= now())
     )
      or (ss.id is null and s.created_at < p_orphan_before)
   order by s.created_at
   limit p_limit;
 $$;
 
-revoke all on function list_stale_session_seeds(timestamptz, integer) from public;
+revoke all on function list_stale_session_seeds(timestamptz, integer) from public, anon, authenticated;
 grant execute on function list_stale_session_seeds(timestamptz, integer) to service_role;

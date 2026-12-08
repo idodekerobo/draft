@@ -56,7 +56,8 @@ create table sessions (
   resumed_at         timestamptz,
   -- The provider snapshot saved at expiry, { provider, id, region, sizeGb, createdAt, expiresAt }. Provider ids only.
   sandbox_snapshot   jsonb,
-  -- Held while an expiry or a restore changes the disk. A lock older than 30 minutes is taken over.
+  -- Held while an expiry or a restore changes the disk. A lock older than 30 minutes is taken over. A failed expiry
+  -- clears sandbox_op_id but keeps sandbox_op_at, and the sweep waits 6 hours before it tries that session again.
   sandbox_op_id      uuid,
   sandbox_op_at      timestamptz,
   raw_storage_path   text,

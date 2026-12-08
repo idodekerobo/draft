@@ -48,6 +48,7 @@ describe("restoreCloudSessionDisk", () => {
     expect(await restore(db, sandbox)).toBe("restored");
     expect(calls).toEqual(["restore:vs-1"]);
     expect(row(db)).toMatchObject({ sandbox_volume: RESTORED, sandbox_snapshot: SNAPSHOT, sandbox_op_id: null });
+    expect(row(db).last_event_at).toEqual(expect.any(String));
   });
 
   it("does nothing when the session still has its disk, or is someone else's", async () => {

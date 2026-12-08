@@ -243,6 +243,20 @@ export const INPUT_ACTION = withAuth<InputRequest>(async (req, caller) => {
   if (action === "cancel") return cancelInput(workspaceId, sessionId, inputId, caller.userId);
   if (action === "steer") return steerInput(workspaceId, sessionId, inputId, caller.userId);
   if (action === "resend") {
+    // Checked before the revive, so a bad input id cannot wake or restore a session.
+    const { data: resendable, error: inputError } = await serviceClient
+      .from("session_inputs")
+      .select("id")
+      .eq("id", inputId)
+      .eq("session_id", sessionId)
+      .eq("workspace_id", workspaceId)
+      .eq("author_user_id", caller.userId)
+      .eq("kind", "message")
+      .in("state", ["failed", "uncertain"])
+      .is("dismissed_at", null)
+      .maybeSingle();
+    if (inputError) return errorResponse("input_update_failed", 500, inputError, workspaceId, sessionId);
+    if (!resendable) return errorResponse("input_not_actionable", 409);
     const revived = await reviveForResend(workspaceId, sessionId, caller.userId);
     if (revived) return revived;
   }

@@ -68,7 +68,8 @@ export async function restoreCloudSessionDisk(deps: RestoreDeps, input: { worksp
 
   const { data: saved, error: saveError } = await client
     .from("sessions")
-    .update({ sandbox_volume: volume, sandbox_machine_released_at: new Date().toISOString(), sandbox_op_id: null, sandbox_op_at: null })
+    // last_event_at moves, so the next expiry neither picks the restored disk up at once nor reuses the old snapshot.
+    .update({ sandbox_volume: volume, sandbox_machine_released_at: new Date().toISOString(), last_event_at: new Date().toISOString(), sandbox_op_id: null, sandbox_op_at: null })
     .eq("id", sessionId)
     .eq("sandbox_op_id", opId)
     .select("id")

@@ -28,6 +28,21 @@ export interface ExpireIdleCloudSessionsResult {
 
 type Outcome = keyof ExpireIdleCloudSessionsResult;
 
+interface ActivityRow {
+  sandbox_snapshot: unknown;
+  last_event_at: string | null;
+  ended_at: string | null;
+  started_at: string | null;
+}
+
+/** A saved snapshot older than the session's last activity misses later work, so a new one is taken. */
+function reusableSnapshot(row: ActivityRow): SnapshotRef | null {
+  const snapshot = parseSnapshotRef(row.sandbox_snapshot);
+  const activity = row.last_event_at ?? row.ended_at ?? row.started_at;
+  if (!snapshot || !activity) return null;
+  return Date.parse(snapshot.createdAt) > Date.parse(activity) ? snapshot : null;
+}
+
 interface ExpiringSessionRow {
   id: string;
   workspace_id: string;
@@ -82,8 +97,9 @@ async function expireSession(deps: ExpireIdleCloudSessionsDeps, session: Expirin
   if (claimError) return fail("session", "session_expire_failed", "Claiming an idle cloud session for expiry failed", claimError);
   if (claimed !== true) return "skipped";
 
+  // sandbox_op_at stays as the time of this failed try, so the list waits before it picks the session again.
   const release = async () => {
-    const { error } = await client.from("sessions").update({ sandbox_op_id: null, sandbox_op_at: null }).eq("id", session.id).eq("sandbox_op_id", opId);
+    const { error } = await client.from("sessions").update({ sandbox_op_id: null }).eq("id", session.id).eq("sandbox_op_id", opId);
     if (error) await recordError({ client, workspaceId: session.workspace_id, sessionId: session.id, operation: "session", code: "sandbox_op_release_failed", message: "Releasing the disk lock of a cloud session failed", error });
   };
   const failAndRelease = async (...args: Parameters<typeof fail>): Promise<Outcome> => {
@@ -109,8 +125,17 @@ async function expireSession(deps: ExpireIdleCloudSessionsDeps, session: Expirin
     return clearVolume(deps, session, opId, fail);
   }
 
-  // A snapshot saved by an earlier sweep that then failed is reused.
-  let snapshot: SnapshotRef | null = parseSnapshotRef(session.sandbox_snapshot);
+  // A snapshot saved by an earlier sweep that then failed is reused, only when nothing ran on the disk since.
+  const { data: fresh, error: readError } = await client
+    .from("sessions")
+    .select("sandbox_snapshot, last_event_at, ended_at, started_at")
+    .eq("id", session.id)
+    .eq("sandbox_op_id", opId)
+    .maybeSingle<ActivityRow>();
+  if (readError || !fresh) {
+    return failAndRelease("session", "session_expire_failed", "Reading an idle cloud session after its claim failed", readError ?? new Error("The disk lock was lost"));
+  }
+  let snapshot: SnapshotRef | null = reusableSnapshot(fresh);
   if (!snapshot) {
     try {
       snapshot = await provider.snapshotVolume(volume);
@@ -129,6 +154,18 @@ async function expireSession(deps: ExpireIdleCloudSessionsDeps, session: Expirin
     }
   }
 
+  // The lock is renewed just before the delete, so a holder whose lock was taken over never deletes a live disk.
+  const { data: held, error: holdError } = await client
+    .from("sessions")
+    .update({ sandbox_op_at: new Date().toISOString() })
+    .eq("id", session.id)
+    .eq("sandbox_op_id", opId)
+    .select("id")
+    .maybeSingle();
+  if (holdError || !held) {
+    return fail("session", "sandbox_op_lost", "The disk lock of an expiring cloud session was lost, so its volume was kept", holdError ?? new Error("The disk lock was lost"), { volume_id: volume.id });
+  }
+
   try {
     await provider.destroyVolume!(volume);
   } catch (cause) {
@@ -143,11 +180,13 @@ async function clearVolume(
   opId: string,
   fail: (operation: "session" | "execution", code: string, message: string, error?: unknown) => Promise<Outcome>,
 ): Promise<Outcome> {
-  const { error } = await deps.client
+  const { data, error } = await deps.client
     .from("sessions")
     .update({ sandbox_volume: null, sandbox_op_id: null, sandbox_op_at: null })
     .eq("id", session.id)
-    .eq("sandbox_op_id", opId);
-  if (error) return fail("session", "session_expire_failed", "Clearing the volume reference of an expired cloud session failed", error);
+    .eq("sandbox_op_id", opId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return fail("session", "session_expire_failed", "Clearing the volume reference of an expired cloud session failed", error ?? new Error("The disk lock was lost"));
   return "expired";
 }

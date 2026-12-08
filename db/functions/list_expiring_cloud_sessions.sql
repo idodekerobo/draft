@@ -1,5 +1,6 @@
 -- The cloud sessions whose disk the expiry sweep should snapshot: sleeping ones idle past the cutoff, and ended
 -- ones (except cleared) whose last event is past it. Oldest first.
+-- A failed expiry keeps sandbox_op_at as the time of its try; the sweep waits 6 hours before it tries again.
 create or replace function list_expiring_cloud_sessions(p_cutoff timestamptz, p_limit integer)
 returns table (id uuid, workspace_id uuid, status text, sandbox_volume jsonb, sandbox_snapshot jsonb)
 language sql
@@ -15,6 +16,7 @@ as $$
     and s.status in ('sleeping', 'ended')
     and s.end_reason is distinct from 'cleared'
     and coalesce(s.last_event_at, s.ended_at, s.started_at) < p_cutoff
+    and (s.sandbox_op_at is null or s.sandbox_op_at < now() - interval '6 hours')
   order by coalesce(s.last_event_at, s.ended_at, s.started_at)
   limit p_limit;
 $$;

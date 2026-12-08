@@ -21,8 +21,7 @@ begin
   end if;
   if v_session.sandbox_op_id is not null and v_session.sandbox_op_at >= now() - interval '30 minutes' then return 'busy'; end if;
   if v_session.sandbox_volume is not null then return 'has_volume'; end if;
-  if v_session.sandbox_snapshot is null
-     or coalesce((v_session.sandbox_snapshot->>'expiresAt')::timestamptz, 'infinity') <= now() then
+  if v_session.sandbox_snapshot is null or cloud_snapshot_expires_at(v_session.sandbox_snapshot) <= now() then
     return 'not_resumable';
   end if;
 

@@ -602,6 +602,16 @@ describe("resend and dismiss", () => {
     expect(tables.sessions[0]!.status).toBe("sleeping");
   });
 
+  it("does not revive an ended cloud session for an input that cannot be resent", async () => {
+    tables.sessions[0] = { ...tables.sessions[0]!, execution_target: "sandbox", status: "ended", end_reason: "exited", sandbox_volume: { provider: "fly", id: "vol-1", region: "iad" } };
+    tables.session_inputs = [{ ...failed, state: "consumed" }];
+    const res = await routes.INPUT_ACTION(actionRequest("resend"));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "input_not_actionable" });
+    expect(rpcCalls).toEqual([]);
+    expect(tables.sessions[0]!.status).toBe("ended");
+  });
+
   it("tells a teammate to ask the owner, and changes nothing", async () => {
     tables.sessions[0] = { ...tables.sessions[0]!, owner_user_id: "user-9", execution_target: "sandbox", status: "ended", sandbox_volume: { provider: "fly", id: "vol-1", region: "iad" } };
     tables.session_inputs = [failed];
