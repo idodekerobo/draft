@@ -7,10 +7,11 @@ const lines = turn.map((note, position) => ({ stream: "thread", position, raw: J
 describe("parseCodexLine", () => {
   const events = lines.flatMap(parseCodexLine);
 
-  it("maps a recorded turn to messages, a tool call with its result, and nothing for the turn end", () => {
-    expect(events.map((e) => e.kind)).toEqual(["user_message", "assistant_text", "tool_use", "tool_result", "assistant_text"]);
+  it("maps a recorded turn to messages, a tool call with its result, and a turn_settled for the turn end", () => {
+    expect(events.map((e) => e.kind)).toEqual(["user_message", "assistant_text", "tool_use", "tool_result", "assistant_text", "turn_settled"]);
     expect(events[0]!.payload.text).toContain("touch spike-file.txt");
-    expect(events.at(-1)!.payload.text).toBe("done");
+    expect(events.at(-2)!.payload.text).toBe("done");
+    expect(events.at(-1)!.payload).toMatchObject({ outcome: "completed" });
   });
 
   it("pairs a command's call and result by item id and flags a failure only on a bad exit", () => {
@@ -29,6 +30,8 @@ describe("parseCodexLine", () => {
     const end = (status: string, error: unknown = null) => ({ stream: "thread", position: 9, raw: JSON.stringify({ method: "turn/completed", params: { threadId: "t", turn: { id: "u", status, error } } }) });
     expect(parseCodexLine(end("failed", { message: "No quota" }))[0]).toMatchObject({ kind: "session_note", payload: { text: "No quota" } });
     expect(parseCodexLine(end("interrupted"))[0]!.kind).toBe("session_note");
+    expect(parseCodexLine(end("interrupted")).map((e) => e.kind)).toEqual(["session_note", "turn_settled"]);
+    expect(parseCodexLine(end("completed"))).toEqual([{ sourceId: "t:turn:u", kind: "turn_settled", payload: { turnKey: "u", outcome: "completed" } }]);
     expect(parseCodexLine({ stream: "thread", position: 1, raw: JSON.stringify({ method: "thread/status/changed", params: {} }) })).toEqual([]);
     expect(parseCodexLine({ stream: "thread", position: 1, raw: "not json" })).toEqual([]);
   });

@@ -1,0 +1,31 @@
+-- Records that a person has seen a session through a finished-turn seq. The cursor never moves back, and a seq
+-- past the session's last finished turn is capped there. Seq 0 records a first open. Only sessions the sessions
+-- list shows can be marked. Returns the stored seen_through_seq, or raises session_not_found.
+create or replace function mark_session_seen(p_user_id uuid, p_workspace_id uuid, p_session_id uuid, p_seq bigint)
+returns bigint
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_last bigint;
+  v_seen bigint;
+begin
+  if p_seq is null or p_seq < 0 then raise exception 'invalid_seq'; end if;
+  select last_turn_settled_seq into v_last from sessions
+  where id = p_session_id and workspace_id = p_workspace_id
+    and session_type = 'interactive' and not is_home and deleted_at is null;
+  if not found then raise exception 'session_not_found'; end if;
+
+  insert into session_seen (user_id, session_id, workspace_id, seen_through_seq)
+  values (p_user_id, p_session_id, p_workspace_id, least(p_seq, v_last))
+  on conflict (user_id, session_id) do update
+    set seen_through_seq = greatest(session_seen.seen_through_seq, excluded.seen_through_seq),
+        updated_at = now()
+  returning seen_through_seq into v_seen;
+  return v_seen;
+end;
+$$;
+
+revoke all on function mark_session_seen(uuid, uuid, uuid, bigint) from public, anon, authenticated;
+grant execute on function mark_session_seen(uuid, uuid, uuid, bigint) to service_role;

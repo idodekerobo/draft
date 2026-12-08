@@ -4,6 +4,8 @@
 -- open_approval_count goes up for a new permission_request and down for a new permission_resolved, as for a host's events.
 -- A user_message with payload.input_id also settles that input: consumed, at that seq. This is what ties a person's message
 -- to its place in the transcript.
+-- A turn_settled event also moves sessions.last_turn_settled_seq, the marker for unread sessions.
+-- The workspace signal names the session only when the sessions list shows it (listed_session_activity).
 -- A turn_settled event gets payload.inputIds: the message inputs consumed since the previous turn_settled. A steered
 -- input joins the running turn; a queued one belongs to a later turn.
 -- Only a backend-target session takes these; a host-run session's events come from its host (append_session_events).
@@ -29,6 +31,7 @@ declare
   v_input uuid;
   v_payload jsonb;
   v_prev bigint;
+  v_settled bigint := 0;
 begin
   select * into v_session
   from sessions
@@ -68,6 +71,9 @@ begin
     if v_count > 0 then
       v_seq := v_seq + 1;
       v_inserted := v_inserted + 1;
+      if v_event->>'kind' = 'turn_settled' then
+        v_settled := v_seq;
+      end if;
       if v_event->>'kind' = 'permission_request' then
         v_approvals := v_approvals + 1;
       elsif v_event->>'kind' = 'permission_resolved' then
@@ -96,11 +102,12 @@ begin
         last_event_at = now(),
         last_seen = now(),
         status = 'live',
-        open_approval_count = greatest(0, open_approval_count + v_approvals)
+        open_approval_count = greatest(0, open_approval_count + v_approvals),
+        last_turn_settled_seq = greatest(last_turn_settled_seq, v_settled)
     where id = p_session_id;
 
     perform broadcast_signal('signals:session:' || p_session_id, 'events', jsonb_build_object('seq', v_seq));
-    perform broadcast_signal('signals:workspace:' || p_workspace_id, 'sessions');
+    perform broadcast_signal('signals:workspace:' || p_workspace_id, 'sessions', listed_session_activity(p_session_id));
   end if;
 
   perform set_config('draft.skip_event_signal', 'off', true);

@@ -79,6 +79,7 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
         throw error;
       }
     },
+    markSeen: (sessionId, seq) => post(`${base}/${sessionId}/seen`, { seq }),
     setMode: (sessionId, change) => post(`${base}/${sessionId}/mode`, change),
     continueInChat: async (sessionId) => {
       const body = await post<{ session: { id: string } }>(base, {

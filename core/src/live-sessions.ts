@@ -242,6 +242,32 @@ export const SIGNAL_EVENTS = {
   context: "context",
 } as const;
 
+/** The payload of a workspace `sessions` signal that names a listed session. Other `sessions` signals carry none. */
+export interface SessionActivitySignal {
+  session_id: string;
+  last_seq: number;
+  last_turn_settled_seq: number;
+  last_event_at: string | null;
+}
+
+export function sessionActivityFrom(payload: unknown): SessionActivitySignal | null {
+  if (!payload || typeof payload !== "object") return null;
+  const p = payload as Record<string, unknown>;
+  if (typeof p.session_id !== "string" || typeof p.last_seq !== "number" || typeof p.last_turn_settled_seq !== "number") return null;
+  return { session_id: p.session_id, last_seq: p.last_seq, last_turn_settled_seq: p.last_turn_settled_seq,
+    last_event_at: typeof p.last_event_at === "string" ? p.last_event_at : null };
+}
+
+/**
+ * An unread session: its latest finished turn is past the viewer's seen-through seq. It counts for the viewer's own
+ * sessions, and for others' only once the viewer opened them (a seen-through row exists).
+ */
+export function isUnread(session: Pick<LiveSession, "mine" | "last_turn_settled_seq" | "seen_through_seq">): boolean {
+  const seen = session.seen_through_seq ?? null;
+  if (!session.mine && seen === null) return false;
+  return (session.last_turn_settled_seq ?? 0) > (seen ?? 0);
+}
+
 /** Names of the other people watching, from a channel's presence state. One name per person, in a steady order. */
 export function presenceNames(state: Record<string, PresenceMeta[]>, selfId: string): string[] {
   const names: string[] = [];
@@ -279,10 +305,16 @@ export interface LiveSession {
   last_failure?: SessionFailure | null;
   last_event_at: string | null;
   last_seq: number;
+  /** Seq of the latest finished turn (turn_settled); 0 before the first. The marker for unread sessions. */
+  last_turn_settled_seq?: number;
+  /** The caller's seen-through seq; null when the caller never opened the session. Sessions list only. */
+  seen_through_seq?: number | null;
   /** Permission requests waiting for an answer. */
   open_approval_count?: number;
   /** True when the caller owns the session. */
   mine?: boolean;
+  /** The owner's Home thread. Never listed in the sessions list. */
+  is_home?: boolean;
   /** The agent that runs the session, such as claude or codex. Rows from before harnesses were recorded may lack it. */
   harness?: string;
   /** Alias the harness CLI was started with; null for its own default. */

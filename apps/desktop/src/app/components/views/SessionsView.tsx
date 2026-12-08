@@ -2,7 +2,7 @@ import { validateSessionMessage } from "draft-core/live-sessions";
 import { beginStartOperation, readStartOperation, saveStartOperation, type SessionStartOperation } from "../../session-start-operation";
 // SessionsView.tsx — live Claude Code sessions of the workspace
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTestedVersion, type HarnessId } from "draft-core/harnesses";
 import { harnessForModelProvider } from "draft-core/model-provider";
 import { SessionStartScreen, prefillSessionStart, prependToDraft, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
@@ -130,6 +130,10 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
     } catch {}
   }, [selectedId, selectedSessionKey]);
   const [startedId, setStartedId] = useState<string | null>(null);
+  // A start finishes in the background: it opens the new session only if the person is still on the start screen.
+  const selectedRef = useRef(selectedId);
+  selectedRef.current = selectedId;
+  const openIfStillStarting = (id: string) => { if (selectedRef.current === null) setSelectedId(id); };
   const hostedIds = useHostedSessionIds();
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -222,7 +226,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
       if ("sessionId" in result && typeof result.sessionId === "string") {
         operation.sessionId = result.sessionId;
         saveStartOperation(`${startScope}:${result.sessionId}`, operation, window.sessionStorage);
-        setSelectedId(result.sessionId);
+        openIfStillStarting(result.sessionId);
         setNotice("The session could not start. Your message is retained; choose New session to try again.");
       }
       if (!["start_failed", "start_outcome_unknown"].includes(result.error) && !result.error.includes("confirm")) saveStartOperation(startScope, null, window.sessionStorage);
@@ -250,7 +254,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
     if (request.runtime !== "cloud") setRecentFolders(rememberFolder(window.localStorage, request.folderPath));
     await refetch();
     setStartedId(result.sessionId);
-    setSelectedId(result.sessionId);
+    openIfStillStarting(result.sessionId);
     return { ok: true };
   }
 

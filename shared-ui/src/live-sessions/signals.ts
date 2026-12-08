@@ -73,15 +73,24 @@ export function createRefresher(run: (events: Set<string>) => unknown, delayMs =
 /** A busy workspace signals on every event of every session, so its lists wait this long to gather a burst. */
 export const WORKSPACE_SIGNAL_DELAY_MS = 1_500;
 
-/** Watches one topic while mounted. Does nothing when there is no `watch`. */
-export function useSignals(watch: WatchSignals | undefined, topic: string | null, onSignal: (events: Set<string>) => unknown, delayMs?: number) {
+/**
+ * Watches one topic while mounted. Does nothing when there is no `watch`. `onPayload` sees each signal at once, with
+ * its payload; when it returns true the signal is handled and skips the batched `onSignal`.
+ */
+export function useSignals(watch: WatchSignals | undefined, topic: string | null, onSignal: (events: Set<string>) => unknown, delayMs?: number,
+  onPayload?: (event: string, payload: unknown) => boolean) {
   const latest = useRef(onSignal);
   latest.current = onSignal;
+  const latestPayload = useRef(onPayload);
+  latestPayload.current = onPayload;
 
   useEffect(() => {
     if (!watch || !topic) return;
     const refresher = createRefresher((events) => latest.current(events), delayMs);
-    const stop = watch(topic, (event) => refresher.trigger(event));
+    const stop = watch(topic, (event, payload) => {
+      if (latestPayload.current?.(event, payload)) return;
+      refresher.trigger(event);
+    });
     return () => {
       stop();
       refresher.stop();

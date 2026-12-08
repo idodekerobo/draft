@@ -37,6 +37,7 @@ import { agentStripMembers, teamRoster, type TeamMember } from "./team-roster";
 import { prependToDraft } from "./drafts";
 import { useSessionInputs } from "./useSessionInputs";
 import { useSessionPresence } from "./useSessionPresence";
+import { useMarkSeen } from "./useMarkSeen";
 import { useSessionStream, type SessionStreamState } from "./useSessionStream";
 import { useLiveText } from "./useLiveText";
 import { messageDomId, messageUrl, sessionUrl } from "./share-links";
@@ -294,6 +295,14 @@ function SessionContents({
   const { scrollRef, contentRef, scrollToBottom, stopScroll, isAtBottom, state: scrollState } = useStickToBottom({
     initial: "instant",
     resize: prefersReducedMotion() ? "instant" : undefined,
+  });
+  const { setReaderAway } = stream;
+  useEffect(() => { setReaderAway?.(!isAtBottom && !history?.focused); }, [setReaderAway, isAtBottom, history?.focused]);
+  useMarkSeen(api, sessionId, {
+    eligible: !home && session.session_type !== "routine" && !session.is_home,
+    target: session.last_turn_settled_seq ?? 0,
+    committedThrough: stream.readThrough,
+    atLatest: isAtBottom && !history?.focused,
   });
   const discardPrepend = useCallback(() => {
     if (prependAnchor.current && scrollRef.current) scrollRef.current.style.overflowAnchor = prependAnchor.current.overflowAnchor;

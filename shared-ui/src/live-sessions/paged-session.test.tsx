@@ -86,3 +86,47 @@ it("keeps cached conversation visible and exposes a retryable state refresh erro
  await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
  await waitFor(()=>expect(t.state().updateError).toBe("Session updates are delayed."));expect(screen.getByTestId("seqs").textContent).toBe("100");
 });
+
+it("catches up a small gap with one request",async()=>{
+ const t=setup(async q=>q.after!==undefined?{page:page([300],{through:2000,readThrough:2000}),snapshot:snapshot()}:{page:page([100,200]),snapshot:snapshot()});
+ await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
+ await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("100,200,300"));expect(t.calls.length).toBe(2);
+});
+it("jumps to the newest page when more than one page is new, with exactly two requests and no gap",async()=>{
+ const t=setup(async q=>{
+  if(q.after!==undefined)return{page:page([300],{through:5000,readThrough:300,hasNewer:true}),snapshot:snapshot()};
+  if(q.through===5000&&q.after===undefined&&q.before===undefined)return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900,hasOlder:true})};
+  return{page:page([100,200]),snapshot:snapshot()};
+ });
+ await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
+ await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
+ expect(t.calls.length).toBe(3);expect(t.calls[2]).toEqual({through:5000,state:false});
+ expect(t.state().history!.hasOlder).toBe(true);expect(t.state().history!.before).toBe(4900);
+});
+it("drops an older-history page that started before a jump replaced the range",async()=>{
+ let finishOlder!:(response:SessionViewResponse)=>void;
+ const t=setup(async q=>{
+  if(q.before!==undefined)return new Promise(resolve=>{finishOlder=resolve;});
+  if(q.after!==undefined)return{page:page([300],{through:5000,readThrough:300,hasNewer:true}),snapshot:snapshot()};
+  if(q.through===5000)return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900})};
+  return{page:page([100,200]),snapshot:snapshot()};
+ });
+ await screen.findByTestId("seqs");fireEvent.click(screen.getByText("older"));await waitFor(()=>expect(finishOlder).toBeDefined());
+ fireEvent.click(screen.getByText("refresh"));await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
+ finishOlder({page:page([10],{hasOlder:false})});
+ await waitFor(()=>expect(t.state().history!.loading).toBe(false));
+ expect(screen.getByTestId("seqs").textContent).toBe("4900,5000");expect(t.state().history!.hasOlder).toBe(true);
+});
+it("keeps the reader's range while they are scrolled up, and catches up when they return",async()=>{
+ let jumped=false;
+ const t=setup(async q=>{
+  if(q.after!==undefined)return{page:page([300],{through:5000,readThrough:300,hasNewer:true}),snapshot:snapshot()};
+  if(q.through===5000){jumped=true;return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900})};}
+  return{page:page([100,200]),snapshot:snapshot()};
+ });
+ await screen.findByTestId("seqs");t.state().setReaderAway!(true);
+ fireEvent.click(screen.getByText("refresh"));await waitFor(()=>expect(t.state().catchUpPending).toBe(true));
+ expect(jumped).toBe(false);expect(screen.getByTestId("seqs").textContent).toBe("100,200,300");
+ t.state().setReaderAway!(false);
+ await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
+});

@@ -108,6 +108,7 @@ export const routes = {
   "/workspaces/:id/live-sessions/seed-upload": { POST: withCors(sessionsLiveSeed.SEED_UPLOAD), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId": { DELETE: withCors(sessionsLive.DELETE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/view": { GET: withCors(sessionView), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/seen": { POST: withCors(sessionsLive.SEEN), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/events": { GET: withCors(sessionsLive.EVENTS), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/lines": { POST: withCors(sessionsLive.LINES), OPTIONS },
   "/workspaces/:id/errors": { POST: withCors(errors.POST), OPTIONS },
