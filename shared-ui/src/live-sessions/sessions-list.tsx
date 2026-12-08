@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "../query";
 import { POLL_MS, SAFETY_POLL_MS } from "../query/options";
 import { WORKSPACE_SIGNAL_DELAY_MS, useSignals } from "./signals";
 import { streamQueryKey } from "./useSessionStream";
+import { streamCoordinator } from "./stream-coordinator";
 import { useSessionViewStates } from "./view-state";
 import type { LiveSession, LiveSessionsApi } from "./types";
 
@@ -42,14 +43,43 @@ const patchLists = (client: QueryClient, sessionId: string, patch: (row: LiveSes
     },
   );
 
-/** Copies a session row into every cached sessions list, so the sidebar does not wait for its own poll. An older row never wins its other fields; `force` is for undoing a guess. */
-export function syncSessionIntoLists(client: QueryClient, session: LiveSession, force = false) {
+// When the data in each sidebar row was read: a read that started before then holds older titles and statuses.
+const rowReadAt = new WeakMap<QueryClient, Map<string, number>>();
+const readTimes = (client: QueryClient) => {
+  let times = rowReadAt.get(client);
+  if (!times) rowReadAt.set(client, times = new Map());
+  return times;
+};
+/** Whether a read that started at `startedAt` may overwrite a row's title, status and other changeable fields. */
+const isFreshRead = (client: QueryClient, sessionId: string, startedAt: number | undefined) => startedAt === undefined || startedAt >= (readTimes(client).get(sessionId) ?? -Infinity);
+const noteRead = (client: QueryClient, sessionId: string, startedAt: number) => {
+  const times = readTimes(client);
+  times.set(sessionId, Math.max(times.get(sessionId) ?? -Infinity, startedAt));
+};
+
+/**
+ * Copies a session row into every cached sessions list, so the sidebar does not wait for its own poll. An older row
+ * never wins its other fields, nor does a read that started before the row was last read. `force` is for undoing a guess.
+ */
+export function syncSessionIntoLists(client: QueryClient, session: LiveSession, force = false, startedAt?: number) {
+  const fresh = force || isFreshRead(client, session.id, startedAt);
   patchLists(client, session.id, (current) => {
     const { seen_through_seq: _viewerOnly, ...incoming } = session;
     if (force) return { ...current, ...incoming, seen_through_seq: current.seen_through_seq };
-    const base = activityMs(session) < activityMs(current) ? current : { ...current, ...incoming };
+    const base = !fresh || activityMs(session) < activityMs(current) ? current : { ...current, ...incoming };
     return { ...base, ...mergeForwardFields(current, incoming) } as LiveSession;
   });
+  if (startedAt !== undefined) noteRead(client, session.id, startedAt);
+}
+
+/**
+ * Patches some fields of a sidebar row. Forward fields merge forward; the others apply only from a read that started
+ * after the row was last read. A local change passes no `startedAt` and always applies.
+ */
+export function patchSessionFields(client: QueryClient, sessionId: string, fields: Partial<LiveSession>, startedAt?: number) {
+  const fresh = isFreshRead(client, sessionId, startedAt);
+  patchLists(client, sessionId, (current) => ({ ...current, ...(fresh ? fields : {}), ...mergeForwardFields(current, fields) }) as LiveSession);
+  if (startedAt !== undefined) noteRead(client, sessionId, startedAt);
 }
 
 /** Applies a workspace signal that names a session at once. Returns false for a signal without a usable payload. */
@@ -59,6 +89,8 @@ export function applySessionActivity(client: QueryClient, payload: unknown, stre
   patchLists(client, activity.session_id, (current) => ({ ...current, ...mergeForwardFields(current, activity) }) as LiveSession);
   if (streamKey) {
     const key = streamKey(activity.session_id);
+    // An open session follows its own topic, which already covers this activity.
+    if (streamCoordinator(client, key).observed) return true;
     const cached = client.getQueryData<{ inputs?: { state: string }[] }>(key);
     // A message the person sent and then left is still shown as waiting: refresh it now, so the change is there
     // when they look. Any other cached transcript is only marked stale, and catches up when hovered or opened.
@@ -92,7 +124,9 @@ export function useLiveSessions(api: LiveSessionsApi, workspaceId: string) {
   const query = useQuery({
     queryKey: liveSessionsQueryKey(workspaceId),
     queryFn: async ({ client }) => {
+      const startedAt = Date.now();
       const fresh = { sessions: await api.listSessions() };
+      for (const session of fresh.sessions) noteRead(client, session.id, startedAt);
       return keepNewerActivity(client.getQueryData<SessionsListData>(liveSessionsQueryKey(workspaceId)), fresh);
     },
     refetchInterval: SAFETY_POLL_MS,

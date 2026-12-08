@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Suspense } from "react";
 import { useSessionStream } from "./useSessionStream";
+import { streamCoordinator } from "./stream-coordinator";
 import type { LiveSessionEvent, LiveSessionsApi, SessionTranscriptPage, SessionViewResponse, SessionViewQuery } from "./types";
 afterEach(cleanup);
 const event=(seq:number):LiveSessionEvent=>({seq,source_id:String(seq),kind:"assistant_text",payload:{text:String(seq)},created_at:""});
@@ -129,4 +130,60 @@ it("keeps the reader's range while they are scrolled up, and catches up when the
  expect(jumped).toBe(false);expect(screen.getByTestId("seqs").textContent).toBe("100,200,300");
  t.state().setReaderAway!(false);
  await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
+});
+
+const lightState=(extras:Record<string,unknown>={},approvals:LiveSessionEvent[]=[])=>({session:{id:"s",last_seq:2000,last_turn_settled_seq:0,last_event_at:"2026-12-08T00:00:01Z",status:"live" as const,waking:false,open_approval_count:approvals.length,last_failure:null,raw_uploaded_at:null,harness_version:null,...extras},approvals});
+const ask=(id:string):LiveSessionEvent=>({seq:1500,source_id:"ask-"+id,kind:"permission_request",payload:{requestId:id} as any,created_at:""});
+const coord=(t:ReturnType<typeof setup>)=>streamCoordinator(t.client,t.state().cacheKey);
+
+it("an events-only refresh reads the light view and keeps cached state it does not carry",async()=>{
+ const t=setup(async q=>q.light?{page:page([300],{through:2000,readThrough:2000}),light:lightState({},[ask("b")])}:{page:page([100]),snapshot:{...snapshot(),approvals:[ask("a")]}});
+ await screen.findByTestId("seqs");await coord(t).requestLight();
+ await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("100,300"));
+ expect(t.calls[1]).toEqual({after:1000,light:true});
+ expect(t.state().approvals!.map(a=>(a.payload as any).requestId)).toEqual(["b"]);
+ expect(t.state().viewer).toEqual({id:"u",name:"User"});expect(t.state().session.title).toBe("Session");
+});
+it("an older server without the light state gets a full read",async()=>{
+ const t=setup(async q=>q.light?{page:page([300],{through:2000,readThrough:2000})}:{page:page(q.after!==undefined?[300]:[100],{through:q.after!==undefined?2000:1000,readThrough:q.after!==undefined?2000:1000}),snapshot:snapshot()});
+ await screen.findByTestId("seqs");await coord(t).requestLight();
+ await waitFor(()=>expect(t.calls.length).toBe(3));expect(t.calls[2]).toEqual({after:1000});
+ await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("100,300"));
+});
+it("a full request during a light read runs exactly once after it",async()=>{
+ let finishLight!:(r:SessionViewResponse)=>void;
+ const t=setup(async q=>q.light?new Promise(resolve=>{finishLight=resolve;}):{page:page([100]),snapshot:snapshot()});
+ await screen.findByTestId("seqs");void coord(t).requestLight();await waitFor(()=>expect(finishLight).toBeDefined());
+ const full=coord(t).requestFull();const again=coord(t).requestFull();
+ expect(t.calls.length).toBe(2);
+ finishLight({page:page([],{through:1000,readThrough:1000}),light:lightState({last_seq:1000})});
+ await full;await again;expect(t.calls.filter(q=>!q.light).length).toBe(2);
+});
+it("a light read that started before a wake-up send keeps the waking state and asks for a full read",async()=>{
+ let finishLight!:(r:SessionViewResponse)=>void;
+ let fulls=0;
+ const t=setup(async q=>q.light?new Promise(resolve=>{finishLight=resolve;}):++fulls===1?{page:page([100]),snapshot:snapshot()}:new Promise(()=>{}));
+ await screen.findByTestId("seqs");void coord(t).requestLight();await waitFor(()=>expect(finishLight).toBeDefined());
+ await new Promise(r=>setTimeout(r,2));
+ const input={id:"sent",author_user_id:"u",author_name:"User",text:"wake",state:"queued" as const,reason:null,created_at:"",updated_at:"",mine:true};
+ coord(t).markLocal();t.client.setQueryData(t.state().cacheKey,(d:any)=>({...d,inputs:[input],inputRevision:1,session:{...d.session,status:"starting",waking:true}}));
+ finishLight({page:page([],{through:1000,readThrough:1000}),light:lightState({status:"sleeping",waking:false,last_seq:1000})});
+ await waitFor(()=>expect(t.calls.filter(q=>!q.light).length).toBe(2));
+ expect(t.state().inputs.map(i=>i.id)).toContain("sent");expect(t.state().session.waking).toBe(true);expect(t.state().session.status).toBe("starting");
+});
+it("a turn ending in the light state brings a full read at once",async()=>{
+ let settled=0;
+ const t=setup(async q=>q.light?{page:page([],{through:1000,readThrough:1000}),light:lightState({last_seq:1000,last_turn_settled_seq:settled})}:{page:page([100]),snapshot:{...snapshot(),session:{...snapshot().session,last_turn_settled_seq:settled}}});
+ await screen.findByTestId("seqs");await coord(t).requestLight();await waitFor(()=>expect(t.calls.length).toBe(2));
+ settled=900;await coord(t).requestLight();
+ await waitFor(()=>expect(t.calls.filter(q=>!q.light).length).toBe(2));
+ expect(t.state().session.last_turn_settled_seq).toBe(900);
+});
+it("a light result that comes back after the view left is dropped",async()=>{
+ let finishLight!:(r:SessionViewResponse)=>void;
+ const t=setup(async q=>q.light?new Promise(resolve=>{finishLight=resolve;}):{page:page([100]),snapshot:snapshot()});
+ await screen.findByTestId("seqs");const key=t.state().cacheKey;void coord(t).requestLight();await waitFor(()=>expect(finishLight).toBeDefined());
+ t.view.unmount();finishLight({page:page([300],{through:2000,readThrough:2000}),light:lightState()});
+ await new Promise(r=>setTimeout(r,10));
+ expect((t.client.getQueryData(key) as any).events.map((e:LiveSessionEvent)=>e.seq)).toEqual([100]);
 });
