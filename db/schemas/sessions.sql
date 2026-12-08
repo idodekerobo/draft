@@ -10,8 +10,11 @@ create table sessions (
   reasoning_effort   text,
   native_session_id  text,
   start_request      jsonb,
+  -- True only while a wake is starting; the sessions_clear_waking trigger clears it on any other status.
   waking            boolean not null default false,
   wake_run_id       uuid,
+  -- When the current start attempt began: the insert, or the latest wake claim. Stuck-start recovery times from it.
+  attempt_started_at timestamptz not null default now(),
   previous_session_id uuid references sessions(id) on delete set null,
   title              text,
   folder_name        text,
@@ -137,6 +140,10 @@ create trigger sessions_signal_update
     or old.deleted_at is distinct from new.deleted_at
   )
   execute function signal_session_row();
+
+create trigger sessions_clear_waking
+  before update of status, waking on sessions
+  for each row execute function clear_waking_on_status();
 
 create trigger sessions_signal_insert
   after insert on sessions
