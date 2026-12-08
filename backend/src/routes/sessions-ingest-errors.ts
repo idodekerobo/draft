@@ -2,7 +2,7 @@ import { serviceClient } from "../db/client";
 import { resolveIngestCredentialScope } from "../credentials/session-ingest-token";
 import { recordError } from "../errors/record-error";
 
-const MAX_BODY_BYTES = 1536;
+const MAX_BODY_BYTES = 2048;
 const MAX_FIELD_CHARS = 200;
 const RATE_LIMIT_PER_MINUTE = 30;
 const RATE_WINDOW_MS = 60_000;
@@ -17,7 +17,11 @@ const KNOWN_CODES = new Set([
   "upload-failed",
   "upload-timeout",
   "draft-binary-failed",
+  "unsupported-environment",
 ]);
+const MAX_COUNT = 10_000;
+const HOOK_EVENTS = new Set(["SessionEnd", "Stop", "SubagentStop", "PreCompact"]);
+const PROJECTS_DIR_STATES = new Set(["exists", "missing"]);
 const HTTP_CODE = /^http-[1-5]\d\d$/;
 
 type SessionsIngestErrorsRequest = Bun.BunRequest<"/sessions/ingest-errors">;
@@ -44,6 +48,22 @@ function clientKey(req: Request): string {
 
 function field(value: unknown): string | undefined {
   return typeof value === "string" && value ? value.slice(0, MAX_FIELD_CHARS) : undefined;
+}
+
+// The CLI sends booleans and numbers; the shell script sends them as strings.
+function flag(value: unknown): boolean | undefined {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return undefined;
+}
+
+function count(value: unknown): number | undefined {
+  const parsed = typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(parsed) && parsed >= 0 ? Math.min(parsed, MAX_COUNT) : undefined;
+}
+
+function oneOf(value: unknown, allowed: ReadonlySet<string>): string | undefined {
+  return typeof value === "string" && allowed.has(value) ? value : undefined;
 }
 
 /** Capture-hook failure reports. Never changes the hook's outcome: always a fast 202/4xx. */
@@ -84,6 +104,12 @@ export const POST = async (req: SessionsIngestErrorsRequest): Promise<Response> 
     transcript_dir: field(body.transcriptDir),
     transcript_dir_state: field(body.transcriptDirState),
     transcript_dir_files: field(body.transcriptDirFiles),
+    remote: flag(body.remote),
+    config_dir_set: flag(body.configDirSet),
+    projects_dir_state: oneOf(body.projectsDirState, PROJECTS_DIR_STATES),
+    project_dir_count: count(body.projectDirCount),
+    found_elsewhere: count(body.foundElsewhere),
+    hook_event: oneOf(body.hookEvent, HOOK_EVENTS),
   };
   // A claimed workspace id is never trusted as the owner of the row.
   if (!scope) detail.claimed_workspace_id = field(body.workspaceId);

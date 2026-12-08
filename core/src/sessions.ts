@@ -10,7 +10,7 @@ export const HOOK_SCRIPT_FILE = "capture-session.sh";
 export const HOOK_COMMAND = `"\${CLAUDE_PROJECT_DIR}/${DRAFT_DIR}/${HOOK_SCRIPT_FILE}"`;
 
 // Bump when buildCaptureScript changes, so `sources capture status` can flag stale copies.
-export const CAPTURE_SCRIPT_VERSION = 4;
+export const CAPTURE_SCRIPT_VERSION = 5;
 
 // Must exceed the curl caps in the script (20s upload + 5s error report).
 export const HOOK_TIMEOUT_SECONDS = 30;
@@ -76,10 +76,11 @@ report_error() {
   base="$BACKEND"
   case "$base" in http://*|https://*) ;; *) base="$DEFAULT_BACKEND" ;; esac
   is_placeholder "$base" && base="$DEFAULT_BACKEND"
-  body="$(printf '{"code":"%s","reason":"%s","scriptVersion":"%s","os":"%s","hookReason":"%s","workspaceId":"%s","sessionId":"%s","cwdName":"%s","transcriptState":"%s","transcriptBytes":"%s","transcriptDir":"%s","transcriptDirState":"%s","transcriptDirFiles":"%s"}' \
+  body="$(printf '{"code":"%s","reason":"%s","scriptVersion":"%s","os":"%s","hookReason":"%s","workspaceId":"%s","sessionId":"%s","cwdName":"%s","transcriptState":"%s","transcriptBytes":"%s","transcriptDir":"%s","transcriptDirState":"%s","transcriptDirFiles":"%s","remote":"%s","configDirSet":"%s","projectsDirState":"%s","projectDirCount":"%s","foundElsewhere":"%s","hookEvent":"%s"}' \
     "$code" "$(json_escape "$reason" | cut -c1-200)" "$SCRIPT_VERSION" "$(uname -s 2>/dev/null)" "$(json_escape "$REASON")" "$(json_escape "$WORKSPACE_ID")" \
     "$(json_escape "$SESSION_ID")" "$(json_escape "$(leaf "$CWD")" | cut -c1-80)" "$TRANSCRIPT_STATE" "$TRANSCRIPT_BYTES" \
-    "$(json_escape "$TRANSCRIPT_DIR" | cut -c1-120)" "$TRANSCRIPT_DIR_STATE" "$TRANSCRIPT_DIR_FILES")"
+    "$(json_escape "$TRANSCRIPT_DIR" | cut -c1-120)" "$TRANSCRIPT_DIR_STATE" "$TRANSCRIPT_DIR_FILES" \
+    "$REMOTE" "$CONFIG_DIR_SET" "$PROJECTS_DIR_STATE" "$PROJECT_DIR_COUNT" "$FOUND_ELSEWHERE" "$(json_escape "$HOOK_EVENT" | cut -c1-40)")"
   if [ -n "$TOKEN_OK" ]; then
     post_json "$base/sessions/ingest-errors" "$body" -H "Authorization: Bearer $TOKEN"
   else
@@ -91,6 +92,7 @@ SESSION_ID="$(json_field session_id)"
 TRANSCRIPT="$(json_field transcript_path | unescape)"
 CWD="$(json_field cwd | unescape)"
 REASON="$(json_field reason)"
+HOOK_EVENT="$(json_field hook_event_name)"
 BACKEND="$(config_value backendUrl | sed 's#/*$##')"
 TOKEN="$(config_value ingestToken)"
 WORKSPACE_ID="$(config_value workspaceId)"
@@ -100,6 +102,33 @@ TRANSCRIPT_BYTES=""
 TRANSCRIPT_DIR=""
 TRANSCRIPT_DIR_STATE=""
 TRANSCRIPT_DIR_FILES=""
+REMOTE=""
+CONFIG_DIR_SET=""
+PROJECTS_DIR_STATE=""
+PROJECT_DIR_COUNT=""
+FOUND_ELSEWHERE=""
+
+# Why a transcript is missing, as booleans and counts only: no names, paths or env values leave the machine.
+diagnose_missing() {
+  REMOTE=false; [ "$CLAUDE_CODE_REMOTE" = true ] && REMOTE=true
+  CONFIG_DIR_SET=false; [ -n "$CLAUDE_CONFIG_DIR" ] && CONFIG_DIR_SET=true
+  roots="$HOME/.claude"
+  [ -n "$CLAUDE_CONFIG_DIR" ] && [ "$CLAUDE_CONFIG_DIR" != "$HOME/.claude" ] && roots="$CLAUDE_CONFIG_DIR $roots"
+  first="$(printf '%s' "$roots" | cut -d' ' -f1)"
+  if [ -d "$first/projects" ]; then
+    PROJECTS_DIR_STATE=exists
+    PROJECT_DIR_COUNT="$(find "$first/projects" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')"
+  else
+    PROJECTS_DIR_STATE=missing; PROJECT_DIR_COUNT=0
+  fi
+  FOUND_ELSEWHERE=0
+  case "$SESSION_ID" in ""|*[!A-Za-z0-9-]*) return ;; esac
+  for root in $roots; do
+    [ -d "$root" ] || continue
+    found="$(find "$root" -maxdepth 3 -name "$SESSION_ID.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
+    FOUND_ELSEWHERE=$((FOUND_ELSEWHERE + found))
+  done
+}
 
 if [ ! -f "$CONFIG" ]; then
   log_event skipped missing-config; report_error missing-config "no config.json next to the hook"; exit 0
@@ -137,6 +166,14 @@ if [ "$TRANSCRIPT_STATE" != present ]; then
   # no-transcript: the hook input named no file. missing-transcript: it named one that is gone.
   CODE=no-transcript
   [ "$TRANSCRIPT_STATE" = path_missing ] && CODE=missing-transcript
+  diagnose_missing
+  if [ "$REMOTE" = true ] && [ "$FOUND_ELSEWHERE" = 0 ]; then
+    # A cloud sandbox keeps no local transcript. Report that once a day per home folder, not once per session.
+    log_event skipped "unsupported-environment $TRANSCRIPT_STATE"
+    mkdir -p "$LOG_DIR" 2>/dev/null
+    mkdir "$LOG_DIR/unsupported-environment-$(date -u +%Y%m%d)" 2>/dev/null || exit 0
+    report_error unsupported-environment "no local transcript in a remote Claude Code environment"; exit 0
+  fi
   log_event skipped "$CODE $TRANSCRIPT_STATE"; report_error "$CODE" "hook input had no readable transcript"; exit 0
 fi
 
