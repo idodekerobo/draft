@@ -1,70 +1,59 @@
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordError } from "../../../errors/record-error";
-import type { SandboxProvider } from "../../sandbox/providers";
-import { latestMachineId, parseVolumeRef } from "./session-sandbox";
-import { discardSnapshot, snapshotKeyOf, storageSnapshotStore, type SnapshotStore } from "./snapshot-seed";
+import type { SandboxProvider, SnapshotRef } from "../../sandbox/providers";
+import { latestMachineId, parseSnapshotRef, parseVolumeRef } from "./session-sandbox";
+import { type SnapshotStore } from "./snapshot-seed";
 
-/** A sleeping cloud session with no event for this long loses its sandbox volume. */
+/** A cloud session with no event for this long loses its live volume. A snapshot of it is kept, so it can still resume. */
 export const CLOUD_SESSION_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
-const EXPIRY_BATCH = 50;
+/** A snapshot takes about 30 seconds, so a sweep takes a few sessions and the next sweep goes on. */
+const EXPIRY_BATCH = 10;
 
 export interface ExpireIdleCloudSessionsDeps {
   client: SupabaseClient;
   provider: SandboxProvider;
-  /** Where a snapshot seed is deleted once its session expires. Defaults to the client's storage. */
+  /** Kept for callers that pass one. A seed now stays until its snapshot expires, and the seed sweep deletes it. */
   snapshots?: SnapshotStore;
   now?: () => Date;
+  newId?: () => string;
 }
 
 export interface ExpireIdleCloudSessionsResult {
   expired: number;
-  /** The session woke or changed before it could be claimed. */
+  /** The session woke, was resumed or changed before it could be claimed. */
   skipped: number;
   failed: number;
 }
 
 type Outcome = keyof ExpireIdleCloudSessionsResult;
 
-interface IdleSessionRow {
+interface ExpiringSessionRow {
   id: string;
   workspace_id: string;
+  status: string;
   sandbox_volume: unknown;
-  seed: unknown;
+  sandbox_snapshot: unknown;
 }
 
 /**
- * Deletes the sandbox volumes of sleeping cloud sessions idle past the expiry window, then ends those sessions.
- * A failure is recorded against its session, and the sweep goes on to the next one.
+ * Moves the disk of each cloud session idle past the expiry window from a live volume to a snapshot: sleeping sessions
+ * end as expired, and ended ones keep their reason. A provider that cannot snapshot deletes the volume, as before.
+ * A failure is recorded against its session, its volume is kept, and the next sweep goes on from what was saved.
  */
 export async function expireIdleCloudSessions(deps: ExpireIdleCloudSessionsDeps): Promise<ExpireIdleCloudSessionsResult> {
   const now = deps.now ?? (() => new Date());
   const cutoff = new Date(now().getTime() - CLOUD_SESSION_EXPIRY_MS).toISOString();
-  const { data, error } = await deps.client
-    .from("sessions")
-    .select("id, workspace_id, sandbox_volume, seed")
-    .eq("execution_target", "sandbox")
-    .eq("status", "sleeping")
-    .is("deleted_at", null)
-    .lt("last_event_at", cutoff)
-    .order("last_event_at", { ascending: true })
-    .limit(EXPIRY_BATCH);
+  const { data, error } = await deps.client.rpc("list_expiring_cloud_sessions", { p_cutoff: cutoff, p_limit: EXPIRY_BATCH });
   if (error) throw error;
 
   const result: ExpireIdleCloudSessionsResult = { expired: 0, skipped: 0, failed: 0 };
-  for (const session of (data ?? []) as IdleSessionRow[]) {
+  for (const session of (data ?? []) as ExpiringSessionRow[]) {
     let outcome: Outcome;
     try {
-      outcome = await expireSession(deps, session, now);
+      outcome = await expireSession(deps, session, cutoff);
     } catch (cause) {
-      await recordError({
-        client: deps.client,
-        workspaceId: session.workspace_id,
-        sessionId: session.id,
-        operation: "session",
-        code: "session_expire_failed",
-        message: "Expiring an idle cloud session failed",
-        error: cause,
-      });
+      await recordError({ client: deps.client, workspaceId: session.workspace_id, sessionId: session.id, operation: "session", code: "session_expire_failed", message: "Expiring an idle cloud session failed", error: cause });
       outcome = "failed";
     }
     result[outcome] += 1;
@@ -72,64 +61,93 @@ export async function expireIdleCloudSessions(deps: ExpireIdleCloudSessionsDeps)
   return result;
 }
 
-async function expireSession(deps: ExpireIdleCloudSessionsDeps, session: IdleSessionRow, now: () => Date): Promise<Outcome> {
+async function expireSession(deps: ExpireIdleCloudSessionsDeps, session: ExpiringSessionRow, cutoff: string): Promise<Outcome> {
   const { client, provider } = deps;
-  const fail = (
-    operation: "session" | "execution",
-    code: string,
-    message: string,
-    error?: unknown,
-    detail: Record<string, unknown> = {},
-  ): Promise<void> =>
-    recordError({ client, workspaceId: session.workspace_id, sessionId: session.id, operation, code, message, error, detail });
+  const fail = async (operation: "session" | "execution", code: string, message: string, error?: unknown, detail: Record<string, unknown> = {}): Promise<Outcome> => {
+    await recordError({ client, workspaceId: session.workspace_id, sessionId: session.id, operation, code, message, error, detail });
+    return "failed";
+  };
 
   const volume = parseVolumeRef(session.sandbox_volume);
-  if (!volume) {
-    await fail("session", "sandbox_volume_invalid", "An idle cloud session has no valid sandbox volume, so it was not expired");
-    return "failed";
-  }
+  if (!volume) return fail("session", "sandbox_volume_invalid", "An idle cloud session has no valid sandbox volume, so it was not expired");
 
-  // The newest machine any run recorded. A session with none still expires: its destroy deletes only the volume.
-  let machine: string;
-  try {
-    machine = (await latestMachineId(client, session.id)) ?? "";
-  } catch (cause) {
-    await fail("session", "expiry_machine_lookup_failed", "Reading the sandbox machine of an idle cloud session failed", cause);
-    return "failed";
-  }
-
-  // Claimed before the destroy, so a wake that wins the claim keeps its volume. A wake after the claim finds the session
-  // ended. The claim is refused while a message waits, or when the session had an event since the cutoff.
-  const { data: claimed, error: claimError } = await client.rpc("claim_idle_cloud_session_expiry", {
+  // Claimed first, so a wake or a resume that wins keeps its volume, and one that loses finds the session ended.
+  const opId = (deps.newId ?? randomUUID)();
+  const { data: claimed, error: claimError } = await client.rpc("claim_cloud_session_snapshot", {
     p_session_id: session.id,
     p_workspace_id: session.workspace_id,
-    p_cutoff: new Date(now().getTime() - CLOUD_SESSION_EXPIRY_MS).toISOString(),
+    p_cutoff: cutoff,
+    p_op_id: opId,
   });
-  if (claimError) {
-    await fail("session", "session_expire_failed", "Ending an idle cloud session failed", claimError);
-    return "failed";
-  }
+  if (claimError) return fail("session", "session_expire_failed", "Claiming an idle cloud session for expiry failed", claimError);
   if (claimed !== true) return "skipped";
 
-  try {
-    await provider.destroy({ provider: volume.provider, machine, volume });
-  } catch (cause) {
-    // The volume ref stays on the ended session, so the volume can still be found after a failed destroy.
-    await fail("execution", "sandbox_destroy_failed", "Destroying the sandbox of an expired cloud session failed", cause, { volume_id: volume.id });
+  const release = async () => {
+    const { error } = await client.from("sessions").update({ sandbox_op_id: null, sandbox_op_at: null }).eq("id", session.id).eq("sandbox_op_id", opId);
+    if (error) await recordError({ client, workspaceId: session.workspace_id, sessionId: session.id, operation: "session", code: "sandbox_op_release_failed", message: "Releasing the disk lock of a cloud session failed", error });
+  };
+  const failAndRelease = async (...args: Parameters<typeof fail>): Promise<Outcome> => {
+    await fail(...args);
+    await release();
     return "failed";
+  };
+
+  // No machine may write to the volume while it is copied. The volume stays.
+  try {
+    const machine = await latestMachineId(client, session.id);
+    if (machine) await provider.destroyMachine({ provider: volume.provider, machine, volume });
+  } catch (cause) {
+    return failAndRelease("execution", "expiry_machine_remove_failed", "Removing the machine of an idle cloud session failed", cause);
   }
 
-  const { error: clearError } = await client
-    .from("sessions")
-    .update({ sandbox_volume: null })
-    .eq("id", session.id)
-    .eq("status", "ended");
-  if (clearError) {
-    await fail("session", "session_expire_failed", "Clearing the volume reference of an expired cloud session failed", clearError, { volume_id: volume.id });
-    return "failed";
+  if (!provider.snapshotVolume) {
+    try {
+      await provider.destroy({ provider: volume.provider, machine: "", volume });
+    } catch (cause) {
+      return failAndRelease("execution", "sandbox_destroy_failed", "Destroying the sandbox of an expired cloud session failed", cause, { volume_id: volume.id });
+    }
+    return clearVolume(deps, session, opId, fail);
   }
-  // The session is ended and its volume is gone, so its snapshot can go too. A failed delete is retried by the sweep.
-  const snapshotKey = snapshotKeyOf(session.seed);
-  if (snapshotKey) await discardSnapshot(deps.snapshots ?? storageSnapshotStore(client), snapshotKey, { client, workspaceId: session.workspace_id, sessionId: session.id });
+
+  // A snapshot saved by an earlier sweep that then failed is reused.
+  let snapshot: SnapshotRef | null = parseSnapshotRef(session.sandbox_snapshot);
+  if (!snapshot) {
+    try {
+      snapshot = await provider.snapshotVolume(volume);
+    } catch (cause) {
+      return failAndRelease("execution", "volume_snapshot_failed", "Saving a snapshot of an idle cloud session's volume failed", cause, { volume_id: volume.id });
+    }
+    const { data: saved, error: saveError } = await client
+      .from("sessions")
+      .update({ sandbox_snapshot: snapshot })
+      .eq("id", session.id)
+      .eq("sandbox_op_id", opId)
+      .select("id")
+      .maybeSingle();
+    if (saveError || !saved) {
+      return failAndRelease("session", "volume_snapshot_save_failed", "Saving the snapshot ref of an idle cloud session failed", saveError ?? new Error("The disk lock was lost"), { volume_id: volume.id, snapshot_id: snapshot.id });
+    }
+  }
+
+  try {
+    await provider.destroyVolume!(volume);
+  } catch (cause) {
+    return failAndRelease("execution", "sandbox_destroy_failed", "Deleting the volume of an expired cloud session failed", cause, { volume_id: volume.id });
+  }
+  return clearVolume(deps, session, opId, fail);
+}
+
+async function clearVolume(
+  deps: ExpireIdleCloudSessionsDeps,
+  session: ExpiringSessionRow,
+  opId: string,
+  fail: (operation: "session" | "execution", code: string, message: string, error?: unknown) => Promise<Outcome>,
+): Promise<Outcome> {
+  const { error } = await deps.client
+    .from("sessions")
+    .update({ sandbox_volume: null, sandbox_op_id: null, sandbox_op_at: null })
+    .eq("id", session.id)
+    .eq("sandbox_op_id", opId);
+  if (error) return fail("session", "session_expire_failed", "Clearing the volume reference of an expired cloud session failed", error);
   return "expired";
 }

@@ -336,6 +336,11 @@ export interface SessionRow {
   sandbox_machine_released_at?: string | null;
   /** When the owner last resumed this session after it ended. */
   resumed_at?: string | null;
+  /** The provider snapshot of the disk, saved at expiry so the session can still be resumed. */
+  sandbox_snapshot?: unknown | null;
+  /** Held while an expiry or a restore changes the disk. */
+  sandbox_op_id?: string | null;
+  sandbox_op_at?: string | null;
   seed: unknown | null;
   /** The session whose agent started this one for its owner. */
   parent_session_id?: string | null;

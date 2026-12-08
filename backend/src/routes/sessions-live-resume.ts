@@ -2,6 +2,7 @@ import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { reviveCloudSession } from "../metaharness/sessions/cloud/resume";
+import { restoreCloudSessionDisk } from "../metaharness/sessions/cloud/restore";
 import { beginCloudSessionWake } from "../metaharness/sessions/cloud/wake";
 import { errorResponse } from "./sessions-live-shared";
 
@@ -11,11 +12,20 @@ const REVIVE_REFUSALS = {
   busy: ["session_busy", 409],
 } as const;
 
-/** Revives the session when it has ended, then wakes it. Answers a Response only when it refuses or fails. */
+/**
+ * Revives the session when it has ended, then wakes it. A session whose volume expired first gets a new one from its
+ * snapshot. Answers a Response only when it refuses or fails.
+ */
 export async function reviveAndWake(workspaceId: string, sessionId: string, userId: string, wake = true): Promise<Response | "revived" | "already_running"> {
   let outcome: Awaited<ReturnType<typeof reviveCloudSession>>;
   try {
     outcome = await reviveCloudSession(serviceClient, { workspaceId, sessionId, userId });
+    if (outcome === "not_resumable") {
+      const restored = await restoreCloudSessionDisk({ client: serviceClient, provider: () => productionStartDeps().provider }, { workspaceId, sessionId, userId });
+      if (restored === "failed") return errorResponse("session_resume_failed", 500, undefined, workspaceId, sessionId);
+      if (restored === "busy") return errorResponse("session_busy", 409);
+      if (restored === "restored") outcome = await reviveCloudSession(serviceClient, { workspaceId, sessionId, userId });
+    }
   } catch (error) {
     return errorResponse("session_resume_failed", 500, error, workspaceId, sessionId);
   }

@@ -1,4 +1,4 @@
-import type { SandboxProvider, SandboxSpec, VolumeRef } from "../types";
+import type { SandboxProvider, SandboxSpec, SnapshotRef, VolumeRef } from "../types";
 import type { FlyProviderConfig } from "./config";
 import {
   FlyMachinesApiError,
@@ -8,6 +8,7 @@ import {
   type FlyMachine,
   type FlyMachineState,
   type FlyVolume,
+  type FlyVolumeSnapshot,
   type WaitForStateOptions,
 } from "./fly-machines";
 
@@ -15,6 +16,12 @@ const FLY = "fly";
 const BOOT_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 60_000;
 const VOLUME_PATH = "/data";
+/** How long Fly keeps a snapshot of a session's volume, so an expired session can still be resumed. Fly allows 1 to 60. */
+export const SNAPSHOT_RETENTION_DAYS = 30;
+/** Fly took about 30 seconds for a snapshot of a small volume. */
+const SNAPSHOT_TIMEOUT_MS = 15 * 60_000;
+const SNAPSHOT_POLL_MS = 5_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 // Fly caps memory by CPU count: one shared CPU allows at most 2048 MB, two allow 4096.
 const SANDBOX_GUEST = {
   cpu_kind: "shared" as const,
@@ -34,11 +41,21 @@ export interface FlyMachinesApi {
   getVolume(volumeId: string): Promise<FlyVolume>;
   listByMetadata(key: string, value: string): Promise<FlyMachine[]>;
   deleteVolume(volumeId: string): Promise<void>;
+  setSnapshotRetention(volumeId: string, days: number): Promise<void>;
+  createVolumeSnapshot(volumeId: string): Promise<void>;
+  listVolumeSnapshots(volumeId: string): Promise<FlyVolumeSnapshot[]>;
+}
+
+export interface FlyProviderOptions {
+  sleep?: (milliseconds: number) => Promise<void>;
+  now?: () => number;
 }
 
 /** One isolated, one-shot Fly Machine per run, optionally with a Fly volume mounted at /data. */
-export function createFlyProvider(config: FlyProviderConfig, client?: FlyMachinesApi): SandboxProvider {
+export function createFlyProvider(config: FlyProviderConfig, client?: FlyMachinesApi, options: FlyProviderOptions = {}): SandboxProvider {
   const fly: FlyMachinesApi = client ?? new FlyMachinesClient({ app: config.appName, token: config.apiToken });
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = options.now ?? Date.now;
 
   const createMachine = (spec: SandboxSpec, region: string, volumeId: string | undefined): Promise<FlyMachine> =>
     fly.create({
@@ -68,6 +85,7 @@ export function createFlyProvider(config: FlyProviderConfig, client?: FlyMachine
         name: volumeName(spec.runId),
         region: config.region,
         sizeGb: spec.volume.sizeGb,
+        snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS,
       });
       let machine: FlyMachine;
       try {
@@ -101,6 +119,36 @@ export function createFlyProvider(config: FlyProviderConfig, client?: FlyMachine
 
     async destroyMachine(ref) {
       if (ref.machine) await deleteMachine(ref.machine);
+    },
+
+    async destroyVolume(volume) {
+      await ignoreNotFound(fly.deleteVolume(volume.id));
+    },
+
+    // Volumes made before the retention was set keep Fly's 5 days, so it is set again before each snapshot.
+    async snapshotVolume(volume) {
+      const current = await fly.getVolume(volume.id);
+      await fly.setSnapshotRetention(volume.id, SNAPSHOT_RETENTION_DAYS);
+      const before = new Set((await fly.listVolumeSnapshots(volume.id)).map((snapshot) => snapshot.id));
+      await fly.createVolumeSnapshot(volume.id);
+      const deadline = now() + SNAPSHOT_TIMEOUT_MS;
+      while (now() < deadline) {
+        const ready = (await fly.listVolumeSnapshots(volume.id)).find((snapshot) => !before.has(snapshot.id) && snapshot.status === "created");
+        if (ready) return snapshotRef(ready, current);
+        await sleep(SNAPSHOT_POLL_MS);
+      }
+      throw new Error(`The snapshot of Fly volume ${volume.id} was not ready after ${SNAPSHOT_TIMEOUT_MS / 60_000} minutes`);
+    },
+
+    async createVolumeFromSnapshot(snapshot) {
+      const volume = await fly.createVolume({
+        name: "session_restore",
+        region: snapshot.region,
+        sizeGb: snapshot.sizeGb,
+        snapshotId: snapshot.id,
+        snapshotRetentionDays: SNAPSHOT_RETENTION_DAYS,
+      });
+      return volumeRef(volume);
     },
 
     async find({ key, value }) {
@@ -137,6 +185,13 @@ function volumeName(runId: string): string {
 
 function volumeRef(volume: FlyVolume): VolumeRef {
   return { provider: FLY, id: volume.id, region: volume.region };
+}
+
+function snapshotRef(snapshot: FlyVolumeSnapshot, volume: FlyVolume): SnapshotRef {
+  const createdAt = new Date(snapshot.created_at).toISOString();
+  const days = typeof snapshot.retention_days === "number" ? snapshot.retention_days : SNAPSHOT_RETENTION_DAYS;
+  const sizeGb = typeof volume.size_gb === "number" ? volume.size_gb : 10;
+  return { provider: FLY, id: snapshot.id, region: volume.region, sizeGb, createdAt, expiresAt: new Date(Date.parse(createdAt) + days * DAY_MS).toISOString() };
 }
 
 function statusOf(machine: FlyMachine): "running" | "stopped" | "missing" {

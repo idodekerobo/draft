@@ -130,3 +130,61 @@ describeWithDatabase("list_stale_session_seeds keeps a resumable session's seed"
     }
   });
 });
+
+const setSnapshot = (f: Fixture, expiresAt: string) =>
+  db()`update sessions set sandbox_snapshot = jsonb_build_object('provider', 'fly', 'id', 'vs-1', 'region', 'iad', 'sizeGb', 10, 'createdAt', '2026-12-01T00:00:00Z', 'expiresAt', ${expiresAt}::text) where id = ${f.sessionId}`;
+
+describeWithDatabase("cloud session snapshots", () => {
+  const claimSnapshot = async (f: Fixture, op = randomUUID()) =>
+    (await db()<[{ claimed: boolean }]>`select claim_cloud_session_snapshot(${f.sessionId}, ${f.workspaceId}, now() + interval '1 minute', ${op}) as claimed`)[0].claimed;
+  const claimRestore = async (f: Fixture, op = randomUUID(), userId = f.ownerId) =>
+    (await db()<[{ outcome: string }]>`select claim_cloud_session_restore(${f.sessionId}, ${f.workspaceId}, ${userId}, ${op}) as outcome`)[0].outcome;
+
+  test("an expiry claim locks the disk once, ends a sleeping session as expired, and blocks a revive", async () => {
+    const f = await endedCloudSession();
+    await db()`update sessions set status = 'sleeping', ended_at = null, end_reason = null where id = ${f.sessionId}`;
+    expect(await claimSnapshot(f)).toBe(true);
+    expect(await claimSnapshot(f)).toBe(false);
+    expect(await row(f)).toMatchObject({ status: "ended", end_reason: "expired" });
+    expect(await revive(f)).toBe("busy");
+  });
+
+  test("an expiry claim keeps an ended session's reason, and a lock older than 30 minutes is taken over", async () => {
+    const f = await endedCloudSession({ endReason: "exited" });
+    expect(await claimSnapshot(f)).toBe(true);
+    expect((await row(f)).end_reason).toBe("exited");
+    await db()`update sessions set sandbox_op_at = now() - interval '31 minutes' where id = ${f.sessionId}`;
+    expect(await claimSnapshot(f)).toBe(true);
+  });
+
+  test("lists ended and idle sessions with a disk for expiry, never cleared or deleted ones", async () => {
+    const kept = await endedCloudSession();
+    const cleared = await endedCloudSession({ endReason: "cleared" });
+    const deleted = await endedCloudSession({ deleted: true });
+    const ids = (await db()<Array<{ id: string }>>`select id from list_expiring_cloud_sessions(now() + interval '1 minute', 100000)`).map((r) => r.id);
+    expect(ids).toContain(kept.sessionId);
+    expect(ids).not.toContain(cleared.sessionId);
+    expect(ids).not.toContain(deleted.sessionId);
+  });
+
+  test("a restore claim needs an unexpired snapshot and no disk, and only the owner may take it", async () => {
+    const f = await endedCloudSession({ volume: false });
+    expect(await claimRestore(f)).toBe("not_resumable");
+    await setSnapshot(f, "2026-01-01T00:00:00Z");
+    expect(await claimRestore(f)).toBe("not_resumable");
+    await setSnapshot(f, "2999-01-01T00:00:00Z");
+    expect(await claimRestore(f, randomUUID(), randomUUID())).toBe("not_owner");
+    expect(await claimRestore(f)).toBe("ok");
+    expect(await claimRestore(f)).toBe("busy");
+
+    const withDisk = await endedCloudSession();
+    expect(await claimRestore(withDisk)).toBe("has_volume");
+  });
+
+  test("the new functions are not exposed to authenticated database clients", async () => {
+    for (const signature of ["claim_cloud_session_snapshot(uuid,uuid,timestamptz,uuid)", "claim_cloud_session_restore(uuid,uuid,uuid,uuid)", "list_expiring_cloud_sessions(timestamptz,integer)"]) {
+      const [grant] = await db()<[{ allowed: boolean }]>`select has_function_privilege('authenticated', ${signature}, 'execute') as allowed`;
+      expect(grant.allowed).toBe(false);
+    }
+  });
+});

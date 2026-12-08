@@ -5,7 +5,7 @@ import {
   type CreateFlyMachineInput,
   type CreateFlyVolumeInput,
 } from "../../../../../metaharness/sandbox/providers/fly/fly-machines";
-import { createFlyProvider, type FlyMachinesApi } from "../../../../../metaharness/sandbox/providers/fly/provider";
+import { SNAPSHOT_RETENTION_DAYS, createFlyProvider, type FlyMachinesApi } from "../../../../../metaharness/sandbox/providers/fly/provider";
 import type { SandboxRef, SandboxSpec } from "../../../../../metaharness/sandbox/providers";
 
 const config = {
@@ -77,6 +77,13 @@ function fakeApi(overrides: Partial<FlyMachinesApi> = {}) {
     deleteVolume: async (volumeId) => {
       calls.push(`deleteVolume ${volumeId}`);
     },
+    setSnapshotRetention: async (volumeId, days) => {
+      calls.push(`setSnapshotRetention ${volumeId} ${days}`);
+    },
+    createVolumeSnapshot: async (volumeId) => {
+      calls.push(`createVolumeSnapshot ${volumeId}`);
+    },
+    listVolumeSnapshots: async () => [],
     ...overrides,
   };
   return { api, calls, creates, volumes };
@@ -105,7 +112,7 @@ describe("createFlyProvider.create", () => {
     const ref = await createFlyProvider(config, api).create({ ...spec, runId: "Run-42.x", volume: { sizeGb: 3 } });
 
     expect(calls).toEqual(["createVolume run_run_42_x", "create"]);
-    expect(volumes).toEqual([{ name: "run_run_42_x", region: "iad", sizeGb: 3 }]);
+    expect(volumes).toEqual([{ name: "run_run_42_x", region: "iad", sizeGb: 3, snapshotRetentionDays: 30 }]);
     expect(creates[0]).toMatchObject({ region: "iad", mounts: [{ volume: "vol_1", path: "/data" }] });
     expect(ref).toEqual(withVolume);
   });
@@ -392,5 +399,62 @@ describe("a machine that serves a port", () => {
     const provider = createFlyProvider(config, fakeApi({ listByMetadata: async (key, value) => (key === "home_session" && value === "s1" ? [{ id: "machine-0", state: "destroyed" }, found] : []) }).api);
     expect(await provider.find!({ key: "home_session", value: "s1" })).toEqual({ provider: "fly", machine: "machine-9", volume: { provider: "fly", id: "vol_9", region: "ord" } });
     expect(await provider.find!({ key: "home_session", value: "other" })).toBeNull();
+  });
+});
+
+describe("Fly volume snapshots", () => {
+  const volume = { provider: "fly", id: "vol_1", region: "iad" };
+  const old = { id: "vs_old", status: "created", created_at: "2026-12-01T00:00:00Z", retention_days: 5 };
+  const fresh = { id: "vs_new", status: "created", created_at: "2026-12-08T10:00:00Z", retention_days: 30 };
+
+  it("keeps the snapshot 30 days, waits until the new one is ready, and returns when it expires", async () => {
+    let lists = 0;
+    const { api, calls } = fakeApi({
+      getVolume: async (id) => ({ id, region: "iad", size_gb: 10 }),
+      listVolumeSnapshots: async () => {
+        lists += 1;
+        if (lists === 1) return [old];
+        if (lists === 2) return [old, { ...fresh, status: "creating" }];
+        return [old, fresh];
+      },
+    });
+    const sleeps: number[] = [];
+    const provider = createFlyProvider(config, api, { sleep: async (ms) => { sleeps.push(ms); }, now: () => 0 });
+
+    const snapshot = await provider.snapshotVolume!(volume);
+
+    expect(SNAPSHOT_RETENTION_DAYS).toBe(30);
+    expect(calls).toEqual(["setSnapshotRetention vol_1 30", "createVolumeSnapshot vol_1"]);
+    expect(sleeps).toHaveLength(1);
+    expect(snapshot).toEqual({ provider: "fly", id: "vs_new", region: "iad", sizeGb: 10, createdAt: "2026-12-08T10:00:00.000Z", expiresAt: "2027-01-07T10:00:00.000Z" });
+  });
+
+  it("gives up when the snapshot is never ready", async () => {
+    let clock = 0;
+    const { api } = fakeApi({ getVolume: async (id) => ({ id, region: "iad", size_gb: 10 }), listVolumeSnapshots: async () => [] });
+    const provider = createFlyProvider(config, api, { sleep: async (ms) => { clock += ms; }, now: () => clock });
+    expect(((await errorOf(provider.snapshotVolume!(volume))) as Error).message).toContain("was not ready");
+  });
+
+  it("makes a volume from a snapshot in its region, and creates no machine", async () => {
+    const { api, calls, volumes } = fakeApi();
+    const provider = createFlyProvider(config, api);
+
+    const made = await provider.createVolumeFromSnapshot!({ provider: "fly", id: "vs_new", region: "ord", sizeGb: 10, createdAt: "t", expiresAt: null });
+
+    expect(volumes[0]).toMatchObject({ region: "ord", sizeGb: 10, snapshotId: "vs_new", snapshotRetentionDays: 30 });
+    expect(calls).toEqual(["createVolume session_restore"]);
+    expect(made).toEqual({ provider: "fly", id: "vol_1", region: "ord" });
+  });
+
+  it("counts a volume that is already gone as deleted", async () => {
+    const { api } = fakeApi({ deleteVolume: async () => { throw httpError(404); } });
+    await createFlyProvider(config, api).destroyVolume!(volume);
+  });
+
+  it("asks Fly to keep snapshots of every new session volume 30 days", async () => {
+    const { api, volumes } = fakeApi();
+    await createFlyProvider(config, api).create({ ...spec, volume: { sizeGb: 10 } });
+    expect(volumes[0]).toMatchObject({ snapshotRetentionDays: 30 });
   });
 });

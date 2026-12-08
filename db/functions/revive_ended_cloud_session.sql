@@ -1,5 +1,6 @@
 -- Returns ok, not_ended (it is already running or sleeping), not_owner, not_resumable or busy (a run of it is still
 -- active, such as one that is still shutting down from the end). The row lock orders it against a wake or an end.
+-- It also waits while an expiry or restore holds the disk lock (sandbox_op_id).
 create or replace function revive_ended_cloud_session(p_session_id uuid, p_workspace_id uuid, p_user_id uuid)
 returns text
 language plpgsql
@@ -18,6 +19,7 @@ begin
   if v_session.session_type <> 'interactive' or v_session.execution_target <> 'sandbox' then return 'not_resumable'; end if;
   if v_session.status <> 'ended' then return 'not_ended'; end if;
   if v_session.end_reason is not distinct from 'cleared' or v_session.sandbox_volume is null then return 'not_resumable'; end if;
+  if v_session.sandbox_op_id is not null and v_session.sandbox_op_at >= now() - interval '30 minutes' then return 'busy'; end if;
   if exists (
     select 1 from agent_runs r
     where r.session_id = v_session.id
@@ -33,6 +35,8 @@ begin
       last_failure = null,
       open_approval_count = 0,
       sandbox_machine_released_at = null,
+      sandbox_op_id = null,
+      sandbox_op_at = null,
       wake_retry_attempts = 0,
       wake_retry_at = null,
       resumed_at = now(),

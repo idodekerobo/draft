@@ -2,6 +2,7 @@
 -- of sessions with no row that are older than p_orphan_before (an upload that never started). The reconcile sweep
 -- deletes them, p_limit at a time. The object name holds <workspace>/<session>/seed.tar.gz.
 -- A seed stays while its ended session keeps a disk, since a resumed session's wake links to it.
+-- And while its snapshot has not expired.
 create or replace function list_stale_session_seeds(p_orphan_before timestamptz, p_limit integer)
 returns table (object_name text)
 language sql
@@ -18,7 +19,11 @@ as $$
   select s.name
   from seeds s
   left join sessions ss on ss.id = s.session_id
-  where (ss.status = 'ended' and ss.sandbox_volume is null)
+  where (
+      ss.status = 'ended'
+      and ss.sandbox_volume is null
+      and (ss.sandbox_snapshot is null or coalesce((ss.sandbox_snapshot->>'expiresAt')::timestamptz, 'infinity') <= now())
+    )
      or (ss.id is null and s.created_at < p_orphan_before)
   order by s.created_at
   limit p_limit;

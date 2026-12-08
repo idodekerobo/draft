@@ -78,6 +78,7 @@ mock.module("../../db/client", () => ({
         const author = tables.users!.find((u) => u.id === args.p_author_user_id);
         return { data: { id: args.p_client_input_id ?? "input-new", session_status: session?.status ?? "live", execution_target: session?.execution_target ?? "host", author_user_id: args.p_author_user_id, author_name: args.p_author_name ?? author?.display_name ?? author?.email ?? "A teammate", kind: "message", payload: args.p_payload, state: existing?.state ?? "queued", reason: null, created_at: "t", updated_at: "t" }, error: null };
       }
+      if (fn === "claim_cloud_session_restore") return { data: "not_resumable", error: null };
       if (fn === "revive_ended_cloud_session") {
         const session = tables.sessions!.find((r) => r.id === args.p_session_id && r.workspace_id === args.p_workspace_id);
         if (!session) return { data: "not_resumable", error: null };
