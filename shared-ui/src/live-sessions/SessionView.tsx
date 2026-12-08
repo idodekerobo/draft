@@ -204,7 +204,6 @@ function SessionPlaceholder({ back }: { back?: ReactNode }) {
   );
 }
 
-/** One session: breadcrumb header, a stream that follows new messages, and a message box pinned below. */
 /** What a person sees when a cloud session cannot be resumed. Other codes show a general retry message. */
 const CLOUD_RESUME_ERRORS: Partial<Record<string, string>> = {
   session_busy: "This session is still shutting down. Try again in a moment.",
@@ -212,6 +211,7 @@ const CLOUD_RESUME_ERRORS: Partial<Record<string, string>> = {
   owner_must_resume: "Only the person who started this session can resume it.",
 };
 
+/** One session: breadcrumb header, a stream that follows new messages, and a message box pinned below. */
 export function SessionView(props: SessionViewProps) {
   return (
     <DataBoundary

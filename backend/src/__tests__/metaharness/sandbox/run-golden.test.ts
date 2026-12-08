@@ -206,6 +206,9 @@ async function launched(input: Record<string, unknown>) {
           throw new Error("golden runs create no volume");
         },
         deleteVolume: async () => undefined,
+        setSnapshotRetention: async () => undefined,
+        createVolumeSnapshot: async () => undefined,
+        listVolumeSnapshots: async () => [],
       }),
       bundleUploader: async (upload) => {
         uploaded.push(...Object.keys(upload.files));
