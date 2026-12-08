@@ -68,15 +68,18 @@ export async function launchSynthesisRun(
   const settings = await loadBuiltInConfig(client, options.workspaceId, "synthesize_workspace");
   const admission = await checkRunAllowed(options.workspaceId, client, settings.harness);
   if (!admission.ok) {
-    await recordError({
-      client,
-      workspaceId: options.workspaceId,
-      scheduledTaskId: options.scheduledTaskId,
-      operation: "scheduling",
-      message: `Synthesis run denied by admission gate: ${admission.reason}`,
-      code: "synthesis_admission_denied",
-      detail: { trigger_type: options.triggerType, reason: admission.reason },
-    });
+    // A setup state is not a failure: an automatic trigger would log it on every tick until a person fixes the workspace.
+    if (!admission.setup || options.triggerType === "manual") {
+      await recordError({
+        client,
+        workspaceId: options.workspaceId,
+        scheduledTaskId: options.scheduledTaskId,
+        operation: "scheduling",
+        message: `Synthesis run denied by admission gate: ${admission.reason}`,
+        code: "synthesis_admission_denied",
+        detail: { trigger_type: options.triggerType, reason: admission.reason },
+      });
+    }
     throw new RunNotAllowedError(options.workspaceId, admission.reason);
   }
 

@@ -50,7 +50,7 @@ describe("checkRunAllowed", () => {
   it("denies when runs_enabled is false", async () => {
     const client = createFakeClient({ id: "w1", runs_enabled: false, max_runs_per_day: null }, 0);
     const result = await checkRunAllowed("w1", client);
-    expect(result).toEqual({ ok: false, reason: "runs_enabled is false for this workspace" });
+    expect(result).toEqual({ ok: false, reason: "runs_enabled is false for this workspace", setup: true });
   });
 
   it("allows when runs_enabled is true and no max_runs_per_day is set", async () => {
@@ -62,7 +62,7 @@ describe("checkRunAllowed", () => {
   it("denies when today's run count meets max_runs_per_day", async () => {
     const client = createFakeClient({ id: "w1", runs_enabled: true, max_runs_per_day: 3 }, 3);
     const result = await checkRunAllowed("w1", client);
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, setup: false });
   });
 
   it("allows when today's run count is under max_runs_per_day", async () => {
@@ -77,7 +77,7 @@ describe("checkRunAllowed", () => {
       0,
     );
     const result = await checkRunAllowed("w1", client);
-    expect(result).toEqual({ ok: false, reason: "no inference credential configured for this workspace" });
+    expect(result).toEqual({ ok: false, reason: "No inference credential.", setup: true });
   });
 
   it("counts the runs of the kind it is asked about against the daily cap", async () => {

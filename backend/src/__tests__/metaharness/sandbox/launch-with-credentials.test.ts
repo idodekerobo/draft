@@ -89,7 +89,7 @@ describe("summarization's login reservation", () => {
     expect(db.rpcCalls.at(-1)?.args.p_run_id).toBe(db.rpcCalls[0]?.args.p_run_id);
   });
 
-  it("claims nothing and takes no login when the workspace may not run, and says why", async () => {
+  it("claims nothing, takes no login and logs nothing while the workspace is not set up to run", async () => {
     const { db, client } = await setup();
     db.tables.scheduled_tasks = [{ id: "task", workspace_id: WS, task_type: "summarize_sessions", config_json: { harness: "codex", model: null, prompt: "Summarize." } }];
     db.tables.workspaces = [{ ...ALLOWED_WORKSPACE, runs_enabled: false }];
@@ -99,8 +99,6 @@ describe("summarization's login reservation", () => {
     expect(result).toBeNull();
     expect(db.rpcCalls).toHaveLength(calls);
     expect(db.tables.agent_runs).toHaveLength(1);
-    expect(db.tables.errors).toHaveLength(1);
-    expect(db.tables.errors![0]).toMatchObject({ workspace_id: WS, scheduled_task_id: "task", operation: "scheduling" });
-    expect(JSON.stringify(db.tables.errors![0])).toContain("summarization_admission_denied");
+    expect(db.tables.errors).toHaveLength(0);
   });
 });
