@@ -162,6 +162,7 @@ describe("approvals", () => {
     expect(outcome({ reason: "answered_locally" })).toBe("Answered on Maya's MacBook");
     expect(outcome({ reason: "answered_locally" }, null)).toBe("Answered in the terminal");
     expect(outcome({ reason: "expired" })).toBe("Expired");
+    expect(outcome({ reason: "cancelled" })).toBe("Cancelled");
     expect(outcome({ reason: "hook_gone" })).toBe("Moved to the terminal");
   });
 });

@@ -83,14 +83,14 @@ export async function projectRow(row: OutboxRow, context: ProjectionContext): Pr
         }],
       };
     case "permission_resolved": {
-      const cancelled = body.decision === "cancelled";
-      const byName = cancelled ? null : await context.answeredBy(body.toolCallId);
+      const closed = body.decision === "cancelled" || body.decision === "expired";
+      const byName = closed ? null : await context.answeredBy(body.toolCallId);
       return {
         ...none,
         events: [{
           source_id: `permres:${body.toolCallId}`,
           kind: "permission_resolved",
-          payload: { requestId: body.toolCallId, reason: cancelled ? "cancelled" : "decided", decision: cancelled ? null : body.decision, answers: body.answers ?? null, by_name: byName },
+          payload: { requestId: body.toolCallId, reason: closed ? body.decision : "decided", decision: closed ? null : body.decision, answers: body.answers ?? null, by_name: byName },
         }],
       };
     }

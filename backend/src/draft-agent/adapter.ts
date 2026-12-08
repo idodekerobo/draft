@@ -30,7 +30,7 @@ export type EmbeddedEventBody =
   | { kind: "tool_result"; toolCallId: string; content: string; isError: boolean }
   /** The agent waits for a person. The identity is the tool call id, which the answer names. */
   | { kind: "permission_request"; toolCallId: string; requestKind: "approval" | "question"; name: string; input: unknown; questions?: ReadonlyArray<{ question: string; options?: ReadonlyArray<string> }> }
-  | { kind: "permission_resolved"; toolCallId: string; decision: "allow" | "deny" | "cancelled"; answers?: Readonly<Record<string, string>> }
+  | { kind: "permission_resolved"; toolCallId: string; decision: "allow" | "deny" | "cancelled" | "expired"; answers?: Readonly<Record<string, string>> }
   /** A turn for one request finished, or stopped. No more events follow it for that request. */
   | { kind: "turn_settled"; requestId: string; outcome: "completed" | "interrupted" | "failed"; reason?: string };
 

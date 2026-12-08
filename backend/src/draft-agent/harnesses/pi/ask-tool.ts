@@ -28,6 +28,8 @@ export interface AskHooks {
   open(card: CardRequest & { toolCallId: string; taskId: number }): Promise<void>;
   /** Closes a card whose tool was stopped while it waited. */
   cancel(toolCallId: string): Promise<void>;
+  /** Closes a card whose wait ran out, so it does not stay open after the agent moved on. */
+  expire(toolCallId: string): Promise<void>;
 }
 
 type Api = Parameters<NonNullable<Parameters<typeof defineTool>[0]["execute"]>>[1];
@@ -49,7 +51,10 @@ export function createGate(hooks: AskHooks) {
     const key = api.callId;
     const state = await api.readSignal(AskAnswer, key, context);
     if (state?.kind === "value") return { state: "answered", decision: state.value.decision, ...(state.value.text ? { text: state.value.text } : {}) };
-    if (state !== undefined) return { state: "expired" };
+    if (state !== undefined) {
+      await hooks.expire(key);
+      return { state: "expired" };
+    }
     const until = await api.memo("ask.until", api.now() + DAY_MS, context);
     await hooks.open({ ...card, toolCallId: api.callId, taskId: api.taskId });
     return { state: "park", park: { kind: "sleep", signals: [AskAnswer.key(key)], until, checkpoint: { asked: true } } };

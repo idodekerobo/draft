@@ -292,6 +292,8 @@ export function approvalOutcome(approval: OpenApproval, hostName: string | null)
       return `Answered ${where}, ${timeOf(resolved.at)}`;
     case "expired":
       return `Expired, ${timeOf(resolved.at)}`;
+    case "cancelled":
+      return `Cancelled, ${timeOf(resolved.at)}`;
     default:
       return `Moved to the terminal, ${timeOf(resolved.at)}`;
   }
