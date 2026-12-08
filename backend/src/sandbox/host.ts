@@ -7,7 +7,8 @@ import { attachLiveSession, type AttachedSession } from "draft-core/host/live-se
 import { installHostServices, ServerError, SessionExpiredError, type HostServices } from "draft-core/host/services";
 import type { LiveSession, LiveSessionEventsPage } from "draft-core/live-sessions";
 import { buildHostServices, loginLeaseUnsafe } from "./host/cloud-services";
-import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecrets, type HostConfig } from "./host/config";
+import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecrets, takeCloudEnvironment, type HostConfig } from "./host/config";
+import { setUploadSecrets } from "draft-core/host/secret-mask";
 import { canSleep } from "./host/idle";
 import { hostLog, messageOf, setRedactions } from "./host/log";
 import { hostHooksFor } from "./host/harnesses";
@@ -41,7 +42,15 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
     hostLog("error", "home_not_on_volume", { home: config.home, expected: "/data" });
     return 1;
   }
-  setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed)]);
+  let cloudSecrets: string[];
+  try {
+    cloudSecrets = takeCloudEnvironment(env);
+  } catch (error) {
+    hostLog("error", "config_invalid", { reason: messageOf(error) });
+    return 2;
+  }
+  setUploadSecrets(cloudSecrets);
+  setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...cloudSecrets]);
   scrubPaneSecrets(env);
   const services = buildHostServices(config);
   installHostServices(services);
@@ -100,7 +109,7 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
   // The harness's files are written on every start, since each run has its own MCP URL and the login may have been refreshed.
   try {
     const prepared = hooks.prepare({ config, env });
-    setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...prepared.redactions]);
+    setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...cloudSecrets, ...prepared.redactions]);
   } catch (error) {
     hostLog("error", "harness_prepare_failed", { reason: messageOf(error) });
     await endSession(services, base, hostId, "launch_failed");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { HostConfigError, isVolumeHome, parseHostConfig, parseSeed, scrubPaneSecrets, seedSecrets } from "../../sandbox/host/config";
+import { HostConfigError, isVolumeHome, parseHostConfig, parseSeed, scrubPaneSecrets, seedSecrets, takeCloudEnvironment } from "../../sandbox/host/config";
 
 const env = {
   DRAFT_API_BASE_URL: "https://api.example.test/",
@@ -144,5 +144,22 @@ describe("scrubPaneSecrets", () => {
     const paneEnv: Record<string, string | undefined> = { DRAFT_RUN_TOKEN: "host", DRAFT_SEED: "{}", DRAFT_MCP_TOKEN: "agent", DRAFT_RUN_ID: "run-1", HOME: "/data" };
     scrubPaneSecrets(paneEnv);
     expect(paneEnv).toEqual({ DRAFT_MCP_TOKEN: "agent", DRAFT_RUN_ID: "run-1", HOME: "/data" });
+  });
+});
+
+describe("takeCloudEnvironment", () => {
+  it("moves each variable into the environment, drops the JSON and returns the values to redact", () => {
+    const target: Record<string, string | undefined> = { ...env, DRAFT_CLOUD_ENV_VARS: JSON.stringify({ DATABASE_URL: "postgres://x", DRAFT_RUN_TOKEN: "forged", "bad name": "y" }) };
+    expect(takeCloudEnvironment(target)).toEqual(["postgres://x"]);
+    expect(target.DATABASE_URL).toBe("postgres://x");
+    expect(target.DRAFT_CLOUD_ENV_VARS).toBeUndefined();
+    expect(target.DRAFT_RUN_TOKEN).toBe("run-token-value");
+    expect(target["bad name"]).toBeUndefined();
+  });
+
+  it("does nothing without a cloud environment, and refuses JSON that is not an object", () => {
+    expect(takeCloudEnvironment({ ...env })).toEqual([]);
+    expect(() => takeCloudEnvironment({ DRAFT_CLOUD_ENV_VARS: "[1]" })).toThrow(HostConfigError);
+    expect(() => takeCloudEnvironment({ DRAFT_CLOUD_ENV_VARS: "{" })).toThrow(HostConfigError);
   });
 });

@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "fs";
 import { gzipSync } from "zlib";
+import { hasUploadSecrets, maskSecrets } from "./secret-mask";
 import type { RawUploadRecord } from "./cursor-store";
 
 export interface RawUploadDeps {
@@ -34,7 +35,9 @@ export async function uploadRawFiles(
   for (const file of pending) {
     const target = urls.find((u) => u.file === file.label);
     if (!target) throw new Error(`raw_upload_url_missing: ${file.label}`);
-    await deps.put(target.signedUrl, gzipSync(readFileSync(file.path)));
+    const bytes = readFileSync(file.path);
+    // Transcripts are text: a cloud environment's values are masked before the file leaves the sandbox.
+    await deps.put(target.signedUrl, gzipSync(hasUploadSecrets() ? Buffer.from(maskSecrets(bytes.toString("utf8")), "utf8") : bytes));
   }
   await deps.complete();
 

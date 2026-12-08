@@ -1,6 +1,7 @@
 import { capture, type CaptureResult } from "draft-core/exec";
 import { ServerError, SessionExpiredError, type HostServices } from "draft-core/host/services";
 import { LOGIN_LEASE_HEADER } from "draft-core/host/login-lease";
+import { hasUploadSecrets, maskSecrets } from "draft-core/host/secret-mask";
 import { cloudHostId, type HostConfig } from "./config";
 import { hostLog } from "./log";
 
@@ -47,9 +48,11 @@ export function buildHostServices(config: Pick<HostConfig, "apiBase" | "runToken
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Bearer ${config.runToken}`);
     if (typeof init?.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    // Every event, live text and note the host posts passes here, so a cloud environment's values never reach Draft.
+    const body = typeof init?.body === "string" && hasUploadSecrets() ? maskSecrets(init.body) : init?.body;
     let response: Response;
     try {
-      response = await deps.fetch(`${config.apiBase}/${path}`, { ...init, headers });
+      response = await deps.fetch(`${config.apiBase}/${path}`, { ...init, headers, ...(body !== undefined ? { body } : {}) });
     } catch (error) {
       throw new TransportError(error);
     }

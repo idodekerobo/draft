@@ -134,6 +134,28 @@ describe("configure-open-egress.sh", () => {
   });
 });
 
+describe("configure-egress.sh destinations", () => {
+  const script = read("configure-egress.sh");
+  const functions = script.slice(script.indexOf("is_private_v4() {"), script.indexOf("for entry in"));
+  const isPrivate = (family: 4 | 6, ip: string) => Bun.spawnSync(["sh", "-c", `${functions}\nis_private_v${family} "$1"`, "sh", ip]).exitCode === 0;
+
+  it("refuses private, loopback, CGNAT, link-local and metadata addresses", () => {
+    for (const ip of ["10.1.2.3", "127.0.0.1", "0.0.0.0", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "100.64.0.1", "100.127.255.255"]) expect(isPrivate(4, ip)).toBe(true);
+    for (const ip of ["::1", "fdaa::3", "fd00:ec2::254", "fe80::1", "::ffff:10.0.0.1"]) expect(isPrivate(6, ip)).toBe(true);
+  });
+
+  it("allows public addresses", () => {
+    for (const ip of ["8.8.8.8", "172.32.0.1", "100.128.0.1", "52.1.2.3"]) expect(isPrivate(4, ip)).toBe(false);
+    expect(isPrivate(6, "2606:4700::1111")).toBe(false);
+  });
+
+  it("opens each destination on its own port only, and installs the rules before the default deny", () => {
+    expect(script).toContain('iptables -A OUTPUT -p tcp -d "$ip" --dport "$port" -j ACCEPT');
+    expect(script).toContain('ip6tables -A OUTPUT -p tcp -d "$ip" --dport "$port" -j ACCEPT');
+    expect(script.indexOf('--dport "$port"')).toBeLessThan(script.indexOf("iptables -P OUTPUT DROP"));
+  });
+});
+
 describe("the image shell scripts", () => {
   it.each(["entrypoint.sh", "configure-egress.sh", "configure-open-egress.sh"])("%s parses under sh -n", (name) => {
     const result = Bun.spawnSync(["sh", "-n", join(IMAGE, name)]);
@@ -143,6 +165,14 @@ describe("the image shell scripts", () => {
 });
 
 describe("Dockerfile", () => {
+  it("installs psql and the Supabase and Vercel CLIs at pinned versions", () => {
+    const dockerfile = read("Dockerfile");
+    expect(dockerfile).toContain("postgresql-client");
+    expect(dockerfile).toMatch(/ARG SUPABASE_CLI_VERSION=\d+\.\d+\.\d+/);
+    expect(dockerfile).toMatch(/ARG VERCEL_CLI_VERSION=\d+\.\d+\.\d+/);
+    expect(dockerfile).toContain('"vercel@${VERCEL_CLI_VERSION}"');
+  });
+
   it("installs Bun at a pinned version and checks the zip against its SHA-256", () => {
     const dockerfile = read("Dockerfile");
     expect(dockerfile).toContain("ARG BUN_VERSION=1.3.13");

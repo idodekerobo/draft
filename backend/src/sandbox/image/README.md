@@ -70,6 +70,14 @@ Set by the backend for a host machine. `DRAFT_MODE=host` selects this mode.
 - `DRAFT_NETWORK`: `restricted` (the default) or `open`.
 - `DRAFT_EGRESS_HOSTS`: extra hosts for `restricted`, comma or space separated.
 - The harness login: `CLAUDE_CODE_OAUTH_TOKEN` or `CODEX_AUTH_JSON`.
+- `DRAFT_CLOUD_ENV_VARS`: JSON object, set only when the session's start named a
+  Workspace Cloud Environment. The host moves each entry into the environment the
+  harness inherits and removes the JSON. It masks every value of 8 or more
+  characters in what it logs and uploads (events, live text, raw transcript
+  files). Codex's commands see these variables; only Draft's own secrets are
+  excluded by name.
+- `DRAFT_EGRESS_DESTINATIONS`: `host:port` entries of the session's cloud
+  environment, comma separated. See the restricted policy below.
 
 A Codex session also gets these from the host, which never names a harness (the
 per-harness hooks are in `backend/src/sandbox/host/harnesses/`):
@@ -134,6 +142,9 @@ Root configures IPv4 and IPv6 policies before any agent code runs.
     harness is chosen per session after boot, so both providers are open.
   - The API host and the seed host (the git remote or the snapshot URL).
   - Hosts from `DRAFT_EGRESS_HOSTS`.
+  - `DRAFT_EGRESS_DESTINATIONS`, each on its own port only. An address in a
+    private, loopback, CGNAT, link-local or metadata range is refused, and a
+    destination that is invalid or does not resolve is skipped with a warning.
 - **Open** (`configure-open-egress.sh`). Any destination is allowed, except:
   - `10/8`, `172.16/12`, `192.168/16` and `169.254/16`, which covers the
     metadata address `169.254.169.254`.
