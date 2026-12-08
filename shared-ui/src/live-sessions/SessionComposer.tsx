@@ -25,6 +25,11 @@ const SEND_ERRORS: Partial<Record<LiveSessionErrorCode, string>> = {
   attachments_unsupported: "This session can't take files.",
 };
 
+const ACTION_ERRORS: Partial<Record<string, string>> = {
+  session_ended: "This session has ended, so this message can't be sent.",
+  input_not_actionable: "This message can no longer be resent or dismissed.",
+};
+
 /** "This session has ended", with Resume where the owner can continue it. */
 function EndedNote({ onResume, pending = false, failure, retryable = true }: { onResume?: () => Promise<void>; pending?: boolean; failure?: string | null; retryable?: boolean }) {
   const [localPending, setResuming] = useState(false);
@@ -88,6 +93,7 @@ export function SessionComposer({
   const [text, setText] = useDraft(sessionId);
   const inputLength = messageLength(normalizeInputText(text).trim());
   const [error, setError] = useState<string | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attach = useAttachInputs(attachments);
@@ -132,6 +138,17 @@ export function SessionComposer({
     }
   }
 
+  async function actOn(inputId: string, action: "resend" | "dismiss") {
+    setActionErrors(({ [inputId]: _, ...rest }) => rest);
+    try {
+      await act(inputId, action);
+    } catch (failure) {
+      const code = failure instanceof Error ? failure.message : "";
+      const fallback = action === "resend" ? "Could not resend. Try again." : "Could not dismiss. Try again.";
+      setActionErrors((current) => ({ ...current, [inputId]: ACTION_ERRORS[code] ?? fallback }));
+    }
+  }
+
   return (
     <div className="ui-composer">
       {inputs.length > 0 && (
@@ -144,10 +161,11 @@ export function SessionComposer({
               <span className={input.state === "failed" ? "ui-error" : "ui-muted"}>{inputStatusLine(input, ownerName, now, hostWait)}</span>
               {input.mine && (input.state === "uncertain" || input.state === "failed") && (
                 <span className="ui-composer__actions">
-                  <button type="button" className="ui-link" onClick={() => void act(input.id, "resend")}>Resend</button>
-                  <button type="button" className="ui-link" onClick={() => void act(input.id, "dismiss")}>Dismiss</button>
+                  <button type="button" className="ui-link" onClick={() => void actOn(input.id, "resend")}>Resend</button>
+                  <button type="button" className="ui-link" onClick={() => void actOn(input.id, "dismiss")}>Dismiss</button>
                 </span>
               )}
+              {actionErrors[input.id] && <span className="ui-error" role="alert">{actionErrors[input.id]}</span>}
             </li>
           ))}
         </ul>

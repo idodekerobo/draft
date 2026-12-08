@@ -53,7 +53,10 @@ export const liveSessionsApi: LiveSessionsApi = {
     if (!result.ok) throw new Error(result.error);
     return result.url;
   },
-  actOnInput: (sessionId, inputId, action) => rpc.request.actOnLiveSessionInput({ sessionId, inputId, action }),
+  actOnInput: async (sessionId, inputId, action) => {
+    const result = await rpc.request.actOnLiveSessionInput({ sessionId, inputId, action });
+    if (!result.ok) throw new Error(result.error);
+  },
   decideApproval: async (sessionId, requestId, response) => {
     const result = await rpc.request.decideLiveSessionApproval({ sessionId, requestId, ...response });
     return result.ok ? { ok: true } : toApprovalResult(result.error, result.byName);
