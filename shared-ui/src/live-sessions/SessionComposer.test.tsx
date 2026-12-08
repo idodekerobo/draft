@@ -89,6 +89,20 @@ describe("SessionComposer", () => {
     expect(act).toHaveBeenCalledWith("i1", "resend");
   });
 
+  it("says why Resend failed on an ended session", async () => {
+    const act = mock(async () => { throw new Error("session_ended"); });
+    renderComposer({ ended: true, act, inputs: [input({ state: "failed", reason: "session_ended" })] });
+    fireEvent.click(screen.getByRole("button", { name: "Resend" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This session has ended, so this message can't be sent.");
+  });
+
+  it("shows a general message when Dismiss fails for an unknown reason", async () => {
+    const act = mock(async () => { throw new Error("input_update_failed"); });
+    renderComposer({ act, inputs: [input({ state: "failed" })] });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not dismiss. Try again.");
+  });
+
   it("replaces the box when the session has ended", () => {
     renderComposer({ ended: true });
     expect(screen.queryByRole("textbox")).toBeNull();

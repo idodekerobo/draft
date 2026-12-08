@@ -200,8 +200,13 @@ export async function reportLiveSessionAttachmentFailure(sessionId: string, atta
   } catch { /* Upload reporting must not replace the original failure. */ }
 }
 
-export async function actOnLiveSessionInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void> {
-  await hostServices().fetchServer(`${sessionBase(sessionId)}/inputs/${inputId}`, { method: "POST", body: JSON.stringify({ action }) });
+export async function actOnLiveSessionInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await hostServices().fetchServer(`${sessionBase(sessionId)}/inputs/${inputId}`, { method: "POST", body: JSON.stringify({ action }) });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "input_action_failed" };
+  }
 }
 
 /** Sends a teammate's decision on an open permission request. */
