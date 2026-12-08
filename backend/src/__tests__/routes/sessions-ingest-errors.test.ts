@@ -96,6 +96,16 @@ describe("POST /sessions/ingest-errors", () => {
     });
   });
 
+  it("keeps typed diagnostics from both the CLI and the shell script, and drops bad values", async () => {
+    await post(report({ code: "unsupported-environment", remote: true, configDirSet: false, projectsDirState: "missing", projectDirCount: 0, foundElsewhere: 0, hookEvent: "SessionEnd" }));
+    await post(report({ code: "missing-transcript", remote: "false", configDirSet: "true", projectsDirState: "exists", projectDirCount: "12", foundElsewhere: "99999", hookEvent: "SessionEnd" }));
+    await post(report({ code: "missing-transcript", remote: "yes", projectsDirState: "/home/user", projectDirCount: "-1", foundElsewhere: 1.5, hookEvent: "rm -rf" }));
+    expect(detailOf(inserted[0]!)).toMatchObject({ code: "unsupported-environment", remote: true, config_dir_set: false, projects_dir_state: "missing", project_dir_count: 0, found_elsewhere: 0, hook_event: "SessionEnd" });
+    expect(detailOf(inserted[1]!)).toMatchObject({ remote: false, config_dir_set: true, projects_dir_state: "exists", project_dir_count: 12, found_elsewhere: 10_000 });
+    const bad = detailOf(inserted[2]!);
+    for (const key of ["remote", "projects_dir_state", "project_dir_count", "found_elsewhere", "hook_event"]) expect(bad[key]).toBeUndefined();
+  });
+
   it("records a workspace-less row for an invalid token and never trusts a claimed workspace", async () => {
     const response = await post(report({ code: "http-401", workspaceId: "ws-claimed" }, { token: "bad" }));
     expect(response.status).toBe(202);
@@ -114,7 +124,7 @@ describe("POST /sessions/ingest-errors", () => {
     expect((await post(report({ code: "http-999" }))).status).toBe(400);
     expect((await post(report("not json"))).status).toBe(400);
     expect((await post(report("[1]"))).status).toBe(400);
-    expect((await post(report({ code: "upload-failed", reason: "x".repeat(2000) }))).status).toBe(413);
+    expect((await post(report({ code: "upload-failed", reason: "x".repeat(3000) }))).status).toBe(413);
     expect(inserted).toHaveLength(0);
   });
 

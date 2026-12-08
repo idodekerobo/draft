@@ -154,7 +154,7 @@ describe("capture-session.sh without the draft CLI", () => {
     expect(exitCode).toBe(0);
     expect(reportRequests).toHaveLength(1);
     const report = JSON.parse(reportRequests[0]!.body);
-    expect(report).toMatchObject({ code: "http-401", scriptVersion: "4", hookReason: "clear", workspaceId: "ws-1", sessionId: "sess-1", transcriptState: "present", transcriptBytes: String(TRANSCRIPT.length) });
+    expect(report).toMatchObject({ code: "http-401", scriptVersion: "5", hookReason: "clear", workspaceId: "ws-1", sessionId: "sess-1", transcriptState: "present", transcriptBytes: String(TRANSCRIPT.length) });
     expect(report.reason).toContain("invalid_ingest_token");
     expect(reportRequests[0]!.headers.get("authorization")).toBe("Bearer draft_sit_cred-1_secret");
     expect(readLog()[0]).toMatchObject({ status: "failure", detail: "status=401" });
@@ -181,6 +181,31 @@ describe("capture-session.sh without the draft CLI", () => {
     }
     expect(ingestRequests).toHaveLength(0);
     expect(readLog()[0]).toMatchObject({ status: "skipped", detail: "missing-transcript path_missing" });
+  });
+
+  test("adds counts-only diagnostics to a missing-transcript report", async () => {
+    mkdirSync(join(home, ".claude", "projects", "a"), { recursive: true });
+    mkdirSync(join(home, ".claude", "projects", "b"), { recursive: true });
+    writeFileSync(join(home, ".claude", "projects", "b", "sess-1.jsonl"), "{}\n");
+    await runHook(hookInput({ transcript_path: join(root, "gone.jsonl"), hook_event_name: "SessionEnd" }), { CLAUDE_CONFIG_DIR: "", CLAUDE_CODE_REMOTE: "" });
+    expect(JSON.parse(reportRequests[0]!.body)).toMatchObject({
+      code: "missing-transcript",
+      remote: "false",
+      configDirSet: "false",
+      projectsDirState: "exists",
+      projectDirCount: "2",
+      foundElsewhere: "1",
+      hookEvent: "SessionEnd",
+    });
+  });
+
+  test("reports a remote environment with no transcript once a day as unsupported-environment", async () => {
+    for (let i = 0; i < 2; i++) {
+      await runHook(hookInput({ transcript_path: join(root, "gone.jsonl") }), { CLAUDE_CODE_REMOTE: "true", CLAUDE_CONFIG_DIR: "" });
+    }
+    expect(reportRequests).toHaveLength(1);
+    expect(JSON.parse(reportRequests[0]!.body)).toMatchObject({ code: "unsupported-environment", remote: "true", foundElsewhere: "0" });
+    expect(readLog().map((entry) => entry.detail)).toEqual(["unsupported-environment path_missing", "unsupported-environment path_missing"]);
   });
 
   test("reports where a missing transcript should have been", async () => {

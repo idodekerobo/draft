@@ -1,7 +1,7 @@
 // commands/sessions.ts — Draft app session commands and local capture hook implementation
 // `ingest` is hook-only: installed as the project's Claude Code SessionEnd hook.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync, statSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, chmodSync, statSync } from "fs";
 import { randomUUID } from "crypto";
 import { dirname, isAbsolute, join, resolve, win32 } from "path";
 import {
@@ -655,10 +655,74 @@ function hasPlaceholder(config: LegacyOrScopedConfig): boolean {
 // Best-effort and time-capped: lands in the backend's errors table, never throws.
 interface CaptureFailureContext {
   hookReason?: string;
+  hookEvent?: string;
   sessionId?: string;
   cwd?: string;
   transcriptState?: string;
   transcriptBytes?: number;
+  diagnostics?: MissingTranscriptDiagnostics;
+}
+
+/** Why a transcript is missing, as booleans and counts only: no names, paths or env values leave the machine. */
+interface MissingTranscriptDiagnostics {
+  remote: boolean;
+  configDirSet: boolean;
+  projectsDirState: "exists" | "missing";
+  projectDirCount: number;
+  foundElsewhere: number;
+}
+
+function countDirs(dir: string): number {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Looks for the transcript up to two folders below each root, the depth of projects/<project>/<id>.jsonl. */
+function countTranscripts(root: string, file: string, depth = 0): number {
+  if (depth > 2) return 0;
+  let entries;
+  try {
+    entries = readdirSync(root, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  let found = 0;
+  for (const entry of entries) {
+    if (entry.isFile() && entry.name === file) found += 1;
+    else if (entry.isDirectory()) found += countTranscripts(join(root, entry.name), file, depth + 1);
+  }
+  return found;
+}
+
+function diagnoseMissingTranscript(sessionId: string | undefined): MissingTranscriptDiagnostics {
+  const home = join(process.env.HOME ?? "/tmp", ".claude");
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  const roots = configDir && configDir !== home ? [configDir, home] : [home];
+  const projects = join(roots[0]!, "projects");
+  const projectsExist = existsSync(projects);
+  const safeId = sessionId && /^[A-Za-z0-9-]+$/.test(sessionId) ? sessionId : null;
+  return {
+    remote: process.env.CLAUDE_CODE_REMOTE === "true",
+    configDirSet: !!configDir,
+    projectsDirState: projectsExist ? "exists" : "missing",
+    projectDirCount: projectsExist ? countDirs(projects) : 0,
+    foundElsewhere: safeId ? roots.reduce((sum, root) => sum + countTranscripts(root, `${safeId}.jsonl`), 0) : 0,
+  };
+}
+
+/** True once a day per home folder, so a cloud sandbox reports its missing transcripts once, not once per session. */
+function claimDailyStamp(name: string): boolean {
+  try {
+    const logDir = dirname(ingestLogPath());
+    mkdirSync(logDir, { recursive: true });
+    mkdirSync(join(logDir, `${name}-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function reportCaptureFailure(config: LegacyOrScopedConfig, code: string, reason: string, context: CaptureFailureContext = {}): Promise<void> {
@@ -682,6 +746,8 @@ async function reportCaptureFailure(config: LegacyOrScopedConfig, code: string, 
         cwdName: context.cwd ? win32.basename(context.cwd).slice(0, 80) : undefined,
         transcriptState: context.transcriptState,
         transcriptBytes: context.transcriptBytes === undefined ? undefined : String(context.transcriptBytes),
+        hookEvent: context.hookEvent,
+        ...context.diagnostics,
       }),
     });
   } catch {
@@ -691,7 +757,7 @@ async function reportCaptureFailure(config: LegacyOrScopedConfig, code: string, 
 
 /** Hook-only. Never blocks Claude Code: always exits 0, logging failures instead of surfacing them. */
 export async function runSessionsIngest(): Promise<number> {
-  let hookInput: { session_id?: string; transcript_path?: string; cwd?: string; reason?: string };
+  let hookInput: { session_id?: string; transcript_path?: string; cwd?: string; reason?: string; hook_event_name?: string };
   try {
     const raw = await new Response(Bun.stdin.stream()).text();
     hookInput = JSON.parse(raw);
@@ -714,7 +780,7 @@ export async function runSessionsIngest(): Promise<number> {
     return EXIT_SUCCESS;
   }
 
-  const context: CaptureFailureContext = { hookReason: hookInput.reason, sessionId: hookInput.session_id, cwd };
+  const context: CaptureFailureContext = { hookReason: hookInput.reason, hookEvent: hookInput.hook_event_name, sessionId: hookInput.session_id, cwd };
   const transcriptState = !hookInput.session_id
     ? "no_session_id"
     : !hookInput.transcript_path
@@ -725,8 +791,17 @@ export async function runSessionsIngest(): Promise<number> {
   if (transcriptState !== "present") {
     // no-transcript: the hook input named no file. missing-transcript: it named one that is gone.
     const code = transcriptState === "path_missing" ? "missing-transcript" : "no-transcript";
+    const diagnostics = diagnoseMissingTranscript(hookInput.session_id);
+    if (diagnostics.remote && diagnostics.foundElsewhere === 0) {
+      // A cloud sandbox keeps no local transcript. Report that once a day per home folder, not once per session.
+      logIngestEvent({ status: "skipped", dir: resolved.dir, sessionId: hookInput.session_id, detail: `unsupported-environment ${transcriptState}` });
+      if (claimDailyStamp("unsupported-environment")) {
+        await reportCaptureFailure(resolved.config, "unsupported-environment", "no local transcript in a remote Claude Code environment", { ...context, transcriptState, diagnostics });
+      }
+      return EXIT_SUCCESS;
+    }
     logIngestEvent({ status: "skipped", dir: resolved.dir, sessionId: hookInput.session_id, detail: `${code} ${transcriptState}` });
-    await reportCaptureFailure(resolved.config, code, "hook input had no readable transcript", { ...context, transcriptState });
+    await reportCaptureFailure(resolved.config, code, "hook input had no readable transcript", { ...context, transcriptState, diagnostics });
     return EXIT_SUCCESS;
   }
   context.transcriptState = "present";

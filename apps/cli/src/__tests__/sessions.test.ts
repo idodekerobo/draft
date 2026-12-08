@@ -280,6 +280,27 @@ describe("draft sessions ingest (hook-only)", () => {
     });
   });
 
+  test("reports a remote environment with no transcript once a day as unsupported-environment", async () => {
+    await runCli(["sessions", "enable", "claude-code", "--dir", project], { home, apiUrl: backend.url });
+    for (let i = 0; i < 2; i++) {
+      await runCli(["sessions", "ingest"], {
+        home,
+        apiUrl: backend.url,
+        cwd: project,
+        env: { CLAUDE_PROJECT_DIR: project, CLAUDE_CODE_REMOTE: "true", CLAUDE_CONFIG_DIR: "" },
+        stdin: JSON.stringify({ session_id: "sess-1", transcript_path: join(project, "gone.jsonl"), cwd: project, reason: "other", hook_event_name: "SessionEnd" }),
+      });
+    }
+    expect(backend.state.sessionsIngestErrorRequests).toHaveLength(1);
+    expect(JSON.parse(backend.state.sessionsIngestErrorRequests[0]!.body)).toMatchObject({
+      code: "unsupported-environment",
+      remote: true,
+      configDirSet: false,
+      foundElsewhere: 0,
+      hookEvent: "SessionEnd",
+    });
+  });
+
   test("does not report session_tracking_disabled: that is policy, not a failure", async () => {
     backend.state.sessionsIngestResponse = () => Response.json({ ok: false, error: "session_tracking_disabled" }, { status: 403 });
     const result = await enableAndIngest();
