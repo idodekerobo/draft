@@ -385,6 +385,15 @@ describe("live session routes", () => {
     expect((await get(SESSION)).next_session).toBeNull();
   });
 
+  it("hides a link to someone else's Home session", async () => {
+    tables.sessions = [
+      session({ id: "home", status: "ended", end_reason: "cleared", is_home: true, owner_user_id: "user-9" }),
+      session({ id: SESSION, previous_session_id: "home" }),
+    ];
+    const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
+    expect(((await (await routes.EVENTS(req)).json()) as { session: Row }).session.previous_session).toBeNull();
+  });
+
   it("returns the unfinished messages with the events, marking the caller's own", async () => {
     const waiting = { session_id: SESSION, workspace_id: WS, kind: "message", state: "queued", payload: { text: "hi" }, created_at: "t", updated_at: "t", author_name: "Priya" };
     tables.session_inputs = [
@@ -414,7 +423,7 @@ describe("live session routes", () => {
     const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
     const { authors: _authors, ...body } = (await (await routes.EVENTS(req)).json()) as Row;
     expect(body).toEqual({
-      session: { ...current, owner_name: "Maya", mine: true, can_resume: false, previous_session: previous, next_session: null, started_by: null },
+      session: { ...current, owner_name: "Maya", mine: true, can_resume: false, previous_session: { id: "old", title: "Old chat", folder_name: "app" }, next_session: null, started_by: null },
       viewer: { id: "user-1", name: "Maya" },
       events: [
         { session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "Fix the login bug" }, created_at: "t1", author_user_id: "user-9", author_name: "Priya Shah" },
