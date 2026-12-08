@@ -233,34 +233,44 @@ export const CREATE = withAuth<WorkspaceRequest>(async (req, caller) => {
   return Response.json({ ok: true, session: data }, { status: 201 });
 });
 
-const LINK_COLUMNS = "id, title, folder_name";
+const LINK_COLUMNS = "id, title, folder_name, is_home, owner_user_id";
 type SessionLink = Pick<SessionRow, "id" | "title" | "folder_name">;
+type SessionLinkRow = SessionLink & { is_home: boolean; owner_user_id: string };
 
-/** The session this one continues, and the one that continues it after a /clear. */
+/** A linked session as the viewer may see it: a Home session is its owner's alone, so anyone else sees no link. */
+const visibleLink = (row: SessionLinkRow | null, viewerId: string): SessionLink | null =>
+  row && !(row.is_home && row.owner_user_id !== viewerId) ? { id: row.id, title: row.title, folder_name: row.folder_name } : null;
+
 /**
  * Who started a session another session's agent started. Its parent's title shows only to someone who may read the
  * parent: anyone else is told Draft started it, so a teammate cannot learn that a private Home exists.
  */
-export async function loadSessionStartedBy(workspaceId: string, sessionId: string, viewerId: string) {
-  const { data, error } = await serviceClient.from("sessions").select("parent_session_id").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle<{ parent_session_id: string | null }>();
-  if (error) return { ok: false as const, error };
-  if (!data?.parent_session_id) return { ok: true as const, started_by: null };
-  const parent = await canReadParent(serviceClient, workspaceId, viewerId, data.parent_session_id);
+export async function loadSessionStartedBy(workspaceId: string, sessionId: string, viewerId: string, parentSessionId?: string | null) {
+  // A caller that already holds the session row passes its parent (null included) and saves a round trip.
+  let parentId = parentSessionId;
+  if (parentId === undefined) {
+    const { data, error } = await serviceClient.from("sessions").select("parent_session_id").eq("id", sessionId).eq("workspace_id", workspaceId).maybeSingle<{ parent_session_id: string | null }>();
+    if (error) return { ok: false as const, error };
+    parentId = data?.parent_session_id ?? null;
+  }
+  if (!parentId) return { ok: true as const, started_by: null };
+  const parent = await canReadParent(serviceClient, workspaceId, viewerId, parentId);
   return { ok: true as const, started_by: parent ? { id: parent.id, title: parent.title } : ({ started_by: "Draft" } as const) };
 }
 
-export async function loadSessionLinks(workspaceId: string, session: SessionRow) {
+/** The session this one continues, and the one that continues it after a /clear, as the viewer may see them. */
+export async function loadSessionLinks(workspaceId: string, session: SessionRow, viewerId: string) {
   const previous = session.previous_session_id
-    ? serviceClient.from("sessions").select(LINK_COLUMNS).eq("id", session.previous_session_id).eq("workspace_id", workspaceId).is("deleted_at", null).maybeSingle<SessionLink>()
+    ? serviceClient.from("sessions").select(LINK_COLUMNS).eq("id", session.previous_session_id).eq("workspace_id", workspaceId).is("deleted_at", null).maybeSingle<SessionLinkRow>()
     : null;
   const next =
     session.status === "ended" && session.end_reason === "cleared"
-      ? serviceClient.from("sessions").select(LINK_COLUMNS).eq("previous_session_id", session.id).eq("workspace_id", workspaceId).is("deleted_at", null).order("started_at", { ascending: false }).limit(1).maybeSingle<SessionLink>()
+      ? serviceClient.from("sessions").select(LINK_COLUMNS).eq("previous_session_id", session.id).eq("workspace_id", workspaceId).is("deleted_at", null).order("started_at", { ascending: false }).limit(1).maybeSingle<SessionLinkRow>()
       : null;
   const [previousResult, nextResult] = await Promise.all([previous, next]);
   const failed = previousResult?.error ?? nextResult?.error;
   if (failed) return errorResponse("session_lookup_failed", 500, failed, workspaceId, session.id);
-  return { previous_session: previousResult?.data ?? null, next_session: nextResult?.data ?? null };
+  return { previous_session: visibleLink(previousResult?.data ?? null, viewerId), next_session: visibleLink(nextResult?.data ?? null, viewerId) };
 }
 
 // A cloud host reads its own session at startup. Its run token binds it to this session,
@@ -293,7 +303,7 @@ export const EVENTS = withHostAuth<EventsRequest>(async (req, caller) => {
 
   const rows = (events ?? []) as Partial<SessionEventRow>[];
   const [links, authors, recent, files, startedBy, resumable] = await Promise.all([
-    loadSessionLinks(workspaceId, session),
+    loadSessionLinks(workspaceId, session, viewerId),
     loadTurnAuthors(workspaceId, sessionId, rows, viewerId),
     loadRecentAuthors(workspaceId, sessionId),
     loadTurnAttachments(workspaceId, sessionId, rows),

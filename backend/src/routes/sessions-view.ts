@@ -28,11 +28,19 @@ export function parseViewQuery(params: URLSearchParams): (Partial<Record<"before
 
 const SLOW_VIEW_MS = 1_000;
 
-/** Logs a slow view with the database time and the enrichment time apart, so a slow open points at the right step. */
-function logSlowView(startedAt: number, queriedAt: number, state: boolean) {
+/** Times one enrichment step. Steps run in parallel, so the slowest one, plus names, sets the enrichment time. */
+function timed<T>(steps: Record<string, number>, name: string, work: Promise<T> | null): Promise<T> | null {
+  if (!work) return null;
+  const startedAt = performance.now();
+  return work.finally(() => { steps[name] = Math.round(performance.now() - startedAt); });
+}
+
+/** Logs a slow view with the database time, the enrichment time and each enrichment step, so a slow open points at the right step. */
+function logSlowView(startedAt: number, queriedAt: number, state: boolean, steps: Record<string, number>) {
   const total = performance.now() - startedAt;
   if (total < SLOW_VIEW_MS) return;
-  console.warn(`[session-view] slow GET view: ${Math.round(total)} ms (read_session_view ${Math.round(queriedAt - startedAt)} ms, enrichment ${Math.round(performance.now() - queriedAt)} ms, state=${state})`);
+  const detail = Object.entries(steps).map(([name, ms]) => `${name} ${ms}`).join(", ");
+  console.warn(`[session-view] slow GET view: ${Math.round(total)} ms (read_session_view ${Math.round(queriedAt - startedAt)} ms, enrichment ${Math.round(performance.now() - queriedAt)} ms, state=${state}; steps: ${detail})`);
 }
 
 export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
@@ -55,19 +63,20 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   const queriedAt = performance.now();
   const result = data as { page: SessionTranscriptPage; snapshot?: { session: SessionRow; approvals: LiveSessionEvent[]; agents: SessionAgentSummary[] } };
   const rows = [...result.page.events, ...result.page.dependencies];
+  const steps: Record<string, number> = {};
   const [authors, files, inputs, recent, links, startedBy] = await Promise.all([
-    loadTurnAuthors(workspaceId, sessionId, rows, caller.userId),
-    loadTurnAttachments(workspaceId, sessionId, rows),
-    query.state ? loadViewerInputs(workspaceId, sessionId, caller.userId) : null,
-    query.state ? loadRecentAuthors(workspaceId, sessionId) : null,
-    result.snapshot ? loadSessionLinks(workspaceId, result.snapshot.session) : null,
-    result.snapshot ? loadSessionStartedBy(workspaceId, sessionId, caller.userId) : null,
+    timed(steps, "authors", loadTurnAuthors(workspaceId, sessionId, rows, caller.userId))!,
+    timed(steps, "attachments", loadTurnAttachments(workspaceId, sessionId, rows))!,
+    timed(steps, "inputs", query.state ? loadViewerInputs(workspaceId, sessionId, caller.userId) : null),
+    timed(steps, "recent", query.state ? loadRecentAuthors(workspaceId, sessionId) : null),
+    timed(steps, "links", result.snapshot ? loadSessionLinks(workspaceId, result.snapshot.session, caller.userId) : null),
+    timed(steps, "started_by", result.snapshot ? loadSessionStartedBy(workspaceId, sessionId, caller.userId, result.snapshot.session.parent_session_id ?? null) : null),
   ]);
   if (startedBy && !startedBy.ok) return errorResponse("session_view_failed", 500, startedBy.error, workspaceId, sessionId);
   if (!authors.ok || !files.ok || (inputs && !inputs.ok) || (recent && !recent.ok)) return errorResponse("session_view_failed", 500, undefined, workspaceId, sessionId);
   if (links instanceof Response) return links;
   const ids = [...new Set([...(query.state ? [caller.userId] : []), ...authors.bySeq.values(), ...(result.snapshot ? [result.snapshot.session.owner_user_id] : []), ...(inputs?.inputs.map((i) => i.author_user_id) ?? []), ...(recent?.rows.map((r) => r.author_user_id) ?? [])])];
-  const names = await loadDisplayNames(serviceClient, ids, []);
+  const names = await timed(steps, "names", loadDisplayNames(serviceClient, ids, []))!;
   if (!names.ok) return errorResponse(names.code, 500, names.detail, workspaceId, sessionId);
   const named = (events: LiveSessionEvent[]) => events.map((event) => {
     const id = authors.bySeq.get(event.seq);
@@ -77,7 +86,7 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
     return id ? { ...withFiles, author_user_id: id, author_name: source ? "Draft" : names.users.get(id) ?? null, ...(source ? { source } : {}) } : withFiles;
   });
   const page = { ...result.page, events: named(result.page.events), dependencies: named(result.page.dependencies) };
-  logSlowView(startedAt, queriedAt, query.state);
+  logSlowView(startedAt, queriedAt, query.state, steps);
   if (!result.snapshot) return Response.json({ page });
   const session = Object.fromEntries(SESSION_COLUMNS.split(", ").map((key) => [key, result.snapshot!.session[key as keyof SessionRow]]));
   return Response.json({ page, snapshot: {
