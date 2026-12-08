@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { render } from "../test-render";
 import { IntegrationActionsProvider } from "./IntegrationActionsContext";
 import { DRIVE_FOLDER_CONSENT, DriveFoldersPanel, useSyncedGoogleDriveFolders } from "./DriveFoldersPanel";
 import type { DriveFolderOptionsResult, IntegrationActions, SyncedGoogleDriveFoldersResult } from "../types";

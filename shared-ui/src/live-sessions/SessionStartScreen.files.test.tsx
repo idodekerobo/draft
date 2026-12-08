@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { render } from "../test-render";
 import { clearDraft, NEW_SESSION_DRAFT_KEY } from "./drafts";
 import { SessionStartScreen, clearSessionStartValues, type StartRequest, type StartResult } from "./SessionStartScreen";
 
