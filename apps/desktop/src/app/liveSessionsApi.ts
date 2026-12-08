@@ -85,6 +85,10 @@ export const liveSessionsApi: LiveSessionsApi = {
     if (!result.ok) throw new Error(result.error);
     return result.sessionId;
   },
+  markSeen: async (sessionId, seq) => {
+    const result = await rpc.request.markLiveSessionSeen({ sessionId, seq });
+    if (!result.ok) throw new Error(result.error);
+  },
   deleteSession: async (sessionId) => {
     const result = await rpc.request.deleteLiveSession({ sessionId });
     if (!result.ok) throw new Error(result.error);

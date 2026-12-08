@@ -209,6 +209,16 @@ export async function actOnLiveSessionInput(sessionId: string, inputId: string, 
   }
 }
 
+/** Records that the person has seen a session through a finished-turn seq. */
+export async function markLiveSessionSeen(sessionId: string, seq: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await hostServices().fetchServer(`${sessionBase(sessionId)}/seen`, { method: "POST", body: JSON.stringify({ seq }) });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "session_seen_failed" };
+  }
+}
+
 /** Sends a teammate's decision on an open permission request. */
 export async function decideLiveSessionApproval(
   sessionId: string,

@@ -26,6 +26,13 @@ function setup(props: Partial<Parameters<typeof SessionsLayout>[0]> = {}) {
 }
 
 describe("SessionsLayout", () => {
+  it("shows an unread dot and name only on a session with a finished turn not yet seen", () => {
+    setup({ sessions: [{ ...sessions[0]!, mine: true, last_turn_settled_seq: 5, seen_through_seq: 3 }, { ...sessions[1]!, mine: true, last_turn_settled_seq: 5, seen_through_seq: 5 }] });
+    expect(screen.getAllByText(", unread")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /fix login.*unread/ })).toBeTruthy();
+    expect(document.querySelectorAll(".ui-sessions__unread")).toHaveLength(1);
+  });
+
   it("shows the folder name in each row's caption", () => {
     setup();
     expect(screen.getAllByText("app")).toHaveLength(2);

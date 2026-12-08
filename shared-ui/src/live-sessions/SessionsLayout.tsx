@@ -7,9 +7,13 @@ import { useWakingSession } from "./useWakingSession";
 import { displayStatus } from "./display-status";
 import { displayHostName } from "./host-name";
 import { groupSessionsByDay, lastActivityAt } from "./session-groups";
+import { isUnread } from "draft-core/live-sessions";
 import { sessionTitle } from "./sessions-list";
 import { SessionMenu, useSessionMenu, type SessionMenuItem } from "./SessionMenu";
 import { useMinuteClock } from "./useMinuteClock";
+import { QueryClientContext } from "@tanstack/react-query";
+import { prefetchSessionStream } from "./useSessionStream";
+import { useSessionViewStates } from "./view-state";
 import type { LiveSession, LiveSessionsApi } from "./types";
 
 interface ColumnContext {
@@ -43,15 +47,23 @@ export function ColumnToggleButton({ where }: { where: "column" | "main" }) {
   );
 }
 
-function SessionRow({ session, selected, now, onSelect, menuItems, onMenuSelect }: { session: LiveSession; selected: boolean; now: number; onSelect: (id: string) => void; menuItems: SessionMenuItem[]; onMenuSelect: (item: SessionMenuItem) => void }) {
+function SessionRow({ session, selected, now, onSelect, onWarm, menuItems, onMenuSelect }: { session: LiveSession; selected: boolean; now: number; onSelect: (id: string) => void; onWarm?: (id: string) => void; menuItems: SessionMenuItem[]; onMenuSelect: (item: SessionMenuItem) => void }) {
   const status = displayStatus(useWakingSession(session), now);
   const host = displayHostName(session);
+  const unread = isUnread(session);
   return (
     <li data-session-id={session.id}>
-      <button type="button" className="ui-sessions__row" aria-current={selected ? "true" : undefined} onClick={() => onSelect(session.id)}>
+      <button type="button" className="ui-sessions__row" aria-current={selected ? "true" : undefined} onClick={() => onSelect(session.id)}
+        onPointerEnter={onWarm && !selected ? () => onWarm(session.id) : undefined} onFocus={onWarm && !selected ? () => onWarm(session.id) : undefined}>
         <span className="ui-sessions__row-top">
-          <span className="ui-sessions__row-title">{sessionTitle(session)}</span>
-          <span className="ui-muted ui-sessions__row-time">{relativeTime(lastActivityAt(session), { now, compact: true })}</span>
+          <span className={`ui-sessions__row-title${unread ? " ui-sessions__row-title--unread" : ""}`}>
+            {sessionTitle(session)}
+            {unread && <span className="ui-visually-hidden">, unread</span>}
+          </span>
+          <span className="ui-sessions__row-meta">
+            <span className="ui-muted ui-sessions__row-time">{relativeTime(lastActivityAt(session), { now, compact: true })}</span>
+            {unread && <span className="ui-sessions__unread" aria-hidden="true" />}
+          </span>
         </span>
         {session.folder_name && <span className="ui-muted ui-sessions__row-sub ui-sessions__row-folder">{session.folder_name}</span>}
         {host && <span className="ui-muted ui-sessions__row-sub ui-sessions__row-folder">{host}</span>}
@@ -123,7 +135,8 @@ export function SessionsLayout({
   /** Present when this app can start sessions. */
   onNew?: () => void;
   /** Gives each owned row a Delete item when the app can delete. */
-  api?: Pick<LiveSessionsApi, "deleteSession">;
+  /** With the full API, hovering or focusing a row starts loading that session. */
+  api?: Pick<LiveSessionsApi, "deleteSession"> | LiveSessionsApi;
   /** The app's own items for a row, shown above Delete. */
   menuItems?: (session: LiveSession) => SessionMenuItem[];
   onDeleted?: (sessionId: string) => void;
@@ -131,6 +144,11 @@ export function SessionsLayout({
   children: ReactNode;
 }) {
   const menu = useSessionMenu({ api: api ?? {}, items: menuItems, onDeleted });
+  const queryClient = useContext(QueryClientContext);
+  const { scope } = useSessionViewStates();
+  const warm = useMemo(() => (queryClient && api && "fetchEvents" in api
+    ? (id: string) => { void prefetchSessionStream(queryClient, api, id, scope).catch(() => {}); }
+    : undefined), [api, queryClient, scope]);
   const [open, setOpen] = useState(true);
   const [width, setWidth] = useState(COLUMN_DEFAULT_PX);
   const [containerWidth, setContainerWidth] = useState(Infinity);
@@ -249,7 +267,7 @@ export function SessionsLayout({
                     <h3 className="ui-sessions__group">{group.label}</h3>
                     <ul className="ui-sessions__list">
                       {group.sessions.map((session) => (
-                        <SessionRow key={session.id} session={session} selected={session.id === selectedId} now={now} onSelect={onSelect} menuItems={menu.itemsFor(session)} onMenuSelect={menu.choose} />
+                        <SessionRow key={session.id} session={session} selected={session.id === selectedId} now={now} onSelect={onSelect} onWarm={warm} menuItems={menu.itemsFor(session)} onMenuSelect={menu.choose} />
                       ))}
                     </ul>
                   </section>

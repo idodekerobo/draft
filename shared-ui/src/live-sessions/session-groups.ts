@@ -10,7 +10,7 @@ export const lastActivityAt = (session: Pick<LiveSession, "last_event_at" | "sta
 
 const dayStart = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
-/** Most recently active first, grouped by the local calendar day of the last activity. Empty groups are left out. */
+/** Newest started first, so a row stays in place when it gets new activity. Grouped by the local calendar day of the start. Empty groups are left out. */
 export function groupSessionsByDay(sessions: LiveSession[], now = new Date()): SessionGroup[] {
   const today = dayStart(now);
   const yesterday = dayStart(new Date(today - 1));
@@ -19,9 +19,9 @@ export function groupSessionsByDay(sessions: LiveSession[], now = new Date()): S
     { label: "Yesterday", sessions: [] },
     { label: "Earlier", sessions: [] },
   ];
-  const sorted = [...sessions].sort((a, b) => Date.parse(lastActivityAt(b)) - Date.parse(lastActivityAt(a)));
+  const sorted = [...sessions].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   for (const session of sorted) {
-    const day = dayStart(new Date(lastActivityAt(session)));
+    const day = dayStart(new Date(session.started_at));
     groups[day >= today ? 0 : day >= yesterday ? 1 : 2]!.sessions.push(session);
   }
   return groups.filter((group) => group.sessions.length > 0);

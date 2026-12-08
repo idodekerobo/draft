@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sessionSignalTopic, splitAuthor } from "draft-core/live-sessions";
 import { useQueryClient, useSuspenseQuery } from "../query";
+import type { QueryClient } from "@tanstack/react-query";
 import { mergeEvents, patchAuthors } from "./merge-events";
 import { mergeTranscriptPage, transcriptEvents } from "./transcript-pages";
 import { useSessionViewStates } from "./view-state";
@@ -20,10 +21,16 @@ export interface SessionStreamData {
   approvals?: LiveSessionEvent[];
   inputRevision?: number;
   stateNeedsRefresh?: boolean;
+  /** Goes up when a catch-up replaces the latest-window range. An older-page load from an earlier range is dropped. */
+  generation?: number;
+  /** A catch-up waits for the reader to come back to the bottom. */
+  catchUpPending?: boolean;
 }
 
 export interface SessionStreamState extends SessionStreamData {
   refresh(): Promise<void>;
+  /** The view reports whether the reader is scrolled up in the latest window. */
+  setReaderAway?(away: boolean): void;
   cacheKey: readonly string[];
   readThrough: number;
   recentEvents: LiveSessionEvent[];
@@ -43,52 +50,63 @@ export interface SessionStreamState extends SessionStreamData {
 
 export const sessionStreamKey = (sessionId: string, scope?: string) => scope ? ["live-session", scope, sessionId] as const : ["live-session", sessionId] as const;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** A prefetched stream counts as fresh this long, so a hover then a click makes one request. */
+export const STREAM_PREFETCH_FRESH_MS = 2_000;
 export const sessionPollMs = (connected: boolean) => connected ? SESSION_SAFETY_POLL_MS : SESSION_DISCONNECTED_POLL_MS;
 
-export function useSessionStream(api: LiveSessionsApi, sessionId: string): SessionStreamState {
-  const states = useSessionViewStates();
-  const client = useQueryClient();
-  const key = useMemo(() => sessionStreamKey(sessionId, api.fetchView ? states.scope : undefined), [sessionId, api.fetchView, states.scope]);
-  const active = useRef(true);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  const [connected, setConnected] = useState(true);
-  const [windowSeq, setWindowSeq] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [failedTarget, setFailedTarget] = useState<number | null>(null);
-  const focusRequest = useRef(0);
-  const busy = useRef(false);
-  const [windowVersion, setWindowVersion] = useState(0);
-  const focusKey = (seq: number) => [...key, "window", String(seq)];
-  useEffect(() => api.watchConnection?.(setConnected), [api]);
-  const { data, refetch, error: queryError } = useSuspenseQuery({
-    queryKey: key,
-    queryFn: async ({ client }): Promise<SessionStreamData> => {
+/** Development only: how long a session took to load, and whether a catch-up replaced the range. No content is logged. */
+function logStreamTiming(sessionId: string, timing: { firstMs: number; totalMs: number; replaced: boolean; cached: boolean }) {
+  if (typeof process === "undefined" || process.env.NODE_ENV === "production") return;
+  console.debug(`[session-view] ${sessionId.slice(0, 8)} first page ${timing.firstMs} ms, shown ${timing.totalMs} ms, cached=${timing.cached}, replaced=${timing.replaced}`);
+}
+
+/** What the stream fetch needs from the view that runs it. A prefetch runs it with the defaults. */
+export interface StreamFetchOptions {
+  isActive(): boolean;
+  /** The reader is scrolled up in the latest window, so a catch-up must not replace what they see. */
+  readerAway(): boolean;
+}
+const PREFETCH_OPTIONS: StreamFetchOptions = { isActive: () => true, readerAway: () => false };
+
+/** The query key of a session's latest-window stream, for the API in use. Mount, hover, focus and prefetch all use it. */
+export const streamQueryKey = (api: LiveSessionsApi, sessionId: string, scope?: string) => sessionStreamKey(sessionId, api.fetchView ? scope : undefined);
+
+export function streamQueryFn(api: LiveSessionsApi, sessionId: string, key: readonly string[], options: StreamFetchOptions = PREFETCH_OPTIONS) {
+  return async ({ client }: { client: QueryClient }): Promise<SessionStreamData> => {
       const previous = client.getQueryData<SessionStreamData>(key);
       if (api.fetchView) {
+        const startedAt = Date.now();
         const response = await api.fetchView(sessionId, previous?.page ? { after: previous.page.readThrough } : {});
+        const firstAt = Date.now();
         if (!response.snapshot) throw new Error("Session state was missing");
         let page = mergeTranscriptPage(previous?.page, response.page);
+        let replaced = false;
         const snapshot = response.snapshot;
         const makeData = (): SessionStreamData => {
           const current = client.getQueryData<SessionStreamData>(key);
-          if (current?.page) page = mergeTranscriptPage(current.page, page);
+          if (current?.page && !replaced) page = mergeTranscriptPage(current.page, page);
           page = { ...page, events: patchAuthors(page.events, snapshot.authors), dependencies: patchAuthors(page.dependencies, snapshot.authors) };
           const events = previous?.page?.events === page.events && previous.page.dependencies === page.dependencies ? previous.events : transcriptEvents(page);
           const localInputs = current?.inputRevision !== previous?.inputRevision ? (current?.inputs ?? []).filter((input) =>
             !previous?.inputs.some((old) => old.id === input.id) && !snapshot.inputs.some((fresh) => fresh.id === input.id)
             && !events.some((event) => event.kind === "user_message" && !event.payload.agent_id && !!splitAuthor(event.payload.text ?? "").inputRef && input.id.startsWith(splitAuthor(event.payload.text ?? "").inputRef!))) : [];
+          const generation = (current?.generation ?? 0) + (replaced ? 1 : 0);
           return { session: snapshot.session, viewer: snapshot.viewer, inputs: [...snapshot.inputs, ...localInputs], events, page,
-            agents: snapshot.agents, approvals: snapshot.approvals, inputRevision: current?.inputRevision, stateNeedsRefresh: localInputs.length > 0 };
+            agents: snapshot.agents, approvals: snapshot.approvals, inputRevision: current?.inputRevision, stateNeedsRefresh: localInputs.length > 0, generation };
 
         };
         syncSessionIntoLists(client, snapshot.session);
-        while (page.hasNewer && active.current) {
-          client.setQueryData(key, makeData());
-          const next = await api.fetchView(sessionId, { after: page.readThrough, through: page.through, state: false });
-          if (next.page.readThrough <= page.readThrough && next.page.hasNewer) throw new Error("History cursor did not advance");
-          page = mergeTranscriptPage(page, next.page);
+        if (page.hasNewer && options.isActive()) {
+          if (previous?.page && options.readerAway()) {
+            // The reader is up in the history: keep their range, and catch up once they are back at the bottom.
+            return { ...makeData(), catchUpPending: true };
+          }
+          // More new messages than one page: show the newest page now; older ones load when the reader scrolls up.
+          const tail = await api.fetchView(sessionId, { through: response.page.through, state: false });
+          page = tail.page;
+          replaced = true;
         }
+        logStreamTiming(sessionId, { firstMs: firstAt - startedAt, totalMs: Date.now() - startedAt, replaced, cached: !!previous?.page });
         return makeData();
       }
       let events = previous?.events ?? [];
@@ -106,7 +124,36 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
       syncSessionIntoLists(client, page.session);
       if (previous && !grew && sameJson(previous.session, page.session) && sameJson(previous.inputs, page.inputs) && sameJson(previous.viewer, page.viewer)) return previous;
       return { session: page.session, viewer: page.viewer, events, inputs: page.inputs };
-    },
+    
+  };
+}
+
+/** Starts loading a session before it opens (hover, keyboard focus), so the click finds it ready. One request per key at a time. */
+export function prefetchSessionStream(client: QueryClient, api: LiveSessionsApi, sessionId: string, scope?: string) {
+  const key = streamQueryKey(api, sessionId, scope);
+  return client.prefetchQuery({ queryKey: key, queryFn: streamQueryFn(api, sessionId, key), staleTime: STREAM_PREFETCH_FRESH_MS });
+}
+
+export function useSessionStream(api: LiveSessionsApi, sessionId: string): SessionStreamState {
+  const states = useSessionViewStates();
+  const client = useQueryClient();
+  const key = useMemo(() => streamQueryKey(api, sessionId, states.scope), [api, sessionId, states.scope]);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const [connected, setConnected] = useState(true);
+  const [windowSeq, setWindowSeq] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [failedTarget, setFailedTarget] = useState<number | null>(null);
+  const focusRequest = useRef(0);
+  const busy = useRef(false);
+  const [windowVersion, setWindowVersion] = useState(0);
+  const focusKey = (seq: number) => [...key, "window", String(seq)];
+  useEffect(() => api.watchConnection?.(setConnected), [api]);
+  const readerAway = useRef(false);
+  const { data, refetch, error: queryError } = useSuspenseQuery({
+    queryKey: key,
+    queryFn: streamQueryFn(api, sessionId, key, { isActive: () => active.current, readerAway: () => readerAway.current }),
     structuralSharing: false,
     staleTime: 0,
     refetchInterval: sessionPollMs(connected),
@@ -116,12 +163,18 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
     if (response.data?.stateNeedsRefresh) await refetch({ cancelRefetch: false });
   }, [refetch]);
   useSignals(api.watchSignals, sessionSignalTopic(sessionId), refresh);
+  const catchUpPending = data.catchUpPending === true;
+  const setReaderAway = useCallback((away: boolean) => {
+    readerAway.current = away;
+    if (!away && catchUpPending) void refresh();
+  }, [catchUpPending, refresh]);
   const focused = windowSeq === null ? undefined : client.getQueryData<SessionTranscriptPage>(focusKey(windowSeq));
   const visible = focused ?? data.page;
   const loadOlder = async () => {
     if (!api.fetchView || !visible?.hasOlder || visible.before === null || busy.current) return false;
     busy.current = true; setLoading(true); setError(null); setFailedTarget(null);
     const capturedSeq = windowSeq;
+    const capturedGeneration = data.generation ?? 0;
     try {
       const response = await client.fetchQuery({ queryKey: [...key, "older", String(capturedSeq), String(visible.before)],
         queryFn: () => api.fetchView!(sessionId, { before: visible.before!, through: visible.through, state: false }), staleTime: Infinity });
@@ -130,7 +183,8 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
         if (active.current) setWindowVersion((v) => v + 1);
       } else {
         client.setQueryData<SessionStreamData>(key, (current) => {
-          if (!current) return current;
+          // A catch-up replaced the range while this page loaded; its cursor belongs to the old range.
+          if (!current || (current.generation ?? 0) !== capturedGeneration) return current;
           const page = mergeTranscriptPage(current.page, response.page, "older");
           return { ...current, page, events: transcriptEvents(page) };
         });
@@ -168,7 +222,7 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
     } finally { if (active.current && request === focusRequest.current) setLoading(false); }
   };
   const events = useMemo(() => focused ? transcriptEvents(focused) : data.events, [focused, data.events, windowVersion]);
-  return { ...data, events, updateError: queryError ? "Session updates are delayed." : null, cacheKey: key, recentEvents: data.events, readThrough: data.page?.readThrough ?? data.events.at(-1)?.seq ?? 0,
+  return { ...data, events, setReaderAway, updateError: queryError ? "Session updates are delayed." : null, cacheKey: key, recentEvents: data.events, readThrough: data.page?.readThrough ?? data.events.at(-1)?.seq ?? 0,
     refresh,
     history: api.fetchView ? { before: visible?.before ?? null, hasOlder: visible?.hasOlder ?? false, loading, error, failedTarget, focused: windowSeq !== null, loadOlder, focus, latest: () => { focusRequest.current++; setWindowSeq(null); setError(null); setFailedTarget(null); setLoading(false); } } : undefined };
 }

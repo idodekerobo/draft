@@ -45,8 +45,11 @@ export default function SessionsPage() {
       });
       try { sessionStorage.removeItem(storageKey); } catch {}
       void queryClient.invalidateQueries({ queryKey: ["ws", workspaceId, "live-sessions"] });
-      markInAppNavigation();
-      router.push(`/sessions/${result.session.id}`);
+      // The person may have opened another session while this one started: then it starts in the background.
+      if (window.location.pathname === "/sessions") {
+        markInAppNavigation();
+        router.push(`/sessions/${result.session.id}`);
+      }
       return { ok: true };
     } catch (error) {
       const uncertain = !(error instanceof ApiError) || error.status === 0 || error.status >= 500;

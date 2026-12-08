@@ -52,6 +52,8 @@ export interface LiveSessionsApi {
   resume?(sessionId: string): Promise<void>;
   /** Starts a cloud chat that continues a finished routine run, and returns the new session's id. Throws with a code to show. Absent where the app cannot start one. */
   continueInChat?(sessionId: string): Promise<string>;
+  /** Records that the viewer has seen the session through a finished-turn seq (0 marks a first open). Absent where unread is not tracked. Throws on failure. */
+  markSeen?(sessionId: string, seq: number): Promise<void>;
   /** Hides the owner's session from everyone in Draft. A live session ends first. Absent where the app cannot delete. Throws on failure. */
   deleteSession?(sessionId: string): Promise<void>;
   /** Calls `onChange` with the names of the other people watching. Returns the stop function. Absent where presence is not available. */
@@ -61,7 +63,7 @@ export interface LiveSessionsApi {
    * `catch-up` when the connection is joined or comes back, so nothing is missed. Returns the stop function.
    * Absent where Realtime is not available; the app then relies on its slow safety polls alone.
    */
-  watchSignals?(topic: string, onSignal: (event: string) => void): () => void;
+  watchSignals?(topic: string, onSignal: (event: string, payload?: unknown) => void): () => void;
   /** Calls `onChunk` with each piece of text the agent is writing. Nothing is stored; a viewer who joins late sees only what comes after. Returns the stop function. Absent where Realtime is not available. */
   watchLiveText?(sessionId: string, onChunk: (chunk: LiveTextChunk) => void): () => void;
   /** Calls `onChange` with whether every watched topic is joined, now and at each change. Returns the stop function. */

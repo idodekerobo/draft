@@ -471,6 +471,7 @@ export type AppRPCType = {
       resumeLiveSession: { params: { sessionId: string }; response: { ok: true } | { ok: false; error: string; code?: string; requestId?: string } };
 
       /** Hide the owner's session in Draft, ending it first if it is live. Nothing on this computer is removed. */
+      markLiveSessionSeen: { params: { sessionId: string; seq: number }; response: { ok: true } | { ok: false; error: string } };
       deleteLiveSession: { params: { sessionId: string }; response: { ok: true } | { ok: false; error: string } };
 
       /** Ids of the live sessions that run on this computer. */

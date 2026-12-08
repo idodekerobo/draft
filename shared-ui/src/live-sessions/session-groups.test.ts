@@ -28,9 +28,16 @@ describe("groupSessionsByDay", () => {
     expect(groupSessionsByDay([], NOW)).toEqual([]);
   });
 
-  it("orders and groups by last activity, falling back to the start time", () => {
+  it("orders and groups by start time, so new activity does not move a row", () => {
     const active = { ...session("started-yesterday", new Date(2026, 9, 26, 9)), last_event_at: new Date(2026, 9, 27, 14).toISOString() };
     const groups = groupSessionsByDay([session("noon", new Date(2026, 9, 27, 12)), active, session("quiet", new Date(2026, 9, 27, 8))], NOW);
-    expect(groups.map((g) => [g.label, g.sessions.map((s) => s.id)])).toEqual([["Today", ["started-yesterday", "noon", "quiet"]]]);
+    expect(groups.map((g) => [g.label, g.sessions.map((s) => s.id)])).toEqual([["Today", ["noon", "quiet"]], ["Yesterday", ["started-yesterday"]]]);
+  });
+
+  it("breaks a tie in start time by id, the same way every time", () => {
+    const at = new Date(2026, 9, 27, 9);
+    const ids = (list: LiveSession[]) => groupSessionsByDay(list, NOW)[0]!.sessions.map((s) => s.id);
+    expect(ids([session("a", at), session("b", at)])).toEqual(["b", "a"]);
+    expect(ids([session("b", at), session("a", at)])).toEqual(["b", "a"]);
   });
 });

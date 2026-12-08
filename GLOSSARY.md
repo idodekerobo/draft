@@ -18,6 +18,10 @@ When you add a concept, add it here first.
 - **Turn settled**: the session event that marks the end of an agent turn and names the message inputs that turn
   answered (`session_events.kind = 'turn_settled'`, payload `inputIds`). The host or Home writes it, and it is what a
   watch waits for. Not: an agent run ending, or a session going to sleep.
+- **Seen through**: the latest finished-turn seq of a session that a person has seen. Table `session_seen`
+  (`seen_through_seq`). Not: the read-through sequence of a session view, or input consumption (`consumed_seq`).
+- **Unread session**: a session whose latest finished turn (`sessions.last_turn_settled_seq`) is past a person's
+  seen-through seq. It applies to the person's own sessions and to sessions they opened at least once.
 - **Captured session**: a coding session ingested from someone's own machine, with summary state. Table `captured_sessions`.
   Draft did not start it.
 - **Run**: one agent process that Draft starts with one fixed spec (`AgentRunSpec`). Table `agent_runs`. A cloud session

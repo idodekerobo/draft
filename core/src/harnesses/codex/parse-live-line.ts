@@ -116,6 +116,8 @@ export function parseCodexLine(line: LiveLineInput): ParsedLiveEvent[] {
     base = `${params.threadId ?? line.stream}:turn:${params.turn.id ?? line.position}`;
     if (params.turn.status === "failed") events = [{ kind: "session_note", payload: { text: params.turn.error?.message ?? "The turn failed" } }];
     else if (params.turn.status === "interrupted") events = [{ kind: "session_note", payload: { text: "The turn was interrupted" } }];
+    // The end of the turn, as the Claude driver reports it: watches and unread sessions wait for it.
+    events.push({ kind: "turn_settled", payload: { turnKey: params.turn.id ?? base, outcome: params.turn.status ?? "completed" } });
   } else {
     return [];
   }

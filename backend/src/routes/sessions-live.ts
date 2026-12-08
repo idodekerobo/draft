@@ -37,6 +37,7 @@ type LinesRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/lin
 type HeartbeatRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/heartbeat">;
 type EndRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/end">;
 type DeleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId">;
+type SeenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/seen">;
 type ReopenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/reopen">;
 type RawRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw">;
 type RawDownloadRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/raw/download">;
@@ -69,6 +70,29 @@ async function withOwnerNames(workspaceId: string, sessions: SessionRow[], calle
   };
 }
 
+async function loadSeenThrough(userId: string, sessionIds: string[]): Promise<Map<string, number> | Error> {
+  if (sessionIds.length === 0) return new Map();
+  const { data, error } = await serviceClient.from("session_seen").select("session_id, seen_through_seq")
+    .eq("user_id", userId).in("session_id", sessionIds);
+  if (error) return new Error(error.message);
+  return new Map((data ?? []).map((r: { session_id: string; seen_through_seq: number }) => [r.session_id, Number(r.seen_through_seq)]));
+}
+
+/** Records that the caller has seen a session through a finished-turn seq (0 marks a first open). */
+export const SEEN = withAuth<SeenRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  const denied = await authorize(workspaceId, caller.userId);
+  if (denied) return denied;
+  const read = await readBody(req);
+  if (!read.ok) return read.response;
+  const seq = read.body.seq;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return errorResponse("invalid_seq", 400);
+
+  const { error } = await serviceClient.rpc("mark_session_seen", { p_user_id: caller.userId, p_workspace_id: workspaceId, p_session_id: sessionId, p_seq: seq });
+  if (error) return knownDbError(error.message) ?? errorResponse("session_seen_failed", 500, error, workspaceId, sessionId);
+  return new Response(null, { status: 204 });
+});
+
 export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
   const denied = await authorize(req.params.id, caller.userId);
   if (denied) return denied;
@@ -82,12 +106,17 @@ export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
     // Home has its own screen. No Home session is listed, and dropping them before the limit keeps them from pushing out real sessions.
     .eq("is_home", false)
     .order("started_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(LIST_LIMIT);
   if (error) return errorResponse("sessions_lookup_failed", 500, error, req.params.id);
 
-  const named = await withOwnerNames(req.params.id, (data ?? []) as SessionRow[], caller.userId);
+  const rows = (data ?? []) as SessionRow[];
+  const named = await withOwnerNames(req.params.id, rows, caller.userId);
   if (named instanceof Response) return named;
-  return Response.json({ sessions: named.sessions, startOptions: { userId: caller.userId } });
+  const seen = await loadSeenThrough(caller.userId, rows.map((s) => s.id));
+  if (seen instanceof Error) return errorResponse("session_seen_lookup_failed", 500, seen, req.params.id);
+  const sessions = named.sessions.map((s) => ({ ...s, seen_through_seq: seen.get(s.id) ?? null }));
+  return Response.json({ sessions, startOptions: { userId: caller.userId } });
 });
 
 /** A cloud session starts its first run in a sandbox now. A failure ends the session, and the response says why. */

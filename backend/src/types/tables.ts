@@ -317,6 +317,7 @@ export interface SessionRow {
   last_event_at: string | null;
   last_seen: string;
   last_seq: number;
+  last_turn_settled_seq: number;
   open_approval_count: number;
   host_id: string;
   host_name: string | null;

@@ -26,6 +26,15 @@ export function parseViewQuery(params: URLSearchParams): (Partial<Record<"before
   return { ...values, agentId, state: params.get("state") !== "false" };
 }
 
+const SLOW_VIEW_MS = 1_000;
+
+/** Logs a slow view with the database time and the enrichment time apart, so a slow open points at the right step. */
+function logSlowView(startedAt: number, queriedAt: number, state: boolean) {
+  const total = performance.now() - startedAt;
+  if (total < SLOW_VIEW_MS) return;
+  console.warn(`[session-view] slow GET view: ${Math.round(total)} ms (read_session_view ${Math.round(queriedAt - startedAt)} ms, enrichment ${Math.round(performance.now() - queriedAt)} ms, state=${state})`);
+}
+
 export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId } = req.params;
   const query = parseViewQuery(new URL(req.url).searchParams);
@@ -33,6 +42,7 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   const denied = await authorize(workspaceId, caller.userId);
   if (denied) return denied;
   // read_session_view checks the viewer itself: a Home session is its owner's alone.
+  const startedAt = performance.now();
   const { data, error } = await serviceClient.rpc("read_session_view", {
     p_workspace_id: workspaceId, p_session_id: sessionId, p_agent_id: query.agentId, p_viewer_user_id: caller.userId,
     p_before: query.before ?? null, p_after: query.after ?? null, p_around: query.around ?? null,
@@ -42,6 +52,7 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
     if (error.message.includes("event_not_found")) return errorResponse("event_not_found", 404);
     return knownDbError(error.message) ?? errorResponse("session_view_failed", 500, error, workspaceId, sessionId);
   }
+  const queriedAt = performance.now();
   const result = data as { page: SessionTranscriptPage; snapshot?: { session: SessionRow; approvals: LiveSessionEvent[]; agents: SessionAgentSummary[] } };
   const rows = [...result.page.events, ...result.page.dependencies];
   const [authors, files, inputs, recent, links, startedBy] = await Promise.all([
@@ -66,6 +77,7 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
     return id ? { ...withFiles, author_user_id: id, author_name: source ? "Draft" : names.users.get(id) ?? null, ...(source ? { source } : {}) } : withFiles;
   });
   const page = { ...result.page, events: named(result.page.events), dependencies: named(result.page.dependencies) };
+  logSlowView(startedAt, queriedAt, query.state);
   if (!result.snapshot) return Response.json({ page });
   const session = Object.fromEntries(SESSION_COLUMNS.split(", ").map((key) => [key, result.snapshot!.session[key as keyof SessionRow]]));
   return Response.json({ page, snapshot: {
