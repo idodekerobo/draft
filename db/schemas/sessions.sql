@@ -50,6 +50,10 @@ create table sessions (
   -- Cloud only: the sandbox volume's provider reference, and the seed the sandbox starts from.
   sandbox_volume     jsonb,
   seed               jsonb,
+  -- When the reconcile sweep removed the machine of this ended session and kept its volume. A revive clears it.
+  sandbox_machine_released_at timestamptz,
+  -- When the owner last resumed this session after it ended. The wake counts failed runs toward its limit only after it.
+  resumed_at         timestamptz,
   raw_storage_path   text,
   raw_uploaded_at    timestamptz,
   -- The raw_uploaded_at last captured as a coding session (captured_sessions). A resumed session uploads again and is captured again.

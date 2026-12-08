@@ -282,6 +282,8 @@ export type LiveSessionStatus = "starting" | "live" | "host_offline" | "sleeping
 
 export interface LiveSession {
   waking?: boolean;
+  /** The viewer owns this ended cloud session and its disk is kept, so it can be resumed. */
+  can_resume?: boolean;
   id: string;
   owner_user_id: string;
   owner_name: string | null;

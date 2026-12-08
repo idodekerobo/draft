@@ -332,6 +332,10 @@ export interface SessionRow {
   execution_target: "host" | "sandbox" | "backend";
   adapter_id: string;
   sandbox_volume: unknown | null;
+  /** When the reconcile sweep removed the machine of this ended session and kept its volume. */
+  sandbox_machine_released_at?: string | null;
+  /** When the owner last resumed this session after it ended. */
+  resumed_at?: string | null;
   seed: unknown | null;
   /** The session whose agent started this one for its owner. */
   parent_session_id?: string | null;

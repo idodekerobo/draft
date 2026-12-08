@@ -7,6 +7,7 @@ import { serviceClient } from "../db/client";
 import { recordError } from "../errors/record-error";
 import { productionStartDeps } from "../metaharness/sessions/cloud/deps";
 import { beginCloudSessionWake } from "../metaharness/sessions/cloud/wake";
+import { reviveAndWake } from "./sessions-live-resume";
 import { interactiveAdapterFor } from "draft-core/harnesses";
 import { MAX_ATTACHMENTS_PER_MESSAGE, validateSessionMessage, deliveredText, splitAuthor, type AttachmentInfo } from "draft-core/live-sessions";
 import { sameText } from "draft-core/harnesses/claude/live-input-text";
@@ -209,6 +210,25 @@ async function cancelInput(workspaceId: string, sessionId: string, inputId: stri
   return changed === true ? Response.json({ ok: true }) : errorResponse("input_not_actionable", 409);
 }
 
+/**
+ * Resend to an ended cloud session revives it first, when the caller owns it, so the new message wakes it on its kept disk.
+ * A teammate is told to ask the owner. Answers a Response only when the resend must stop.
+ */
+async function reviveForResend(workspaceId: string, sessionId: string, userId: string): Promise<Response | null> {
+  const { data, error } = await serviceClient
+    .from("sessions")
+    .select("owner_user_id, execution_target, status")
+    .eq("id", sessionId)
+    .eq("workspace_id", workspaceId)
+    .is("deleted_at", null)
+    .maybeSingle<{ owner_user_id: string; execution_target: string; status: string }>();
+  if (error) return errorResponse("session_lookup_failed", 500, error, workspaceId, sessionId);
+  if (!data || data.execution_target !== "sandbox" || data.status !== "ended") return null;
+  if (data.owner_user_id !== userId) return errorResponse("owner_must_resume", 409);
+  const revived = await reviveAndWake(workspaceId, sessionId, userId, false);
+  return revived instanceof Response ? revived : null;
+}
+
 export const INPUT_ACTION = withAuth<InputRequest>(async (req, caller) => {
   const { id: workspaceId, sessionId, inputId } = req.params;
   const denied = await authorize(workspaceId, caller.userId);
@@ -222,6 +242,10 @@ export const INPUT_ACTION = withAuth<InputRequest>(async (req, caller) => {
   if (action !== "resend" && action !== "dismiss" && action !== "steer" && action !== "cancel") return errorResponse("invalid_action", 400);
   if (action === "cancel") return cancelInput(workspaceId, sessionId, inputId, caller.userId);
   if (action === "steer") return steerInput(workspaceId, sessionId, inputId, caller.userId);
+  if (action === "resend") {
+    const revived = await reviveForResend(workspaceId, sessionId, caller.userId);
+    if (revived) return revived;
+  }
 
   const { data: dismissed, error } = await serviceClient
     .from("session_inputs")

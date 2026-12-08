@@ -74,6 +74,10 @@ export const liveSessionsApi: LiveSessionsApi = {
     const result = await rpc.request.resumeLiveSession({ sessionId });
     if (!result.ok) throw Object.assign(new Error(result.error), { code: result.code, requestId: result.requestId });
   },
+  resumeCloud: async (sessionId) => {
+    const result = await rpc.request.resumeCloudLiveSession({ sessionId });
+    if (!result.ok) throw new Error(result.error);
+  },
   continueInChat: async (sessionId) => {
     const result = await rpc.request.startLiveSession({
       runtime: "cloud",

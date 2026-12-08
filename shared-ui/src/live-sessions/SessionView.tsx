@@ -205,6 +205,13 @@ function SessionPlaceholder({ back }: { back?: ReactNode }) {
 }
 
 /** One session: breadcrumb header, a stream that follows new messages, and a message box pinned below. */
+/** What a person sees when a cloud session cannot be resumed. Other codes show a general retry message. */
+const CLOUD_RESUME_ERRORS: Partial<Record<string, string>> = {
+  session_busy: "This session is still shutting down. Try again in a moment.",
+  session_not_resumable: "This session's disk is gone, so it can't be resumed. Start a new session.",
+  owner_must_resume: "Only the person who started this session can resume it.",
+};
+
 export function SessionView(props: SessionViewProps) {
   return (
     <DataBoundary
@@ -639,20 +646,25 @@ function SessionContents({
 
   const menu = useSessionMenu({ api, items: menuItems, onDeleted });
 
-  // Only a computer can run a session again. A cloud session that failed to start has no run to bring back.
-  const canResume = Boolean(api.resume) && session.mine === true && session.status === "ended" && !isDraftCloudSession(session) && session.end_reason !== "cleared" && session.end_reason !== "start_failed" && session.end_reason !== "expired";
+  // A computer session runs again on its computer. A cloud session resumes on its kept disk, which the server reports.
+  const cloud = isDraftCloudSession(session);
+  const canResume = cloud
+    ? Boolean(api.resumeCloud) && session.can_resume === true
+    : Boolean(api.resume) && session.mine === true && session.status === "ended" && session.end_reason !== "cleared" && session.end_reason !== "start_failed" && session.end_reason !== "expired";
   const resume = useCallback(async () => {
-    if (!api.resume || resuming) return;
+    const run = cloud ? api.resumeCloud : api.resume;
+    if (!run || resuming) return;
     setResumeState({ sessionId, pending: true, error: null });
     try {
-      await api.resume(sessionId);
+      await run(sessionId);
       await refresh();
       setResumeState(current => current?.sessionId === sessionId ? null : current);
     } catch (error) {
-      const message = error instanceof Error && error.message ? error.message : "Could not resume the session. Try again.";
+      const code = error instanceof Error ? error.message : "";
+      const message = cloud ? (CLOUD_RESUME_ERRORS[code] ?? "Could not resume the session. Try again.") : code || "Could not resume the session. Try again.";
       setResumeState(current => current?.sessionId === sessionId ? { sessionId, pending: false, error: message, requestId: typeof (error as { requestId?: unknown })?.requestId === "string" ? (error as { requestId: string }).requestId : undefined } : current);
     }
-  }, [api, sessionId, refresh, resuming]);
+  }, [api, cloud, sessionId, refresh, resuming]);
 
   // A finished routine run can become a cloud chat. Its own session stays as the record of the run.
   const canContinue = Boolean(api.continueInChat) && session.session_type === "routine" && session.status === "ended" && session.end_reason !== "skipped";
@@ -785,7 +797,7 @@ function SessionContents({
           {readOnly ? (
             <p className="ui-muted ui-session__notice">This run follows its routine on its own. It cannot take messages.</p>
           ) : (
-            <SessionComposer {...inputs} send={sendMessage} onStop={home && running && approvals.length === 0 ? () => void stop() : undefined} stopping={stopping} attachments={takesFiles ? attachments : undefined} modeControl={home ? undefined : modeControl} onCycleMode={!home && modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={home ? home.modelControl : agentControl} placeholder={home?.placeholder} onResume={canResume || resuming || (resumeError && session.mine && !isDraftCloudSession(session)) ? resume : undefined} />
+            <SessionComposer {...inputs} send={sendMessage} onStop={home && running && approvals.length === 0 ? () => void stop() : undefined} stopping={stopping} attachments={takesFiles ? attachments : undefined} modeControl={home ? undefined : modeControl} onCycleMode={!home && modes.permission.length > 0 && !sleeping ? cycleMode : undefined} inputs={needAttention} sessionId={sessionId} ownerName={ownerName} ended={session.status === "ended" || resuming || Boolean(resumeError)} resuming={resuming} resumeRetryable={session.last_failure?.retryable} resumeFailure={resumeError ?? (session.status === "ended" ? session.last_failure?.message : null)} preserveDraft={resuming || Boolean(resumeError) || Boolean(session.last_failure)} hostWait={hostWait} sleeping={sleeping} autoFocus={autoFocusComposer} onEmptyEscape={running && !stopping && approvals.length === 0 && !blockedByPrompt ? () => void stop() : undefined} agentControl={home ? home.modelControl : agentControl} placeholder={home?.placeholder} onResume={canResume || resuming || (resumeError && session.mine && (!cloud || Boolean(api.resumeCloud))) ? resume : undefined} />
           )}
         </div>
       </div>

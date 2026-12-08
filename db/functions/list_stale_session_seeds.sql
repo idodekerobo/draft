@@ -1,6 +1,7 @@
 -- Lists the folder snapshots in session-seeds that no session needs any more: those of ended sessions, and those
 -- of sessions with no row that are older than p_orphan_before (an upload that never started). The reconcile sweep
 -- deletes them, p_limit at a time. The object name holds <workspace>/<session>/seed.tar.gz.
+-- A seed stays while its ended session keeps a disk, since a resumed session's wake links to it.
 create or replace function list_stale_session_seeds(p_orphan_before timestamptz, p_limit integer)
 returns table (object_name text)
 language sql
@@ -17,7 +18,7 @@ as $$
   select s.name
   from seeds s
   left join sessions ss on ss.id = s.session_id
-  where ss.status = 'ended'
+  where (ss.status = 'ended' and ss.sandbox_volume is null)
      or (ss.id is null and s.created_at < p_orphan_before)
   order by s.created_at
   limit p_limit;

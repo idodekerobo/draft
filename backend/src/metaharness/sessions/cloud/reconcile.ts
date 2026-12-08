@@ -31,8 +31,10 @@ export interface ReconcileCloudSessionsDeps {
 export interface ReconcileCloudSessionsResult {
   /** Stuck start attempts that were settled: the session slept, or it ended because it never ran. */
   startsRecovered: number;
-  /** Ended sessions whose sandbox volume was destroyed. */
+  /** Deleted or cleared sessions whose sandbox volume was destroyed. */
   volumesDestroyed: number;
+  /** Ended sessions whose machine was removed. Their volume is kept, so the owner can resume them. */
+  machinesReleased: number;
   /** Snapshots of ended sessions, or of uploads that never started a session, that were deleted. */
   seedsRemoved: number;
   /** Repairs that stopped at a recorded failure. The sweep went on past each one. */
@@ -62,14 +64,21 @@ interface LeakedSessionRow {
 }
 
 /**
- * Repairs what the other sweeps leave: a start attempt that never got going (see recoverStuckStarts), the volume of an
- * ended session, and snapshots no session needs.
+ * Repairs what the other sweeps leave: a start attempt that never got going (see recoverStuckStarts), the volume of a
+ * deleted or cleared session, the machine of any other ended session, and snapshots no session needs.
  */
 export async function reconcileCloudSessions(deps: ReconcileCloudSessionsDeps): Promise<ReconcileCloudSessionsResult> {
   const starts = await recoverStuckStarts(deps);
   const volumes = await reconcileLeakedVolumes(deps);
+  const machines = await releaseEndedMachines(deps);
   const seeds = await reconcileStaleSeeds(deps);
-  return { startsRecovered: starts.recovered, volumesDestroyed: volumes.destroyed, seedsRemoved: seeds.removed, failed: starts.failed + volumes.failed + seeds.failed };
+  return {
+    startsRecovered: starts.recovered,
+    volumesDestroyed: volumes.destroyed,
+    machinesReleased: machines.released,
+    seedsRemoved: seeds.removed,
+    failed: starts.failed + volumes.failed + machines.failed + seeds.failed,
+  };
 }
 
 /**
@@ -207,6 +216,7 @@ async function recoverStuckStart(deps: ReconcileCloudSessionsDeps, session: Stuc
   return "slept";
 }
 
+/** Only a deleted or cleared session loses its volume here. Any other ended session keeps it, so its owner can resume it. */
 async function reconcileLeakedVolumes(deps: ReconcileCloudSessionsDeps): Promise<{ destroyed: number; failed: number }> {
   const { data, error } = await deps.client
     .from("sessions")
@@ -214,6 +224,7 @@ async function reconcileLeakedVolumes(deps: ReconcileCloudSessionsDeps): Promise
     .eq("execution_target", "sandbox")
     .eq("status", "ended")
     .not("sandbox_volume", "is", null)
+    .or("deleted_at.not.is.null,end_reason.eq.cleared")
     .limit(RECONCILE_BATCH);
   if (error) throw error;
 
@@ -261,7 +272,7 @@ async function destroyLeakedVolume(deps: ReconcileCloudSessionsDeps, session: Le
 
   const { error: clearError } = await client
     .from("sessions")
-    .update({ sandbox_volume: null })
+    .update({ sandbox_volume: null, sandbox_machine_released_at: new Date().toISOString() })
     .eq("id", session.id)
     .eq("workspace_id", session.workspace_id)
     .eq("status", "ended");
@@ -270,4 +281,59 @@ async function destroyLeakedVolume(deps: ReconcileCloudSessionsDeps, session: Le
     return "failed";
   }
   return "destroyed";
+}
+
+/**
+ * Removes the machine of an ended session and keeps its volume. A released session is marked, so the next sweep skips
+ * it and already-clean rows never fill the batch. A revive clears the mark.
+ */
+async function releaseEndedMachines(deps: ReconcileCloudSessionsDeps): Promise<{ released: number; failed: number }> {
+  const { data, error } = await deps.client
+    .from("sessions")
+    .select("id, workspace_id, sandbox_volume")
+    .eq("execution_target", "sandbox")
+    .eq("status", "ended")
+    .is("deleted_at", null)
+    .or("end_reason.is.null,end_reason.neq.cleared")
+    .not("sandbox_volume", "is", null)
+    .is("sandbox_machine_released_at", null)
+    .limit(RECONCILE_BATCH);
+  if (error) throw error;
+
+  let released = 0;
+  let failed = 0;
+  for (const session of (data ?? []) as LeakedSessionRow[]) {
+    if (await releaseEndedMachine(deps, session)) released += 1;
+    else failed += 1;
+  }
+  return { released, failed };
+}
+
+async function releaseEndedMachine(deps: ReconcileCloudSessionsDeps, session: LeakedSessionRow): Promise<boolean> {
+  const { client, provider } = deps;
+  const ref: CloudSessionRef = { workspaceId: session.workspace_id, sessionId: session.id };
+  const fail = async (operation: "session" | "execution", code: string, message: string, error?: unknown) => {
+    await recordError({ client, ...ref, operation, code, message, error });
+    return false;
+  };
+
+  const volume = parseVolumeRef(session.sandbox_volume);
+  if (!volume) return fail("session", "sandbox_volume_invalid", "An ended cloud session has no valid sandbox volume ref, so its machine was not released");
+
+  try {
+    const machine = await latestMachineId(client, session.id);
+    const sandbox = { provider: volume.provider, machine: machine ?? "", volume };
+    if (machine && (await provider.status(sandbox)) !== "missing") await provider.destroyMachine(sandbox);
+  } catch (error) {
+    return fail("execution", "machine_release_failed", "Removing the machine of an ended cloud session failed", error);
+  }
+
+  const { error: markError } = await client
+    .from("sessions")
+    .update({ sandbox_machine_released_at: new Date().toISOString() })
+    .eq("id", session.id)
+    .eq("workspace_id", session.workspace_id)
+    .eq("status", "ended");
+  if (markError) return fail("session", "machine_release_mark_failed", "Marking the machine of an ended cloud session as removed failed", markError);
+  return true;
 }

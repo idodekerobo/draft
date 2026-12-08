@@ -64,6 +64,7 @@ import {
   cloudSessionHarnesses,
   uploadLiveSessionSnapshot,
   markLiveSessionSeen,
+  resumeCloudLiveSession,
 } from "./main/live-session-api";
 import {
   endLiveSession,
@@ -989,6 +990,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       endLiveSession: ({ sessionId }) => endLiveSession(sessionId),
 
       resumeLiveSession: ({ sessionId }) => withDesktopMcp(() => resumeLiveSession(sessionId)),
+      resumeCloudLiveSession: ({ sessionId }) => resumeCloudLiveSession(sessionId),
 
       deleteLiveSession: ({ sessionId }) => deleteLiveSession(sessionId),
       markLiveSessionSeen: ({ sessionId, seq }) => markLiveSessionSeen(sessionId, seq),

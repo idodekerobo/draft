@@ -70,6 +70,7 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
     },
     attachmentUrl: async (sessionId, attachmentId) => (await fetchLive<{ url: string }>(`${base}/${sessionId}/attachments/${encodeURIComponent(attachmentId)}/url`)).url,
     actOnInput: (sessionId, inputId, action) => post(`${base}/${sessionId}/inputs/${inputId}`, { action }),
+    resumeCloud: (sessionId) => post(`${base}/${sessionId}/resume`, {}),
     decideApproval: (sessionId, requestId, response) => decide(`${base}/${sessionId}/approvals/${encodeURIComponent(requestId)}/decision`, response),
     deleteSession: async (sessionId) => {
       try {

@@ -50,6 +50,8 @@ export interface LiveSessionsApi {
   setMode(sessionId: string, change: { permissionMode?: string; approvalMode?: string; model?: string | null; reasoningEffort?: string | null }): Promise<void>;
   /** Starts an ended session again on the owner's computer. Only the desktop app offers it. Throws with a message to show. */
   resume?(sessionId: string): Promise<void>;
+  /** Resumes the owner's ended cloud session on its kept disk. Throws with a code to show. Absent where the app cannot. */
+  resumeCloud?(sessionId: string): Promise<void>;
   /** Starts a cloud chat that continues a finished routine run, and returns the new session's id. Throws with a code to show. Absent where the app cannot start one. */
   continueInChat?(sessionId: string): Promise<string>;
   /** Records that the viewer has seen the session through a finished-turn seq (0 marks a first open). Absent where unread is not tracked. Throws on failure. */

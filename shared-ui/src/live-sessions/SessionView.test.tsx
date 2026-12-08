@@ -981,10 +981,26 @@ describe("SessionView for a cloud session", () => {
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
-  it("never offers Resume for a cloud session, even one that ended on its own", async () => {
-    render(<SessionView api={withSession(cloud({ status: "ended", end_reason: "exited" }), { resume })} sessionId="s1" />);
+  it("offers no Resume for a cloud session the server says cannot resume, nor through the computer path", async () => {
+    render(<SessionView api={withSession(cloud({ status: "ended", end_reason: "exited", can_resume: false }), { resume, resumeCloud: resume })} sessionId="s1" />);
     await screen.findByText(/This session has ended/);
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  });
+
+  it("resumes a cloud session on its kept disk when the server says it can", async () => {
+    const resumeCloud = mock(async (_id: string) => {});
+    const computerResume = mock(async (_id: string) => {});
+    render(<SessionView api={withSession(cloud({ status: "ended", end_reason: "exited", can_resume: true }), { resume: computerResume, resumeCloud })} sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(resumeCloud).toHaveBeenCalledWith("s1"));
+    expect(computerResume).not.toHaveBeenCalled();
+  });
+
+  it("says why a cloud resume failed", async () => {
+    const resumeCloud = mock(async (_id: string) => { throw new Error("session_busy"); });
+    render(<SessionView api={withSession(cloud({ status: "ended", end_reason: "exited", can_resume: true }), { resumeCloud })} sessionId="s1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    expect(await screen.findByText("This session is still shutting down. Try again in a moment.")).toBeTruthy();
   });
 
   it("hides Resume for a session that failed to start or expired", async () => {

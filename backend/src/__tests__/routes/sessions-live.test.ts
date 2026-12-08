@@ -414,7 +414,7 @@ describe("live session routes", () => {
     const req = Object.assign(new Request("http://localhost/x?after=0"), { params: { id: WS, sessionId: SESSION } }) as never;
     const { authors: _authors, ...body } = (await (await routes.EVENTS(req)).json()) as Row;
     expect(body).toEqual({
-      session: { ...current, owner_name: "Maya", mine: true, previous_session: previous, next_session: null, started_by: null },
+      session: { ...current, owner_name: "Maya", mine: true, can_resume: false, previous_session: previous, next_session: null, started_by: null },
       viewer: { id: "user-1", name: "Maya" },
       events: [
         { session_id: SESSION, workspace_id: WS, seq: 1, kind: "user_message", payload: { text: "Fix the login bug" }, created_at: "t1", author_user_id: "user-9", author_name: "Priya Shah" },
@@ -764,6 +764,50 @@ describe("live session routes", () => {
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toBe("cloud_session_ended");
     expect(updates).toEqual([]);
+  });
+
+  describe("resuming an ended cloud session", () => {
+    const VOLUME = { provider: "fly", id: "vol-1", region: "iad" };
+    const cloud = (overrides: Row = {}) => session({ session_type: "interactive", status: "ended", end_reason: "exited", execution_target: "sandbox", host_id: "cloud:s1", sandbox_volume: VOLUME, deleted_at: null, is_home: false, ...overrides });
+
+    it("revives the owner's session and answers it without its disk ref", async () => {
+      tables.sessions = [cloud()];
+      rpcResult = { data: "ok", error: null };
+      const res = await routes.RESUME_CLOUD(post("/x", {}));
+      expect(res.status).toBe(200);
+      expect(rpcCalls[0]).toMatchObject({ fn: "revive_ended_cloud_session", args: { p_session_id: SESSION, p_workspace_id: WS, p_user_id: "user-1" } });
+      const body = (await res.json()) as { session: Row };
+      expect(body.session).toMatchObject({ can_resume: false, mine: true });
+    });
+
+    it("maps the database's refusals to errors a client can show", async () => {
+      tables.sessions = [cloud()];
+      for (const [answer, error] of [["busy", "session_busy"], ["not_resumable", "session_not_resumable"]] as const) {
+        rpcResult = { data: answer, error: null };
+        const res = await routes.RESUME_CLOUD(post("/x", {}));
+        expect(res.status).toBe(409);
+        expect(((await res.json()) as { error: string }).error).toBe(error);
+      }
+    });
+
+    it("refuses a session that runs on a computer", async () => {
+      tables.sessions = [session({ session_type: "interactive", status: "ended", end_reason: "exited" })];
+      const res = await routes.RESUME_CLOUD(post("/x", {}));
+      expect(res.status).toBe(409);
+      expect(rpcCalls).toEqual([]);
+    });
+
+    it("lists can_resume only for the owner's ended cloud sessions that still have a disk", async () => {
+      tables.sessions = [
+        cloud({ id: "keep" }),
+        cloud({ id: "gone", sandbox_volume: null }),
+        cloud({ id: "cleared", end_reason: "cleared" }),
+        cloud({ id: "theirs", owner_user_id: "user-9" }),
+      ];
+      const res = await routes.LIST(Object.assign(new Request("http://localhost/x"), { params: { id: WS } }) as never);
+      const body = (await res.json()) as { sessions: Array<Row> };
+      expect(Object.fromEntries(body.sessions.map((s) => [s.id, s.can_resume]))).toEqual({ keep: true, gone: false, cleared: false, theirs: false });
+    });
   });
 
   it("does not reopen a session that was cleared, a routine run, or one that is not ended", async () => {

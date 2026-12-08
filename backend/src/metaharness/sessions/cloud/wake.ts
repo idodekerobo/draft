@@ -134,7 +134,10 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     .limit(RESTART_LIMIT * RUNS_SCANNED_PER_LIMIT);
   if (recentError) return abandon({ operation: "session", code: "wake_run_lookup_failed", message: "Reading the runs of a sleeping cloud session failed", cause: recentError });
   const runs = ((recent ?? []) as AgentRunRow[]).filter((run) => !NOT_COUNTED_FAILURES.has(run.failure_code ?? "")).slice(0, RESTART_LIMIT);
-  if (runs.length === RESTART_LIMIT && runs.every((run) => run.status === "failed")) {
+  // A resume gives the session a fresh limit: failures before it do not count. The last run still sets the spec.
+  const resumedAt = session.resumed_at ? Date.parse(session.resumed_at) : null;
+  const counted = resumedAt === null ? runs : runs.filter((run) => Date.parse(run.created_at) > resumedAt);
+  if (counted.length === RESTART_LIMIT && counted.every((run) => run.status === "failed")) {
     const { data: slept, error: historyError } = await client.from("agent_runs").select("id").eq("session_id", sessionId).not("sleep_committed_at", "is", null).limit(1);
     if (historyError) return abandon({ operation: "session", code: "wake_history_lookup_failed", message: "Reading whether a cloud session has slept before failed", cause: historyError });
     if ((slept ?? []).length > 0) {

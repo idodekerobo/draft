@@ -78,6 +78,15 @@ mock.module("../../db/client", () => ({
         const author = tables.users!.find((u) => u.id === args.p_author_user_id);
         return { data: { id: args.p_client_input_id ?? "input-new", session_status: session?.status ?? "live", execution_target: session?.execution_target ?? "host", author_user_id: args.p_author_user_id, author_name: args.p_author_name ?? author?.display_name ?? author?.email ?? "A teammate", kind: "message", payload: args.p_payload, state: existing?.state ?? "queued", reason: null, created_at: "t", updated_at: "t" }, error: null };
       }
+      if (fn === "revive_ended_cloud_session") {
+        const session = tables.sessions!.find((r) => r.id === args.p_session_id && r.workspace_id === args.p_workspace_id);
+        if (!session) return { data: "not_resumable", error: null };
+        if (session.owner_user_id !== args.p_user_id) return { data: "not_owner", error: null };
+        if (session.status !== "ended") return { data: "not_ended", error: null };
+        if (!session.sandbox_volume) return { data: "not_resumable", error: null };
+        session.status = "sleeping";
+        return { data: "ok", error: null };
+      }
       if (fn === "host_transition_session_input") {
         const session = tables.sessions!.find((r) => r.id === args.p_session_id && r.workspace_id === args.p_workspace_id);
         const fail = (message: string) => ({ data: null, error: { message } });
@@ -581,6 +590,34 @@ describe("resend and dismiss", () => {
     tables.session_inputs = [{ ...failed, state: "consumed" }];
     expect((await routes.INPUT_ACTION(actionRequest("resend"))).status).toBe(409);
     expect(rpcCalls).toEqual([]);
+  });
+
+  it("resend to the owner's ended cloud session revives it, then queues the message", async () => {
+    tables.sessions[0] = { ...tables.sessions[0]!, execution_target: "sandbox", status: "ended", end_reason: "exited", sandbox_volume: { provider: "fly", id: "vol-1", region: "iad" } };
+    tables.session_inputs = [failed];
+    const res = await routes.INPUT_ACTION(actionRequest("resend"));
+    expect(res.status).toBe(201);
+    expect(rpcCalls.map((call) => call.fn)).toEqual(["revive_ended_cloud_session", "create_session_input_with_id"]);
+    expect(tables.sessions[0]!.status).toBe("sleeping");
+  });
+
+  it("tells a teammate to ask the owner, and changes nothing", async () => {
+    tables.sessions[0] = { ...tables.sessions[0]!, owner_user_id: "user-9", execution_target: "sandbox", status: "ended", sandbox_volume: { provider: "fly", id: "vol-1", region: "iad" } };
+    tables.session_inputs = [failed];
+    const res = await routes.INPUT_ACTION(actionRequest("resend"));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "owner_must_resume" });
+    expect(rpcCalls).toEqual([]);
+    expect(updates).toEqual([]);
+  });
+
+  it("refuses resend to an ended cloud session with no disk left", async () => {
+    tables.sessions[0] = { ...tables.sessions[0]!, execution_target: "sandbox", status: "ended", end_reason: "expired", sandbox_volume: null };
+    tables.session_inputs = [failed];
+    const res = await routes.INPUT_ACTION(actionRequest("resend"));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ error: "session_not_resumable" });
+    expect(updates).toEqual([]);
   });
 
   it("dismiss queues nothing", async () => {
