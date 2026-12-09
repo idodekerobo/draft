@@ -550,7 +550,7 @@ describeWithDatabase("heartbeat and offline sweep", () => {
     expect(await status(fresh)).toBe("starting");
   });
 
-  test("a starting session also goes offline, and an ended one is left alone", async () => {
+  test("a local starting session also goes offline, and an ended one is left alone", async () => {
     const { workspaceId } = await createWorkspace();
     const starting = await createSession(workspaceId);
     const ended = await createSession(workspaceId);
@@ -561,6 +561,20 @@ describeWithDatabase("heartbeat and offline sweep", () => {
     await sweep();
     expect(await status(starting)).toBe("host_offline");
     expect(await status(ended)).toBe("ended");
+  });
+
+  test("a cloud session that is still starting is left to the reconciler, but a live one goes offline", async () => {
+    const { workspaceId } = await createWorkspace();
+    const starting = await createSession(workspaceId);
+    const live = await createSession(workspaceId);
+    await db()`update sessions set execution_target = 'sandbox' where id in (${starting}, ${live})`;
+    await append(live, workspaceId, events("a"));
+    await age(starting, 120);
+    await age(live, 120);
+
+    await sweep();
+    expect(await status(starting)).toBe("starting");
+    expect(await status(live)).toBe("host_offline");
   });
 
   test("the same host's heartbeat revives the session and stores the version", async () => {
