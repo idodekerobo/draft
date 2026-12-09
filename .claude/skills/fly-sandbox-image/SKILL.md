@@ -80,17 +80,17 @@ sh -n src/sandbox/image/entrypoint.sh src/sandbox/image/configure-egress.sh src/
 
 ### 1b. Build the bundles
 
-The Dockerfile copies `runner.mjs` and `host.mjs`. It does not build them, and
-neither file is in git. Build both fresh every time, from the code you are about
-to ship:
+The Dockerfile copies `runner.mjs`, `host.mjs` and `computer.mjs`. It does not
+build them, a backend deploy does not build them, and none of them is in git.
+Build all three fresh every time, from the code you are about to ship:
 
 ```bash
-cd backend && bun run build:runner && bun run build:host
+cd backend && bun run build:runner && bun run build:host && bun run build:computer
 ```
 
-This writes `backend/src/sandbox/image/runner.mjs` and
-`backend/src/sandbox/image/host.mjs`. If you skip this step, the build fails (no
-file) or ships an old bundle (a stale file from an earlier build).
+This writes `runner.mjs`, `host.mjs` and `computer.mjs` into
+`backend/src/sandbox/image/`. If you skip this step, the build fails (no file)
+or ships an old bundle (a stale file from an earlier build).
 
 ### 2. (New app only) Create the Fly app
 
