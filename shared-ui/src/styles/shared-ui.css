@@ -1157,8 +1157,8 @@
 .ui-sessions__row-folder { display: block; overflow: hidden; text-overflow: ellipsis; }
 .ui-sessions__row-title--unread { font-weight: 600; }
 .ui-sessions__row-meta { position: relative; flex: none; }
-/* Unread is not a status: a neutral dot, so it never reads as live, waiting, failed or sleeping. */
-.ui-sessions__unread { position: absolute; top: calc(100% + var(--space-2)); right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-primary); }
+/* Unread has its own token, so it can change without touching the status colors. */
+.ui-sessions__unread { position: absolute; top: calc(100% + var(--space-2)); right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--color-unread); }
 .ui-sessions__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-text-tertiary); flex: none; }
 .ui-sessions__dot--live { background: var(--color-status-green); }
 .ui-sessions__dot--waking, .ui-sessions__dot--starting, .ui-sessions__dot--waiting { background: var(--color-status-yellow); }

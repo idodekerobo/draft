@@ -25,9 +25,10 @@ This document records the approved redesign for web and desktop. It supersedes p
 | Primary action fill | `#A94312` | `#F3EFE9` |
 | Primary action label | `#FFFDFA` | `#292521` |
 | Link and focus | `#A94312` | `#FF914D` |
+| Unread dot | `#805500` | `#E8BA55` |
 | Brand gradient | `#FFDE59` to `#FF914D` | Same |
 
-Inputs and meaningful control boundaries use the stronger border token. Decorative dividers use the subtle border token. Success, warning, and error always pair color with text or an icon. Toggle thumbs use elevated surface colors rather than action label colors.
+Inputs and meaningful control boundaries use the stronger border token. Decorative dividers use the subtle border token. The unread dot on a session row has its own token, `--color-unread`, so it can change without touching status colors. Success, warning, and error always pair color with text or an icon. Toggle thumbs use elevated surface colors rather than action label colors.
 
 ## Type and layout
 
