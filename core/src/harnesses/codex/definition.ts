@@ -33,7 +33,7 @@ export const codexDefinition = {
       { value: "full-access", label: "Full access", description: "No execution approval prompts or sandbox. Changes apply to the next turn." },
     ],
   },
-  testedVersion: { major: 0, minor: 169 },
+  testedVersion: { major: 0, minor: 175 },
   cloudStartingTools: ["shell"],
   routineModes: ["exec"],
   installUrl: "https://learn.chatgpt.com/docs/codex/cli#getting-started",
