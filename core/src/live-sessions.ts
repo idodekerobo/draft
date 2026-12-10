@@ -311,6 +311,8 @@ export interface LiveSession {
   last_turn_settled_seq?: number;
   /** The caller's seen-through seq; null when the caller never opened the session. Sessions list only. */
   seen_through_seq?: number | null;
+  /** When the caller pinned the session; null when not pinned. Pins are personal. Sessions list only. */
+  pinned_at?: string | null;
   /** Permission requests waiting for an answer. */
   open_approval_count?: number;
   /** True when the caller owns the session. */

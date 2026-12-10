@@ -56,6 +56,8 @@ export interface LiveSessionsApi {
   continueInChat?(sessionId: string): Promise<string>;
   /** Records that the viewer has seen the session through a finished-turn seq (0 marks a first open). Absent where unread is not tracked. Throws on failure. */
   markSeen?(sessionId: string, seq: number): Promise<void>;
+  /** Pins or unpins the session for the viewer only, and returns the pin time (null after an unpin). Absent where the app cannot pin. Throws on failure. */
+  setPinned?(sessionId: string, pinned: boolean): Promise<string | null>;
   /** Hides the owner's session from everyone in Draft. A live session ends first. Absent where the app cannot delete. Throws on failure. */
   deleteSession?(sessionId: string): Promise<void>;
   /** Calls `onChange` with the names of the other people watching. Returns the stop function. Absent where presence is not available. */

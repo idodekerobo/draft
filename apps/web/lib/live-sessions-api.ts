@@ -80,6 +80,7 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
         throw error;
       }
     },
+    setPinned: async (sessionId, pinned) => (await post<{ pinned_at: string | null }>(`${base}/${sessionId}/pin`, { pinned })).pinned_at,
     markSeen: (sessionId, seq) => post(`${base}/${sessionId}/seen`, { seq }),
     setMode: (sessionId, change) => post(`${base}/${sessionId}/mode`, change),
     continueInChat: async (sessionId) => {

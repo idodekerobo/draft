@@ -93,6 +93,11 @@ export const liveSessionsApi: LiveSessionsApi = {
     const result = await rpc.request.markLiveSessionSeen({ sessionId, seq });
     if (!result.ok) throw new Error(result.error);
   },
+  setPinned: async (sessionId, pinned) => {
+    const result = await rpc.request.setLiveSessionPinned({ sessionId, pinned });
+    if (!result.ok) throw new Error(result.error);
+    return result.pinnedAt;
+  },
   deleteSession: async (sessionId) => {
     const result = await rpc.request.deleteLiveSession({ sessionId });
     if (!result.ok) throw new Error(result.error);

@@ -41,7 +41,7 @@ describe("SessionsLayout", () => {
   it("lists sessions in day groups with clean titles, owner and status words", () => {
     setup();
     expect(screen.getByRole("region", { name: "Today" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Earlier" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Past 7 Days" })).toBeTruthy();
     expect(screen.getByText("fix login")).toBeTruthy();
     expect(screen.getByText("Ended")).toBeTruthy();
     expect(screen.getAllByText("Maya").length).toBe(2);

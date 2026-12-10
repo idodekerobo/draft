@@ -64,6 +64,7 @@ import {
   cloudSessionHarnesses,
   uploadLiveSessionSnapshot,
   markLiveSessionSeen,
+  setLiveSessionPinned,
   resumeCloudLiveSession,
 } from "./main/live-session-api";
 import {
@@ -994,6 +995,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
 
       deleteLiveSession: ({ sessionId }) => deleteLiveSession(sessionId),
       markLiveSessionSeen: ({ sessionId, seq }) => markLiveSessionSeen(sessionId, seq),
+      setLiveSessionPinned: ({ sessionId, pinned }) => setLiveSessionPinned(sessionId, pinned),
 
       getSessionMcpStatus: ({ sessionId }) => desktopMcp.status.get(sessionId),
 

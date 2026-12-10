@@ -109,6 +109,7 @@ export const routes = {
   "/workspaces/:id/live-sessions/:sessionId": { DELETE: withCors(sessionsLive.DELETE), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/view": { GET: withCors(sessionView), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/seen": { POST: withCors(sessionsLive.SEEN), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/pin": { POST: withCors(sessionsLive.PIN), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/events": { GET: withCors(sessionsLive.EVENTS), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/lines": { POST: withCors(sessionsLive.LINES), OPTIONS },
   "/workspaces/:id/errors": { POST: withCors(errors.POST), OPTIONS },

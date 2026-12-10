@@ -472,6 +472,7 @@ export type AppRPCType = {
       resumeCloudLiveSession: { params: { sessionId: string }; response: { ok: true } | { ok: false; error: string } };
 
       /** Hide the owner's session in Draft, ending it first if it is live. Nothing on this computer is removed. */
+      setLiveSessionPinned: { params: { sessionId: string; pinned: boolean }; response: { ok: true; pinnedAt: string | null } | { ok: false; error: string } };
       markLiveSessionSeen: { params: { sessionId: string; seq: number }; response: { ok: true } | { ok: false; error: string } };
       deleteLiveSession: { params: { sessionId: string }; response: { ok: true } | { ok: false; error: string } };
 

@@ -1,6 +1,7 @@
 "use client";
 
-import type { QueryClient } from "@tanstack/react-query";
+import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
+import { useContext, useSyncExternalStore } from "react";
 import { SIGNAL_EVENTS, sessionActivityFrom, splitAuthor, workspaceSignalTopic } from "draft-core/live-sessions";
 import { useQuery, useQueryClient } from "../query";
 import { POLL_MS, SAFETY_POLL_MS } from "../query/options";
@@ -144,6 +145,22 @@ export function useLiveSessions(api: LiveSessionsApi, workspaceId: string) {
     (event, payload) => event === SIGNAL_EVENTS.sessions && applySessionActivity(client, payload, (id) => streamQueryKey(api, id, scope)),
   );
   return { ...query, sessions: query.data?.sessions ?? [] };
+}
+
+const isSessionsList = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === "ws" && query.queryKey[2] === "live-sessions";
+
+/** When the viewer pinned a session, from the cached sessions list. The open session's own snapshot does not carry it. */
+export function usePinnedAt(sessionId: string): string | null {
+  const client = useContext(QueryClientContext);
+  const read = () => {
+    if (!client) return null;
+    for (const [, data] of client.getQueriesData<SessionsListData>({ predicate: isSessionsList })) {
+      const row = data?.sessions.find((s) => s.id === sessionId);
+      if (row) return row.pinned_at ?? null;
+    }
+    return null;
+  };
+  return useSyncExternalStore((notify) => (client ? client.getQueryCache().subscribe(notify) : () => {}), read, () => null);
 }
 
 export function sessionTitle(session: Pick<LiveSession, "title" | "folder_name">): string {

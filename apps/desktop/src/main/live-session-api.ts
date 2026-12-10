@@ -219,6 +219,16 @@ export async function markLiveSessionSeen(sessionId: string, seq: number): Promi
   }
 }
 
+/** Pins or unpins a session for the person. Returns the pin time, or null after an unpin. */
+export async function setLiveSessionPinned(sessionId: string, pinned: boolean): Promise<{ ok: true; pinnedAt: string | null } | { ok: false; error: string }> {
+  try {
+    const body = await hostServices().fetchServerJSON<{ pinned_at: string | null }>(`${sessionBase(sessionId)}/pin`, { method: "POST", body: JSON.stringify({ pinned }) });
+    return { ok: true, pinnedAt: body.pinned_at };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "session_pin_failed" };
+  }
+}
+
 /** Resumes the owner's ended cloud session on its kept disk. */
 export async function resumeCloudLiveSession(sessionId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   try {

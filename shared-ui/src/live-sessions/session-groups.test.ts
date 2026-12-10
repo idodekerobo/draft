@@ -28,6 +28,23 @@ describe("groupSessionsByDay", () => {
     expect(groupSessionsByDay([], NOW)).toEqual([]);
   });
 
+  it("puts pinned sessions first, earliest pin first, and out of their day group", () => {
+    const pin = (id: string, started: Date, at: number) => ({ ...session(id, started), pinned_at: new Date(2026, 9, at, 8).toISOString() });
+    const groups = groupSessionsByDay(
+      [session("noon", new Date(2026, 9, 27, 12)), pin("late-pin", new Date(2026, 9, 27, 9), 26), pin("early-pin", new Date(2026, 8, 1), 20)],
+      NOW,
+    );
+    expect(groups.map((g) => [g.label, g.sessions.map((s) => s.id)])).toEqual([["Pinned", ["early-pin", "late-pin"]], ["Today", ["noon"]]]);
+  });
+
+  it("splits Past 7 Days from Earlier at six days back", () => {
+    const groups = groupSessionsByDay(
+      [session("two-days", new Date(2026, 9, 25, 9)), session("six-days", new Date(2026, 9, 21, 0, 5)), session("seven-days", new Date(2026, 9, 20, 23, 55))],
+      NOW,
+    );
+    expect(groups.map((g) => [g.label, g.sessions.map((s) => s.id)])).toEqual([["Past 7 Days", ["two-days", "six-days"]], ["Earlier", ["seven-days"]]]);
+  });
+
   it("orders and groups by start time, so new activity does not move a row", () => {
     const active = { ...session("started-yesterday", new Date(2026, 9, 26, 9)), last_event_at: new Date(2026, 9, 27, 14).toISOString() };
     const groups = groupSessionsByDay([session("noon", new Date(2026, 9, 27, 12)), active, session("quiet", new Date(2026, 9, 27, 8))], NOW);

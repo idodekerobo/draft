@@ -27,7 +27,7 @@ import { agentLabel } from "../routines/agent-label";
 import { CheckIcon, LinkIcon } from "./MessageActions";
 import { sessionBanner } from "./session-banner";
 import { useMinuteClock } from "./useMinuteClock";
-import { sessionTitle } from "./sessions-list";
+import { sessionTitle, usePinnedAt } from "./sessions-list";
 import { relativeTime } from "../relative-time";
 import { pendingItems } from "./pending-items";
 import { buildStreamItems, openApprovals, type StreamItem } from "./stream-items";
@@ -645,6 +645,7 @@ function SessionContents({
   }, [firstOpenRequest, blockedByPrompt, skipRequest, dismissPrompt]);
 
   const menu = useSessionMenu({ api, items: menuItems, onDeleted });
+  const pinnedAt = usePinnedAt(sessionId);
 
   // A computer session runs again on its computer. A cloud session resumes on its kept disk, which the server reports.
   const cloud = isDraftCloudSession(session);
@@ -723,7 +724,7 @@ function SessionContents({
             </button>
           )}
           {shareBaseUrl && <CopyLinkButton url={sessionUrl(shareBaseUrl, sessionId)} />}
-          <SessionMenu items={menu.itemsFor(session)} onSelect={menu.choose} />
+          <SessionMenu items={menu.itemsFor({ ...session, pinned_at: pinnedAt })} onSelect={menu.choose} />
         </div>
       </header>
       )}

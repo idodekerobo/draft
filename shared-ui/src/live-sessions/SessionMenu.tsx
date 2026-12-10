@@ -2,7 +2,9 @@
 
 import { useSessionViewStates } from "./view-state";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useContext, useState, type ReactNode } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { patchSessionFields } from "./sessions-list";
 import { Dialog } from "../routines/Dialog";
 import { usePopover } from "./usePopover";
 import { isSandboxSession } from "./place";
@@ -62,7 +64,7 @@ const DELETE_IDLE = "Delete this session? Nobody on your team will be able to se
 const DELETE_CLOUD = "Delete this session? It ends first, and then nobody on your team can see it. Its cloud workspace is removed.";
 
 interface UseSessionMenuOptions {
-  api: Pick<LiveSessionsApi, "deleteSession">;
+  api: Pick<LiveSessionsApi, "deleteSession" | "setPinned">;
   /** The app's own items, such as opening the folder. Delete is added last. */
   items?: (session: LiveSession) => SessionMenuItem[];
   onDeleted?: (sessionId: string) => void;
@@ -75,13 +77,31 @@ export function useSessionMenu({ api, items, onDeleted }: UseSessionMenuOptions)
   dialog: ReactNode;
 } {
   const viewStates = useSessionViewStates();
+  const queryClient = useContext(QueryClientContext);
   const [confirming, setConfirming] = useState<SessionMenuItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const itemsFor = useCallback(
     (session: LiveSession): SessionMenuItem[] => {
-      const own = items?.(session) ?? [];
+      const own = [...(items?.(session) ?? [])];
+      if (api.setPinned) {
+        const pinned = Boolean(session.pinned_at);
+        own.push({
+          label: pinned ? "Unpin" : "Pin",
+          onSelect: async () => {
+            // The list moves at once. A failed call puts the old value back.
+            const before = session.pinned_at ?? null;
+            if (queryClient) patchSessionFields(queryClient, session.id, { pinned_at: pinned ? null : new Date().toISOString() });
+            try {
+              const pinnedAt = await api.setPinned!(session.id, !pinned);
+              if (queryClient) patchSessionFields(queryClient, session.id, { pinned_at: pinnedAt });
+            } catch {
+              if (queryClient) patchSessionFields(queryClient, session.id, { pinned_at: before });
+            }
+          },
+        });
+      }
       if (!api.deleteSession || !session.mine || session.session_type === "routine") return own;
       const running = session.status === "live" || session.status === "starting";
       return [
@@ -98,7 +118,7 @@ export function useSessionMenu({ api, items, onDeleted }: UseSessionMenuOptions)
         },
       ];
     },
-    [api, items, onDeleted, viewStates],
+    [api, items, onDeleted, viewStates, queryClient],
   );
 
   const choose = useCallback((item: SessionMenuItem) => {

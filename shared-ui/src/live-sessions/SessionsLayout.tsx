@@ -136,7 +136,7 @@ export function SessionsLayout({
   onNew?: () => void;
   /** Gives each owned row a Delete item when the app can delete. */
   /** With the full API, hovering or focusing a row starts loading that session. */
-  api?: Pick<LiveSessionsApi, "deleteSession"> | LiveSessionsApi;
+  api?: Pick<LiveSessionsApi, "deleteSession" | "setPinned"> | LiveSessionsApi;
   /** The app's own items for a row, shown above Delete. */
   menuItems?: (session: LiveSession) => SessionMenuItem[];
   onDeleted?: (sessionId: string) => void;

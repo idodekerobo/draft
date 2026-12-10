@@ -77,3 +77,23 @@ describe("deleting from the session list", () => {
     expect(items).toEqual(["Reveal in Finder", "Delete"]);
   });
 });
+
+describe("pinning from the session list", () => {
+  it("offers Pin on any session, and calls the api", async () => {
+    const setPinned = mock(async (_id: string, _pinned: boolean) => "2026-12-10T10:00:00.000Z" as string | null);
+    setup([make("a", { mine: false })], mock(async (_id: string) => {}), { api: { setPinned } });
+    openMenu();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }));
+    await waitFor(() => expect(setPinned).toHaveBeenCalledWith("a", true));
+  });
+
+  it("offers Unpin for a pinned session and shows it under Pinned", async () => {
+    const setPinned = mock(async (_id: string, _pinned: boolean) => null as string | null);
+    setup([make("a", { pinned_at: "2026-12-01T10:00:00.000Z" })], mock(async (_id: string) => {}), { api: { setPinned } });
+    expect(screen.getByRole("region", { name: "Pinned" })).toBeTruthy();
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
+    await waitFor(() => expect(setPinned).toHaveBeenCalledWith("a", false));
+  });
+});
