@@ -313,6 +313,11 @@
 .ui-prose code { padding: 1px 4px; border-radius: var(--radius-sm); background: var(--color-bg-surface); font: 0.9em var(--font-mono); }
 .ui-prose pre { padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-x: auto; }
 .ui-prose pre code { padding: 0; background: none; }
+.ui-codeblock { position: relative; margin: 0 0 12px; }
+.ui-codeblock pre { margin: 0; }
+.ui-codeblock__copy { position: absolute; top: var(--space-1); right: var(--space-1); color: var(--color-text-secondary); background: var(--color-bg-surface); opacity: 0; transition: opacity 120ms linear; }
+.ui-codeblock:hover .ui-codeblock__copy, .ui-codeblock__copy:focus-visible { opacity: 1; }
+@media (hover: none) { .ui-codeblock__copy { opacity: 1; } }
 .ui-prose table { border-collapse: collapse; margin: 0 0 12px; }
 .ui-prose th, .ui-prose td { padding: 6px 10px; border-bottom: 1px solid var(--color-border); text-align: left; }
 .ui-prose blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 2px solid var(--color-border-strong); color: var(--color-text-secondary); }

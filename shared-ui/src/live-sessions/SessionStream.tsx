@@ -2,6 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { AgentPanel } from "./agent-transcript";
 import { Disclosure } from "./view-state";
 import { cachedMarkdown } from "./markdown-cache";
+import { Prose } from "./Prose";
 import { AttachmentChips } from "./AttachmentChips";
 import { LiveText } from "./LiveText";
 import { MessageActions } from "./MessageActions";
@@ -154,7 +155,7 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSessio
         return (
           <>
             <span className="ui-stream__who"><span className="ui-stream__chip">Draft</span> {who}{(onOpenSession || open) && <> · {onOpenSession ? <button type="button" className="ui-link" onClick={() => onOpenSession(openId)}>Open</button> : <a className="ui-link" href={open} target="_blank" rel="noreferrer">Open</a>}</>}</span>
-            <div className="ui-prose" dangerouslySetInnerHTML={{ __html: cachedMarkdown(body) }} />
+            <Prose html={cachedMarkdown(body)} />
             <MessageActions text={item.text} at={item.at} linkUrl={linkFor?.(item.seq)} />
           </>
         );
@@ -172,7 +173,7 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSessio
     case "assistant":
       return (
         <>
-          <div className="ui-prose" dangerouslySetInnerHTML={{ __html: cachedMarkdown(item.text) }} />
+          <Prose html={cachedMarkdown(item.text)} />
           <MessageActions text={item.text} at={item.at} linkUrl={linkFor?.(item.seq)} />
         </>
       );
@@ -201,7 +202,7 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSessio
           </span>
         </>}>
           {() => item.text
-            ? <div className="ui-prose ui-stream__agent-body" dangerouslySetInnerHTML={{ __html: cachedMarkdown(item.text) }} />
+            ? <Prose className="ui-prose ui-stream__agent-body" html={cachedMarkdown(item.text)} />
             : <p className="ui-stream__text ui-muted">No details.</p>}
         </Disclosure>
       );
@@ -237,7 +238,7 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSessio
       if (item.name === "ExitPlanMode" && typeof (item.input as { plan?: unknown } | null)?.plan === "string") {
         return (
           <Disclosure seq={item.seq} initiallyOpen summary={<span className="ui-stream__tool">Plan</span>}>
-            {() => <div className="ui-plan__body ui-prose" dangerouslySetInnerHTML={{ __html: cachedMarkdown((item.input as { plan: string }).plan) }} />}
+            {() => <Prose className="ui-plan__body ui-prose" html={cachedMarkdown((item.input as { plan: string }).plan)} />}
           </Disclosure>
         );
       }

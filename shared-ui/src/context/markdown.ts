@@ -8,6 +8,10 @@ function isSafeHref(href: string): boolean {
   return /^(https?:|mailto:)/i.test(href.trim());
 }
 
+const SVG_OPEN = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+export const COPY_ICON_SVG = `${SVG_OPEN}<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.5v-.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h.5"/></svg>`;
+export const CHECK_ICON_SVG = `${SVG_OPEN}<path d="m3.5 8.5 3 3 6-7"/></svg>`;
+
 // Context text comes from Slack, meetings and other people's input, so raw
 // HTML is escaped and only http(s)/mailto links render. Images render as alt text.
 const marked = new Marked({
@@ -21,6 +25,12 @@ const marked = new Marked({
       if (!isSafeHref(href)) return text;
       const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
       return `<a href="${escapeHtml(href)}"${titleAttr} target="_blank" rel="noopener noreferrer">${text}</a>`;
+    },
+    code({ text, lang }) {
+      const language = (lang ?? "").match(/^\S+/)?.[0];
+      const cls = language ? ` class="language-${escapeHtml(language)}"` : "";
+      const button = `<button type="button" class="ui-stream__action ui-codeblock__copy" data-copy-code aria-label="Copy code" title="Copy code">${COPY_ICON_SVG}</button>`;
+      return `<div class="ui-codeblock">${button}<pre><code${cls}>${escapeHtml(text)}\n</code></pre></div>\n`;
     },
     image({ text }) {
       return escapeHtml(text);

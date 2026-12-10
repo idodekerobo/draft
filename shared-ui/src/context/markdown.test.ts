@@ -2,6 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { markdownBlocks, renderMarkdown } from "./markdown";
 
 describe("renderMarkdown", () => {
+  test("wraps a fenced block with one copy button and escapes the code", () => {
+    const html = renderMarkdown("```ts\nconst a = '<b>';\n```");
+    expect(html).toContain('class="ui-codeblock"');
+    expect(html.match(/data-copy-code/g)).toHaveLength(1);
+    expect(html).toContain('<code class="language-ts">const a = &#39;&lt;b&gt;&#39;;');
+  });
+
+  test("gives inline code and raw html no copy button", () => {
+    expect(renderMarkdown("use `x` here")).not.toContain("data-copy-code");
+    const html = renderMarkdown('<button data-copy-code>hi</button>');
+    expect(html).not.toContain("<button");
+  });
+
   test("renders ordinary markdown", () => {
     expect(renderMarkdown("# Team\n\n**Maya** leads [design](https://example.com).")).toContain('<a href="https://example.com"');
   });
