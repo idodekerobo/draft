@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ACT_REFUSALS, actOnNotification, answerQuestion, listNotifications, type NotificationAction } from "../../../notify/inbox/notifications";
-import { getNeedsYou } from "../../../notify/inbox/needs-you";
+import { dismissGetStarted, getNeedsYou } from "../../../notify/inbox/needs-you";
 import { defineTool, refuse } from "../tool-registry";
 import { requireUser } from "./shared";
 
@@ -21,6 +21,19 @@ export function createHomeTools(client: SupabaseClient) {
     handler: async ({ caller }) => {
       const user = requireUser(caller, "home.needs_you");
       return { status: "ok", output: await getNeedsYou(client, user.workspaceId, user.userId), summary: "read what needs you" };
+    },
+  });
+
+  const dismissChecklist = defineTool({
+    name: "home.dismiss_get_started",
+    allowedOrigins: ["person"],
+    eventExempt: "it only hides the caller's own first-run checklist",
+    description: "Hide the caller's Get started checklist on Home for good. Repeating it changes nothing.",
+    input: z.object({}),
+    handler: async ({ caller }) => {
+      const user = requireUser(caller, "home.dismiss_get_started");
+      await dismissGetStarted(client, user.userId);
+      return { status: "ok", output: { dismissed: true }, summary: "dismissed the get started checklist" };
     },
   });
 
@@ -75,6 +88,7 @@ export function createHomeTools(client: SupabaseClient) {
 
   return [
     needsYou,
+    dismissChecklist,
     list,
     act("notifications.done", "done", "Mark one of the caller's notifications done. Repeating it changes nothing."),
     act("notifications.not_mine", "not_mine", "Say a routed to-do is not the caller's. It closes the to-do and asks the routine owner to reassign it. Only to-dos have this action."),
