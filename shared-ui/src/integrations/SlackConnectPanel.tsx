@@ -74,9 +74,10 @@ export function SlackConnectPanel({
       track("integration_connected", { source: "slack" });
       setBotToken("");
       setAppToken("");
-      setStep(1);
       try { sessionStorage.removeItem(savedStateKey); } catch {}
+      // Stay on the busy step until the refresh confirms the connection; resetting earlier flashes step 1.
       await onConnected();
+      setStep(1);
     } catch {
       setError("Could not connect Slack. Try again.");
     } finally {

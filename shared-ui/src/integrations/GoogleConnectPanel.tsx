@@ -97,8 +97,9 @@ export function GoogleConnectPanel({ product = "gmail", hasGmail = false, needsR
       }
       for (const source of sources) track("integration_connected", { source });
       await onStatusRefresh();
-      setPhase("idle");
+      // Stay busy until onDone finishes so the panel never shows its idle state while confirming.
       await onDone();
+      setPhase("idle");
     } catch {
       if (cancelled.current) return;
       setError(copy.failed);
