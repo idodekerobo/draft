@@ -10,6 +10,9 @@ create table users (
                          check (status in ('invited', 'active', 'disabled')),
   last_seen_at        timestamptz,
   onboarding_completed_at timestamptz,
+  -- Home checklist progress: routine_at, source_at, knowledge_at, completed_at, dismissed_at.
+  -- Written only through merge_get_started, where an existing key wins.
+  get_started         jsonb not null default '{}'::jsonb,
   -- Changed only through PATCH /me/privacy.
   analytics_consent   boolean,
   analytics_consent_at timestamptz,
