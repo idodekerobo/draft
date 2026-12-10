@@ -247,6 +247,8 @@
 .ui-flow__lede { margin: 0 0 8px; color: var(--color-text-primary); font-size: 16px; line-height: 1.6; }
 .ui-flow__actions { margin-top: 28px; }
 .ui-flow__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.ui-signin-code { margin-top: 20px; }
+.ui-signin-code__value { margin: 8px 0 12px; font: 600 40px / 1.1 var(--font-mono); letter-spacing: 0.08em; user-select: all; }
 .ui-flow__note { margin: 12px 0 0; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .ui-flow__browse { margin-top: 16px; font-size: var(--font-size-secondary); }
 .ui-flow__field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }

@@ -64,7 +64,7 @@ export function ApprovePairing({ code, setup }: { code: string; setup?: string }
     });
     if (r.ok) return setPhase({ kind: "done" });
     if (r.status === 404) return setPhase({ kind: "invalid" });
-    if (r.status === 400) return setPhase({ kind: "ready", error: "That code doesn't match. Check your terminal and try again." });
+    if (r.status === 400) return setPhase({ kind: "ready", error: "That code doesn't match. Check the Draft app or terminal you started from and try again." });
     setPhase({ kind: "ready", error: "Could not approve this sign-in. Try again." });
   }
 

@@ -16,6 +16,7 @@ import { useUserIdentity } from "../../../identity/UserIdentityContext";
 import { CodexConnectRow } from "../../connections/CodexConnectRow";
 import { DesktopToolList, desktopToolStatuses } from "../../connections/DesktopToolList";
 import { AgentsSetup } from "./AgentsSetup";
+import { SignInCodePanel } from "./SignInCodePanel";
 
 // The context signal brings the first files at once; this poll only covers a missed signal.
 const READING_POLL_MS = 30_000;
@@ -34,15 +35,16 @@ const DESKTOP_AGENTS_STEP: AgentsStepContent = {
 };
 
 function SignInScreen() {
-  const { cloudSignIn, cloudSignInError, handleCloudSignIn } = useCloudSignIn();
+  const { cloudSignIn, cloudSignInError, confirmCode, handleCloudSignIn, handleCancelSignIn } = useCloudSignIn();
   return (
     <FlowShell>
       <h1 className="ui-flow__title">Sign in to Draft</h1>
       <p className="ui-flow__subtitle">Sign in with your browser to connect this computer to your team.</p>
       {cloudSignInError && <p className="ui-error" role="alert">{cloudSignInError}</p>}
       <button type="button" className="ui-btn ui-btn--primary ui-btn--wide" onClick={() => void handleCloudSignIn()} disabled={cloudSignIn === "awaiting_approval"}>
-        {cloudSignIn === "awaiting_approval" ? "Finish signing in in your browser…" : "Sign in"}
+        {cloudSignIn === "awaiting_approval" ? "Waiting for your browser…" : "Sign in"}
       </button>
+      {cloudSignIn === "awaiting_approval" && <SignInCodePanel confirmCode={confirmCode} onCancel={() => void handleCancelSignIn()} />}
     </FlowShell>
   );
 }
