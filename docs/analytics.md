@@ -48,6 +48,7 @@ Shared by web and desktop (`shared-ui/src/analytics/events.ts`):
 | `first_tool_connected` | `source` (tool name) |
 | `integration_connected`, `integration_disconnected`, `integration_channels_updated` | `source` (tool name) |
 | `home_viewed` | `needs_you_count`: how many items needed you when Home opened |
+| `get_started_dismissed` | `complete`: whether all three Get started steps were done |
 | `home_card_opened` | `kind`: `approval`, `input_request` or `connection_attention` |
 
 Draft's servers also send events about notifications, only for people who turned usage data on: `notification_created`, `notification_done`, `notification_not_mine` and `notification_undone`. Each carries only the kind of notification (for example `todo_routed`), never its subject or text.

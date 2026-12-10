@@ -139,17 +139,31 @@ test("a failed context update shows View run for the run, with a quiet Done", as
   expect(screen.getAllByRole("button", { name: /Done/ })).toHaveLength(1);
 });
 
-test("until the first to-do, a Get started checklist shows progress and links to the next step", async () => {
-  const nav = renderHome({ count: 0, rows: [], getStarted: { meetingSource: true, routine: false, firstTodo: false } });
+test("a Get started checklist shows progress and links to the next step", async () => {
+  const nav = renderHome({ count: 0, rows: [], getStarted: { routine: false, meetingSource: true, knowledge: true, complete: false } });
   await screen.findByText("Get started");
-  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("1");
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
   expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Open routines" }));
+  fireEvent.click(screen.getByRole("button", { name: "Make a routine" }));
   expect(nav.onOpenRoutines).toHaveBeenCalled();
 });
 
-test("the checklist goes away once the first to-do has arrived", async () => {
-  renderHome({ count: 0, rows: [], getStarted: { meetingSource: true, routine: true, firstTodo: true } });
+test("a finished checklist says You're set up", async () => {
+  renderHome({ count: 0, rows: [], getStarted: { routine: true, meetingSource: true, knowledge: true, complete: true } });
+  await screen.findByText("You're set up");
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("3");
+});
+
+test("dismissing the checklist tells the server", async () => {
+  const dismissGetStarted = mock(async () => {});
+  renderHome({ count: 0, rows: [], getStarted: { routine: false, meetingSource: false, knowledge: false, complete: false } }, { dismissGetStarted });
+  await screen.findByText("Get started");
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss Get started" }));
+  await waitFor(() => expect(dismissGetStarted).toHaveBeenCalledTimes(1));
+});
+
+test("no checklist shows when the server sends none", async () => {
+  renderHome({ count: 0, rows: [] });
   await screen.findByText("Nothing needs you right now.");
   expect(screen.queryByText("Get started")).toBeNull();
 });

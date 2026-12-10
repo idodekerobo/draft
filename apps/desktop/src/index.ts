@@ -1167,6 +1167,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         return callServerTool<NeedsYou>(workspaceId, "home.needs_you");
       },
 
+      dismissGetStarted: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("No workspace yet");
+        await callServerTool(workspaceId, "home.dismiss_get_started");
+      },
+
       actOnNotification: async ({ id, action }) => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) return { ok: false, code: "no_workspace", message: "Sign in to continue." };

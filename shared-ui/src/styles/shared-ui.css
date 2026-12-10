@@ -1474,8 +1474,10 @@
 .ui-home-checklist .ui-home-row { grid-template-columns: minmax(0, 1fr) auto; }
 .ui-home-checklist .ui-home-row__actions { min-width: 0; }
 .ui-home-checklist__label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
-.ui-home-checklist__title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: var(--font-size-body); font-weight: 500; }
+.ui-home-checklist__title { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: var(--font-size-body); font-weight: 500; }
 .ui-home-checklist__title .ui-muted { font-size: var(--font-size-secondary); font-weight: 400; }
+.ui-home-checklist__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.ui-home-panel__toggle:disabled { opacity: 0.5; cursor: default; }
 .ui-home-checklist__bar { height: 4px; border-radius: 2px; background: var(--color-border); margin-bottom: 8px; overflow: hidden; }
 .ui-home-checklist__bar span { display: block; height: 100%; background: var(--color-accent-fill); transition: width 200ms var(--motion-ease); }
 .ui-home-checklist__label { display: flex; align-items: center; gap: 10px; color: var(--color-text-primary); font-size: var(--font-size-body); }
