@@ -17,10 +17,11 @@ begin
     and session_type = 'interactive' and not is_home and deleted_at is null;
   if not found then raise exception 'session_not_found'; end if;
 
-  insert into session_seen (user_id, session_id, workspace_id, seen_through_seq)
-  values (p_user_id, p_session_id, p_workspace_id, least(p_seq, v_last))
+  insert into session_viewer_state (user_id, session_id, workspace_id, seen_through_seq, first_opened_at)
+  values (p_user_id, p_session_id, p_workspace_id, least(p_seq, v_last), now())
   on conflict (user_id, session_id) do update
-    set seen_through_seq = greatest(session_seen.seen_through_seq, excluded.seen_through_seq),
+    set seen_through_seq = greatest(session_viewer_state.seen_through_seq, excluded.seen_through_seq),
+        first_opened_at = coalesce(session_viewer_state.first_opened_at, now()),
         updated_at = now()
   returning seen_through_seq into v_seen;
   return v_seen;

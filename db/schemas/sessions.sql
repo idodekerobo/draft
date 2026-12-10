@@ -30,7 +30,7 @@ create table sessions (
   last_event_at      timestamptz,
   last_seen          timestamptz not null default now(),
   last_seq           bigint not null default 0,
-  -- Seq of the latest turn_settled event: the marker for unread sessions (session_seen). 0 before the first finished turn.
+  -- Seq of the latest turn_settled event: the marker for unread sessions (session_viewer_state). 0 before the first finished turn.
   last_turn_settled_seq bigint not null default 0,
   open_approval_count integer not null default 0,
   host_id            text not null,
