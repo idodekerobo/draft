@@ -56,6 +56,7 @@ Use `cubic-bezier(0.23, 1, 0.32, 1)`. Pointer press feedback is 120ms and scales
 - Honor reduced motion and gate hover to fine pointers. Smooth opaque surfaces remain the material standard; Apple-inspired craft comes from responsive feedback, consistent spatial relationships, typography, and accessible behavior.
 - Align shared row controls in dedicated columns, even when some rows offer additional actions. Dense lists keep essential timing visible and keep explanations and editing in a focused details view when inline expansion disrupts alignment. Paused toggle thumbs must remain distinct from their tracks in both themes.
 - Use Sonner for transient schedule feedback, mounted once at the application root and themed with Draft semantic surface tokens. Keep errors relevant to a field beside that field.
+- Connection flows never fall back to their starting state while a connection is loading or being confirmed. Keep the panel on its busy step (disabled action, progress label such as "Connecting…" or "Confirming…") until the refreshed status confirms the connection, then let the row switch to Connected. Reset local step or phase state only after that refresh finishes.
 - Prototypes clearly identify sample data and simulated saves. Include loading, empty, error, paused, and partial-data states before turning a design into production UI.
 
 ## Platform distinctions
