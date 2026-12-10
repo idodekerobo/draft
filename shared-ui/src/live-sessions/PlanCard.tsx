@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { renderMarkdown } from "../context/markdown";
+import { Prose } from "./Prose";
 import { SendStatus, useSend } from "./useSend";
 import type { OpenApproval } from "./stream-items";
 import type { ApprovalResponse, ApprovalResult } from "./types";
@@ -38,7 +39,7 @@ export function PlanCard({
         <h2 className="ui-approval__title">{agent} has a plan ready</h2>
         <p className="ui-muted ui-approval__where">Review it, then choose how to go on. {hostName ? `It runs on ${hostName}.` : ""}</p>
       </div>
-      <div className="ui-plan__body ui-prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(approval.plan ?? "") }} />
+      <Prose className="ui-plan__body ui-prose" html={renderMarkdown(approval.plan ?? "")} />
       {phase.name === "closed" ? (
         <p className="ui-approval__status" role="status">{phase.message}</p>
       ) : (

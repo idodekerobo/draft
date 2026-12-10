@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { markdownBlocks, renderMarkdown } from "../context/markdown";
 import { cachedMarkdown } from "./markdown-cache";
+import { ProseShell } from "./Prose";
 import { useRevealedText } from "./useRevealedText";
 
 const Block = memo(function Block({ html }: { html: string }) {
@@ -12,10 +13,10 @@ export function LiveText({ text }: { text: string }) {
   const shown = useRevealedText(text);
   const blocks = markdownBlocks(shown);
   return (
-    <div className="ui-prose">
+    <ProseShell>
       {blocks.map((raw, index) => (
         <Block key={index} html={index < blocks.length - 1 ? cachedMarkdown(raw) : renderMarkdown(raw)} />
       ))}
-    </div>
+    </ProseShell>
   );
 }

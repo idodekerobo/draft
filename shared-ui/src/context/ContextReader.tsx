@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { parseFrontmatterFields, type ContextFileEntry } from "./context-files";
 import { renderMarkdown } from "./markdown";
+import { Prose } from "../live-sessions/Prose";
 
 function formatDate(value: string): string {
   const date = new Date(value);
@@ -85,7 +86,7 @@ export function ContextReader({ entries, snapshotCreatedAt, onSelect, stateKey =
           </div>
           {raw
             ? <pre className="ui-context__raw">{selected.frontmatterRaw + selected.content}</pre>
-            : <div className="ui-context__body ui-prose" dangerouslySetInnerHTML={{ __html: html }} />}
+            : <Prose className="ui-context__body ui-prose" html={html} />}
         </article>
       )}
     </div>
