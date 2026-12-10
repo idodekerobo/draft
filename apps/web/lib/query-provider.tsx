@@ -27,6 +27,7 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
       return apiFetch<SynthesisRunsPage>(`/workspaces/${workspaceId}/synthesis-runs${query ? `?${query}` : ""}`);
     },
     getNeedsYou: async () => (await apiFetch<{ output: NeedsYou }>(`/workspaces/${workspaceId}/tools/home.needs_you`, { method: "POST", body: "{}" })).output,
+    dismissGetStarted: async () => { await apiFetch(`/workspaces/${workspaceId}/tools/home.dismiss_get_started`, { method: "POST", body: "{}" }); },
     actOnNotification: async (id, action) => {
       try {
         const answer = await apiFetch<{ output: { state: "open" | "done" | "not_mine" | "retracted"; changed: boolean } }>(`/workspaces/${workspaceId}/tools/notifications.${action}`, { method: "POST", body: JSON.stringify({ notificationId: id }) });

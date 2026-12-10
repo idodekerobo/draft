@@ -46,6 +46,13 @@ export function useCloudSignIn() {
     }
   }
 
+  async function handleCancelSignIn() {
+    await rpc.request.cancelBrowserSignIn();
+    setCloudSignIn("idle");
+    setCloudSignInError(null);
+    setConfirmCode(null);
+  }
+
   async function handleCloudSignOut() {
     setCloudSignInError(null);
     const result = await rpc.request.signOut();
@@ -55,5 +62,5 @@ export function useCloudSignIn() {
     }
   }
 
-  return { cloudSignIn, cloudSignInError, confirmCode, handleCloudSignIn, handleCloudSignOut };
+  return { cloudSignIn, cloudSignInError, confirmCode, handleCloudSignIn, handleCancelSignIn, handleCloudSignOut };
 }

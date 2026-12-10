@@ -8,6 +8,7 @@ import { rpc } from "./rpc";
 const api: DraftApi = {
   getRuns: (before, options) => rpc.request.getWorkspaceRuns(before || options?.mine ? { ...(before ? { before } : {}), ...(options?.mine ? { mine: true } : {}) } : undefined),
   getNeedsYou: () => rpc.request.getNeedsYou(),
+  dismissGetStarted: () => rpc.request.dismissGetStarted(),
   actOnNotification: (id, action) => rpc.request.actOnNotification({ id, action }),
   answerQuestion: (id, text) => rpc.request.answerQuestion({ id, text }),
   decidePerson: (personId, decision) => rpc.request.decidePerson({ personId, decision }),

@@ -8,7 +8,7 @@ export type NeedsYouRow =
   | { kind: "connection_attention"; id: string; provider: string; status: string; createdAt: string }
   | { kind: "failed_delivery"; id: string; notificationId: string; subject: string; channel: string; status: string; createdAt: string };
 
-export type GetStarted = { meetingSource: boolean; routine: boolean; firstTodo: boolean };
+export type GetStarted = { routine: boolean; meetingSource: boolean; knowledge: boolean; complete: boolean };
 export type NeedsYou = { count: number; rows: NeedsYouRow[]; partial?: boolean; getStarted?: GetStarted };
 
 const MAX_ROWS = 100;
@@ -120,18 +120,45 @@ async function failedDeliveries(client: SupabaseClient, workspaceId: string, use
   });
 }
 
-/** The first-run checklist facts. A failed lookup returns null, so Home shows no checklist instead of a wrong one. */
-async function readGetStarted(client: SupabaseClient, workspaceId: string, userId: string): Promise<GetStarted | null> {
+const SET_UP_VISIBLE_MS = 24 * 3_600_000;
+const STEP_KEYS = ["routine_at", "source_at", "knowledge_at"] as const;
+type GetStartedState = Partial<Record<(typeof STEP_KEYS)[number] | "completed_at" | "dismissed_at", string>>;
+
+/**
+ * The first-run checklist. A step turns done the first time its fact is true and stays done, so the state lives on the user
+ * and every client agrees. A failed lookup, a dismissed list or a finished one older than a day returns null: no checklist.
+ */
+export async function readGetStarted(client: SupabaseClient, workspaceId: string, userId: string): Promise<GetStarted | null> {
   try {
-    const personId = await personIdForUser(client, workspaceId, userId);
-    const [sources, routines, todos] = await Promise.all([
+    const [stored, sources, knowledge, routines] = await Promise.all([
+      client.from("users").select("get_started").eq("id", userId).maybeSingle<{ get_started: GetStartedState | null }>(),
       client.from("connections").select("id").eq("workspace_id", workspaceId).in("provider", ["fireflies", "granola"]).in("status", ["active", "degraded"]).limit(1),
-      client.from("scheduled_tasks").select("id").eq("workspace_id", workspaceId).eq("task_type", "agent_routine").eq("enabled", true).is("deleted_at", null).eq("created_by_user_id", userId).limit(1),
-      personId ? client.from("notifications").select("id").eq("workspace_id", workspaceId).eq("recipient_person_id", personId).eq("type", "todo_routed").limit(1) : Promise.resolve({ data: [], error: null }),
+      client.from("connections").select("id").eq("workspace_id", workspaceId).in("provider", ["gmail", "google_drive"]).neq("status", "revoked").eq("connected_by_user_id", userId).limit(1),
+      client.from("scheduled_tasks").select("id").eq("workspace_id", workspaceId).eq("task_type", "agent_routine").eq("created_by_user_id", userId).limit(1),
     ]);
-    if (sources.error || routines.error || todos.error) return null;
-    return { meetingSource: (sources.data ?? []).length > 0, routine: (routines.data ?? []).length > 0, firstTodo: (todos.data ?? []).length > 0 };
+    if (stored.error || sources.error || knowledge.error || routines.error) return null;
+    let state: GetStartedState = stored.data?.get_started ?? {};
+    if (state.dismissed_at) return null;
+
+    const now = new Date().toISOString();
+    const facts = { routine_at: (routines.data ?? []).length > 0, source_at: (sources.data ?? []).length > 0, knowledge_at: (knowledge.data ?? []).length > 0 };
+    const patch: GetStartedState = {};
+    for (const key of STEP_KEYS) if (!state[key] && facts[key]) patch[key] = now;
+    if (!state.completed_at && STEP_KEYS.every((key) => state[key] || patch[key])) patch.completed_at = now;
+    if (Object.keys(patch).length > 0) {
+      const merged = await client.rpc("merge_get_started", { p_user_id: userId, p_patch: patch });
+      if (merged.error) return null;
+      state = (merged.data as GetStartedState | null) ?? { ...patch, ...state };
+    }
+    if (state.completed_at && Date.now() - Date.parse(state.completed_at) > SET_UP_VISIBLE_MS) return null;
+    return { routine: Boolean(state.routine_at), meetingSource: Boolean(state.source_at), knowledge: Boolean(state.knowledge_at), complete: Boolean(state.completed_at) };
   } catch {
     return null;
   }
+}
+
+/** Hides the checklist for good. Repeating it keeps the first time. */
+export async function dismissGetStarted(client: SupabaseClient, userId: string): Promise<void> {
+  const { error } = await client.rpc("merge_get_started", { p_user_id: userId, p_patch: { dismissed_at: new Date().toISOString() } });
+  if (error) throw error;
 }

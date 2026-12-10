@@ -13,6 +13,8 @@ export interface DraftApi {
   getRuns(before?: string, options?: { mine?: boolean }): Promise<SynthesisRunsPage>;
   /** What needs this person now: approvals, questions, their to-dos, broken connections, failed sends. */
   getNeedsYou(): Promise<NeedsYou>;
+  /** Hides the Get started checklist for good, on every device. */
+  dismissGetStarted(): Promise<void>;
   /** Marks one of the person's notifications done or not mine, or undoes that. A refusal comes back as `ok: false`. */
   actOnNotification(id: string, action: NotificationAction): Promise<ActResult>;
   /** Answers a question an agent asked the person. A refusal comes back as `ok: false`. */

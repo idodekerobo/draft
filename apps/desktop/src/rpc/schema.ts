@@ -565,6 +565,8 @@ export type AppRPCType = {
 
       /** What needs the signed-in person now. Request failures reject. */
       getNeedsYou: { params: void; response: NeedsYou };
+      /** Hides the Get started checklist for good. Request failures reject. */
+      dismissGetStarted: { params: void; response: void };
       /** Marks one notification done or not mine, or undoes that. A refusal comes back as `ok: false`. */
       actOnNotification: { params: { id: string; action: NotificationAction }; response: ActResult };
 

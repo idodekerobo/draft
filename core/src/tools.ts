@@ -53,6 +53,7 @@ export const DRAFT_TOOLS = [
   { name: "people.approve", access: "write", needsApproval: true },
   { name: "people.reject", access: "write", needsApproval: true },
   { name: "home.needs_you", access: "read" },
+  { name: "home.dismiss_get_started", access: "write" },
   { name: "notifications.list", access: "read" },
   { name: "notifications.done", access: "write" },
   { name: "notifications.not_mine", access: "write" },
@@ -119,6 +120,7 @@ export interface DraftToolLimits {
   "people.approve": Record<string, never>;
   "people.reject": Record<string, never>;
   "home.needs_you": Record<string, never>;
+  "home.dismiss_get_started": Record<string, never>;
   "notifications.list": Record<string, never>;
   "notifications.done": Record<string, never>;
   "notifications.not_mine": Record<string, never>;

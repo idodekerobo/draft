@@ -97,8 +97,9 @@ export function GoogleConnectPanel({ product = "gmail", hasGmail = false, needsR
       }
       for (const source of sources) track("integration_connected", { source });
       await onStatusRefresh();
-      setPhase("idle");
+      // Stay busy until onDone finishes so the panel never shows its idle state while confirming.
       await onDone();
+      setPhase("idle");
     } catch {
       if (cancelled.current) return;
       setError(copy.failed);
@@ -115,6 +116,7 @@ export function GoogleConnectPanel({ product = "gmail", hasGmail = false, needsR
       {choosing && (
         <fieldset className={`${classPrefix}__options`} disabled={busy}>
           <legend className={`${classPrefix}__panel-help`}>Choose what to connect</legend>
+          <div className={`${classPrefix}__option-list`}>
           {OPTIONS.map((option) => (
             <label key={option.source} className={`${classPrefix}__option`}>
               <input type="checkbox" checked={chosen[option.source]} onChange={(event) => setChosen({ ...chosen, [option.source]: event.target.checked })} />
@@ -124,6 +126,7 @@ export function GoogleConnectPanel({ product = "gmail", hasGmail = false, needsR
               </span>
             </label>
           ))}
+          </div>
         </fieldset>
       )}
       {copy.help.map((line) => <span key={line} className={`${classPrefix}__panel-help`}>{line}</span>)}

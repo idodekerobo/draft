@@ -53,6 +53,7 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "people.approve": "people approve",
   "people.reject": "people reject",
   "home.needs_you": "home needs-you",
+  "home.dismiss_get_started": null,
   "notifications.list": "notifications list",
   "notifications.done": "notifications done",
   "notifications.not_mine": "notifications not-mine",

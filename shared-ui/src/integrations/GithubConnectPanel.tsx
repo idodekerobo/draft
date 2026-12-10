@@ -24,9 +24,9 @@ export function GithubConnectPanel({ onConnected: _onConnected, classPrefix, pha
         type="button"
         className={`${classPrefix}__connect ${classPrefix}__panel-action`}
         onClick={() => void onConnect()}
-        disabled={phase === "awaiting_approval"}
+        disabled={phase === "awaiting_approval" || phase === "connected"}
       >
-        {phase === "awaiting_approval" ? "Waiting for GitHub…" : "Connect GitHub"}
+        {phase === "awaiting_approval" ? "Waiting for GitHub…" : phase === "connected" ? "Confirming…" : "Connect GitHub"}
       </button>
     </div>
   );

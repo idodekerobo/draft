@@ -65,6 +65,7 @@ export interface UserRow {
   status: UserStatus;
   last_seen_at: string | null;
   onboarding_completed_at: string | null;
+  get_started: Record<string, string>;
   analytics_consent: boolean | null;
   analytics_consent_at: string | null;
   created_at: string;

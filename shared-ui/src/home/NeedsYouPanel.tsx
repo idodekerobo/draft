@@ -64,6 +64,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
   const actMutation = useMutation({ mutationFn: ({ id, action }: { id: string; action: NotificationAction }) => api.actOnNotification(id, action) });
   const answerMutation = useMutation({ mutationFn: ({ id, text }: { id: string; text: string }) => api.answerQuestion(id, text) });
   const decideMutation = useMutation({ mutationFn: ({ personId, decision }: { personId: string; rowId: string; decision: "approve" | "reject" }) => api.decidePerson(personId, decision) });
+  const dismissMutation = useMutation({ mutationFn: () => api.dismissGetStarted() });
   const pending = actMutation.isPending ? actMutation.variables.id : answerMutation.isPending ? answerMutation.variables.id : decideMutation.isPending ? decideMutation.variables.rowId : null;
 
   async function act(id: string, action: NotificationAction) {
@@ -85,6 +86,18 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     } finally {
       await refresh();
       setLeaving(null);
+    }
+  }
+
+  async function dismissChecklist() {
+    track("get_started_dismissed", { complete: Boolean(data.getStarted?.complete) });
+    try {
+      await dismissMutation.mutateAsync();
+      setFocusHeading(true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save that. Try again.");
+    } finally {
+      await refresh();
     }
   }
 
@@ -137,7 +150,6 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     onOpenConnections: () => { track("home_card_opened", { kind: "connection_attention" }); navigation.onOpenConnections(); },
   });
 
-  const showChecklist = Boolean(data.getStarted && !data.getStarted.firstTodo);
   const rowId = (row: (typeof data.rows)[number]) => (row.kind === "notification" ? row.notification.id : row.id);
 
   // While the pointer is over the list nothing moves under it: the rows hold still and come up to date when it leaves.
@@ -171,7 +183,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
   const hidden = allRows.length - rows.length;
 
   return (
-    <section className={`ui-home-panel${showChecklist ? " ui-home-panel--first-run" : ""}`} aria-labelledby="needs-you-title">
+    <section className={`ui-home-panel${data.getStarted ? " ui-home-panel--first-run" : ""}`} aria-labelledby="needs-you-title">
       <header className="ui-home-panel__header">
         <h2 id="needs-you-title" ref={heading} tabIndex={-1} className="ui-home-panel__title">
           Needs you{data.count > 0 && <span className="ui-home-panel__count">{data.count}</span>}
@@ -201,7 +213,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
           {expanded && allRows.length > VISIBLE_ROWS && <button type="button" className="ui-link ui-home-more" onClick={() => setExpanded(false)}>Show fewer</button>}
         </>
       )}
-      {showChecklist && data.getStarted && <GetStartedChecklist facts={data.getStarted} onOpenConnections={navigation.onOpenConnections} onOpenRoutines={navigation.onOpenRoutines} />}
+      {data.getStarted && <GetStartedChecklist facts={data.getStarted} onOpenConnections={navigation.onOpenConnections} onOpenRoutines={navigation.onOpenRoutines} onDismiss={() => void dismissChecklist()} dismissing={dismissMutation.isPending} />}
     </section>
   );
 }
