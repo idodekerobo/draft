@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { ApprovalBroker, questionsFromInput, summarizeToolInput, type HostEvent } from "../../host/approvals";
 import { SessionExpiredError } from "../../host/services";
 
-function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number; oneAtATime?: boolean } = {}) {
+function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number; oneAtATime?: boolean; unattended?: boolean } = {}) {
   const events: HostEvent[] = [];
   const open = new Set<string>();
   const pane = { blocked: options.pane ?? false };
@@ -19,6 +19,7 @@ function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number;
     expireMs: options.expireMs,
     oneAtATime: options.oneAtATime,
     retryMs: 1,
+    unattended: options.unattended,
   });
   return { broker, events, open, pane };
 }
@@ -139,6 +140,27 @@ describe("ApprovalBroker", () => {
     const { broker, events } = setup({ expireMs: 5 });
     expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
     expect(events[1]!.payload).toMatchObject({ reason: "expired" });
+  });
+
+  describe("nobody can see the pane", () => {
+    const question = { tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "Go?", options: ["Yes"] }] } };
+
+    it("hands an unanswered question back to Claude", async () => {
+      const { broker, events } = setup({ unattended: true, expireMs: 5 });
+      expect(await broker.hold(question, new AbortController().signal)).toEqual({ behavior: "deny", message: "No one answered in time. Ask the question as normal text in the chat and end your turn." });
+      expect(events[1]!.payload).toMatchObject({ reason: "expired" });
+    });
+
+    it("leaves an expired tool request and plan undecided", async () => {
+      const { broker } = setup({ unattended: true, expireMs: 5 });
+      expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
+      expect(await broker.hold({ tool_name: "ExitPlanMode", tool_input: { plan: "p" } }, new AbortController().signal)).toBeNull();
+    });
+
+    it("leaves an expired question to the dialog when someone can see the pane", async () => {
+      const { broker } = setup({ expireMs: 5 });
+      expect(await broker.hold(question, new AbortController().signal)).toBeNull();
+    });
   });
 
   describe("posting the request", () => {

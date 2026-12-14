@@ -3,6 +3,7 @@
  *
  *   hook called --post permission_request--> held --first decision--> answered, permission_resolved(decided)
  *                                              |-- 55 min -------------> permission_resolved(expired), dialog shows
+ *                                              |-- 25 min, unattended question -> (expired), Claude asks in chat
  *                                              |-- dialog leaves the pane -> permission_resolved(answered_locally)
  *                                              `-- hook process ends ----> permission_resolved(answered_locally | hook_gone)
  *
@@ -69,6 +70,8 @@ export interface ApprovalDeps {
   onOpen(requestId: string): void;
   onClose(requestId: string): void;
   expireMs?: number;
+  /** Nobody can see the pane, as on a cloud machine. */
+  unattended?: boolean;
   /** Claude asks one thing at a time, so a new request means the held ones were answered in the terminal. */
   oneAtATime?: boolean;
   /** A request starts waiting for a person, and stops waiting. */
@@ -81,6 +84,9 @@ export interface ApprovalDeps {
 export type Outcome = { type: "decided"; decision: "allow" | "deny"; by: Decider; extras: DecisionExtras } | { type: "expired" } | { type: "gone" } | { type: "local" };
 
 const EXPIRE_MS = 55 * 60 * 1000;
+/** Shorter than the time an open request keeps a cloud machine awake, or the machine sleeps first. */
+export const UNATTENDED_QUESTION_MS = 25 * 60 * 1000;
+const UNANSWERED_MESSAGE = "No one answered in time. Ask the question as normal text in the chat and end your turn.";
 const MAX_INPUT_CHARS = 4000;
 const MAX_PREVIEW_CHARS = 4000;
 /** Checks in a row without the dialog before the owner counts as having answered. */
@@ -191,7 +197,10 @@ export class ApprovalBroker {
   async hold(payload: { tool_name?: unknown; tool_input?: unknown; permission_mode?: unknown }, signal: AbortSignal): Promise<HookAnswer | null> {
     const toolName = typeof payload.tool_name === "string" ? payload.tool_name : "";
     if (!toolName) return null;
-    const outcome = await this.ask((requestId) => requestPayload(requestId, toolName, payload.tool_input, payload.permission_mode), signal);
+    // A question nobody can see is handed back to Claude. A timeout never decides a plan or a tool.
+    const handBack = this.deps.unattended === true && requestKind(toolName) === "question";
+    const outcome = await this.ask((requestId) => requestPayload(requestId, toolName, payload.tool_input, payload.permission_mode), signal, handBack ? UNATTENDED_QUESTION_MS : EXPIRE_MS);
+    if (handBack && outcome?.type === "expired") return { behavior: "deny", message: UNANSWERED_MESSAGE };
     if (!outcome || outcome.type !== "decided") return null;
     return hookAnswer(toolName, payload.tool_input, outcome);
   }
@@ -200,7 +209,7 @@ export class ApprovalBroker {
    * Posts a request and waits for how it ends. `payload` builds the event body for the request id.
    * Returns null when the request could not be posted, so only the harness's own dialog remains.
    */
-  async ask(payload: (requestId: string) => Record<string, unknown>, signal: AbortSignal): Promise<Outcome | null> {
+  async ask(payload: (requestId: string) => Record<string, unknown>, signal: AbortSignal, expireMs = EXPIRE_MS): Promise<Outcome | null> {
     if (this.deps.oneAtATime) for (const entry of [...this.held.values()]) entry.finish({ type: "local" });
 
     const requestId = this.deps.newId();
@@ -217,7 +226,7 @@ export class ApprovalBroker {
         resolve(value);
       };
       const onAbort = () => finish({ type: "gone" });
-      const timer = setTimeout(() => finish({ type: "expired" }), this.deps.expireMs ?? EXPIRE_MS);
+      const timer = setTimeout(() => finish({ type: "expired" }), this.deps.expireMs ?? expireMs);
       this.held.set(requestId, { finish, seenDialog: false, misses: 0 });
       if (signal.aborted) onAbort();
       else signal.addEventListener("abort", onAbort, { once: true });
