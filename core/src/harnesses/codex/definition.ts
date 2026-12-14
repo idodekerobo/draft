@@ -10,6 +10,7 @@ export const codexDefinition = {
   label: "Codex",
   models: [
     { alias: null, label: "Default", efforts: UP_TO_MAX, defaultEffort: null },
+    { alias: "gpt-6.3-astra", label: "GPT-6.3-Astra", efforts: UP_TO_ULTRA, defaultEffort: "low" },
     { alias: "gpt-6.2-sol", label: "GPT-6.2-Sol", efforts: UP_TO_ULTRA, defaultEffort: "low" },
     { alias: "gpt-6.2-astra", label: "GPT-6.2-Astra", efforts: UP_TO_ULTRA, defaultEffort: "low" },
     { alias: "gpt-6.1-terra", label: "GPT-6.1 Terra", efforts: UP_TO_ULTRA, defaultEffort: "low" },
@@ -33,7 +34,7 @@ export const codexDefinition = {
       { value: "full-access", label: "Full access", description: "No execution approval prompts or sandbox. Changes apply to the next turn." },
     ],
   },
-  testedVersion: { major: 0, minor: 175 },
+  testedVersion: { major: 0, minor: 177 },
   cloudStartingTools: ["shell"],
   routineModes: ["exec"],
   installUrl: "https://learn.chatgpt.com/docs/codex/cli#getting-started",
