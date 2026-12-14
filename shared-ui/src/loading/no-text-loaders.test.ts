@@ -10,7 +10,6 @@ const TEXT_LOADER = /(>\s*|title=")(Loading|Checking)\b[^<>"{}]*(…|&apos;)/;
 /** Screens not moved yet. Take a file off this list when it gets its skeleton; do not add to it. */
 const NOT_YET: string[] = [
   "apps/desktop/src/app/components/views/onboarding/DesktopOnboarding.tsx",
-  "apps/web/app/(workspace)/(shell)/loading.tsx",
   "apps/web/app/(workspace)/welcome/page.tsx",
   "apps/web/components/ApprovePairing.tsx",
   "apps/web/components/ConnectRequest.tsx",

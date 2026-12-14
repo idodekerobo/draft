@@ -1,6 +1,8 @@
+import { Suspense } from "react";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { FlowShell, HydrationBoundary, dehydrate, makeQueryClient } from "draft-shared-ui";
+import { AppShellSkeleton } from "@/components/AppShellSkeleton";
 import { safeNext } from "@/lib/safe-redirect";
 import { createOrgPath } from "@/lib/signup-source";
 import { WebQueryProvider } from "@/lib/query-provider";
@@ -8,12 +10,26 @@ import { getServerAccessToken, getServerIdentity } from "@/lib/server-identity";
 import { prefetchWorkspace } from "@/lib/server-prefetch";
 import { WorkspaceProvider } from "@/lib/workspace";
 
+async function redirectToLogin(): Promise<never> {
+  const next = safeNext((await headers()).get("x-draft-path"));
+  redirect(`/login?next=${encodeURIComponent(next)}`);
+}
+
 export default async function WorkspaceLayout({ children }: { children: React.ReactNode }) {
+  // Reading the cookie is quick, so a signed-out visitor is redirected before anything renders.
+  if (!(await getServerAccessToken())) await redirectToLogin();
+  const path = (await headers()).get("x-draft-path") ?? "";
+  return (
+    <Suspense fallback={<AppShellSkeleton path={path} />}>
+      <Workspace>{children}</Workspace>
+    </Suspense>
+  );
+}
+
+/** Waits for the identity and the first data, with the app frame already on screen. */
+async function Workspace({ children }: { children: React.ReactNode }) {
   const result = await getServerIdentity();
-  if (result.state === "signed_out") {
-    const next = safeNext((await headers()).get("x-draft-path"));
-    redirect(`/login?next=${encodeURIComponent(next)}`);
-  }
+  if (result.state === "signed_out") return redirectToLogin();
   if (result.state === "api_down") {
     return (
       <FlowShell>
