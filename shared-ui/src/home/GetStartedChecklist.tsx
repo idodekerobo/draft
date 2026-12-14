@@ -13,7 +13,7 @@ interface Props {
   dismissing?: boolean;
 }
 
-/** Shown on Home until the person dismisses it, or a day after they finish all three steps. */
+/** Shown on Home until all three steps are done. Then it is one line, for one visit. */
 export function GetStartedChecklist({ facts, onOpenConnections, onOpenRoutines, onDismiss, dismissing }: Props) {
   const steps = [
     { id: "routine", label: "Make a routine", done: facts.routine, action: { label: "Open routines", run: onOpenRoutines } },
@@ -21,13 +21,23 @@ export function GetStartedChecklist({ facts, onOpenConnections, onOpenRoutines, 
     { id: "knowledge", label: "Connect your email or Drive", done: facts.knowledge, action: { label: "Connect", run: onOpenConnections } },
   ];
   const doneCount = steps.filter((step) => step.done).length;
+  const dismiss = <button type="button" className="ui-home-panel__toggle" aria-label="Dismiss Get started" title="Dismiss" disabled={dismissing} onClick={onDismiss}><X size={16} aria-hidden="true" /></button>;
+  if (facts.complete) {
+    return (
+      <section className="ui-home-checklist ui-home-checklist--done" aria-labelledby="get-started-title">
+        <span className="ui-home-checklist__circle ui-home-checklist__circle--done" aria-hidden="true">✓</span>
+        <h3 id="get-started-title" className="ui-home-checklist__title">You're set up</h3>
+        {dismiss}
+      </section>
+    );
+  }
   return (
     <section className="ui-home-checklist" aria-labelledby="get-started-title">
       <div className="ui-home-checklist__header">
         <h3 id="get-started-title" className="ui-home-checklist__title">
-          {facts.complete ? "You're set up" : "Get started"} {!facts.complete && <span className="ui-muted">{doneCount} of {steps.length}</span>}
+          Get started <span className="ui-muted">{doneCount} of {steps.length}</span>
         </h3>
-        <button type="button" className="ui-home-panel__toggle" aria-label="Dismiss Get started" title="Dismiss" disabled={dismissing} onClick={onDismiss}><X size={16} aria-hidden="true" /></button>
+        {dismiss}
       </div>
       <div className="ui-home-checklist__bar" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount} aria-label="Get started progress"><span style={{ width: `${(doneCount / steps.length) * 100}%` }} /></div>
       <ul className="ui-rows">

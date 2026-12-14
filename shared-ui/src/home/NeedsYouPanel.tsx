@@ -89,10 +89,33 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
     }
   }
 
+  // "You're set up" is for one visit: mark it on the server when it first shows, and hold it here until Home closes.
+  const [setUp, setSetUp] = useState<NonNullable<typeof data.getStarted> | null>(null);
+  const marked = useRef(false);
+  useEffect(() => {
+    const facts = data.getStarted;
+    if (!facts?.complete || marked.current) return;
+    marked.current = true;
+    setSetUp(facts);
+    void (async () => {
+      try {
+        await api.dismissGetStarted();
+        const queryKey = queryKeys.needsYou(workspaceId);
+        await client.cancelQueries({ queryKey });
+        // Without this, the next visit would flash the cached line before the refetch lands.
+        client.setQueryData<typeof data>(queryKey, (current) => current && { ...current, getStarted: undefined });
+      } catch {
+        // Not marked, so it shows again next visit; the server drops it after a day.
+      }
+    })();
+  }, [data.getStarted, api, client, workspaceId]);
+  const checklist = setUp ?? data.getStarted;
+
   async function dismissChecklist() {
-    track("get_started_dismissed", { complete: Boolean(data.getStarted?.complete) });
+    track("get_started_dismissed", { complete: Boolean(checklist?.complete) });
     try {
       await dismissMutation.mutateAsync();
+      setSetUp(null);
       setFocusHeading(true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not save that. Try again.");
@@ -183,7 +206,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
   const hidden = allRows.length - rows.length;
 
   return (
-    <section className={`ui-home-panel${data.getStarted ? " ui-home-panel--first-run" : ""}`} aria-labelledby="needs-you-title">
+    <section className={`ui-home-panel${checklist ? " ui-home-panel--first-run" : ""}`} aria-labelledby="needs-you-title">
       <header className="ui-home-panel__header">
         <h2 id="needs-you-title" ref={heading} tabIndex={-1} className="ui-home-panel__title">
           Needs you{data.count > 0 && <span className="ui-home-panel__count">{data.count}</span>}
@@ -213,7 +236,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
           {expanded && allRows.length > VISIBLE_ROWS && <button type="button" className="ui-link ui-home-more" onClick={() => setExpanded(false)}>Show fewer</button>}
         </>
       )}
-      {data.getStarted && <GetStartedChecklist facts={data.getStarted} onOpenConnections={navigation.onOpenConnections} onOpenRoutines={navigation.onOpenRoutines} onDismiss={() => void dismissChecklist()} dismissing={dismissMutation.isPending} />}
+      {checklist && <GetStartedChecklist facts={checklist} onOpenConnections={navigation.onOpenConnections} onOpenRoutines={navigation.onOpenRoutines} onDismiss={() => void dismissChecklist()} dismissing={dismissMutation.isPending} />}
     </section>
   );
 }

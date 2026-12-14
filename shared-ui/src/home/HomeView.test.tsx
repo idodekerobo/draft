@@ -23,7 +23,7 @@ function renderHome(needsYou: NeedsYou, api: Partial<DraftApi> = {}) {
       </DraftApiProvider>
     </QueryClientProvider>,
   );
-  return nav;
+  return { ...nav, client };
 }
 
 test("says so when nothing needs the person", async () => {
@@ -148,10 +148,51 @@ test("a Get started checklist shows progress and links to the next step", async 
   expect(nav.onOpenRoutines).toHaveBeenCalled();
 });
 
-test("a finished checklist says You're set up", async () => {
-  renderHome({ count: 0, rows: [], getStarted: { routine: true, meetingSource: true, knowledge: true, complete: true } });
+const setUpFacts = { routine: true, meetingSource: true, knowledge: true, complete: true };
+
+test("a finished checklist is one line, marked as seen, and stays for this visit", async () => {
+  const dismissGetStarted = mock(async () => {});
+  let calls = 0;
+  const getNeedsYou = mock(async (): Promise<NeedsYou> => (calls++ === 0 ? { count: 0, rows: [], getStarted: setUpFacts } : { count: 0, rows: [] }));
+  const { client } = renderHome({ count: 0, rows: [] }, { getNeedsYou, dismissGetStarted });
   await screen.findByText("You're set up");
-  expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("3");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.queryByText("Make a routine")).toBeNull();
+  await waitFor(() => expect(dismissGetStarted).toHaveBeenCalledTimes(1));
+  await client.refetchQueries();
+  expect(getNeedsYou.mock.calls.length).toBeGreaterThan(1);
+  expect(screen.getByText("You're set up")).toBeTruthy();
+});
+
+test("the finished line is gone on the next visit, with no flash from the cache", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  let seen = false;
+  const api = {
+    getNeedsYou: async (): Promise<NeedsYou> => ({ count: 0, rows: [], ...(seen ? {} : { getStarted: setUpFacts }) }),
+    dismissGetStarted: async () => { seen = true; },
+  } as unknown as DraftApi;
+  const home = () => render(
+    <QueryClientProvider client={client}>
+      <DraftApiProvider api={api}>
+        <HomeView workspaceId="ws-1" onOpenSession={() => {}} onOpenRun={() => {}} onOpenConnections={() => {}} onOpenRoutines={() => {}} />
+      </DraftApiProvider>
+    </QueryClientProvider>,
+  );
+  const first = home();
+  await screen.findByText("You're set up");
+  await waitFor(() => expect(client.getQueryData<NeedsYou>(["ws", "ws-1", "needs-you"])?.getStarted).toBeUndefined());
+  first.unmount();
+  home();
+  expect(screen.queryByText("You're set up") === null).toBe(true);
+});
+
+test("the X hides the finished line at once", async () => {
+  let dismissed = false;
+  const getNeedsYou = async (): Promise<NeedsYou> => ({ count: 0, rows: [], ...(dismissed ? {} : { getStarted: setUpFacts }) });
+  renderHome({ count: 0, rows: [] }, { getNeedsYou, dismissGetStarted: async () => { dismissed = true; } });
+  await screen.findByText("You're set up");
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss Get started" }));
+  await waitFor(() => expect(screen.queryByText("You're set up") === null).toBe(true));
 });
 
 test("dismissing the checklist tells the server", async () => {
