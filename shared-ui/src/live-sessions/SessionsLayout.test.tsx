@@ -33,6 +33,15 @@ describe("SessionsLayout", () => {
     expect(document.querySelectorAll(".ui-sessions__unread")).toHaveLength(1);
   });
 
+  it("shows a skeleton only while there is no list yet, not during a refresh", () => {
+    const first = setup({ sessions: [], loading: true });
+    expect(screen.getByRole("status", { name: "Loading sessions" })).toBeTruthy();
+    first.unmount();
+    setup({ loading: true });
+    expect(screen.queryByRole("status", { name: "Loading sessions" })).toBeNull();
+    expect(screen.getAllByText("app")).toHaveLength(2);
+  });
+
   it("shows the folder name in each row's caption", () => {
     setup();
     expect(screen.getAllByText("app")).toHaveLength(2);
@@ -67,7 +76,7 @@ describe("SessionsLayout", () => {
 
   it("shows loading, failed and empty states", () => {
     setup({ sessions: [], loading: true });
-    expect(screen.getByRole("status").textContent).toContain("Loading");
+    expect(screen.getByRole("status", { name: "Loading sessions" })).toBeTruthy();
     cleanup();
     setup({ sessions: [], failed: true });
     expect(screen.getByRole("alert").textContent).toContain("Could not load");

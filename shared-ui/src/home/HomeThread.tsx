@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SessionView } from "../live-sessions/SessionView";
 import type { LiveSessionsApi } from "../live-sessions/types";
 import { HomeModelPicker, type HomeModel } from "./HomeModelPicker";
+import { HomeThreadSkeleton } from "./HomeThreadSkeleton";
 
 /** What the thread needs from the app besides the live session api. */
 export interface HomeThreadApi {
@@ -109,15 +110,7 @@ export function HomeThread({ api, thread, workspaceId, onOpenConnections, onOpen
   if (!loaded || !home) {
     return (
       <section className="ui-home-thread" aria-label="Draft" aria-busy="true">
-        <header className="ui-session__header ui-session__header--home">
-          <h2 className="ui-session__title">Draft</h2>
-        </header>
-        <div className="ui-home-thread__skeleton" role="status" aria-label="Loading your conversation with Draft">
-          <span className="ui-skeleton ui-skeleton--line" style={{ width: "58%" }} />
-          <span className="ui-skeleton ui-skeleton--line" style={{ width: "82%" }} />
-          <span className="ui-skeleton ui-skeleton--line" style={{ width: "44%" }} />
-        </div>
-        <div className="ui-home-thread__skeleton-composer" aria-hidden="true" />
+        <HomeThreadSkeleton />
       </section>
     );
   }

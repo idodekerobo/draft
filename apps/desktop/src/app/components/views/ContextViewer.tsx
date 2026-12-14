@@ -8,6 +8,7 @@ import type { ContextFileEntry } from "../../../rpc/schema";
 import { rpc } from "../../rpc";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
 import { ContextEditor, RawEditor } from "./ContextEditor";
+import { ContextSkeleton } from "draft-shared-ui";
 
 // ── Empty state ────────────────────────────────────────────────────────────────
 
@@ -468,7 +469,7 @@ export function ContextViewer({ files, setFiles, reloadFiles, loading }: Context
   const selectedEntry = files.find((f) => f.relativePath === selectedPath) ?? null;
 
   if (loading && files.length === 0) {
-    return <div className="empty-state">Loading context…</div>;
+    return <ContextSkeleton />;
   }
 
   if (files.length === 0) {

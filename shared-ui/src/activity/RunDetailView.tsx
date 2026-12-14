@@ -7,6 +7,7 @@ import { runDetailQueryOptions, runTranscriptQueryOptions } from "../query/optio
 import { SessionStream } from "../live-sessions/SessionStream";
 import { buildStreamItems } from "../live-sessions/stream-items";
 import type { RunDetail, RunStepDetail, RunUsageSummary, StepRunDetail, StepStatus } from "./run-detail-types";
+import { SkeletonLines } from "../loading/Skeleton";
 
 const IN_PROGRESS = new Set(["queued", "preparing", "running", "validating", "committing"]);
 
@@ -69,7 +70,7 @@ function formatDuration(start: string | null, end: string | null): string | null
 function Transcript({ workspaceId, runId, full = false, onOpen }: { workspaceId: string; runId: string; full?: boolean; onOpen?: (trigger: HTMLElement) => void }) {
   const api = useDraftApi();
   const transcript = useInfiniteQuery(runTranscriptQueryOptions(api, workspaceId, runId));
-  if (transcript.isPending) return <p className="ui-muted" role="status">Loading what it did…</p>;
+  if (transcript.isPending) return <SkeletonLines label="Loading what it did" />;
   if (!transcript.data) return <p className="ui-error" role="alert">Could not load what it did. <button type="button" className="ui-link" onClick={() => void transcript.refetch()}>Try again</button></p>;
   const events = transcript.data.pages.flatMap((page) => page.events);
   const unreadable = transcript.data.pages.some((page) => page.unreadable);
@@ -188,7 +189,7 @@ export function RunDetailView({ workspaceId, runId, onBack }: { workspaceId: str
     </header>
   );
 
-  if (query.isPending) return <section aria-labelledby={titleId}>{header("Run")}<p className="ui-muted" role="status">Loading this run…</p></section>;
+  if (query.isPending) return <section aria-labelledby={titleId}>{header("Run")}<SkeletonLines label="Loading this run" lines={5} /></section>;
   if (query.isError) {
     return (
       <section aria-labelledby={titleId}>

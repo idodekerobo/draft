@@ -17,6 +17,7 @@ import { CodexConnectRow } from "../../connections/CodexConnectRow";
 import { DesktopToolList, desktopToolStatuses } from "../../connections/DesktopToolList";
 import { AgentsSetup } from "./AgentsSetup";
 import { SignInCodePanel } from "./SignInCodePanel";
+import { FlowSkeleton } from "draft-shared-ui";
 
 // The context signal brings the first files at once; this poll only covers a missed signal.
 const READING_POLL_MS = 30_000;
@@ -147,10 +148,10 @@ export function DesktopOnboarding({ files, loading, reloadFiles, onComplete }: {
     WORKSPACE_SIGNAL_DELAY_MS,
   );
 
-  if (!identity.hydrated) return <FlowShell><p className="ui-muted" role="status">Loading…</p></FlowShell>;
+  if (!identity.hydrated) return <FlowSkeleton label="Loading" />;
   if (!identity.signedIn) return <SignInScreen />;
   if (!identity.workspaceId) return <NoTeamScreen />;
-  if (!cohort || !apps) return <FlowShell><p className="ui-muted" role="status">Loading your workspace…</p></FlowShell>;
+  if (!cohort || !apps) return <FlowSkeleton label="Loading your workspace" />;
 
   async function finish(destination: FlowDestination) {
     setError(null);

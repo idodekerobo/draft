@@ -19,6 +19,7 @@ import {
   ToolList,
   AGENT_SETUP_PROMPT,
   codingSessionsStatus,
+  ConnectionsSkeleton,
   mcpUrl,
   queryKeys,
   useIntegrationActions,
@@ -178,7 +179,7 @@ function WebToolListBody({ groups, onboarding, allowDisconnect, unavailableHint,
 /** `only` renders one provider's connect panel without the tool list, for single-purpose pages. */
 export function WebToolList({ groups, onboarding = false, allowDisconnect = false, unavailableHint = DEFAULT_UNAVAILABLE_HINT, only }: { groups?: ToolGroup[]; onboarding?: boolean; allowDisconnect?: boolean; unavailableHint?: string; only?: ToolId }) {
   return (
-    <DataBoundary fallback={<p className="ui-muted" role="status">Loading connections…</p>} errorMessage="Could not load your connections.">
+    <DataBoundary fallback={<ConnectionsSkeleton />} errorMessage="Could not load your connections.">
       <WebToolListBody groups={groups} onboarding={onboarding} allowDisconnect={allowDisconnect} unavailableHint={unavailableHint} only={only} />
     </DataBoundary>
   );

@@ -48,6 +48,9 @@ import { cloudStartFailure } from "./cloud-start";
 import { CloudStartNoticeView } from "./CloudStartNotice";
 import { hostWaitOf } from "./cloud-start-notice";
 import { displayHostName } from "./host-name";
+import { HomeThreadSkeleton } from "../home/HomeThreadSkeleton";
+import { Skeleton } from "../loading/Skeleton";
+import { TranscriptSkeleton } from "./SessionSkeletons";
 
 const SKIPPED_MESSAGE = "The user skipped this.";
 
@@ -191,15 +194,17 @@ function SessionLinks({ session, onOpenSession }: { session: LiveSession; onOpen
 }
 
 /** Same frame as the loaded session, so nothing moves when the first page arrives. */
-function SessionPlaceholder({ back }: { back?: ReactNode }) {
+function SessionPlaceholder({ back, home }: { back?: ReactNode; home: boolean }) {
+  if (home) return <HomeThreadSkeleton />;
   return (
     <div className="ui-session" aria-busy="true">
       <header className="ui-session__header">
         <Crumbs back={back}>
-          <h1 className="ui-session__title">&nbsp;</h1>
+          <h1 className="ui-session__title"><Skeleton width={180} /></h1>
         </Crumbs>
       </header>
-      <div className="ui-session__scroll" />
+      <div className="ui-session__scroll"><TranscriptSkeleton /></div>
+      <div className="ui-skeleton-composer" aria-hidden="true" />
     </div>
   );
 }
@@ -216,7 +221,7 @@ export function SessionView(props: SessionViewProps) {
   return (
     <DataBoundary
       key={props.sessionId}
-      fallback={<SessionPlaceholder back={props.back} />}
+      fallback={<SessionPlaceholder back={props.back} home={Boolean(props.home)} />}
       errorFallback={(retry) => (
         <div className="ui-session-error" role="alert">
           <p className="ui-session-error__text">Could not load this session.</p>

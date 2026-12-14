@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo } from "react";
-import { ContextReader, DataBoundary, useSuspenseQuery } from "draft-shared-ui";
+import { ContextReader, ContextSkeleton, DataBoundary, useSuspenseQuery } from "draft-shared-ui";
 import { documentsToEntries } from "draft-shared-ui/context-files";
 import { apiFetch } from "@/lib/api";
 import { contextQueryOptions } from "@/lib/queries";
@@ -31,7 +31,7 @@ function ContextBody() {
 export default function ContextPage() {
   return (
     <DataBoundary
-      fallback={<p className="ui-page ui-muted" role="status">Loading context…</p>}
+      fallback={<ContextSkeleton />}
       errorFallback={(retry) => (
         <div className="ui-page">
           <p className="ui-error" role="alert">

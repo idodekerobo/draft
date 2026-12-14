@@ -6,6 +6,7 @@ import { useDraftApi } from "../query/api";
 import { routineRunsQueryOptions } from "../query/options";
 import { browserTimezone, formatDuration, formatWhen } from "./format";
 import type { OpenRun, Routine, RoutineRun, RoutineRunStatus } from "./types";
+import { SkeletonRegion, SkeletonRows } from "../loading/Skeleton";
 
 const STATUS_LABEL: Record<RoutineRunStatus, string> = { running: "Running", completed: "Completed", failed: "Failed", skipped: "Skipped" };
 
@@ -15,10 +16,9 @@ export function RunStatus({ status, reason }: { status: RoutineRunStatus; reason
 
 function RunsSkeleton() {
   return (
-    <div className="ui-routines__runs-skeleton" role="status" aria-label="Loading runs">
-      <div aria-hidden="true" />
-      <div aria-hidden="true" />
-    </div>
+    <SkeletonRegion label="Loading runs">
+      <SkeletonRows rows={2} />
+    </SkeletonRegion>
   );
 }
 

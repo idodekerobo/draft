@@ -121,7 +121,7 @@ test("loading exposes upcoming and activity failures offer a retry", async () =>
   let reject!: (error: Error) => void;
   renderPanel(() => new Promise((_resolve, fail) => { reject = fail; }));
   expect(screen.getByRole("heading", { name: "Upcoming" })).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toBe("Loading activity…");
+  expect(screen.getByRole("status", { name: "Loading activity" })).toBeTruthy();
   reject(new Error("Offline"));
   expect((await screen.findByRole("alert")).textContent).toContain("Could not load activity");
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();

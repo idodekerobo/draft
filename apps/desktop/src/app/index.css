@@ -2283,7 +2283,6 @@ button {
   overflow-y: auto;
 }
 
-@keyframes skeleton-pulse { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.3; } }
 @keyframes onboardingSpin { to { transform: rotate(360deg); } }
 
 /* ── SlackChannelPicker (shared: onboarding + Settings) ─────────────────────── */

@@ -1,11 +1,11 @@
+import { SkeletonRegion, SkeletonRows } from "../loading/Skeleton";
+
 /** The Needs you panel while it first loads: its title and three rows. */
 export function NeedsYouSkeleton() {
   return (
     <section className="ui-home-panel" aria-busy="true">
       <header className="ui-home-panel__header"><h2 className="ui-home-panel__title">Needs you</h2></header>
-      <div className="ui-home-panel__skeleton" role="status" aria-label="Loading what needs you">
-        {["72%", "54%", "63%"].map((width) => <span key={width} className="ui-skeleton ui-skeleton--line" style={{ width }} />)}
-      </div>
+      <SkeletonRegion label="Loading what needs you"><SkeletonRows rows={3} action /></SkeletonRegion>
     </section>
   );
 }

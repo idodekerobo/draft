@@ -2,6 +2,7 @@
 
 import type { TeamSessionRepo, TeamSessionReposState } from "../types";
 import { repoMeta } from "./session-repos";
+import { SkeletonRegion, SkeletonRows } from "../loading/Skeleton";
 
 function RepoRow({ repo }: { repo: TeamSessionRepo }) {
   return (
@@ -24,7 +25,7 @@ export function TeamSessionRepos({ state, onRetry }: { state: TeamSessionReposSt
       </p>
     );
   }
-  if (state.status === "loading") return <p className="ui-muted">Loading repos…</p>;
+  if (state.status === "loading") return <SkeletonRegion label="Loading repos"><SkeletonRows rows={2} /></SkeletonRegion>;
   if (state.repos.length === 0) return <p className="ui-muted">No repos are capturing sessions yet.</p>;
   return (
     <ul className="ui-rows ui-repo-list" aria-label="Repos capturing sessions">
