@@ -1,6 +1,6 @@
 // ConnectionsView.tsx — permanent home for sources, the agent and local tools
 
-import { DataBoundary } from "draft-shared-ui";
+import { ConnectionsSkeleton, DataBoundary } from "draft-shared-ui";
 import { rpc } from "../../rpc";
 import { useConnectedAppsSuspense } from "../../hooks/useConnectedApps";
 import { DesktopToolList } from "../connections/DesktopToolList";
@@ -26,7 +26,7 @@ export function ConnectionsView() {
     <div className="ui-page connections">
       <h1 className="ui-page__title">Connections</h1>
       <p className="ui-page__intro">Bring your sources together. Give your agents the context.</p>
-      <DataBoundary fallback={<p className="ui-muted" role="status">Loading connections…</p>} errorMessage="Could not load your connections.">
+      <DataBoundary fallback={<ConnectionsSkeleton />} errorMessage="Could not load your connections.">
         <ConnectionsBody />
       </DataBoundary>
     </div>

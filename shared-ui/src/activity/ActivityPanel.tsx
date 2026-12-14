@@ -10,6 +10,7 @@ import { useRoutineMutations } from "../routines/useRoutineMutations";
 import { toast } from "../toast";
 import { ActivityList, type UpcomingRoutine } from "./ActivityList";
 import { RunDetailView } from "./RunDetailView";
+import { Skeleton, SkeletonRegion, SkeletonRows } from "../loading/Skeleton";
 
 interface ActivityProps {
   workspaceId: string;
@@ -166,6 +167,21 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
   );
 }
 
+function ActivitySkeleton() {
+  return (
+    <SkeletonRegion label="Loading activity">
+      <section className="ui-activity-section">
+        <h2 className="ui-activity-section-title">Upcoming</h2>
+        <SkeletonRows rows={2} lines={2} />
+      </section>
+      <section className="ui-activity-section">
+        <h2 className="ui-activity-section-title"><Skeleton width={90} /></h2>
+        <SkeletonRows rows={4} lines={2} />
+      </section>
+    </SkeletonRegion>
+  );
+}
+
 export function ActivityPanel(props: ActivityProps) {
   const [mine, setMine] = useState(false);
   const [stepsOf, setStepsOf] = useState<string | null>(null);
@@ -186,7 +202,7 @@ export function ActivityPanel(props: ActivityProps) {
           <button type="button" className="ui-activity-filter__option" aria-pressed={mine} onClick={() => setMine(true)}>Mine</button>
         </div>
       </>}
-      <DataBoundary fallback={<section className="ui-activity-section"><h2 className="ui-activity-section-title">Upcoming</h2><p className="ui-muted" role="status">Loading activity…</p></section>} errorMessage="Could not load activity.">
+      <DataBoundary fallback={<ActivitySkeleton />} errorMessage="Could not load activity.">
         <ActivityRuns {...props} mine={mine} stepsOf={stepsOf} setStepsOf={setStepsOf} />
       </DataBoundary>
     </>

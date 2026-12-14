@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
 import type { LocalConfig } from "../../../rpc/schema";
 import { events, rpc } from "../../rpc";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
-import { AppearanceRow, ContextExport, DataBoundary, InviteLinkRow, ModelProviderPicker, PrivacyRows, THEME_STORAGE_KEY, Toggle, applyTheme, isThemePreference, useOptimisticMutation, useSuspenseQuery, type ThemePreference } from "draft-shared-ui";
+import { AppearanceRow, ContextExport, DataBoundary, InviteLinkRow, ModelProviderPicker, PrivacyRows, Skeleton, SkeletonRegion, THEME_STORAGE_KEY, Toggle, applyTheme, isThemePreference, useOptimisticMutation, useSuspenseQuery, type ThemePreference } from "draft-shared-ui";
 import { ClaudeAgentRow } from "../connections/ClaudeAgentRow";
 import { CodexAgentRow } from "../connections/CodexAgentRow";
 import { ImportFolderRow } from "./ImportFolderRow";
@@ -67,10 +67,12 @@ async function exportContext(): Promise<void | false> {
 
 function RowSkeleton({ label }: { label: string }) {
   return (
-    <div className="settings__row" aria-busy="true">
+    <div className="settings__row">
       <div className="settings__row-content">
         <span className="settings__row-label">{label}</span>
-        <span className="settings__row-desc">Loading…</span>
+        <SkeletonRegion label={`Loading ${label}`} className="settings__row-desc">
+          <Skeleton width={180} height={11} />
+        </SkeletonRegion>
       </div>
     </div>
   );
