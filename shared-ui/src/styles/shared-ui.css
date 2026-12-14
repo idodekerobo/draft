@@ -1540,6 +1540,7 @@
 .ui-home-thread__skeleton-composer { height: 76px; margin: 0 24px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }
 .ui-skeleton { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--color-bg-surface) 25%, var(--color-border) 50%, var(--color-bg-surface) 75%); background-size: 200% 100%; animation: ui-skeleton 1.4s ease-in-out infinite; }
 .ui-skeleton--line { height: 14px; }
+.ui-home-panel__skeleton { display: flex; flex-direction: column; gap: 18px; padding: 12px 0; }
 @keyframes ui-skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .ui-skeleton { animation: none; } }
 .ui-session__home-notice { margin: 0 0 8px; }

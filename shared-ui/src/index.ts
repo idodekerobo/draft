@@ -13,6 +13,7 @@ export * from "./activity/ActivityPanel";
 export * from "./activity/RunDetailView";
 export * from "./activity/run-detail-types";
 export * from "./home/HomeView";
+export * from "./home/HomeSkeleton";
 export type { HomeThreadApi } from "./home/HomeThread";
 export type { HomeModel } from "./home/HomeModelPicker";
 export * from "./home/NeedsYouPanel";

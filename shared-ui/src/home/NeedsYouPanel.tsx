@@ -9,6 +9,7 @@ import { queryKeys } from "../query/keys";
 import { needsYouQueryOptions } from "../query/options";
 import { toast } from "../toast";
 import { GetStartedChecklist } from "./GetStartedChecklist";
+import { NeedsYouSkeleton } from "./HomeSkeleton";
 import { NeedsYouRow, type RowHandlers } from "./NeedsYouRow";
 import type { NotificationAction } from "./types";
 
@@ -245,7 +246,7 @@ function Rows({ workspaceId, highlightId, ...navigation }: NeedsYouPanelProps) {
 export function NeedsYouPanel(props: NeedsYouPanelProps) {
   return (
     <DataBoundary
-      fallback={<section className="ui-home-panel" aria-busy="true"><header className="ui-home-panel__header"><h2 className="ui-home-panel__title">Needs you</h2></header><p className="ui-muted" role="status">Loading…</p></section>}
+      fallback={<NeedsYouSkeleton />}
       errorMessage="Couldn't load what needs you."
     >
       <Rows {...props} />

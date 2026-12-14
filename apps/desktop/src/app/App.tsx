@@ -7,6 +7,7 @@
 // Server data lives in the query cache; see hooks/ and queries.ts.
 
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
+import { HomeSkeleton } from "draft-shared-ui";
 import { rpc } from "./rpc";
 import { useAnalytics } from "./analytics/AnalyticsContext";
 import { useUserIdentity } from "./identity/UserIdentityContext";
@@ -137,7 +138,7 @@ export function App() {
           {settingsOpen && !showOnboarding && (
             <SettingsView onOpenFeedback={openFeedback} />
           )}
-          {!identityHydrated && <div className="empty-state">Loading…</div>}
+          {!identityHydrated && <div className="activity"><div className="ui-page"><HomeSkeleton /></div></div>}
           {showOnboarding && (
             <DesktopOnboarding
               files={contextFiles}
