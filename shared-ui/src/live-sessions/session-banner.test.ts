@@ -28,9 +28,9 @@ describe("sessionBanner", () => {
   });
 
   it("checks a Codex session against the Codex version, never the Claude one", () => {
-    expect(sessionBanner({ ...base, harness: "codex", harness_version: "0.165.0" }, true)).toBeNull();
+    expect(sessionBanner({ ...base, harness: "codex", harness_version: "0.177.4" }, true)).toBeNull();
     expect(sessionBanner({ ...base, harness: "codex", harness_version: "0.170.0" }, true)).toContain("[DEV ONLY] This session runs Codex 0.170.0");
-    expect(sessionBanner({ ...base, harness: "codex", harness_version: "0.170.0" }, true)).toContain("0.165.x");
+    expect(sessionBanner({ ...base, harness: "codex", harness_version: "0.170.0" }, true)).toContain("0.177.x");
   });
 
   it("puts Host offline before the version warning", () => {
