@@ -93,12 +93,15 @@ export const runTranscriptQueryOptions = (api: Pick<DraftApi, "getRunTranscript"
     staleTime: Infinity,
   });
 
-/** What needs the person. Polled every 30 s and refetched on window focus. */
+const checklistOpen = (data?: { getStarted?: { complete: boolean } }) => Boolean(data?.getStarted && !data.getStarted.complete);
+
+/** What needs the person. Polled every 30 s. With an unfinished checklist, also refetched on every open and focus. */
 export const needsYouQueryOptions = (api: Pick<DraftApi, "getNeedsYou">, workspaceId: string) =>
   queryOptions({
     queryKey: queryKeys.needsYou(workspaceId),
     queryFn: () => api.getNeedsYou(),
     staleTime: POLL_MS,
     refetchInterval: POLL_MS,
-    refetchOnWindowFocus: true,
+    refetchOnMount: (query) => (checklistOpen(query.state.data) ? "always" : true),
+    refetchOnWindowFocus: (query) => (checklistOpen(query.state.data) ? "always" : true),
   });
