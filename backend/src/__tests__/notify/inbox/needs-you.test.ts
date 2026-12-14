@@ -87,3 +87,12 @@ test("checklist: dismissing hides it for good and repeating it keeps the first t
   expect(saved().dismissed_at).toBe(first);
   expect(await readGetStarted(client, "ws-1", "u-me")).toBeNull();
 });
+
+test("checklist: a hidden one reads only the user", async () => {
+  const { client } = checklistClient({ state: { dismissed_at: "2026-12-01T00:00:00Z" } });
+  const from = client.from.bind(client);
+  const tables: string[] = [];
+  client.from = ((table: string) => { tables.push(table); return from(table); }) as typeof client.from;
+  expect(await readGetStarted(client, "ws-1", "u-me")).toBeNull();
+  expect(tables).toEqual(["users"]);
+});

@@ -130,15 +130,18 @@ type GetStartedState = Partial<Record<(typeof STEP_KEYS)[number] | "completed_at
  */
 export async function readGetStarted(client: SupabaseClient, workspaceId: string, userId: string): Promise<GetStarted | null> {
   try {
-    const [stored, sources, knowledge, routines] = await Promise.all([
-      client.from("users").select("get_started").eq("id", userId).maybeSingle<{ get_started: GetStartedState | null }>(),
+    const stored = await client.from("users").select("get_started").eq("id", userId).maybeSingle<{ get_started: GetStartedState | null }>();
+    if (stored.error) return null;
+    let state: GetStartedState = stored.data?.get_started ?? {};
+    // A hidden checklist is the common case, so it costs no further reads.
+    if (state.dismissed_at || (state.completed_at && Date.now() - Date.parse(state.completed_at) > SET_UP_VISIBLE_MS)) return null;
+
+    const [sources, knowledge, routines] = await Promise.all([
       client.from("connections").select("id").eq("workspace_id", workspaceId).in("provider", ["fireflies", "granola"]).in("status", ["active", "degraded"]).limit(1),
       client.from("connections").select("id").eq("workspace_id", workspaceId).in("provider", ["gmail", "google_drive"]).neq("status", "revoked").eq("connected_by_user_id", userId).limit(1),
       client.from("scheduled_tasks").select("id").eq("workspace_id", workspaceId).eq("task_type", "agent_routine").eq("created_by_user_id", userId).limit(1),
     ]);
-    if (stored.error || sources.error || knowledge.error || routines.error) return null;
-    let state: GetStartedState = stored.data?.get_started ?? {};
-    if (state.dismissed_at) return null;
+    if (sources.error || knowledge.error || routines.error) return null;
 
     const now = new Date().toISOString();
     const facts = { routine_at: (routines.data ?? []).length > 0, source_at: (sources.data ?? []).length > 0, knowledge_at: (knowledge.data ?? []).length > 0 };
@@ -150,7 +153,6 @@ export async function readGetStarted(client: SupabaseClient, workspaceId: string
       if (merged.error) return null;
       state = (merged.data as GetStartedState | null) ?? { ...patch, ...state };
     }
-    if (state.completed_at && Date.now() - Date.parse(state.completed_at) > SET_UP_VISIBLE_MS) return null;
     return { routine: Boolean(state.routine_at), meetingSource: Boolean(state.source_at), knowledge: Boolean(state.knowledge_at), complete: Boolean(state.completed_at) };
   } catch {
     return null;
