@@ -1306,6 +1306,8 @@
 .ui-question__option input { margin-top: 3px; }
 .ui-question__label { display: grid; gap: 2px; min-width: 0; }
 .ui-question__desc { font-size: var(--font-size-secondary); color: var(--color-text-secondary); white-space: pre-wrap; }
+.ui-question__preview { display: block; max-height: 240px; margin-top: var(--space-1); padding: var(--space-2) var(--space-3); overflow: auto; background: var(--color-bg-surface); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: var(--font-size-small); white-space: pre; }
+.ui-question__option:has(input:checked) .ui-question__preview { background: var(--color-bg-elevated); }
 .ui-question__other { box-sizing: border-box; display: block; width: 100%; min-height: 36px; max-height: 40vh; margin: 0; padding: 7px var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-primary); color: inherit; font: inherit; line-height: 1.4; resize: none; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
 .ui-question__other:focus, .ui-question__other:focus-visible { outline: none; border-color: var(--color-focus); box-shadow: none; }
 .ui-stream__answers p { margin: 0; }

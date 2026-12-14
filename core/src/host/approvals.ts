@@ -35,6 +35,8 @@ export type RequestKind = "approval" | "question" | "plan";
 export interface QuestionOption {
   label: string;
   description?: string;
+  /** A mockup or snippet the person compares before picking. */
+  preview?: string;
 }
 
 export interface Question {
@@ -79,6 +81,7 @@ export type Outcome = { type: "decided"; decision: "allow" | "deny"; by: Decider
 
 const EXPIRE_MS = 55 * 60 * 1000;
 const MAX_INPUT_CHARS = 4000;
+const MAX_PREVIEW_CHARS = 4000;
 /** Checks in a row without the dialog before the owner counts as having answered. */
 const MISSES_TO_CLOSE = 2;
 const RESULT_ATTEMPTS = 3;
@@ -108,7 +111,11 @@ export function questionsFromInput(input: unknown): Question[] {
     for (const option of e.options) {
       const o = typeof option === "string" ? { label: option } : (option as Record<string, unknown> | null);
       if (!o || typeof o.label !== "string" || !o.label) continue;
-      options.push(typeof o.description === "string" && o.description ? { label: o.label, description: o.description } : { label: o.label });
+      options.push({
+        label: o.label,
+        ...(typeof o.description === "string" && o.description ? { description: o.description } : {}),
+        ...(typeof o.preview === "string" && o.preview ? { preview: o.preview.slice(0, MAX_PREVIEW_CHARS) } : {}),
+      });
     }
     if (options.length === 0) continue;
     questions.push({

@@ -326,6 +326,13 @@ describe("summarizeToolInput", () => {
       expect(await held).toEqual({ behavior: "allow" });
     });
 
+    it("keeps an option's preview and cuts a long one", () => {
+      const [question] = questionsFromInput({ questions: [{ question: "Layout?", options: [{ label: "A", preview: "[ a ]" }, { label: "B", preview: "x".repeat(5000) }, { label: "C", preview: 3 }] }] });
+      expect(question!.options[0]).toEqual({ label: "A", preview: "[ a ]" });
+      expect(question!.options[1]!.preview).toHaveLength(4000);
+      expect(question!.options[2]).toEqual({ label: "C" });
+    });
+
     it("drops malformed questions", () => {
       expect(questionsFromInput({ questions: [{ question: "", options: [] }, { question: "Q", options: [] }, { question: "Ok", options: ["A", { label: "" }] }] })).toEqual([
         { key: "Ok", question: "Ok", options: [{ label: "A" }], multiSelect: false, isOther: true, isSecret: false },

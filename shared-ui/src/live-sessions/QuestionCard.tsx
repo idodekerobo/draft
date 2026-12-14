@@ -114,6 +114,7 @@ export function QuestionCard({
                 <span className="ui-question__label">
                   <span>{option.label}</span>
                   {option.description && <span className="ui-question__desc">{option.description}</span>}
+                  {option.preview && <span className="ui-question__preview">{option.preview}</span>}
                 </span>
               </label>
             ))}
