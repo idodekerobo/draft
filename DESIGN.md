@@ -59,12 +59,23 @@ Use `cubic-bezier(0.23, 1, 0.32, 1)`. Pointer press feedback is 120ms and scales
 - Connection flows never fall back to their starting state while a connection is loading or being confirmed. Keep the panel on its busy step (disabled action, progress label such as "Connecting…" or "Confirming…") until the refreshed status confirms the connection, then let the row switch to Connected. Reset local step or phase state only after that refresh finishes.
 - Prototypes clearly identify sample data and simulated saves. Include loading, empty, error, paused, and partial-data states before turning a design into production UI.
 
+## Loading states
+
+Every component that waits for data shows a skeleton while it first loads. A bare "Loading…" line or a blank area is not enough.
+
+- Match the skeleton to the shape of the content (header, rows, composer), so the page does not jump when data arrives. Keep titles and other text already known.
+- Use the shared `ui-skeleton` classes. The shimmer is the one allowed looping motion, and it stops for reduced motion.
+- Give the loading region `role="status"` and an accessible label such as "Loading what needs you".
+- Show the skeleton only when there is nothing to show. With cached data, keep it on screen and refresh in the background; never swap content back to a skeleton.
+- Button and save actions keep their progress labels ("Connecting…"), not skeletons.
+
 ## Platform distinctions
 
 Web connects every hosted tool, including Slack and its channels. Desktop retains repository selection, editing, session mode, history, profile switching, and native window controls. Both Connections pages support client-side trimmed case-insensitive search through provider names and agent aliases. Search does not affect connection state or leave the client. Onboarding lists remain unfiltered.
 
 ## Decision log
 
+- Require a content-shaped loading skeleton for every component that waits for data.
 - Adopt warm paper and charcoal surfaces with restrained orange accents across shared components.
 - Preserve Light / Dark / System and the `draft.theme` key.
 - Add opt-in shared `ToolList` search for Connections only.
