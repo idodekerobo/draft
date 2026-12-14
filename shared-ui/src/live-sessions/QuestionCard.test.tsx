@@ -117,6 +117,14 @@ describe("QuestionCard", () => {
     expect(container.querySelector(".ui-question__text")?.textContent).toBe("Pick colors");
   });
 
+  it("shows an option's preview as written, and the option can still be picked", () => {
+    renderCard([{ ...size, options: [{ label: "Grid", preview: "[a][b]\n[c][d]" }, { label: "List" }] }]);
+    expect(document.querySelector(".ui-question__preview")?.textContent).toBe("[a][b]\n[c][d]");
+    expect(document.querySelectorAll(".ui-question__preview")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("radio", { name: /Grid/ }));
+    expect(send().disabled).toBe(false);
+  });
+
   it("names the agent and drops the terminal hint for a harness with no terminal", () => {
     render(<QuestionCard approval={approval([size])} hostName="Maya's MacBook" agent="Codex" hasTerminal={false} onAnswer={async () => ({ ok: true })} />);
     expect(screen.getByText("Codex has a question")).toBeTruthy();

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { ApprovalBroker, questionsFromInput, summarizeToolInput, type HostEvent } from "../../host/approvals";
+import { SessionExpiredError } from "../../host/services";
 
-function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number; oneAtATime?: boolean } = {}) {
+function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number; oneAtATime?: boolean; unattended?: boolean } = {}) {
   const events: HostEvent[] = [];
   const open = new Set<string>();
   const pane = { blocked: options.pane ?? false };
@@ -17,6 +18,8 @@ function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number;
     onClose: (id) => open.delete(id),
     expireMs: options.expireMs,
     oneAtATime: options.oneAtATime,
+    retryMs: 1,
+    unattended: options.unattended,
   });
   return { broker, events, open, pane };
 }
@@ -137,6 +140,76 @@ describe("ApprovalBroker", () => {
     const { broker, events } = setup({ expireMs: 5 });
     expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
     expect(events[1]!.payload).toMatchObject({ reason: "expired" });
+  });
+
+  describe("nobody can see the pane", () => {
+    const question = { tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "Go?", options: ["Yes"] }] } };
+
+    it("hands an unanswered question back to Claude", async () => {
+      const { broker, events } = setup({ unattended: true, expireMs: 5 });
+      expect(await broker.hold(question, new AbortController().signal)).toEqual({ behavior: "deny", message: "No one answered in time. Ask the question as normal text in the chat and end your turn." });
+      expect(events[1]!.payload).toMatchObject({ reason: "expired" });
+    });
+
+    it("leaves an expired tool request and plan undecided", async () => {
+      const { broker } = setup({ unattended: true, expireMs: 5 });
+      expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
+      expect(await broker.hold({ tool_name: "ExitPlanMode", tool_input: { plan: "p" } }, new AbortController().signal)).toBeNull();
+    });
+
+    it("leaves an expired question to the dialog when someone can see the pane", async () => {
+      const { broker } = setup({ expireMs: 5 });
+      expect(await broker.hold(question, new AbortController().signal)).toBeNull();
+    });
+  });
+
+  describe("posting the request", () => {
+    function flaky(failures: number, error: Error = new Error("offline")) {
+      const posted: HostEvent[] = [];
+      const state = { tries: 0 };
+      const broker = new ApprovalBroker({
+        postEvents: async (batch) => {
+          if (batch[0]!.kind === "permission_request" && ++state.tries <= failures) throw error;
+          posted.push(...batch);
+        },
+        paneBlocked: async () => true,
+        newId: () => "r1",
+        onOpen: () => {},
+        onClose: () => {},
+        expireMs: 5,
+        retryMs: 1,
+      });
+      return { broker, posted, state };
+    }
+
+    it("tries again until the card posts", async () => {
+      const { broker, posted, state } = flaky(4);
+      await broker.hold(bash, new AbortController().signal);
+      expect(state.tries).toBe(5);
+      expect(posted.map((e) => e.sourceId)).toEqual(["perm:r1", "permres:r1"]);
+    });
+
+    it("gives up after five tries and leaves the dialog to Claude", async () => {
+      const { broker, posted, state } = flaky(5);
+      expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
+      expect(state.tries).toBe(5);
+      expect(posted).toEqual([]);
+    });
+
+    it("does not retry a dead login", async () => {
+      const { broker, state } = flaky(5, new SessionExpiredError());
+      expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
+      expect(state.tries).toBe(1);
+    });
+
+    it("stops when the hook ends during a wait", async () => {
+      const { broker, state } = flaky(5);
+      const controller = new AbortController();
+      const held = broker.hold(bash, controller.signal);
+      controller.abort();
+      expect(await held).toBeNull();
+      expect(state.tries).toBe(1);
+    });
   });
 
   it("keeps a request open for the next start when its result cannot be posted", async () => {
@@ -324,6 +397,13 @@ describe("summarizeToolInput", () => {
       await tick();
       broker.decide("r1", "allow", { userId: "u1", name: "Dev" });
       expect(await held).toEqual({ behavior: "allow" });
+    });
+
+    it("keeps an option's preview and cuts a long one", () => {
+      const [question] = questionsFromInput({ questions: [{ question: "Layout?", options: [{ label: "A", preview: "[ a ]" }, { label: "B", preview: "x".repeat(5000) }, { label: "C", preview: 3 }] }] });
+      expect(question!.options[0]).toEqual({ label: "A", preview: "[ a ]" });
+      expect(question!.options[1]!.preview).toHaveLength(4000);
+      expect(question!.options[2]).toEqual({ label: "C" });
     });
 
     it("drops malformed questions", () => {

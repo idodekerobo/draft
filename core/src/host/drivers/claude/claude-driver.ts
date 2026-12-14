@@ -19,7 +19,7 @@ import { TurnReporter, transcriptEndsTurn, type PendingTurn } from "../../turn-r
 import { LeadInRelay } from "../../lead-in";
 import { LiveTextRelay } from "../../live-text-relay";
 import { capturePane, killPane, launchClaudeInTmux, paneIsAlive, pasteIntoPane, pressBackTab, pressEnter, pressEscape, restorePaneSize, tmuxSessionName, attachCommand } from "../../launch";
-import { hostServices } from "../../services";
+import { hostServices, runsInSandbox } from "../../services";
 import { CYCLE_MODES, modeFromScreen, switchMode, type ClaudeMode } from "./mode";
 import { classifyPane, isTurnRunning } from "../../pane-state";
 import { preTrustFolder } from "./pre-trust";
@@ -112,6 +112,7 @@ export class ClaudeDriver implements HarnessDriver {
         return pane !== "ready" && pane !== "composer_busy";
       },
       oneAtATime: true,
+      unattended: runsInSandbox(),
       newId: () => `r${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
       onOpen: (id) => host.persist({ openRequests: [...(host.state().openRequests ?? []), id] }),
       onHold: () => this.leadIn.requestOpened(),

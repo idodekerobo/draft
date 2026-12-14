@@ -353,6 +353,7 @@ export type ApprovalKind = "approval" | "question" | "plan";
 export interface LiveQuestionOption {
   label: string;
   description?: string;
+  preview?: string;
 }
 
 export interface LiveQuestion {
