@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { ApprovalBroker, questionsFromInput, summarizeToolInput, type HostEvent } from "../../host/approvals";
+import { SessionExpiredError } from "../../host/services";
 
 function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number; oneAtATime?: boolean } = {}) {
   const events: HostEvent[] = [];
@@ -17,6 +18,7 @@ function setup(options: { failPost?: boolean; pane?: boolean; expireMs?: number;
     onClose: (id) => open.delete(id),
     expireMs: options.expireMs,
     oneAtATime: options.oneAtATime,
+    retryMs: 1,
   });
   return { broker, events, open, pane };
 }
@@ -137,6 +139,55 @@ describe("ApprovalBroker", () => {
     const { broker, events } = setup({ expireMs: 5 });
     expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
     expect(events[1]!.payload).toMatchObject({ reason: "expired" });
+  });
+
+  describe("posting the request", () => {
+    function flaky(failures: number, error: Error = new Error("offline")) {
+      const posted: HostEvent[] = [];
+      const state = { tries: 0 };
+      const broker = new ApprovalBroker({
+        postEvents: async (batch) => {
+          if (batch[0]!.kind === "permission_request" && ++state.tries <= failures) throw error;
+          posted.push(...batch);
+        },
+        paneBlocked: async () => true,
+        newId: () => "r1",
+        onOpen: () => {},
+        onClose: () => {},
+        expireMs: 5,
+        retryMs: 1,
+      });
+      return { broker, posted, state };
+    }
+
+    it("tries again until the card posts", async () => {
+      const { broker, posted, state } = flaky(4);
+      await broker.hold(bash, new AbortController().signal);
+      expect(state.tries).toBe(5);
+      expect(posted.map((e) => e.sourceId)).toEqual(["perm:r1", "permres:r1"]);
+    });
+
+    it("gives up after five tries and leaves the dialog to Claude", async () => {
+      const { broker, posted, state } = flaky(5);
+      expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
+      expect(state.tries).toBe(5);
+      expect(posted).toEqual([]);
+    });
+
+    it("does not retry a dead login", async () => {
+      const { broker, state } = flaky(5, new SessionExpiredError());
+      expect(await broker.hold(bash, new AbortController().signal)).toBeNull();
+      expect(state.tries).toBe(1);
+    });
+
+    it("stops when the hook ends during a wait", async () => {
+      const { broker, state } = flaky(5);
+      const controller = new AbortController();
+      const held = broker.hold(bash, controller.signal);
+      controller.abort();
+      expect(await held).toBeNull();
+      expect(state.tries).toBe(1);
+    });
   });
 
   it("keeps a request open for the next start when its result cannot be posted", async () => {

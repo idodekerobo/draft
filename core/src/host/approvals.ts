@@ -12,6 +12,7 @@
  */
 
 import { MAX_DECISION_MESSAGE_CHARS } from "../live-sessions";
+import { SessionExpiredError } from "./services";
 
 export type SessionMode = "auto" | "default";
 
@@ -73,7 +74,7 @@ export interface ApprovalDeps {
   /** A request starts waiting for a person, and stops waiting. */
   onHold?(): void;
   onRelease?(): void;
-  /** Wait before the first retry of a result that did not post, doubled for each later one. */
+  /** Wait before the first retry of an event that did not post, doubled for each later one. */
   retryMs?: number;
 }
 
@@ -84,8 +85,9 @@ const MAX_INPUT_CHARS = 4000;
 const MAX_PREVIEW_CHARS = 4000;
 /** Checks in a row without the dialog before the owner counts as having answered. */
 const MISSES_TO_CLOSE = 2;
+const REQUEST_ATTEMPTS = 5;
 const RESULT_ATTEMPTS = 3;
-const RESULT_RETRY_MS = 250;
+const RETRY_MS = 250;
 
 /** A reason or feedback, trimmed and cut to the longest a decision carries. Empty when there is none. */
 function clip(message: string | undefined): string {
@@ -202,12 +204,8 @@ export class ApprovalBroker {
     if (this.deps.oneAtATime) for (const entry of [...this.held.values()]) entry.finish({ type: "local" });
 
     const requestId = this.deps.newId();
-    try {
-      await this.deps.postEvents([{ sourceId: `perm:${requestId}`, kind: "permission_request", payload: payload(requestId) }]);
-    } catch (error) {
-      console.error("[live-session] could not post a permission request", error);
-      return null;
-    }
+    const request: HostEvent = { sourceId: `perm:${requestId}`, kind: "permission_request", payload: payload(requestId) };
+    if (!(await this.post(request, REQUEST_ATTEMPTS, signal))) return null;
     this.deps.onOpen(requestId);
     this.deps.onHold?.();
 
@@ -275,18 +273,26 @@ export class ApprovalBroker {
 
   /** Reports a request that no hook is waiting for, such as one left open by an earlier run of the app. */
   async closeOnServer(requestId: string, payload: Record<string, unknown>): Promise<void> {
-    let wait = this.deps.retryMs ?? RESULT_RETRY_MS;
-    for (let attempt = 1; attempt <= RESULT_ATTEMPTS; attempt++) {
+    // When it does not post, the id stays in the saved open requests, so the next start closes the card.
+    if (await this.post({ sourceId: `permres:${requestId}`, kind: "permission_resolved", payload }, RESULT_ATTEMPTS)) this.deps.onClose(requestId);
+  }
+
+  /** True when the server has the event. A repeat is safe, because the server skips a source id it already holds. */
+  private async post(event: HostEvent, attempts: number, signal?: AbortSignal): Promise<boolean> {
+    let wait = this.deps.retryMs ?? RETRY_MS;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        await this.deps.postEvents([{ sourceId: `permres:${requestId}`, kind: "permission_resolved", payload }]);
-        this.deps.onClose(requestId);
-        return;
+        await this.deps.postEvents([event]);
+        return true;
       } catch (error) {
-        console.error("[live-session] could not post a permission result", error);
-        if (attempt < RESULT_ATTEMPTS) await new Promise((done) => setTimeout(done, wait));
+        console.error(`[live-session] could not post ${event.kind}`, error);
+        // A dead login cannot recover by retrying.
+        if (error instanceof SessionExpiredError || attempt === attempts) return false;
+        await new Promise((done) => setTimeout(done, wait));
+        if (signal?.aborted) return false;
         wait *= 2;
       }
     }
-    // The id stays in the saved open requests, so the next start closes the card.
+    return false;
   }
 }
