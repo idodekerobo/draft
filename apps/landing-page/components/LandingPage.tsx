@@ -1,9 +1,7 @@
 "use client";
 
-import { ArrowUpRight, Brain, Cable, RefreshCw, Search, Users, Workflow } from "lucide-react";
-import { usePostHog } from "posthog-js/react";
-import { EVENTS } from "@/lib/analytics";
-import { openWaitlistModal } from "@/components/WaitlistModal";
+import { Brain, Cable, RefreshCw, Search, Users, Workflow } from "lucide-react";
+import GetStartedReveal from "@/components/GetStartedReveal";
 import { OrbComposing } from "@/components/ui/thinking-orb";
 import { FeatureCard, type Feature } from "@/components/ui/grid-feature-cards";
 import Nav from "@/components/Nav";
@@ -18,18 +16,6 @@ const features: Feature[] = [
   { title: "Made for your team", icon: Users, description: "Browse and update the context yourself. Your team and agents work from the same understanding." },
 ];
 
-function WaitlistButton({ source }: { source: string }) {
-  const ph = usePostHog();
-  return (
-    <button type="button" className="minimal-button" onClick={() => {
-      ph?.capture(EVENTS.CTA_CLICKED, { source, cta_text: "Join the waitlist" });
-      openWaitlistModal(source);
-    }}>
-      Join the waitlist <ArrowUpRight size={17} strokeWidth={1.5} aria-hidden="true" />
-    </button>
-  );
-}
-
 export default function LandingPage() {
   return (
     <div className="minimal-landing" id="top">
@@ -41,7 +27,7 @@ export default function LandingPage() {
             <strong className="minimal-hero-helper-title">A company agent harness and self updating company brain</strong>
             Turn scattered decisions, customer insights, documents, and priorities into shared context and a retrieval surface for your team and every AI agent.
           </p>
-          <WaitlistButton source="hero" />
+          <GetStartedReveal source="hero" />
         </div>
         <div className="minimal-hero-orb" aria-hidden="true">
           <OrbComposing surface="auto" size={640} scale={0.94} speed={0.65} pointerFollow style={{ width: "100%", height: "auto", aspectRatio: "1" }} />
@@ -59,8 +45,7 @@ export default function LandingPage() {
       <section className="minimal-final-cta minimal-shell" aria-labelledby="waitlist-heading">
         <h2 id="waitlist-heading">Your company should be self-driving.</h2>
         <p>Give your team and every agent a shared starting point.</p>
-        <WaitlistButton source="final_cta" />
-        <small>No spam. Just beta updates.</small>
+        <GetStartedReveal source="final_cta" />
       </section>
       <Footer />
     </div>

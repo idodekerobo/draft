@@ -8,6 +8,7 @@ import { submitWaitlist } from "@/lib/waitlist";
 import type { ProfileAnswers } from "@/lib/waitlist-questions";
 import WaitlistProfileStep from "@/components/WaitlistProfileStep";
 import { CalEmbed } from "@/components/PostSignupCall";
+import StartOptions from "@/components/StartOptions";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import { OrbComposing } from "@/components/ui/thinking-orb";
@@ -182,6 +183,14 @@ export default function GetStartedPage({ content = DEFAULT_CONTENT }: { content?
         controls="getstarted-waitlist"
       />
     );
+    if (source === "getstarted") {
+      return (
+        <div className="getstarted-setup">
+          <StartOptions source={`getstarted_${location}`} />
+          <CtaButton primary={false} label={content.callLabel} onClick={() => handleOpenCall(location)} expanded={callOpen} />
+        </div>
+      );
+    }
     if (downloadPrimary) {
       // The call is offered after signup, so only download and waitlist show here.
       return (
@@ -343,7 +352,11 @@ export default function GetStartedPage({ content = DEFAULT_CONTENT }: { content?
 
       {showStickyBar && (
         <div className="getstarted-sticky">
-          {downloadPrimary ? (
+          {source === "getstarted" ? (
+            <button type="button" className="minimal-button getstarted-primary" onClick={() => copyRef.current?.scrollIntoView({ behavior: "smooth" })}>
+              Get started
+            </button>
+          ) : downloadPrimary ? (
             downloadLink(true, "sticky_bar")
           ) : waitlistPrimary ? (
             <CtaButton

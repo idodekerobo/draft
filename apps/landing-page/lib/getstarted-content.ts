@@ -64,7 +64,6 @@ export const DEFAULT_CONTENT: GetStartedContent = {
     {
       title: "Shared coding sessions",
       body: "Work in the same session as a teammate, with any agent (Claude Code, Codex, and more) you like.",
-      soon: true,
     },
   ],
   agentsLine: "Works with Claude Code, Codex, Cursor, and more, through MCP or CLI.",

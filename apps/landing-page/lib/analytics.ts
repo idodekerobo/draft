@@ -15,6 +15,7 @@ export const EVENTS = {
   DOWNLOAD_CLICKED: 'download_clicked',
   GITHUB_CLICKED: 'github_clicked',
   DOCS_CLICKED: 'docs_clicked',
+  AGENT_PROMPT_COPIED: 'agent_prompt_copied',
   WAITLIST_OPENED: 'waitlist_opened',
   WAITLIST_SUBMITTED: 'waitlist_submitted',
   WAITLIST_PROFILE_SUBMITTED: 'waitlist_profile_submitted',
