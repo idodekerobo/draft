@@ -64,7 +64,7 @@ Use `cubic-bezier(0.23, 1, 0.32, 1)`. Pointer press feedback is 120ms and scales
 Every component that waits for data shows a skeleton while it first loads. A bare "Loading…" line or a blank area is not enough.
 
 - Match the skeleton to the shape of the content (header, rows, composer), so the page does not jump when data arrives. Keep titles and other text already known.
-- Use the shared `ui-skeleton` classes. The shimmer is the one allowed looping motion, and it stops for reduced motion.
+- Build skeletons from the primitives in `shared-ui/src/loading/`. The shimmer is the one allowed looping motion, and it stops for reduced motion.
 - Give the loading region `role="status"` and an accessible label such as "Loading what needs you".
 - Show the skeleton only when there is nothing to show. With cached data, keep it on screen and refresh in the background; never swap content back to a skeleton.
 - Button and save actions keep their progress labels ("Connecting…"), not skeletons.

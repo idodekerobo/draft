@@ -22,6 +22,7 @@ import { RunStatus } from "./RoutineRuns";
 import { agentLabel } from "./agent-label";
 import type { CreateRoutineInput, OpenRun, Routine, RoutineAgentStatus, RoutinePatch } from "./types";
 import { useRoutineMutations } from "./useRoutineMutations";
+import { SkeletonRegion, SkeletonRows } from "../loading/Skeleton";
 
 const FILTERS: Array<[RoutineFilter, string]> = [
   ["all", "All"],
@@ -117,14 +118,9 @@ function nextActivity(routine: Routine, onReconnect?: () => void) {
 
 function RoutinesSkeleton() {
   return (
-    <div role="status" aria-label="Loading routines">
-      {[0, 1, 2].map((row) => (
-        <div key={row} className="ui-routines__skeleton" aria-hidden="true">
-          <div />
-          <div />
-        </div>
-      ))}
-    </div>
+    <SkeletonRegion label="Loading routines" className="ui-routines__loading">
+      <SkeletonRows rows={3} lines={2} action />
+    </SkeletonRegion>
   );
 }
 

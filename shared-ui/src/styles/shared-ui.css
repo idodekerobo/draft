@@ -723,9 +723,6 @@
 .ui-routines__empty h2 { margin: 0 0 8px; font-size: 16px; }
 .ui-routines__banner { margin-bottom: 24px; padding: 20px; border: 1px solid var(--color-border-strong); border-radius: 8px; }
 .ui-routines__banner p { margin: 0 0 12px; }
-.ui-routines__skeleton { height: 110px; padding: 24px 0; border-top: 1px solid var(--color-border); }
-.ui-routines__skeleton div { width: 40%; height: 10px; margin-bottom: 14px; border-radius: 4px; background: var(--color-bg-surface); }
-.ui-routines__skeleton div + div { width: 25%; }
 
 .ui-routines__btn {
   padding: 7px 14px;
@@ -886,9 +883,6 @@
 /* `display: grid` above would otherwise beat the hidden attribute. */
 .ui-routines__panel[hidden] { display: none; }
 .ui-routines__visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ui-routines__runs-skeleton { height: 81px; border-top: 1px solid var(--color-border); padding-top: 14px; }
-.ui-routines__runs-skeleton div { width: 55%; height: 10px; margin-bottom: 14px; border-radius: 4px; background: var(--color-bg-surface); }
-.ui-routines__runs-skeleton div + div { width: 35%; }
 .ui-routines__notice { margin: 16px 0 0; color: var(--color-status-yellow); font-size: 13px; }
 .ui-routines__note { margin: 20px 0 0; color: var(--color-text-secondary); font-size: 13px; }
 .ui-routines__actions { display: flex; align-items: center; gap: 12px; margin-top: 24px; }
@@ -1537,10 +1531,16 @@
 .ui-home-panel__toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 @media (pointer: coarse) { .ui-home-panel__toggle { width: 44px; height: 44px; } }
 .ui-home-thread__skeleton { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 12px; max-width: 520px; width: 100%; margin: 0 auto; padding: 0 24px; }
-.ui-home-thread__skeleton-composer { height: 76px; margin: 0 24px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }
 .ui-skeleton { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--color-bg-surface) 25%, var(--color-border) 50%, var(--color-bg-surface) 75%); background-size: 200% 100%; animation: ui-skeleton 1.4s ease-in-out infinite; }
-.ui-skeleton--line { height: 14px; }
-.ui-home-panel__skeleton { display: flex; flex-direction: column; gap: 18px; padding: 12px 0; }
+.ui-skeleton-region { animation: ui-skeleton-appear 0s linear 150ms both; }
+@keyframes ui-skeleton-appear { from { visibility: hidden; } to { visibility: visible; } }
+.ui-skeleton-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
+.ui-skeleton-row__text { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
+.ui-skeleton-stack { display: flex; flex-direction: column; gap: var(--space-5); }
+.ui-skeleton-stack__block { display: flex; flex-direction: column; gap: 10px; }
+.ui-skeleton-composer { flex: none; height: 76px; margin: 0 24px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }
+.ui-sessions__row--skeleton { cursor: default; pointer-events: none; }
+.ui-routines__loading .ui-skeleton-row { padding: 24px 0; }
 @keyframes ui-skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .ui-skeleton { animation: none; } }
 .ui-session__home-notice { margin: 0 0 8px; }

@@ -15,6 +15,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { prefetchSessionStream } from "./useSessionStream";
 import { useSessionViewStates } from "./view-state";
 import type { LiveSession, LiveSessionsApi } from "./types";
+import { SessionListSkeleton } from "./SessionSkeletons";
 
 interface ColumnContext {
   open: boolean;
@@ -258,7 +259,7 @@ export function SessionsLayout({
               {failed && sessions.length === 0 ? (
                 <p className="ui-error ui-sessions__note" role="alert">Could not load sessions. They will load again soon.</p>
               ) : loading && sessions.length === 0 ? (
-                <p className="ui-muted ui-sessions__note" role="status">Loading sessions…</p>
+                <SessionListSkeleton />
               ) : groups.length === 0 ? (
                 <p className="ui-muted ui-sessions__note" role="status">{emptyText}</p>
               ) : (
