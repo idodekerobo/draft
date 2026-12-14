@@ -12,7 +12,7 @@ Draft is available as a hosted service at [draftai.us](https://draftai.us), and 
 
 ~~~text
 Your tools and agent sessions
-  Slack · GitHub · Fireflies · Linear · Claude Code
+  Slack · GitHub · Fireflies · Linear · Granola · Google Drive · Gmail · Claude Code
              |
              v
 Local capture + agent connection
@@ -44,8 +44,8 @@ The hosted service runs this stack for you. In a self-hosted deployment, these s
 The local components connect your agents and computer to the Draft workspace:
 
 - The Electrobun desktop app signs in, displays the shared workspace, manages connections, and shows synthesis activity.
-- The CLI authenticates against the configured Draft API, can read workspace context and coding-agent session data, and can connect/disconnect the workspace's hosted connections (GitHub, Slack, Linear, Fireflies, Claude Code) directly — see `draft connections` in the [CLI reference](./docs/cli.md).
-- The remote MCP server lets supported agents query the authenticated workspace directly during a session. The current read-only tools expose context dimensions, full context documents, and shared skills.
+- The CLI authenticates against the configured Draft API, can read workspace context and coding-agent session data, and can connect/disconnect the workspace's hosted connections (GitHub, Slack, Linear, Fireflies, Granola, Google Drive, Gmail, Claude Code) directly — see `draft connections` in the [CLI reference](./docs/cli.md).
+- The remote MCP server lets supported agents work with the authenticated workspace directly during a session. Agents can read and edit context, read and manage shared skills, and use connections, sessions, activity, and routines. The full tool list is in the [MCP guide](./docs/mcp.md).
 - The CLI is the scriptable connection path: it can read context and skills, configure project instruction files, install session capture, and manage hosted connections. Use MCP for direct in-session access and the CLI for setup, scripts, and explicit reads.
 - The CLI can install a Claude Code project hook that reads a completed transcript from the project machine and sends it to the configured Draft API. The local machine keeps authentication state, project configuration, and temporary capture/runtime files.
 
@@ -78,14 +78,12 @@ The Makefile provides one-command local workflows, but not a single-command prod
 
 The repository includes a local stack launcher for the web app, landing page, backend, and desktop app.
 
+Copy `.env.example` to the staging env file in the repo root, and fill in its private values. `make run-local` loads that file by default.
+
 ~~~bash
 git clone https://github.com/idodekerobo/draft.git
 cd draft
 bun install
-cp .env.example .env.staging
-# Fill in the private values in .env.staging.
-# Bare `bun run` scripts load staging through this symlink:
-ln -s .env.staging .env.development
 make run-local
 # After changing apps/cli/:
 make dev-refresh
@@ -120,25 +118,28 @@ draft/
 │   ├── desktop/          # Electrobun desktop workspace client
 │   ├── landing-page/     # Next.js marketing site
 │   └── cli/              # Bun CLI for hosted or self-hosted API access
-├── shared-ui/            # Shared React onboarding and integration UI
-├── core/                 # Shared auth, config, runtime, and sync primitives
+├── shared-ui/            # Shared React UI for home, sessions, routines, integrations, and onboarding
+├── core/                 # Shared domain logic for auth, routines, sessions, sources, and synthesis
 ├── cli-agent-plugin/     # Current, evolving agent connection integrations
 ├── supabase/             # Database migrations and local Supabase configuration
+├── db/                   # Hand-maintained snapshots of the current schema, functions, and storage
+├── docs/                 # Product and technical documentation
+├── scripts/              # Local stack, CLI install, and maintenance scripts
 └── Makefile              # Local stack and release automation
 ~~~
 
 ## Current connections
 
-The backend currently supports connections for Slack, Fireflies, Linear, GitHub, and Claude Code session capture. GitHub is a connection and source of activity, and can also be used for source import. It is no longer the primary team-context synchronization layer.
+The backend currently supports connections for GitHub, Slack, Linear, Fireflies, Granola, Google (Drive and Gmail), and Claude Code session capture. GitHub is a connection and source of activity, and can also be used for source import. It is no longer the primary team-context synchronization layer.
 
-Connect or manage any of these from the desktop app, or from the CLI: `draft connections list` reports each provider's status, `draft connections connect --provider <provider>` walks through that provider's setup (a browser handoff for github/slack, a hidden credential prompt for linear/claude-code/slack/fireflies, or both), and `draft connections disconnect --provider <provider> --yes` revokes it. Slack additionally supports `draft connections list --provider slack --available` to see every public channel, `join` and `leave` to choose the bot's channels, and `read` and `post` to use them. See [docs/cli.md](./docs/cli.md#hosted-connections) for the full command reference, including automation flags (`--credential-stdin`/`--credential-fd`) and the JSON Lines event contract.
+Connect or manage any of these from the desktop app, or from the CLI: `draft connections list` reports each provider's status, `draft connections connect --provider <provider>` walks through that provider's setup (a browser sign-in for GitHub, Slack, and Google; a hidden credential prompt for Linear, Claude Code, Fireflies, and Granola; Slack can use either), and `draft connections disconnect --provider <provider> --yes` revokes it. Slack additionally supports `draft connections list --provider slack --available` to see every public channel, `join` and `leave` to choose the bot's channels, and `read` and `post` to use them. See [docs/cli.md](./docs/cli.md#hosted-connections) for the full command reference, including automation flags (`--credential-stdin`/`--credential-fd`) and the JSON Lines event contract.
 
 ## Connect agents with MCP or CLI
 
 Draft gives agents two ways to reach the same hosted company brain:
 
-- **MCP** — register `https://api.draftai.us/mcp` in Claude Code, Codex, or another MCP-compatible agent. The first connection opens Draft's OAuth sign-in and consent flow. Agents can then query context and shared skills during a session.
-- **CLI** — install `draft`, run `draft auth login`, and use `draft context read --all` or `draft skills read <name>`. Run `draft add <tool> --dir <path>` when an agent should discover Draft through a project's `CLAUDE.md` or `AGENTS.md`.
+- **MCP** — register `https://api.draftai.us/mcp` in Claude Code, Codex, or another MCP-compatible agent. The first connection opens Draft's OAuth sign-in and consent flow. Agents can then read and change workspace context, use shared skills, and work with connections, sessions, and routines.
+- **CLI** — install `draft`, run `draft auth login`, and use `draft context read --all` or `draft skills read <name>`. Run `draft add <tool> --dir <path>` when an agent should discover Draft through the project's agent instruction file.
 
 MCP is workspace-scoped: it never accepts a workspace ID from the agent, and access is resolved from the authenticated user's team. For the exact MCP configuration, available tools, and self-hosted setup, see the [MCP and agent connections guide](./docs/mcp.md).
 
