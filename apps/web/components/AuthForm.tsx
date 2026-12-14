@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { safeNext } from "@/lib/safe-redirect";
 import { SiGoogle } from "@icons-pack/react-simple-icons";
@@ -9,10 +9,13 @@ export function AuthForm({
   next: nextProp = "/",
   initialMode = "login",
   allowSignup = false,
+  fromLanding = false,
 }: {
   next?: string;
   initialMode?: "signup" | "login";
   allowSignup?: boolean;
+  /** Fill the email from `#email=`, which the marketing site sets. */
+  fromLanding?: boolean;
 }) {
   const next = safeNext(nextProp);
   const [mode, setMode] = useState(allowSignup ? initialMode : "login");
@@ -64,6 +67,20 @@ export function AuthForm({
       setBusy(false);
     }
   }
+  // An email from the marketing site shows as text until the person asks to change it.
+  const [emailFromLanding, setEmailFromLanding] = useState(false);
+  useEffect(() => {
+    if (!fromLanding) return;
+    const url = new URL(location.href);
+    const prefill = new URLSearchParams(url.hash.slice(1)).get("email");
+    if (!prefill) return;
+    setEmail(prefill);
+    setEmailFromLanding(true);
+    // Drop it, so a copied link does not carry the address.
+    url.hash = "";
+    history.replaceState(history.state, "", url);
+  }, [fromLanding]);
+
   if (waiting) {
     return (
       <WaitingForEmail
@@ -90,22 +107,31 @@ export function AuthForm({
         <span />
         <small>
           {allowSignup && mode === "signup"
-            ? "or create an account with email"
-            : "or sign in with email"}
+            ? `or create an account with ${emailFromLanding ? "this " : ""}email`
+            : `or sign in with ${emailFromLanding ? "this " : ""}email`}
         </small>
         <span />
       </div>
-      <label>
-        Email
-        <input
-          type="email"
-          required
-          autoComplete="email"
-          placeholder="you@company.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </label>
+      {emailFromLanding ? (
+        <div className="auth-email">
+          <span>Email</span>
+          <strong>{email}</strong>
+          {/* Lets password managers save the new password under this address. */}
+          <input type="email" autoComplete="username" value={email} readOnly hidden />
+        </div>
+      ) : (
+        <label>
+          Email
+          <input
+            type="email"
+            required
+            autoComplete="email"
+            placeholder="you@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+      )}
       <label>
         Password
         <input
@@ -130,6 +156,11 @@ export function AuthForm({
             ? "Create account"
             : "Sign in"}
       </button>
+      {emailFromLanding && (
+        <button type="button" className="auth-change-email" disabled={busy} onClick={() => setEmailFromLanding(false)}>
+          Change email
+        </button>
+      )}
       {allowSignup && (
         <button
           type="button"

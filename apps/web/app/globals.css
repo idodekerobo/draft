@@ -90,6 +90,11 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
   cursor: pointer;
 }
 
+.auth-email { display: grid; gap: 4px; }
+.auth-email span { color: var(--color-text-tertiary); font-size: var(--font-size-small); }
+.auth-email strong { font-weight: 500; overflow-wrap: anywhere; }
+.auth-change-email { padding: 4px 0; border: 0; background: none; color: var(--color-text-tertiary); font: var(--font-size-small) var(--font-ui); text-decoration: underline; cursor: pointer; }
+
 .ui-flow__column .auth-switch { margin: 20px 0 0; font-size: var(--font-size-body); }
 
 .error { color: var(--color-status-red); font-size: var(--font-size-secondary); }

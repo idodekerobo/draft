@@ -24,7 +24,7 @@ export default async function Signup({
     <FlowShell>
       <h1>Create your Draft account</h1>
       <p className="ui-flow__subtitle">Then set up your company and give your team shared context.</p>
-      <AuthForm initialMode="signup" allowSignup next={createOrgPath(source)} />
+      <AuthForm initialMode="signup" allowSignup next={createOrgPath(source)} fromLanding />
     </FlowShell>
   );
 }
