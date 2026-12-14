@@ -61,32 +61,40 @@ The canonical company brain is the workspace in the Draft deployment, not a Git 
 
 The hosted web app handles account creation, sign-in, desktop pairing, and team invitations. The desktop app is the primary workspace surface today; the CLI is useful for agents, scripts, and session access.
 
-## Self-host Draft
+## Run from source
 
-Self-hosting runs the same product architecture under your control:
+This runs the full local stack from a clone of this repository. You need [Bun](https://bun.sh) and `lsof`.
 
-- **Supabase** for authentication, Postgres data, storage, and row-level access control.
-- **Bun backend** for the Draft API, ingestion, scheduling, webhooks, and workspace access.
-- **Fly Machines** for disposable sandboxed synthesis runs.
-- **Next.js web app** for authentication, invitations, and browser access.
-- **Electrobun desktop app** configured to point at your API and web app.
-- **Bun CLI** configured to point at your API and Supabase project.
-
-The Makefile provides one-command local workflows, but not a single-command production deployment. `make run-local` starts the local web app, landing page, backend, and desktop supervisor. `make dev-refresh` rebuilds and installs the local CLI binary after changes to `apps/cli/`. A self-hosted production deployment still requires configuring and deploying each service, applying the Supabase migrations, creating the required GitHub App credentials, and providing the backend's Fly Machines configuration.
-
-### Local development
-
-The repository includes a local stack launcher for the web app, landing page, backend, and desktop app.
-
-Copy `.env.example` to the staging env file in the repo root, and fill in its private values. `make run-local` loads that file by default.
+### 1. Install dependencies
 
 ~~~bash
 git clone https://github.com/idodekerobo/draft.git
 cd draft
 bun install
+~~~
+
+### 2. Create the staging env file
+
+Copy `.env.example` to `.env.staging` in the repo root, then fill in the private values. Git ignores `.env.staging`, so the file stays on your machine. `make run-local` loads `.env.staging` by default.
+
+~~~bash
+cp .env.example .env.staging
+~~~
+
+### 3. Link the development env file
+
+Bun loads `.env.development` when `NODE_ENV` is unset. Link it to the staging file, so bare `bun run` and `bun -e` commands use the staging values:
+
+~~~bash
+ln -s .env.staging .env.development
+~~~
+
+Bun reads env files from the current directory. Run bare commands from the repo root. From a subdirectory, they load no Draft config.
+
+### 4. Start the stack
+
+~~~bash
 make run-local
-# After changing apps/cli/:
-make dev-refresh
 ~~~
 
 The local launcher starts:
@@ -98,7 +106,28 @@ The local launcher starts:
 | Backend | http://localhost:8787 locally | API, ingestion, scheduling |
 | Desktop | Electrobun dev window | Workspace client |
 
-The full local stack needs a publicly reachable HTTPS value for DRAFT_API_BASE_URL because the backend schedules callbacks and receives external webhooks. A tunnel such as ngrok is currently required for local development of those flows. make run-local validates the required URLs, ports, Supabase values, GitHub App values, and Fly sandbox values before starting.
+The full local stack needs a publicly reachable HTTPS value for DRAFT_API_BASE_URL because the backend schedules callbacks and receives external webhooks. A tunnel such as ngrok is currently required for local development of those flows. `make run-local` validates the required URLs, ports, Supabase values, GitHub App values, and Fly sandbox values before starting.
+
+### 5. Rebuild the CLI after changes
+
+After you change `apps/cli/`, rebuild and install the local CLI binary:
+
+~~~bash
+make dev-refresh
+~~~
+
+## Self-host Draft
+
+Self-hosting runs the same product architecture under your control:
+
+- **Supabase** for authentication, Postgres data, storage, and row-level access control.
+- **Bun backend** for the Draft API, ingestion, scheduling, webhooks, and workspace access.
+- **Fly Machines** for disposable sandboxed synthesis runs.
+- **Next.js web app** for authentication, invitations, and browser access.
+- **Electrobun desktop app** configured to point at your API and web app.
+- **Bun CLI** configured to point at your API and Supabase project.
+
+The repository has no single-command production deployment. To run the stack locally, see [Run from source](#run-from-source). A self-hosted production deployment still requires configuring and deploying each service, applying the Supabase migrations, creating the required GitHub App credentials, and providing the backend's Fly Machines configuration.
 
 See the app READMEs for standalone development and deployment configuration:
 
