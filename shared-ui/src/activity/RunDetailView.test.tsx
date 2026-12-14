@@ -34,7 +34,7 @@ function renderView(api: Partial<DraftApi>, onBack = () => {}) {
 
 test("says it is loading, then shows the run's title, state and each step in order", async () => {
   renderView({ getRunDetail: async () => run() });
-  expect(screen.getByRole("status").textContent).toContain("Loading this run");
+  expect(screen.getByRole("status", { name: "Loading this run" })).toBeTruthy();
   await screen.findByRole("heading", { name: "Context update" });
   expect(screen.getByText(/Completed, Nov 26/)).toBeTruthy();
   const steps = within(screen.getByRole("list", { name: "Steps" })).getAllByRole("listitem").filter((item) => item.classList.contains("ui-run-step"));

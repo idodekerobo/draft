@@ -7,6 +7,7 @@ import { connectionsQueryOptions } from "@/lib/queries";
 import { webToolStatuses } from "@/lib/tool-statuses";
 import { useWorkspace } from "@/lib/workspace";
 import { WebToolList } from "@/components/WebToolList";
+import { FlowSkeleton } from "draft-shared-ui";
 
 type Provider = "github" | "slack" | "linear" | "fireflies" | "granola" | "claude_session" | "google";
 
@@ -79,7 +80,7 @@ export function ConnectRequest({ token }: { token: string }) {
       ? <Notice title="This link was already used." />
       : <Notice title="This link has expired or isn't yours." ><p className="pairing-panel__note">Ask your agent for a new one.</p></Notice>;
   }
-  if (!info) return <Notice title="Loading…" />;
+  if (!info) return <FlowSkeleton label="Loading this request" />;
   if (!sameWorkspace) return <Notice title="This link is for a different workspace." />;
   if (completed) return <Notice title="Connected."><p className="pairing-panel__note">You can close this tab and tell your agent.</p></Notice>;
 

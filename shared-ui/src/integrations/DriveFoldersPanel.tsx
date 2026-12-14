@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useIntegrationActions } from "./IntegrationActionsContext";
 import type { DriveFolderOption, SyncedGoogleDriveFolder } from "../types";
+import { SkeletonLines } from "../loading/Skeleton";
 
 export const DRIVE_FOLDER_CONSENT = "Every file in these folders goes into company context, including files only you can see.";
 
@@ -100,7 +101,7 @@ export function DriveFoldersPanel({ state }: { state: SyncedGoogleDriveFoldersSt
       {state.reauthRequired && (
         <span className="ui-panel__validation" role="alert">Google ended Draft&apos;s access. Reconnect Google Drive to keep these folders in sync.</span>
       )}
-      {(state.status === "loading" || state.status === "idle") && <p className="ui-panel__panel-help" role="status">Loading synced folders…</p>}
+      {(state.status === "loading" || state.status === "idle") && <SkeletonLines label="Loading synced folders" lines={2} />}
       {state.status === "error" && (
         <div className="ui-drive__notice">
           <span className="ui-panel__validation" role="alert">{state.error}</span>
@@ -208,7 +209,7 @@ export function DriveFolderBrowser({ synced, onAdded }: { synced: SyncedGoogleDr
         {path.length > 1 && <button type="button" className="ui-link" onClick={() => go(path.slice(0, -1))}>Back</button>}
         <span ref={headingRef} tabIndex={-1} className="ui-drive__crumb-path">{path.map((step) => step.name).join(" / ")}</span>
       </div>
-      {options === null && <p className="ui-panel__panel-help" role="status">Loading folders…</p>}
+      {options === null && !error && <SkeletonLines label="Loading folders" />}
       {error && (
         <div className="ui-drive__notice">
           <span className="ui-panel__validation" role="alert">{error}</span>

@@ -86,6 +86,7 @@ describe("DriveFoldersPanel", () => {
   it("shows a load error in the browser", async () => {
     renderPanel({ listDriveFolderOptions: async () => ({ ok: false, error: "google_reconnect_required" }) });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Reconnect Google Drive"));
+    expect(screen.queryByRole("status", { name: "Loading folders" }) === null).toBe(true);
   });
 
   it("removes a folder and reloads the list", async () => {

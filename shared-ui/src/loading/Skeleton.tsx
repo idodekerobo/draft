@@ -32,3 +32,12 @@ export function SkeletonRows({ rows = 3, lines = 1, action = false }: { rows?: n
     </ul>
   );
 }
+
+/** A few stacked bars, for a wait inside a panel or a page that has no list shape. */
+export function SkeletonLines({ label, lines = 3, className }: { label: string; lines?: number; className?: string }) {
+  return (
+    <SkeletonRegion label={label} className={`ui-skeleton-lines${className ? ` ${className}` : ""}`}>
+      {Array.from({ length: lines }, (_, line) => <Skeleton key={line} width={WIDTHS[line % WIDTHS.length]} />)}
+    </SkeletonRegion>
+  );
+}

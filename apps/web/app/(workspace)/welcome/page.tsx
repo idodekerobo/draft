@@ -8,6 +8,7 @@ import {
   DataBoundary,
   FirstUserFlow,
   FlowShell,
+  FlowSkeleton,
   JoinerFlow,
   ModelProviderPicker,
   useQuery,
@@ -164,9 +165,9 @@ function SharedWelcome() {
       })
       .finally(() => setChecked(true));
   }, []);
-  if (!checked) return <FlowShell><p className="ui-muted" role="status">Loading your team&apos;s context…</p></FlowShell>;
+  if (!checked) return <FlowSkeleton label="Loading your team's context" />;
   if (view && view !== "none" && view.code !== "finished") return <OnboardingContinuation initial={view} signedIn />;
-  const loading = <FlowShell><p className="ui-muted" role="status">Loading your team&apos;s context…</p></FlowShell>;
+  const loading = <FlowSkeleton label="Loading your team's context" />;
   return (
     <DataBoundary fallback={loading} errorFallback={<JoinerWelcome entries={[]} />}>
       <WelcomeWithContext />

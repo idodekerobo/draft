@@ -1,9 +1,9 @@
-import { Brand, FlowShell, PageSkeleton, mainNavItems } from "draft-shared-ui";
+import { Brand, FlowSkeleton, PageSkeleton, mainNavItems } from "draft-shared-ui";
 
 /** The app frame while the server reads who is signed in. Navigation labels are already known, so they show. */
 export function AppShellSkeleton({ path }: { path: string }) {
   if (path.startsWith("/welcome") || path.startsWith("/connect/")) {
-    return <FlowShell><PageSkeleton /></FlowShell>;
+    return <FlowSkeleton label="Loading page" />;
   }
   return (
     <div className="ui-shell">

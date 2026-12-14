@@ -7,6 +7,7 @@ import { buildStreamItems } from "./stream-items";
 import { mergeTranscriptPage, transcriptEvents } from "./transcript-pages";
 import { useSignals, SESSION_SAFETY_POLL_MS } from "./signals";
 import type { LiveSessionsApi, SessionAgentSummary, SessionTranscriptPage } from "./types";
+import { SkeletonLines } from "../loading/Skeleton";
 
 export const AgentTranscripts = createContext<{
   api: LiveSessionsApi;
@@ -90,7 +91,7 @@ function AgentTranscript({ agent }: { agent: SessionAgentSummary }) {
     } catch { if (active.current) setOlderError(true); }
     finally { busy.current = false; if (active.current) setOlderLoading(false); }
   };
-  if (query.isPending && !visible) return <p className="ui-muted" role="status">Loading agent messages…</p>;
+  if (query.isPending && !visible) return <SkeletonLines label="Loading agent messages" />;
   if (query.isError && !visible) return <p role="alert">Could not load agent messages. <button className="ui-link" onClick={() => void query.refetch()}>Retry</button></p>;
   return <div ref={scroll} className="ui-stream__agent-scroll" style={{ maxHeight: "60vh", overflowY: "auto" }} tabIndex={0} aria-label="Agent messages"
     onScroll={() => { if (scroll.current && scroll.current.scrollTop > 0 && scroll.current.scrollTop < 200) void older(); }}>

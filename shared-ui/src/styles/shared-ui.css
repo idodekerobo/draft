@@ -1536,6 +1536,7 @@
 @keyframes ui-skeleton-appear { from { visibility: hidden; } to { visibility: visible; } }
 .ui-skeleton-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
 .ui-skeleton-row__text { display: flex; flex: 1; flex-direction: column; gap: 8px; min-width: 0; }
+.ui-skeleton-lines { display: flex; flex-direction: column; gap: 10px; padding: 8px 0; }
 .ui-skeleton-stack { display: flex; flex-direction: column; gap: var(--space-5); }
 .ui-skeleton-stack__block { display: flex; flex-direction: column; gap: 10px; }
 .ui-skeleton-composer { flex: none; height: 76px; margin: 0 24px 16px; border: 1px solid var(--color-border); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }

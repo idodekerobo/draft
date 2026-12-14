@@ -7,20 +7,6 @@ const SOURCES = ["shared-ui/src", "apps/web/app", "apps/web/components", "apps/d
 // A wait written as text in place of content. Button labels ("Loading…" while saving) do not match.
 const TEXT_LOADER = /(>\s*|title=")(Loading|Checking)\b[^<>"{}]*(…|&apos;)/;
 
-/** Screens not moved yet. Take a file off this list when it gets its skeleton; do not add to it. */
-const NOT_YET: string[] = [
-  "apps/desktop/src/app/components/views/onboarding/DesktopOnboarding.tsx",
-  "apps/web/app/(workspace)/welcome/page.tsx",
-  "apps/web/components/ApprovePairing.tsx",
-  "apps/web/components/ConnectRequest.tsx",
-  "shared-ui/src/activity/RunDetailView.tsx",
-  "shared-ui/src/integrations/DriveFoldersPanel.tsx",
-  "shared-ui/src/integrations/SlackChannelPicker.tsx",
-  "shared-ui/src/integrations/TeamSessionRepos.tsx",
-  "shared-ui/src/live-sessions/agent-transcript.tsx",
-  "shared-ui/src/routines/CapabilityFields.tsx",
-];
-
 test("waits for data show a skeleton, not a line of text", async () => {
   const found = new Set<string>();
   for (const source of SOURCES) {
@@ -29,5 +15,5 @@ test("waits for data show a skeleton, not a line of text", async () => {
       if (TEXT_LOADER.test(await Bun.file(join(ROOT, source, file)).text())) found.add(`${source}/${file}`);
     }
   }
-  expect([...found].sort()).toEqual([...NOT_YET].sort());
+  expect([...found]).toEqual([]);
 });

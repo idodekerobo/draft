@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useIntegrationActions } from "./IntegrationActionsContext";
 import type { SlackChannelOption } from "../types";
+import { SkeletonLines } from "../loading/Skeleton";
 
 export interface SlackChannelPickerProps {
   /** Omit to use the token already saved for an already-connected integration. */
@@ -43,7 +44,7 @@ export function SlackChannelPicker({ botToken, memberChannelIds, selected, onCha
   }
 
   if (channels === null) {
-    return <p className="slack-channel-picker__status">Loading channels…</p>;
+    return <SkeletonLines label="Loading channels" />;
   }
   if (error) {
     return <p className="slack-channel-picker__status slack-channel-picker__status--error">{error}</p>;

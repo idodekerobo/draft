@@ -6,6 +6,7 @@ import { getHarness } from "draft-core/harnesses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useDraftApi } from "../query/api";
 import type { AgentRoutine } from "./types";
+import { SkeletonLines } from "../loading/Skeleton";
 
 /** What a routine may do beyond reading context. Every ability is off until a person turns it on. */
 export interface CapabilityValue {
@@ -98,7 +99,7 @@ function SlackChannelPicker({ selected, onChange, disabled }: { selected: string
     enabled: !!api.getRoutineSlackChannels,
     staleTime: 60_000,
   });
-  if (channels.isPending) return <p className="ui-routines__secondary" role="status">Loading channels…</p>;
+  if (channels.isPending) return <SkeletonLines label="Loading channels" />;
   if (channels.isError) {
     return (
       <p className="ui-routines__error" role="alert">
@@ -147,7 +148,7 @@ function GithubRepoPicker({ value, onChange, disabled }: { value: NonNullable<Ca
         <input type="radio" checked={value.access === "write"} disabled={disabled} onChange={() => onChange({ ...value, access: "write" })} />
         Push branches and open pull requests
       </label>
-      {repos.isPending && <p className="ui-routines__secondary" role="status">Loading repositories…</p>}
+      {repos.isPending && <SkeletonLines label="Loading repositories" lines={2} />}
       {repos.isError && (
         <p className="ui-routines__error" role="alert">
           Couldn’t load repositories. <button type="button" className="ui-routines__text-button" onClick={() => void repos.refetch()}>Try again</button>

@@ -18,6 +18,7 @@ export * from "./home/HomeView";
 export * from "./home/HomeSkeleton";
 export * from "./loading/Skeleton";
 export * from "./loading/PageSkeleton";
+export * from "./loading/FlowSkeleton";
 export type { HomeThreadApi } from "./home/HomeThread";
 export type { HomeModel } from "./home/HomeModelPicker";
 export * from "./home/NeedsYouPanel";

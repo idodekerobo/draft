@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { API_URL } from "@/lib/config";
 import { normalizeConfirmCode } from "@/lib/confirm-code";
+import { SkeletonLines } from "draft-shared-ui";
 
 interface SignInInfo {
   client: string;
@@ -70,7 +71,7 @@ export function ApprovePairing({ code, setup }: { code: string; setup?: string }
 
   if (phase.kind === "done")
     return <p>{setup ? "Your device is signed in. Return to the terminal and run draft onboarding resume." : "Your device is signed in. Return to the Draft app to continue setup. You can close this window."}</p>;
-  if (phase.kind === "loading") return <p>Loading sign-in request…</p>;
+  if (phase.kind === "loading") return <SkeletonLines label="Loading sign-in request" />;
   if (phase.kind === "invalid") return <p className="error">{INVALID_MESSAGE}</p>;
   if (phase.kind === "failed") return <p className="error">{phase.message}</p>;
 
