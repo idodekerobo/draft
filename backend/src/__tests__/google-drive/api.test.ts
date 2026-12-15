@@ -21,6 +21,15 @@ describe("createDriveApi", () => {
     expect(urls[0].searchParams.get("supportsAllDrives")).toBe("true");
   });
 
+  test("reads a Doc without suggestions by default, inline when asked", async () => {
+    const { impl, urls } = fakeFetch([{ status: 200, body: { title: "T" } }]);
+    const api = createDriveApi("tok", impl, { sleep: async () => {} });
+    await api.getDocument("d1");
+    await api.getDocument("d1", "SUGGESTIONS_INLINE");
+    expect(urls[0].searchParams.get("suggestionsViewMode")).toBe("PREVIEW_WITHOUT_SUGGESTIONS");
+    expect(urls[1].searchParams.get("suggestionsViewMode")).toBe("SUGGESTIONS_INLINE");
+  });
+
   test("pages through comments", async () => {
     const { impl } = fakeFetch([
       { status: 200, body: { comments: [{ content: "one" }], nextPageToken: "n" } },

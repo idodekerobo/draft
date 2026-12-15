@@ -222,7 +222,9 @@ async function processFile(ctx: PassContext, file: DriveFile, match: FolderMatch
 }
 
 export function driveVersionKey(rendered: RenderedFile): string {
-  return createHash("sha256").update(`${rendered.markdown}:${rendered.commentsHash}`).digest("hex").slice(0, 32);
+  const base = `${rendered.markdown}:${rendered.commentsHash}`;
+  // The cap hides text past it, so a truncated file also keys on the full text.
+  return createHash("sha256").update(rendered.truncated && rendered.fullHash ? `${base}:${rendered.fullHash}` : base).digest("hex").slice(0, 32);
 }
 
 export interface DriveFileWrite {

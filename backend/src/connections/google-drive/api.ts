@@ -57,7 +57,7 @@ export interface DriveApi {
   getFile(fileId: string): Promise<DriveFile>;
   listSharedDrives(): Promise<Array<{ id: string; name: string }>>;
   listComments(fileId: string, startModifiedTime?: string): Promise<DriveComment[]>;
-  getDocument(fileId: string): Promise<GoogleDocument>;
+  getDocument(fileId: string, mode?: "PREVIEW_WITHOUT_SUGGESTIONS" | "SUGGESTIONS_INLINE"): Promise<GoogleDocument>;
   getSpreadsheet(fileId: string): Promise<GoogleSpreadsheet>;
   getSheetValues(fileId: string, tabTitles: string[]): Promise<SheetValueRange[]>;
   getPresentation(fileId: string): Promise<GooglePresentation>;
@@ -163,7 +163,8 @@ export function createDriveApi(accessToken: string, fetchImpl: typeof fetch = fe
         return { items: json.comments ?? [], next: json.nextPageToken };
       }),
 
-    getDocument: (fileId) => get(`${DOCS}/${encodeURIComponent(fileId)}`, { includeTabsContent: true }),
+    getDocument: (fileId, mode = "PREVIEW_WITHOUT_SUGGESTIONS") =>
+      get(`${DOCS}/${encodeURIComponent(fileId)}`, { includeTabsContent: true, suggestionsViewMode: mode }),
 
     getSpreadsheet: (fileId) => get(`${SHEETS}/${encodeURIComponent(fileId)}`, { fields: "properties.title,sheets.properties.title" }),
 

@@ -51,5 +51,9 @@ export function withComments(rendered: RenderedContent, comments: DriveComment[]
     rendered.structured && typeof rendered.structured === "object"
       ? { ...(rendered.structured as Record<string, unknown>), comments }
       : { content: rendered.structured, comments };
-  return { markdown: capped.markdown, structured, truncated: rendered.truncated || capped.truncated };
+  const fullHash =
+    rendered.fullHash || capped.fullHash
+      ? createHash("sha256").update(`${rendered.fullHash ?? ""}:${capped.fullHash ?? ""}`).digest("hex")
+      : undefined;
+  return { markdown: capped.markdown, structured, truncated: rendered.truncated || capped.truncated, fullHash };
 }

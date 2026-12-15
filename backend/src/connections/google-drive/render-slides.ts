@@ -62,5 +62,5 @@ export function renderPresentation(presentation: GooglePresentation): RenderedCo
   const slides = (presentation.slides ?? []).map(renderSlide);
   const heading = presentation.title ? `# ${presentation.title}\n\n` : "";
   const capped = capMarkdown(`${heading}${slides.join("\n\n")}`);
-  return { markdown: capped.markdown, structured: stripUrlFields(presentation), truncated: capped.truncated };
+  return { markdown: capped.markdown, structured: stripUrlFields(presentation), truncated: capped.truncated, fullHash: capped.fullHash };
 }

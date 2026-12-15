@@ -44,5 +44,6 @@ export function renderSpreadsheet(spreadsheet: GoogleSpreadsheet, valueRanges: S
     markdown: capped.markdown,
     structured: stripUrlFields({ title: spreadsheet.properties?.title ?? null, tabs }),
     truncated: truncated || capped.truncated,
+    fullHash: capped.fullHash,
   };
 }
