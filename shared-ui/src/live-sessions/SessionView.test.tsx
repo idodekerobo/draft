@@ -243,6 +243,25 @@ describe("SessionView", () => {
     expect((await screen.findByRole("button", { name: "Stopping…" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("clears Stopping when the matching outcome arrives", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<SessionView api={{ ...api, stop: async () => ({ withdrawn: [], stopId: "i1" }) }} sessionId="s1" />, client);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await screen.findByRole("button", { name: "Stopping…" });
+    act(() => client.setQueryData(["live-session", "s1"], (current: any) => ({ ...current, events: [...current.events, { seq: 3, source_id: "stop:i1", kind: "session_note", payload: { text: "Stopped" }, created_at: "" }] })));
+    await screen.findByRole("button", { name: "Stop" });
+  });
+
+  it("reports a failed Stop input instead of waiting for the timer", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<SessionView api={{ ...api, stop: async () => ({ withdrawn: [], stopId: "i1" }) }} sessionId="s1" />, client);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await screen.findByRole("button", { name: "Stopping…" });
+    act(() => client.setQueryData(["live-session", "s1"], (current: any) => ({ ...current, stopStates: { i1: "failed" } })));
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not stop");
+    await screen.findByRole("button", { name: "Stop" });
+  });
+
   it("Stop puts the messages it pulled back into the message box, ahead of what was typed", async () => {
     const stop = mock(async () => ({ withdrawn: ["first", "second"] }));
     render(<SessionView api={{ ...api, stop }} sessionId="s-restore" />);

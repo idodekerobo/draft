@@ -1,13 +1,14 @@
 "use client";
 
 import { QueryClientContext, type QueryClient } from "@tanstack/react-query";
-import { useContext, useSyncExternalStore } from "react";
+import { useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { SIGNAL_EVENTS, sessionActivityFrom, splitAuthor, workspaceSignalTopic } from "draft-core/live-sessions";
 import { useQuery, useQueryClient } from "../query";
 import { POLL_MS, SAFETY_POLL_MS } from "../query/options";
 import { WORKSPACE_SIGNAL_DELAY_MS, useSignals } from "./signals";
 import { streamQueryKey } from "./useSessionStream";
 import { streamCoordinator } from "./stream-coordinator";
+import { createBackgroundStreams } from "./background-streams";
 import { useSessionViewStates } from "./view-state";
 import type { LiveSession, LiveSessionsApi } from "./types";
 
@@ -122,6 +123,8 @@ export function keepNewerActivity(previous: SessionsListData | undefined, fresh:
 export function useLiveSessions(api: LiveSessionsApi, workspaceId: string) {
   const client = useQueryClient();
   const { scope } = useSessionViewStates();
+  const background = useMemo(() => createBackgroundStreams(client, api, scope), [client, api, scope]);
+  useEffect(() => () => background.close(), [background]);
   const query = useQuery({
     queryKey: liveSessionsQueryKey(workspaceId),
     queryFn: async ({ client }) => {
@@ -142,7 +145,18 @@ export function useLiveSessions(api: LiveSessionsApi, workspaceId: string) {
       if (events.has(SIGNAL_EVENTS.sessions) || events.has(SIGNAL_EVENTS.catchUp)) await query.refetch({ cancelRefetch: false });
     },
     WORKSPACE_SIGNAL_DELAY_MS,
-    (event, payload) => event === SIGNAL_EVENTS.sessions && applySessionActivity(client, payload, (id) => streamQueryKey(api, id, scope)),
+    (event, payload) => {
+      if (event !== SIGNAL_EVENTS.sessions) return false;
+      const activity = sessionActivityFrom(payload);
+      if (activity) {
+        const cached = client.getQueryData<{ inputs?: { state: string }[] }>(streamQueryKey(api, activity.session_id, scope));
+        const waiting = cached?.inputs?.some((input) => PENDING_INPUT_STATES.has(input.state)) ?? false;
+        const active = activity.status === "starting" || (activity.status === "live" && activity.last_seq > activity.last_turn_settled_seq);
+        if (waiting || active) background.ensure(activity.session_id);
+        else if (activity.status !== undefined) background.release(activity.session_id);
+      }
+      return applySessionActivity(client, payload, (id) => streamQueryKey(api, id, scope));
+    },
   );
   return { ...query, sessions: query.data?.sessions ?? [] };
 }

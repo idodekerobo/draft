@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { countRowMount, startFlickerProbe, trace } from "./latency-trace";
 import { AgentPanel } from "./agent-transcript";
 import { Disclosure } from "./view-state";
@@ -297,6 +297,17 @@ function MountProbe({ id }: { id: string }) {
   return null;
 }
 
+function MissingMessages({ onVisible, onJump }: { onVisible: () => void; onJump: () => void }) {
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!ref.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) onVisible(); });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [onVisible]);
+  return <li ref={ref} className="ui-session__notice"><button type="button" className="ui-link" onClick={onJump}>Jump to latest</button></li>;
+}
+
 const StreamList = memo(function StreamList({
   items: all,
   ownerName = "User",
@@ -318,6 +329,7 @@ const StreamList = memo(function StreamList({
   waitingSessions,
   onOpenSession,
   traceSessionId,
+  jump,
 }: {
   items: StreamItem[];
   ownerName?: string;
@@ -347,6 +359,7 @@ const StreamList = memo(function StreamList({
   onOpenSession?: (sessionId: string) => void;
   /** Only for the latency trace: which session this list shows. */
   traceSessionId?: string;
+  jump?: { from: number; onVisible: () => void; onJump: () => void } | null;
 }) {
   const lastSeq = [...all].reverse().find((item) => item.type !== "pending" && item.type !== "live")?.seq;
   useLayoutEffect(() => {
@@ -355,11 +368,12 @@ const StreamList = memo(function StreamList({
     trace("rendered", { sessionId: traceSessionId, seq: lastSeq });
   }, [traceSessionId, lastSeq]);
   const items = all.filter((item) => item.type !== "approval" || item.resolved !== null);
+  const jumpIndex = jump ? items.findIndex((item) => item.type !== "pending" && item.type !== "live" && item.seq > jump.from) : -1;
   if (items.length === 0) return showEmpty ? <p className="ui-muted" role="status">Waiting for the first message…</p> : null;
 
   return (
     <ol className="ui-stream">
-      {items.map((item) => {
+      {items.map((item, index) => {
         // A message Draft wrote for the session (a result, a teammate, a notice) reads as the agent's, not as something a person typed.
         // A lead's task or a teammate's message sits where a teammate's would. Other notes Draft wrote read as the agent's.
         const fromAgent = item.type === "user" && (item.source?.type === "delegated_task" || item.source?.type === "peer_message");
@@ -367,14 +381,16 @@ const StreamList = memo(function StreamList({
         const human = (item.type === "user" || item.type === "pending") && !fromDraft;
         const mine = fromAgent ? false : human ? isMine(item, { id: viewerId, name: viewerName, isOwner: viewerIsOwner }) : true;
         return (
+          <Fragment key={keyOf(item)}>
+          {jump && index === jumpIndex && <MissingMessages onVisible={jump.onVisible} onJump={jump.onJump} />}
           <li
-            key={keyOf(item)}
             id={item.type === "pending" || item.type === "live" ? undefined : `${idPrefix ?? ""}${item.type === "tool" && item.agent?.hostSeq === null ? `agent-${encodeURIComponent(item.agent.key)}` : messageDomId(item.seq)}`}
             className={`ui-stream__item ui-stream__item--${item.type === "pending" ? "user" : item.type === "live" || fromDraft ? "assistant" : item.type}${item.type === "tool" && (item.children || item.agent) ? " ui-stream__item--agent" : ""}${human ? ` ui-stream__item--human${mine ? "" : " ui-stream__item--theirs"}` : ""}${item.type !== "pending" && item.type !== "live" && item.seq === highlightSeq ? " ui-stream__item--highlight" : ""}`}
           >
             {traceSessionId && <MountProbe id={String(keyOf(item))} />}
             <Item item={item} settled={settled} idPrefix={idPrefix} allItems={all} waitingSessions={waitingSessions} onOpenSession={onOpenSession} mine={mine} ownerName={ownerName} hostName={hostName} viewerId={viewerId} linkFor={linkFor} harness={harness} onSteer={onSteer} onCancel={onCancel} onShowRequest={onShowRequest} onSkipQuestions={onSkipQuestions} onDismissPrompt={onDismissPrompt} />
           </li>
+          </Fragment>
         );
       })}
     </ol>
@@ -388,6 +404,6 @@ export function SessionStream({ liveItems, separateLive = false, ...props }: Par
   return <div className="ui-stream-group">
     <StreamList {...history} showEmpty={props.showEmpty !== false && (hasHistory || liveItems.length === 0)} />
     {separateLive && liveItems.length > 0 && <p className="ui-muted">Latest activity</p>}
-    {liveItems.length > 0 && <StreamList {...props} items={liveItems} />}
+    {liveItems.length > 0 && <StreamList {...props} jump={null} items={liveItems} />}
   </div>;
 }

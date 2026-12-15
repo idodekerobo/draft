@@ -248,6 +248,7 @@ export interface SessionActivitySignal {
   last_seq: number;
   last_turn_settled_seq: number;
   last_event_at: string | null;
+  status?: LiveSessionStatus;
 }
 
 export function sessionActivityFrom(payload: unknown): SessionActivitySignal | null {
@@ -255,7 +256,8 @@ export function sessionActivityFrom(payload: unknown): SessionActivitySignal | n
   const p = payload as Record<string, unknown>;
   if (typeof p.session_id !== "string" || typeof p.last_seq !== "number" || typeof p.last_turn_settled_seq !== "number") return null;
   return { session_id: p.session_id, last_seq: p.last_seq, last_turn_settled_seq: p.last_turn_settled_seq,
-    last_event_at: typeof p.last_event_at === "string" ? p.last_event_at : null };
+    last_event_at: typeof p.last_event_at === "string" ? p.last_event_at : null,
+    ...(typeof p.status === "string" && ["starting", "live", "sleeping", "host_offline", "ended"].includes(p.status) ? { status: p.status as LiveSessionStatus } : {}) };
 }
 
 /**
