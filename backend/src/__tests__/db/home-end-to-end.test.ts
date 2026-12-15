@@ -48,7 +48,7 @@ function homeHost() {
       return settled;
     },
     owner: `e2e-${randomUUID()}`,
-    instructions: () => "You are Home.",
+    instructions: async () => "You are Home.",
     claimTtlSeconds: 60,
   });
   return { host, script };
