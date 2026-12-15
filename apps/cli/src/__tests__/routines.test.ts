@@ -233,6 +233,18 @@ describe("draft routines create", () => {
     expect(result.stdout).toContain("Summarize sessions");
   });
 
+  test("Drive switches explicitly choose the routine permission", async () => {
+    const seen: Record<string, unknown>[] = [];
+    backend.state.toolOutputs["routines.create"] = (input) => { seen.push(input); return { routine: agentRoutine }; };
+    for (const flag of ["--edit-drive", "--no-edit-drive"]) {
+      const result = await runCli(["routines", "create", "--title", "Drive", "--prompt", "Review", "--harness", "claude", "--in", "2h", flag], { home, apiUrl: backend.url });
+      expect(result.exitCode).toBe(0);
+    }
+    expect(seen.map((row) => row.canEditDrive)).toEqual([true, false]);
+    const conflict = await runCli(["routines", "update", ROUTINE_ID, "--edit-drive", "--no-edit-drive"], { home, apiUrl: backend.url });
+    expect(conflict.exitCode).toBe(2);
+  });
+
   test("--in sends a one-shot when with no preset, and --at sends its time", async () => {
     const seen: Record<string, unknown>[] = [];
     backend.state.toolOutputs["routines.create"] = (input) => { seen.push(input); return { routine: agentRoutine }; };

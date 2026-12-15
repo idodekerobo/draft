@@ -82,6 +82,13 @@ async function refuseGmailNotConnected(client: SupabaseClient, workspaceId: stri
   return refuse("gmail_not_connected", "Gmail is not connected for the routine's owner. Ask the person whether to connect it, then call connections.connect with provider google.");
 }
 
+/** Drive edits use the owner's own Google login, so only the owner's live connection counts. */
+async function refuseDriveNotConnected(client: SupabaseClient, workspaceId: string, owner: string): Promise<ToolHandlerResult | null> {
+  const { personalConnectionProviders } = await import("../../../connections/gmail/access");
+  if ((await personalConnectionProviders(client, workspaceId, owner)).has("google_drive")) return null;
+  return refuse("drive_not_connected", "Google Drive is not connected for the routine's owner. Ask the person whether to connect it, then call connections.connect with provider google.");
+}
+
 /** The routine as routines.list shows it, so a write answers with exactly what was stored. */
 async function savedRoutine(workspaceId: string, callerId: string | undefined, taskId: string) {
   return (await (await scheduleService()).listRoutines(workspaceId, callerId)).find((routine) => routine.id === taskId) ?? null;
@@ -117,6 +124,7 @@ function givenAccess(patch: RoutinePatch, agent: AgentRoutineConfig | undefined)
   return {
     ...(patch.canNotify !== undefined ? { canNotify: agent.canNotify } : {}),
     ...(patch.canReadGmail !== undefined ? { canReadGmail: agent.canReadGmail } : {}),
+    ...(patch.canEditDrive !== undefined ? { canEditDrive: agent.canEditDrive } : {}),
     ...(patch.postChannels !== undefined ? { postChannels: agent.postChannels } : {}),
     ...(patch.github !== undefined ? { github: agent.github } : {}),
     ...(patch.builtInTools !== undefined ? { harness: agent.harness, builtInTools: agent.builtInTools } : {}),
@@ -168,6 +176,7 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
     reasoningEffort,
     canNotify: input.canNotify ?? from?.canNotify,
     canReadGmail: input.canReadGmail ?? from?.canReadGmail,
+    canEditDrive: input.canEditDrive ?? from?.canEditDrive,
     postChannels: input.postChannels ?? from?.postChannels,
     github: input.github ?? from?.github,
     builtInTools: input.builtInTools ?? (inherit ? effectiveBuiltInTools(inherit) : undefined),
@@ -180,6 +189,10 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
   if (config.canReadGmail) {
     const gmailMissing = await refuseGmailNotConnected(client, actor.workspaceId, owner);
     if (gmailMissing) return gmailMissing;
+  }
+  if (config.canEditDrive) {
+    const driveMissing = await refuseDriveNotConnected(client, actor.workspaceId, owner);
+    if (driveMissing) return driveMissing;
   }
   const { routineAgentProblem } = await import("../../../routines/agent-status");
   const agentProblem = await routineAgentProblem(client, actor.workspaceId, config.harness);
@@ -262,6 +275,7 @@ export function createRoutineTools(client: SupabaseClient) {
               postChannels: "\"joined\" for any channel Draft's bot is in, or a list of channel names; null (update only) turns posting off",
               canNotify: "true lets it message teammates on Slack",
               canReadGmail: "true lets it search and read the owner's own Gmail; refused with gmail_not_connected until the owner connects Google",
+              canEditDrive: "true lets it create, edit and comment on files in synced Drive folders, as the owner. Default true when the owner has Google Drive connected.",
               builtInTools: "the agent's built-in tools it may use, from agents[].builtInTools; a new routine gets them all when left out",
               github: "{ repos: [\"owner/repo\"], access: \"read\" | \"write\" }; write lets it open pull requests; null (update only) turns it off",
               slackChannels: slack,
@@ -327,6 +341,10 @@ export function createRoutineTools(client: SupabaseClient) {
         // Only what this change adds is checked, so editing the title of a routine with a lost connection still works.
         const missing = await refuseMissingConnections(actor.workspaceId, routineProvidersForWhen(input.patch.when ?? {}, input.patch));
         if (missing) return missing;
+        if (input.patch.canEditDrive) {
+          const driveMissing = await refuseDriveNotConnected(client, actor.workspaceId, task.task.created_by_user_id ?? owner);
+          if (driveMissing) return driveMissing;
+        }
         if (input.patch.canReadGmail) {
           const gmailMissing = await refuseGmailNotConnected(client, actor.workspaceId, task.task.created_by_user_id ?? owner);
           if (gmailMissing) return gmailMissing;

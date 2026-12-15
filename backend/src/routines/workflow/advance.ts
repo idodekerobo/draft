@@ -5,7 +5,7 @@ import { createAgentRun, specFromRow } from "../../metaharness/runs/agent-run-st
 import { isActiveRun, launchStepRun } from "./launch-step-run";
 import { emitParentRunFinished } from "./parent-finished";
 import { buildStepRunSpec, stepsOfParent } from "./step-run-spec";
-import { hasAttemptsLeft, retryNotBefore } from "./step-failure";
+import { DRIVE_WRITE_NOT_RETRIED, hasAttemptsLeft, retryNotBefore, wroteToDrive } from "./step-failure";
 import { STEP_PARENT_KINDS, STEP_RUN_CONCURRENCY, type EngineDeps, type ParentRun, type PlannedRun, type StepItem, type StepOutputs } from "./types";
 import type { AgentRunRow } from "../../types/tables";
 import { randomUUID } from "node:crypto";
@@ -170,6 +170,12 @@ async function advanceOnce(deps: EngineDeps, parentRunId: string): Promise<{ sta
     let queuedRetry = false;
     for (const failed of latestAttempts(mine).filter(isFailed)) {
       if (hasAttemptsLeft(failed)) {
+        if (await wroteToDrive(client, failed.id)) {
+          const { error } = await client.from("agent_runs").update({ failure_detail: DRIVE_WRITE_NOT_RETRIED }).eq("id", failed.id);
+          if (error) throw error;
+          failed.failure_detail = DRIVE_WRITE_NOT_RETRIED;
+          continue;
+        }
         await createRetryRun(deps, parent, step, failed);
         queuedRetry = true;
       }

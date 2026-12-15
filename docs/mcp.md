@@ -378,3 +378,5 @@ The deployment must have its Better Auth MCP/OAuth configuration enabled, and th
 
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
 - [CLI reference](./cli.md)
+
+Routines can create, edit and comment on files in synced Google Drive folders with `canEditDrive: true`. A new routine defaults to this access when its owner has Google Drive connected; set `canEditDrive: false` to turn it off. Writes use the owner’s Google login.

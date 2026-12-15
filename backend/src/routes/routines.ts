@@ -10,7 +10,7 @@ import { canEditSchedules } from "../routines/permissions";
 import { personCreator } from "../routines/creator";
 import { parseAgentRoutineConfig } from "../routines/config";
 import { RoutineListFilter } from "draft-core/routines";
-import { ScheduleServiceError, createAgentRoutine, deleteRoutine, getRoutineTask, listRoutineRuns, listConnectedProviders, listRoutines, runRoutineNow, updateRoutine } from "../routines/service";
+import { ScheduleServiceError, ownerHasDrive, createAgentRoutine, deleteRoutine, getRoutineTask, listRoutineRuns, listConnectedProviders, listRoutines, runRoutineNow, updateRoutine } from "../routines/service";
 import { validateCreate } from "../routines/validate-create";
 import { parseCursor } from "../activity/service";
 import { validatePatch } from "../routines/validate-patch";
@@ -38,7 +38,7 @@ export const GET = withAuth<SchedulesRequest>(async (req, caller) => {
   if (!filter.ok) return Response.json({ error: "invalid_filter", message: `${filter.field} is not a value the routine list takes.`, field: filter.field }, { status: 400 });
 
   try {
-    const [routines, connectedProviders, agents, gmailConnected] = await Promise.all([
+    const [routines, connectedProviders, agents, gmailConnected, driveConnected] = await Promise.all([
       listRoutines(req.params.id, caller.userId, filter.filter),
       // A failed lookup is recorded and leaves the list working. The form then treats every connection as present.
       listConnectedProviders(req.params.id).catch((error) => {
@@ -55,9 +55,13 @@ export const GET = withAuth<SchedulesRequest>(async (req, caller) => {
         recordRouteError({ workspaceId: req.params.id, errorCode: "schedules_gmail_lookup_failed", error });
         return undefined;
       }),
+      ownerHasDrive(req.params.id, caller.userId).catch((error) => {
+        recordRouteError({ workspaceId: req.params.id, errorCode: "schedules_drive_lookup_failed", error });
+        return undefined;
+      }),
     ]);
     const canEdit = await canEditSchedules(req.params.id, caller.userId);
-    const body = JSON.stringify({ routines, canEdit, agents, connectedProviders, gmailConnected });
+    const body = JSON.stringify({ routines, canEdit, agents, connectedProviders, gmailConnected, driveConnected });
     if (isAgentRequest(req)) void recordAgentQueryLog(serviceClient, {
       workspaceId: req.params.id,
       userId: caller.userId,

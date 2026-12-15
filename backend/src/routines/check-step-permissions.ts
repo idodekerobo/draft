@@ -8,6 +8,6 @@ import { routinePermissions } from "./run-spec";
  */
 export function stepPermissionsFit(config: AgentRoutineConfig): boolean {
   if (!config.steps) return true;
-  const result = checkRoutineSteps(config.steps, { harness: config.harness, routinePermissions: routinePermissions(config, new Set(["gmail"])), allowSourceBatches: false });
+  const result = checkRoutineSteps(config.steps, { harness: config.harness, routinePermissions: routinePermissions(config, new Set(["gmail", "google_drive"])), allowSourceBatches: false });
   return result.ok;
 }

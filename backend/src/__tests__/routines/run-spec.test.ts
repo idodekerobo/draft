@@ -82,6 +82,17 @@ describe("routine permissions", () => {
     expect(spec.permissions.map((permission) => permission.tool as string)).toContain("connections.search");
   });
 
+  it("grants capped Drive writes only when enabled and the owner is connected", () => {
+    const connected = new Set(["google_drive"]);
+    const base = routinePermissions({}, connected);
+    expect(routinePermissions({ canEditDrive: false }, connected)).toEqual(base);
+    expect(routinePermissions({ canEditDrive: true }, new Set())).toEqual(base);
+    const granted = routinePermissions({ canEditDrive: true }, connected);
+    expect(granted).toContainEqual({ tool: "connections.edit", provider: "google_drive", limits: { maxPerRun: 20 } });
+    expect(granted).toContainEqual({ tool: "connections.create", provider: "google_drive", limits: { maxPerRun: 5 } });
+    expect(granted).toContainEqual({ tool: "connections.post", provider: "google_drive", limits: { maxPerRun: 10 } });
+  });
+
   it("lets every routine run create up to 5 routines, and a routine's runs manage routines through the per-call guards", () => {
     expect(ROUTINE_CREATE_MAX_PER_RUN).toBe(5);
     expect(routinePermissions({})).toContainEqual({ tool: "routines.create", limits: { maxPerRun: ROUTINE_CREATE_MAX_PER_RUN } });

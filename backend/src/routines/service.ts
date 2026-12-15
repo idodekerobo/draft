@@ -1,3 +1,4 @@
+import { driveWriteAllowed } from "../connections/google-drive/access";
 import { isConfigurableBuiltIn, parseBuiltInConfig, type BuiltInRoutineConfig } from "./built-in-config";
 import { captureProductEvent, type RoutineAttribution } from "../observability/product-analytics";
 import { randomUUID } from "node:crypto";
@@ -69,6 +70,8 @@ export interface AgentRoutineInfo extends Omit<AgentRoutineConfig, "title"> {
   missingConnections: string[];
   /** Whether the routine's owner has their own live Gmail connection. A teammate's never counts. */
   ownerGmailConnected: boolean;
+  /** Whether the routine's owner has their own live Google Drive connection. */
+  ownerDriveConnected: boolean;
   /** Whether the person who asked for this list owns the routine. Absent when nobody asked. */
   ownedByViewer?: boolean;
 }
@@ -116,7 +119,7 @@ export interface Routine {
 type ConnectionInfo = Pick<ConnectionRow, "id" | "provider" | "status">;
 type RunInfo = Pick<AgentRunRow, "status" | "outcome" | "completed_at">;
 
-export type ScheduleErrorCode = "not_found" | "forbidden" | "gmail_not_connected" | WhenRefusal["code"];
+export type ScheduleErrorCode = "not_found" | "forbidden" | "gmail_not_connected" | "drive_not_connected" | WhenRefusal["code"];
 
 export class ScheduleServiceError extends Error {
   constructor(
@@ -309,28 +312,40 @@ async function loadCreatorSessions(workspaceId: string, runIds: string[]): Promi
   return new Map(((data ?? []) as Array<{ id: string; session_id: string | null }>).flatMap((row) => (row.session_id ? [[row.id, row.session_id] as [string, string]] : [])));
 }
 
-/** Which of these users have their own live Gmail connection. A failed lookup counts as none. */
-async function loadGmailOwners(workspaceId: string, userIds: string[]): Promise<Set<string>> {
+/** Which of these users have their own live connection to the provider. A failed lookup counts as none. */
+async function loadOwnerProviders(workspaceId: string, userIds: string[], provider: "gmail" | "google_drive"): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const { data, error } = await serviceClient
     .from("connections")
-    .select("connected_by_user_id")
+    .select("connected_by_user_id, config_json")
     .eq("workspace_id", workspaceId)
-    .eq("provider", "gmail")
+    .eq("provider", provider)
     .in("connected_by_user_id", userIds)
     .in("status", ["active", "degraded"]);
   if (error) {
-    await recordError({ workspaceId, operation: "read", code: "routine_gmail_owner_lookup_failed", message: "Loading which routine owners have Gmail failed", error });
+    await recordError({ workspaceId, operation: "read", code: "routine_owner_connection_lookup_failed", message: `Loading which routine owners have ${provider} failed`, error });
     return new Set();
   }
-  return new Set(((data ?? []) as Array<{ connected_by_user_id: string | null }>).flatMap((row) => (row.connected_by_user_id ? [row.connected_by_user_id] : [])));
+  return new Set(((data ?? []) as Array<{ connected_by_user_id: string | null; config_json?: { scopes?: string[] } }>).flatMap((row) => (row.connected_by_user_id && (provider !== "google_drive" || driveWriteAllowed(row.config_json?.scopes)) ? [row.connected_by_user_id] : [])));
 }
 
 /** Turning on Gmail needs the owner's own connection. A routine that already has it keeps working if Gmail drops. */
 async function assertOwnerGmail(workspaceId: string, ownerId: string | null, turningOn: boolean): Promise<void> {
   if (!turningOn) return;
-  if (ownerId && (await loadGmailOwners(workspaceId, [ownerId])).has(ownerId)) return;
+  if (ownerId && (await loadOwnerProviders(workspaceId, [ownerId], "gmail")).has(ownerId)) return;
   throw new ScheduleServiceError("gmail_not_connected", "canReadGmail", "Gmail is not connected for the routine's owner. The owner connects Google on the Connections page.");
+}
+
+/** Turning on Drive edits needs the owner's own connection. A routine that already has it keeps working if Drive drops. */
+export async function assertOwnerDrive(workspaceId: string, ownerId: string | null, turningOn: boolean): Promise<void> {
+  if (!turningOn) return;
+  if (ownerId && (await loadOwnerProviders(workspaceId, [ownerId], "google_drive")).has(ownerId)) return;
+  throw new ScheduleServiceError("drive_not_connected", "canEditDrive", "Google Drive is not connected for the routine's owner. The owner connects Google on the Connections page.");
+}
+
+/** Whether the person has their own live Google Drive connection. */
+export async function ownerHasDrive(workspaceId: string, userId: string | null): Promise<boolean> {
+  return !!userId && (await loadOwnerProviders(workspaceId, [userId], "google_drive")).has(userId);
 }
 
 async function buildRoutines(
@@ -348,14 +363,15 @@ async function buildRoutines(
 
   const creatorRunIds = [...new Set(tasks.flatMap((task) => (task.created_by_run_id ? [task.created_by_run_id] : [])))];
   const gmailOwnerIds = [...new Set(tasks.flatMap((task) => (task.task_type === "agent_routine" && task.created_by_user_id ? [task.created_by_user_id] : [])))];
-  const [connections, lastRun, names, lastAgentRuns, connectedProviders, creatorSessions, gmailOwners] = await Promise.all([
+  const [connections, lastRun, names, lastAgentRuns, connectedProviders, creatorSessions, gmailOwners, driveOwners] = await Promise.all([
     knownConnections ?? loadConnections(workspaceId, connectionIds),
     hasSynthesis ? loadLastSynthesisRun(workspaceId) : Promise.resolve(null),
     loadUserNames(workspaceId, editorIds),
     loadLastAgentRuns(workspaceId, agentTaskIds),
     agentTaskIds.length ? listConnectedProviders(workspaceId) : Promise.resolve([]),
     loadCreatorSessions(workspaceId, creatorRunIds),
-    loadGmailOwners(workspaceId, gmailOwnerIds),
+    loadOwnerProviders(workspaceId, gmailOwnerIds, "gmail"),
+    loadOwnerProviders(workspaceId, gmailOwnerIds, "google_drive"),
   ]);
 
   return tasks.flatMap((task): Routine[] => {
@@ -368,6 +384,7 @@ async function buildRoutines(
       const { title: _title, ...agentConfig } = config;
       // Gmail is personal: a routine reads its owner's mailbox, so only the owner's connection counts.
       const ownerHasGmail = !!task.created_by_user_id && gmailOwners.has(task.created_by_user_id);
+      const ownerHasDriveConnection = !!task.created_by_user_id && driveOwners.has(task.created_by_user_id);
       const agent: AgentRoutineInfo = {
         ...agentConfig,
         builtInTools: effectiveBuiltInTools(config),
@@ -376,8 +393,10 @@ async function buildRoutines(
         missingConnections: [
           ...routineProviders(config).filter((provider) => !connectedProviders.includes(provider)),
           ...(config.canReadGmail && !ownerHasGmail ? ["gmail"] : []),
+          ...(config.canEditDrive && !ownerHasDriveConnection ? ["google_drive"] : []),
         ],
         ownerGmailConnected: ownerHasGmail,
+        ownerDriveConnected: ownerHasDriveConnection,
         ...(viewerId !== undefined ? { ownedByViewer: task.created_by_user_id === viewerId } : {}),
       };
       const routine = toRoutine(
@@ -502,6 +521,8 @@ export async function updateRoutine(
   if (!(await canEditSchedules(task.workspace_id, userId))) throw new ScheduleServiceError("forbidden");
   const wasReadingGmail = parseAgentRoutineConfig(task.config_json)?.canReadGmail === true;
   await assertOwnerGmail(task.workspace_id, task.created_by_user_id, patch.agent?.canReadGmail === true && !wasReadingGmail);
+  const wasEditingDrive = parseAgentRoutineConfig(task.config_json)?.canEditDrive === true;
+  await assertOwnerDrive(task.workspace_id, task.created_by_user_id, patch.agent?.canEditDrive === true && !wasEditingDrive);
   const changes: Partial<ScheduledTaskRow> = {};
   if (patch.enabled !== undefined) changes.enabled = patch.enabled;
   if (patch.agent) changes.config_json = { ...patch.agent };
@@ -763,6 +784,9 @@ export async function createAgentRoutine(
 ): Promise<Routine> {
   if (!(await canEditSchedules(workspaceId, creator.userId))) throw new ScheduleServiceError("forbidden");
   await assertOwnerGmail(workspaceId, creator.userId, input.config.canReadGmail === true);
+  // New routines edit Drive by default when the owner has it. A saved routine without the field stays off.
+  const config = input.config.canEditDrive === undefined && creator.via !== "run" && creator.via !== "system" && (await ownerHasDrive(workspaceId, creator.userId)) ? { ...input.config, canEditDrive: true } : input.config;
+  await assertOwnerDrive(workspaceId, creator.userId, config.canEditDrive === true);
   const resolved = resolveWhenOrThrow(input.when, now);
   const enabled = input.enabled ?? true;
 
@@ -793,7 +817,7 @@ export async function createAgentRoutine(
       cron_expression: schedule.cron,
       interval_seconds: null,
       timezone: schedule.timezone,
-      next_due_at: enabled && input.config.onSchedule !== false ? safeNextDueAt(draft, now) : null,
+      next_due_at: enabled && config.onSchedule !== false ? safeNextDueAt(draft, now) : null,
     };
   }
 
@@ -804,7 +828,7 @@ export async function createAgentRoutine(
       task_type: "agent_routine",
       task_key: randomUUID(),
       enabled,
-      config_json: input.config,
+      config_json: config,
       ...timing,
       created_by_user_id: creator.userId,
       updated_by_user_id: creator.userId,
@@ -831,8 +855,8 @@ export async function createAgentRoutine(
   await captureProductEvent(serviceClient, "routine_created", {
     userId: creator.userId, workspaceId, key: created.id, timestamp: created.created_at,
     properties: { routine_id: created.id, source: creator.via, creator_run_id: creator.runId,
-      harness: input.config.harness, schedule_kind: created.schedule_kind, visibility: creator.visibility,
-      on_schedule: input.config.onSchedule !== false, event_trigger_count: input.config.events?.length ?? 0 },
+      harness: config.harness, schedule_kind: created.schedule_kind, visibility: creator.visibility,
+      on_schedule: config.onSchedule !== false, event_trigger_count: config.events?.length ?? 0 },
   });
   const [routine] = await buildRoutines(workspaceId, [data as ScheduledTaskRow], undefined, creator.userId);
   return routine!;

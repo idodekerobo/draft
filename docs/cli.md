@@ -940,3 +940,5 @@ Every command accepts `--json`. Most `--json` invocations write exactly one JSON
 - [Architecture](./architecture.md)
 - [Agent plugins](./agent-plugins.md)
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
+
+Use `draft routines create --edit-drive` or `--no-edit-drive` to choose whether a routine may create, edit and comment on files in synced Google Drive folders as its owner. When omitted, a new routine enables access if its owner has Google Drive connected. `draft routines update` accepts the same switches.

@@ -67,7 +67,7 @@ _draft_completion() {
       sessions:answer) flags="--question --decline --json --help" ;;
       sessions:interrupt) flags="--children --request-id --json --help" ;;
       sources:list) flags="--provider --type --since --until --limit --cursor --json" ;;
-      routines:*) flags="--on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
+      routines:*) flags="--edit-drive --no-edit-drive --on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
       *) flags="" ;;
     esac
     COMPREPLY=( $(compgen -W "\$flags" -- "\$cur") )
@@ -250,6 +250,8 @@ _draft() {
               '--github-access=[GitHub access level]:access:' \\
               '--steps=[Steps of the routine, as a JSON list]:json:' \\
               '--steps-file=[Read the routine steps from a JSON file]:file:_files' \\
+              '--edit-drive[Allow edits in synced Drive folders]' \\
+              '--no-edit-drive[Disable edits in synced Drive folders]' \\
               '--clear-steps[Remove the steps of the routine]' \\
               '--no-github[Give the routine no GitHub access]' \\
               '--schedule[Turn the schedule on]' \\
