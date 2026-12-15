@@ -86,8 +86,11 @@ function setup(overrides: { renewMs?: number; maxActive?: number; idleMs?: numbe
   const projected: string[] = [];
   const seenSettled = new Map<string, number>();
   const runCalls: string[] = [];
+  const agentInstructions: string[] = [];
+  const runInstructions: string[] = [];
   const runs: RunPort = {
-    open: async (session) => {
+    open: async (session, instructions) => {
+      runInstructions.push(instructions);
       runCalls.push(`open:${session.id}`);
       const spec = buildHomeRunSpec({ runId: "66666666-6666-4666-8666-666666666666", workspaceId: WS, ownerUserId: OWNER, sessionId: session.id, model: null, contextVersionId: CTX, instructions: "" });
       return { id: spec.id, spec };
@@ -102,8 +105,9 @@ function setup(overrides: { renewMs?: number; maxActive?: number; idleMs?: numbe
     bus,
     runs,
     owner: "proc-a",
-    instructions: () => "be helpful",
+    instructions: async () => "be helpful",
     factory: (context) => {
+      agentInstructions.push(context.instructions);
       const agent = new FakeEmbeddedAgent();
       agents.set(context.sessionId, agent);
       return agent;
@@ -120,7 +124,7 @@ function setup(overrides: { renewMs?: number; maxActive?: number; idleMs?: numbe
     maxActive: overrides.maxActive,
     idleMs: overrides.idleMs,
   });
-  return { store, bus, agents, host, projected, runCalls };
+  return { store, bus, agents, host, projected, runCalls, agentInstructions, runInstructions };
 }
 
 let host: HomeHost | undefined;
@@ -148,6 +152,9 @@ describe("the Home host", () => {
     expect(events).toEqual(["user_message", "assistant_text", "turn_settled"]);
     expect(t.store.transitions).toEqual([{ id: input, to: "delivering", reason: null }]);
     expect(t.runCalls[0]).toBe(`open:${id}`);
+    expect(t.agentInstructions).toEqual(["be helpful"]);
+    expect(t.runInstructions.length).toBeGreaterThan(0);
+    expect(t.runInstructions.every((instructions) => instructions === t.agentInstructions[0])).toBe(true);
   });
 
   it("answers a waiting question from a saved decision, and fails a decision for a question that is not waiting", async () => {

@@ -13,7 +13,7 @@ export interface HomeHostDeps {
   project: (session: HomeSessionRef) => Promise<Array<{ requestId: string; outcome: string }>>;
   /** This process's owner id, unique for each start. */
   owner: string;
-  instructions: () => string;
+  instructions: (session: HomeSessionRef) => Promise<string>;
   maxActive?: number;
   idleMs?: number;
   claimTtlSeconds?: number;
@@ -26,6 +26,7 @@ export interface HomeHostDeps {
 
 interface OpenHome {
   session: HomeSessionRef;
+  instructions: string;
   adapter: EmbeddedAgentAdapter;
   epoch: number;
   alive: boolean;
@@ -136,6 +137,13 @@ export class HomeHost {
     const claim = await store.claim(sessionId, owner, claimTtlSeconds);
     if (!claim.claimed) return null;
 
+    let instructions: string;
+    try {
+      instructions = await this.#deps.instructions(session);
+    } catch (error) {
+      await store.release(sessionId, owner, claim.epoch).catch(() => {});
+      throw error;
+    }
     let home!: OpenHome;
     const context: EmbeddedAgentContext = {
       sessionId,
@@ -143,7 +151,7 @@ export class HomeHost {
       ownerUserId: session.ownerUserId,
       owner,
       epoch: claim.epoch,
-      instructions: this.#deps.instructions(),
+      instructions,
       assertOwner: () => {
         if (!home?.alive) throw new OwnershipLostError();
       },
@@ -153,6 +161,7 @@ export class HomeHost {
     const adapter = this.#deps.factory(context);
     home = {
       session,
+      instructions,
       adapter,
       epoch: claim.epoch,
       alive: true,
@@ -201,7 +210,7 @@ export class HomeHost {
   }
 
   async #runFor(home: OpenHome): Promise<{ id: string; spec: AgentRunSpec }> {
-    home.run ??= await this.#deps.runs.open(home.session, this.#deps.instructions());
+    home.run ??= await this.#deps.runs.open(home.session, home.instructions);
     return home.run;
   }
 

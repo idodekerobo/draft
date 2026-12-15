@@ -16,7 +16,8 @@ import { HomeComputer, pgBindingStore } from "../computer/computer";
 import { idleComputerSessions, sweepComputers } from "../computer/lifecycle";
 import { createComputerTools } from "../computer/tools";
 import { homeModels } from "../models";
-import { homePrompt } from "../prompt";
+import { homePrompt, personalMemoryPrompt } from "../prompt";
+import { listDocuments, renderIndex } from "../../metaharness/context/personal-memory-store";
 import { createHomeTools } from "../tools";
 import { HomeHost } from "./host";
 import { projectOutbox } from "./project";
@@ -84,7 +85,15 @@ export function startHome(): HomeHost | undefined {
       return settled;
     },
     owner: `home:${hostname()}:${randomUUID()}`,
-    instructions: () => homePrompt(),
+    instructions: async (session) => {
+      let index: string | null = null;
+      try {
+        index = renderIndex(await listDocuments(serviceClient, { workspaceId: session.workspaceId, userId: session.ownerUserId }));
+      } catch {
+        void recordError({ workspaceId: session.workspaceId, operation: "session", code: "home_memory_index_failed", message: "Could not load Home's personal memory index" });
+      }
+      return [homePrompt(), personalMemoryPrompt(index)].join("\n\n");
+    },
     onError: (error, where) => {
       void recordError({ workspaceId: null, operation: "session", code: "home_host_error", message: `Home host failed at ${where}`, error });
     },
