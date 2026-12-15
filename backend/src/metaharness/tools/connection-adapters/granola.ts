@@ -8,7 +8,7 @@ import {
   listGranolaNotesPage,
   searchGranolaNotes,
   searchGranolaTranscripts,
-} from "../../../ingestion/granola/fetch-note";
+} from "../../../connections/granola/fetch-note";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import type { ConnectionAdapter, ProviderAction, ReadInput, SearchInput } from "./types";
 import { decodeToolCursor, encodeToolCursor, isoDate, pageBytes, personalMeetingToken } from "./meeting-access";

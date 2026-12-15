@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchLinearUsers, type LinearDirectoryUser } from "../../ingestion/linear/users";
+import { fetchLinearUsers, type LinearDirectoryUser } from "../../connections/linear/users";
 import { matchOrCreateFromDirectory } from "../match";
 import type { SyncCounts, SyncDeps } from "./index";
 

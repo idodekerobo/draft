@@ -1,6 +1,6 @@
 import { meetingFacts } from "../../routines/event-facts";
 import { fireEnqueueRoutineEvents } from "../../events/enqueue-routine-events";
-import { ingestGranolaNote } from "../../ingestion/granola/normalize";
+import { ingestGranolaNote } from "../../connections/granola/normalize";
 import { authenticateGranolaWebhookRequest, GranolaWebhookAuthError } from "./request-auth";
 import { recordRouteError } from "../../errors/route-error";
 import { serviceClient } from "../../db/client";

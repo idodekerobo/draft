@@ -10,13 +10,13 @@ process.env.GITHUB_APP_PRIVATE_KEY = "-----BEGIN RSA PRIVATE KEY-----\\ntest\\n-
 process.env.GITHUB_APP_WEBHOOK_SECRET = "webhook-secret";
 
 // Copies, taken before anything is replaced: a module object from `import` shows the replacement once mock.module runs.
-const realClientInstanceModule = { ...(await import("../../ingestion/github/client-instance")) };
+const realClientInstanceModule = { ...(await import("../../connections/github/client-instance")) };
 const realUpsertModule = { ...(await import("../../ingestion/upsert-source-item")) };
 const realDbClientModule = { ...(await import("../../db/client")) };
 const realInstallerModule = { ...(await import("../../people/github-installer")) };
 
 function restoreRealModules() {
-  mock.module("../../ingestion/github/client-instance", () => realClientInstanceModule);
+  mock.module("../../connections/github/client-instance", () => realClientInstanceModule);
   mock.module("../../ingestion/upsert-source-item", () => realUpsertModule);
   mock.module("../../db/client", () => realDbClientModule);
   mock.module("../../people/github-installer", () => realInstallerModule);
@@ -78,7 +78,7 @@ describe("GET /workspaces/github/callback", () => {
     let upsertedInput: Record<string, unknown> | undefined;
     mockPreflight();
 
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "acme", accountId: 42, suspendedAt: null }),
       },
@@ -113,7 +113,7 @@ describe("GET /workspaces/github/callback", () => {
     let upsertedInput: Record<string, unknown> | undefined;
     mockPreflight();
 
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "acme", accountId: 42, suspendedAt: null }),
       },
@@ -161,7 +161,7 @@ describe("GET /workspaces/github/callback", () => {
     const code = createInstallSession("ws-1");
     let upsertCalled = false;
     mockPreflight();
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => {
           throw new Error("404 not found");
@@ -190,7 +190,7 @@ describe("GET /workspaces/github/callback", () => {
     let verified = false;
     let upsertCalled = false;
     mockPreflight({ connection_key: "existing-installation" });
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => {
           verified = true;
@@ -230,7 +230,7 @@ describe("GET /workspaces/github/callback", () => {
     const verifiedInstallationIds: string[] = [];
     const upsertedConnectionKeys: string[] = [];
     mockPreflight({ connection_key: "same-installation" });
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async (installationId: string) => {
           verifiedInstallationIds.push(installationId);
@@ -261,7 +261,7 @@ describe("GET /workspaces/github/callback", () => {
   it("translates the per-workspace unique-index race to the stable conflict", async () => {
     const code = createInstallSession("ws-1");
     mockPreflight();
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "new-org", accountId: 42, suspendedAt: null }),
       },
@@ -294,7 +294,7 @@ describe("GET /workspaces/github/callback", () => {
   it("preserves generic handling for a global installation-id conflict", async () => {
     const code = createInstallSession("ws-1");
     mockPreflight();
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "claimed-org", accountId: 42, suspendedAt: null }),
       },
@@ -328,7 +328,7 @@ describe("GET /workspaces/github/callback", () => {
     const code = createInstallSession("ws-1", "user-1");
     const recorded: Array<Record<string, unknown>> = [];
     mockPreflight();
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "octocat", accountId: 7, accountType: "User", suspendedAt: null }),
       },
@@ -354,7 +354,7 @@ describe("GET /workspaces/github/callback", () => {
     const code = createInstallSession("ws-1", "user-1");
     let recorded = false;
     mockPreflight();
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "acme", accountId: 42, accountType: "Organization", suspendedAt: null }),
       },
@@ -379,7 +379,7 @@ describe("GET /workspaces/github/callback", () => {
   it("keeps the connection when recording the login fails", async () => {
     const code = createInstallSession("ws-1", "user-1");
     mockPreflight();
-    mock.module("../../ingestion/github/client-instance", () => ({
+    mock.module("../../connections/github/client-instance", () => ({
       githubClient: {
         verifyInstallation: async () => ({ accountLogin: "octocat", accountId: 7, accountType: "User", suspendedAt: null }),
       },

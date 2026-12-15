@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { htmlToText, renderMessage } from "../../ingestion/gmail/render";
-import type { GmailMessage } from "../../ingestion/gmail/api";
+import { htmlToText, renderMessage } from "../../connections/gmail/render";
+import type { GmailMessage } from "../../connections/gmail/api";
 
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64url");
 const headers = [

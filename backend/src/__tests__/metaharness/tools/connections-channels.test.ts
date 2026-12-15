@@ -5,7 +5,7 @@ import { personCaller, runCaller, type AnyDraftToolPermission } from "draft-core
 import { createIntegrationTools, type IntegrationToolDeps } from "../../../metaharness/tools/definitions/integrations";
 import { invokeTool } from "../../../metaharness/tools/invoke-tool";
 import { ToolRegistry } from "../../../metaharness/tools/tool-registry";
-import type { SlackMembershipResult } from "../../../integrations/slack-channels";
+import type { SlackMembershipResult } from "../../../connections/slack-channels";
 import { fakeClient, fakeDb } from "../../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";

@@ -1,6 +1,6 @@
 import { meetingFacts } from "../../routines/event-facts";
 import { fireEnqueueRoutineEvents } from "../../events/enqueue-routine-events";
-import { ingestFirefliesMeeting } from "../../ingestion/fireflies/normalize";
+import { ingestFirefliesMeeting } from "../../connections/fireflies/normalize";
 import { authenticateFirefliesWebhookRequest, FirefliesWebhookAuthError } from "./request-auth";
 import { recordRouteError } from "../../errors/route-error";
 import { serviceClient } from "../../db/client";

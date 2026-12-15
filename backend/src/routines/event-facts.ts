@@ -1,5 +1,5 @@
-import type { GithubPullRequestWebhookPayload, GithubPushWebhookPayload } from "../ingestion/github/normalize";
-import type { LinearWebhookPayload } from "../ingestion/linear/normalize";
+import type { GithubPullRequestWebhookPayload, GithubPushWebhookPayload } from "../connections/github/normalize";
+import type { LinearWebhookPayload } from "../connections/linear/normalize";
 
 /** The ids, links and refs an agent needs to act on an event, taken from the provider's payload. */
 export type EventFact = { label: string; value: string };

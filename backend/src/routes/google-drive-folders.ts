@@ -1,9 +1,9 @@
 import { serviceClient } from "../db/client";
-import { driveAccessFor } from "../ingestion/google-drive/access";
+import { driveAccessFor } from "../connections/google-drive/access";
 import { withAuth } from "../auth/withAuth";
 import { assertWorkspaceAccess } from "../auth/workspace-access";
-import { listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder } from "../ingestion/google-drive/folders-service";
-export { listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder, type DriveFoldersDependencies } from "../ingestion/google-drive/folders-service";
+import { listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder } from "../connections/google-drive/folders-service";
+export { listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder, type DriveFoldersDependencies } from "../connections/google-drive/folders-service";
 type FoldersRequest = Bun.BunRequest<"/workspaces/:id/google/drive-folders">;
 type FolderOptionsRequest = Bun.BunRequest<"/workspaces/:id/google/drive-folders/options">;
 type FolderRequest = Bun.BunRequest<"/workspaces/:id/google/drive-folders/:folderId">;

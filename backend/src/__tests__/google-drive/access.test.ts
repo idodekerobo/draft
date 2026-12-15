@@ -7,7 +7,7 @@ process.env.INFERENCE_CREDENTIAL_KEK_V1 ??= Buffer.alloc(32, 7).toString("base64
 process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= Buffer.alloc(32, 7).toString("base64");
 
 const { encryptCredentialPayload, CURRENT_CREDENTIAL_KEY_VERSION } = await import("../../credentials/crypto");
-const { driveAccessFor } = await import("../../ingestion/google-drive/access");
+const { driveAccessFor } = await import("../../connections/google-drive/access");
 const { fakeClient, fakeDb } = await import("../routines/fake-client");
 
 const settings = { clientId: "c", clientSecret: "s", redirectUri: "https://api.test/cb" };

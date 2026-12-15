@@ -1,7 +1,7 @@
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
-import { INTEGRATIONS, completeConnectRequest, findConnectRequest } from "../integrations/service";
+import { INTEGRATIONS, completeConnectRequest, findConnectRequest } from "../connections/service";
 
 type TokenRequest = Bun.BunRequest<"/connect-requests/:token">;
 type CompleteRequest = Bun.BunRequest<"/connect-requests/:token/complete">;

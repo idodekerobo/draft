@@ -52,7 +52,7 @@ function escapeHtml(value: string): string {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const manifestPath = args.manifest ?? "backend/src/ingestion/github/github-app-manifest.json";
+  const manifestPath = args.manifest ?? "backend/src/connections/github/github-app-manifest.json";
   const manifest = await Bun.file(manifestPath).json();
 
   if (args.name) manifest.name = args.name;
@@ -143,7 +143,7 @@ async function main() {
   const app = await conversionRes.json();
 
   // GitHub returns the key as PKCS#1 ("BEGIN RSA PRIVATE KEY"), which jose's
-  // importPKCS8 (used by ingestion/github/client.ts) can't parse -- convert
+  // importPKCS8 (used by connections/github/client.ts) can't parse -- convert
   // to PKCS#8 ("BEGIN PRIVATE KEY") before this ever reaches an env file.
   const pkcs8Pem = createPrivateKey({ key: app.pem as string, format: "pem" })
     .export({ type: "pkcs8", format: "pem" })

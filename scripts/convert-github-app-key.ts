@@ -3,7 +3,7 @@
 // GitHub UI (as opposed to scripts/create-github-app.ts's manifest flow,
 // which does this conversion automatically). GitHub always hands out
 // PKCS#1 ("BEGIN RSA PRIVATE KEY"); jose's importPKCS8 (used by
-// backend/src/ingestion/github/client.ts) needs PKCS#8 ("BEGIN PRIVATE
+// backend/src/connections/github/client.ts) needs PKCS#8 ("BEGIN PRIVATE
 // KEY") -- a real re-encoding, not just swapping the header/footer text.
 //
 //   bun run scripts/convert-github-app-key.ts /path/to/downloaded-key.pem

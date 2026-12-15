@@ -1,8 +1,8 @@
-import { GithubClientError } from "../../../ingestion/github/client";
+import { GithubClientError } from "../../../connections/github/client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { ANY_RUN } from "draft-core/tools";
-import { githubClient } from "../../../ingestion/github/client-instance";
+import { githubClient } from "../../../connections/github/client-instance";
 import { defineTool, refuse } from "../tool-registry";
 import { callerWorkspaceId } from "./shared";
 import { assertWorkspaceAccess } from "../../../auth/workspace-access";

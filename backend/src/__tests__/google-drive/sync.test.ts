@@ -7,14 +7,14 @@ process.env.INFERENCE_CREDENTIAL_KEK_V1 ??= Buffer.alloc(32, 7).toString("base64
 process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= Buffer.alloc(32, 7).toString("base64");
 
 const { encryptCredentialPayload, CURRENT_CREDENTIAL_KEY_VERSION } = await import("../../credentials/crypto");
-const { DriveApiError, DOC_MIME, FOLDER_MIME } = await import("../../ingestion/google-drive/api");
-const { GoogleOAuthError } = await import("../../ingestion/google/oauth");
-const sync = await import("../../ingestion/google-drive/sync");
+const { DriveApiError, DOC_MIME, FOLDER_MIME } = await import("../../connections/google-drive/api");
+const { GoogleOAuthError } = await import("../../connections/google/oauth");
+const sync = await import("../../connections/google-drive/sync");
 const { fakeClient, fakeDb } = await import("../routines/fake-client");
-type DriveApi = import("../../ingestion/google-drive/api").DriveApi;
-type DriveFile = import("../../ingestion/google-drive/api").DriveFile;
-type DriveChange = import("../../ingestion/google-drive/api").DriveChange;
-type DriveComment = import("../../ingestion/google-drive/comments").DriveComment;
+type DriveApi = import("../../connections/google-drive/api").DriveApi;
+type DriveFile = import("../../connections/google-drive/api").DriveFile;
+type DriveChange = import("../../connections/google-drive/api").DriveChange;
+type DriveComment = import("../../connections/google-drive/comments").DriveComment;
 type Row = Record<string, unknown>;
 
 const NOW = new Date("2026-11-20T12:00:00.000Z");

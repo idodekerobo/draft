@@ -21,7 +21,7 @@ import { startWorkflow } from "./workflow/start";
 import type { EngineDeps } from "./workflow/types";
 import { routineWorkflow, type RoutineRunExtras } from "./step-workflow";
 import { buildRoutineRunSpec } from "./run-spec";
-import { personalConnectionProvidersOrNone } from "../ingestion/gmail/access";
+import { personalConnectionProvidersOrNone } from "../connections/gmail/access";
 import type { RoutineEventPayload } from "./event";
 
 const UNIQUE_VIOLATION = "23505";

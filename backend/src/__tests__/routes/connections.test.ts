@@ -589,7 +589,7 @@ mock.module("../../credentials/resolve-provider-credential", () => ({
   resolveProviderCredential: async () => ({ bot_token: "xoxb-stored", app_token: "xapp-stored" }),
   resolveProviderCredentialById: realResolveProviderCredentialById,
 }));
-mock.module("../../ingestion/slack/bootstrap", () => ({
+mock.module("../../connections/slack/bootstrap", () => ({
   restartSlackListener: async (connectionId: string) => { restartedSlackListeners.push(connectionId); },
   stopSlackListener: (connectionId: string) => { stoppedSlackListeners.push(connectionId); },
 }));

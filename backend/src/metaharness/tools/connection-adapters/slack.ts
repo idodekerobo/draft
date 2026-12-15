@@ -3,10 +3,10 @@ import { findToolPermission, type DraftToolLimits, type ToolCaller } from "draft
 import { fetchSlackConversationHistory, listSlackChannels } from "draft-core/integrations/slack-hosted";
 import { attributionLine } from "../../../notify/senders/agent/attribution";
 import { workspaceSlackCredentialId, resolveWorkspaceSlackBotToken } from "../../../notify/outbound/channels/slack/connection";
-import { postSlackMessage } from "../../../ingestion/slack/post";
+import { postSlackMessage } from "../../../connections/slack/post";
 import { countRunToolCalls } from "../../../people/limits";
-import { listIntegrations } from "../../../integrations/service";
-import { resolveSlackChannelEntries, updateSlackChannelMembership } from "../../../integrations/slack-channels";
+import { listIntegrations } from "../../../connections/service";
+import { resolveSlackChannelEntries, updateSlackChannelMembership } from "../../../connections/slack-channels";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import { callerWorkspaceId, requireUser } from "../definitions/shared";
 import type { ConnectionAdapter, ProviderAction } from "./types";
@@ -219,5 +219,7 @@ export function createSlackAdapter(client: SupabaseClient, slackDeps: SlackDeps 
       if (verb === "join" || verb === "leave") return { provider: "slack", channelCount: Array.isArray(input.channels) ? input.channels.length : 0 };
       return { provider: "slack" };
     },
+    event: (verb, input) =>
+      verb === "post" ? { type: "connection_message_posted", summary: "Posted to slack", payload: { provider: "slack", channel: input.channel } } : null,
   };
 }

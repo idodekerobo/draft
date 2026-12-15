@@ -1,4 +1,4 @@
-import { ingestLinearEvent, type LinearWebhookPayload } from "../../ingestion/linear/normalize";
+import { ingestLinearEvent, type LinearWebhookPayload } from "../../connections/linear/normalize";
 import { linearIssueFacts } from "../../routines/event-facts";
 import { fireEnqueueRoutineEvents } from "../../events/enqueue-routine-events";
 import { authenticateLinearWebhookRequest, LinearWebhookAuthError } from "./request-auth";

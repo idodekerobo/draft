@@ -7,7 +7,7 @@ import { auditToDatabase } from "../../metaharness/runs/agent-run-store";
 import { createPeopleTools } from "../../metaharness/tools/definitions/people";
 import { invokeTool } from "../../metaharness/tools/invoke-tool";
 import { ToolRegistry } from "../../metaharness/tools/tool-registry";
-import { SlackSendError } from "../../ingestion/slack/post";
+import { SlackSendError } from "../../connections/slack/post";
 import { markReachable, type NotifyChannel } from "../../notify/outbound/delivery/types";
 import { sendAgentMessage } from "../../notify/senders/agent/send";
 import { agentNotificationStatus } from "../../notify/senders/agent/status";

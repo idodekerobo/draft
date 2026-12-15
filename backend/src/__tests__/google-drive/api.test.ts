@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DriveApiError, createDriveApi } from "../../ingestion/google-drive/api";
+import { DriveApiError, createDriveApi } from "../../connections/google-drive/api";
 
 function fakeFetch(responses: Array<{ status: number; body?: unknown }>) {
   const urls: URL[] = [];
@@ -19,6 +19,15 @@ describe("createDriveApi", () => {
     expect(urls[0].searchParams.get("q")).toBe("visibility = 'domainCanFind'");
     expect(urls[0].searchParams.get("corpora")).toBe("allDrives");
     expect(urls[0].searchParams.get("supportsAllDrives")).toBe("true");
+  });
+
+  test("reads a Doc without suggestions by default, inline when asked", async () => {
+    const { impl, urls } = fakeFetch([{ status: 200, body: { title: "T" } }]);
+    const api = createDriveApi("tok", impl, { sleep: async () => {} });
+    await api.getDocument("d1");
+    await api.getDocument("d1", "SUGGESTIONS_INLINE");
+    expect(urls[0].searchParams.get("suggestionsViewMode")).toBe("PREVIEW_WITHOUT_SUGGESTIONS");
+    expect(urls[1].searchParams.get("suggestionsViewMode")).toBe("SUGGESTIONS_INLINE");
   });
 
   test("pages through comments", async () => {

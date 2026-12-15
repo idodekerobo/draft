@@ -1,8 +1,8 @@
 import { describe, expect, it, mock } from "bun:test";
 import slackFixture from "./fixtures/slack-users-list.json";
 import linearFixture from "./fixtures/linear-users.json";
-import { fetchLinearUsers } from "../../ingestion/linear/users";
-import { fetchSlackUsers } from "../../ingestion/slack/users";
+import { fetchLinearUsers } from "../../connections/linear/users";
+import { fetchSlackUsers } from "../../connections/slack/users";
 import { addIdentity } from "../../people/match";
 import { syncLinearIdentities } from "../../people/sync/linear";
 import { syncPeople } from "../../people/sync";

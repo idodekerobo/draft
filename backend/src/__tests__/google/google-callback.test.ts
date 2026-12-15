@@ -14,7 +14,7 @@ const { handleGoogleCallback } = await import("../../routes/google-callback");
 const { createGoogleOAuthSession, getGoogleOAuthSession, resetGoogleOAuthSessionStore } = await import(
   "../../auth/google-oauth-state-store"
 );
-const { DRIVE_READONLY_SCOPE, DRIVE_SCOPE, GMAIL_READONLY_SCOPE, GoogleOAuthError } = await import("../../ingestion/google/oauth");
+const { DRIVE_READONLY_SCOPE, DRIVE_SCOPE, GMAIL_READONLY_SCOPE, GoogleOAuthError } = await import("../../connections/google/oauth");
 const { decryptCredentialPayload } = await import("../../credentials/crypto");
 const { createFakeDb } = await import("./fake-db");
 
