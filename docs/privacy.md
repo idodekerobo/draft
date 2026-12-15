@@ -97,3 +97,5 @@ Google credential is shared with Gmail and is revoked only when no live Google
 connection uses it. A stale latest read can refresh using the asker's own Drive
 login; without one it returns the stored copy and labels it stale. Historical reads
 never fetch historical revisions from Google. Versions are retained without pruning.
+
+Agents can create, change and comment on Google Docs and Sheets in synced Drive folders using the requesting person’s Google account.

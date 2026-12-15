@@ -46,19 +46,15 @@ describe("buildGoogleAuthUrl", () => {
       "openid",
       EMAIL_SCOPE,
       GMAIL_READONLY_SCOPE,
-      GMAIL_SCOPE,
-      DOCUMENTS_SCOPE,
       DRIVE_SCOPE,
-      SPREADSHEETS_SCOPE,
-      PRESENTATIONS_SCOPE,
     ]);
   });
 
   it("requests only the named product's scopes", () => {
     const gmail = new URL(buildGoogleAuthUrl(settings, { state: "s", codeChallenge: "c", products: ["gmail"] }));
-    expect(gmail.searchParams.get("scope")?.split(" ")).toEqual(["openid", EMAIL_SCOPE, GMAIL_READONLY_SCOPE, GMAIL_SCOPE]);
+    expect(gmail.searchParams.get("scope")?.split(" ")).toEqual(["openid", EMAIL_SCOPE, GMAIL_READONLY_SCOPE]);
     const drive = new URL(buildGoogleAuthUrl(settings, { state: "s", codeChallenge: "c", products: ["google_drive"] }));
-    expect(drive.searchParams.get("scope")?.split(" ")).toEqual(["openid", EMAIL_SCOPE, DOCUMENTS_SCOPE, DRIVE_SCOPE, SPREADSHEETS_SCOPE, PRESENTATIONS_SCOPE]);
+    expect(drive.searchParams.get("scope")?.split(" ")).toEqual(["openid", EMAIL_SCOPE, DRIVE_SCOPE]);
   });
 
   it("omits login_hint when unknown", () => {

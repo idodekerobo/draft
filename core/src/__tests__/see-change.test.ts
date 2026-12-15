@@ -13,6 +13,7 @@ describe("seeChangeFor", () => {
   it("is null when no version was stored", () => {
     expect(seeChangeFor({ provider: "google_drive", fileId: "1AbC" })).toBeNull();
     expect(seeChangeFor({ provider: "google_drive", versionAfter: "v" })).toBeNull();
+    expect(seeChangeFor({ provider: "google_drive", fileId: "1AbC", versionBefore: "v", versionAfter: "v" })).toBeNull();
   });
 });
 

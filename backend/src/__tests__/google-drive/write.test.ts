@@ -5,7 +5,7 @@ process.env.SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY ?? "
 process.env.SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY ?? "service-key";
 
 const { DOC_MIME, DriveApiError, FOLDER_MIME, SHEET_MIME } = await import("../../connections/google-drive/api");
-const { createFile, postComment } = await import("../../connections/google-drive/write");
+const { createFile, postComment, writeContext } = await import("../../connections/google-drive/write");
 const { DriveWriteError } = await import("../../connections/google-drive/write-api");
 const { createDriveAdapter } = await import("../../metaharness/tools/connection-adapters/google-drive");
 const { fakeClient, fakeDb } = await import("../routines/fake-client");
@@ -25,7 +25,7 @@ const FILES: Record<string, DriveFile> = {
   orphan: { id: "orphan", name: "Orphan", mimeType: DOC_MIME, parents: ["HIDDEN"] },
 };
 
-function setup(overrides: { writeApi?: Partial<DriveWriteApi>; files?: Record<string, DriveFile>; writeRpcFails?: boolean; countCalls?: (runId: string) => Promise<number> } = {}) {
+function setup(overrides: { writeApi?: Partial<DriveWriteApi>; files?: Record<string, DriveFile>; writeRpcFails?: boolean; countCalls?: (runId: string) => Promise<number>; scopes?: string[] } = {}) {
   const db = fakeDb(
     {
       connections: [
@@ -76,7 +76,7 @@ function setup(overrides: { writeApi?: Partial<DriveWriteApi>; files?: Record<st
     now: () => new Date("2026-12-15T00:00:00.000Z"),
     driveAccess: (async (_c: unknown, _w: string, userId: string) => {
       loginUsers.push(userId);
-      return { ok: true, api, accessToken: "tok" };
+      return { ok: true, api, accessToken: "tok", scopes: overrides.scopes };
     }) as never,
     writeApi: () => writeApi,
     attribution: async () => "🤖 Draft agent · working for Ada",
@@ -94,6 +94,15 @@ const runOf = (maxPerRun?: number): ToolCaller =>
   }) as unknown as ToolCaller;
 
 const outputOf = (result: { status: string }) => (result as unknown as { output: Record<string, unknown> }).output;
+
+describe("Drive scope", () => {
+  it("allows a read-only grant to read but refuses writes before reaching Google", async () => {
+    const { deps, calls } = setup({ scopes: ["https://www.googleapis.com/auth/drive.readonly"] });
+    expect((await writeContext(deps, person(), false)).ok).toBe(true);
+    expect(await createFile(deps, person(), { type: "doc", title: "Test", folderId: "F1" })).toMatchObject({ status: "refused", code: "google_reconnect_required" });
+    expect(calls).toHaveLength(0);
+  });
+});
 
 describe("create", () => {
   it("makes a Doc from markdown with images removed, and stores the version", async () => {

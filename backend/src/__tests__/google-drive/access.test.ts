@@ -7,7 +7,7 @@ process.env.INFERENCE_CREDENTIAL_KEK_V1 ??= Buffer.alloc(32, 7).toString("base64
 process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= Buffer.alloc(32, 7).toString("base64");
 
 const { encryptCredentialPayload, CURRENT_CREDENTIAL_KEY_VERSION } = await import("../../credentials/crypto");
-const { driveAccessFor } = await import("../../connections/google-drive/access");
+const { driveAccessFor, driveWriteAllowed } = await import("../../connections/google-drive/access");
 const { fakeClient, fakeDb } = await import("../routines/fake-client");
 
 const settings = { clientId: "c", clientSecret: "s", redirectUri: "https://api.test/cb" };
@@ -73,5 +73,19 @@ describe("driveAccessFor", () => {
     const access = await driveAccessFor(fakeClient(db), "ws-1", "user-1", { settings: () => settings, fetchImpl: tokenFetch(200, { access_token: "secret-access" }) });
     expect(access.ok).toBe(true);
     expect(JSON.stringify(db.tables)).not.toContain("secret-access");
+  });
+});
+
+describe("Drive write scopes", () => {
+  it("allows old unknown and full grants, and refuses read-only grants", () => {
+    expect(driveWriteAllowed(undefined)).toBe(true);
+    expect(driveWriteAllowed(["https://www.googleapis.com/auth/drive"])).toBe(true);
+    expect(driveWriteAllowed(["https://www.googleapis.com/auth/drive.readonly"])).toBe(false);
+  });
+  it("copies credential scopes into the connection when missing", async () => {
+    const db = seed();
+    const access = await driveAccessFor(fakeClient(db), "ws-1", "user-1", { settings: () => settings, fetchImpl: tokenFetch(200, { access_token: "a" }) });
+    expect(access.ok).toBe(true);
+    expect(db.tables.connections![0]!.config_json).toEqual({ scopes: [] });
   });
 });

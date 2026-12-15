@@ -21,8 +21,9 @@ export function cliCommand(tool: DraftToolName, args: Record<string, unknown>): 
 }
 
 /** The call that reads the diff of the version a write left. Null when no version was stored. */
-export function seeChangeFor(payload: { provider?: unknown; fileId?: unknown; versionAfter?: unknown }): SeeChange | null {
+export function seeChangeFor(payload: { provider?: unknown; fileId?: unknown; versionAfter?: unknown; versionBefore?: unknown }): SeeChange | null {
   if (typeof payload.versionAfter !== "string" || typeof payload.fileId !== "string" || typeof payload.provider !== "string") return null;
+  if (typeof payload.versionBefore === "string" && payload.versionBefore === payload.versionAfter) return null;
   const args = { provider: payload.provider, fileId: payload.fileId, version: payload.versionAfter, include: ["diff"] };
   return { tool: "connections.read", args, cli: cliCommand("connections.read", args) };
 }

@@ -66,3 +66,5 @@ folder stay available. Disconnect keeps captured files, stops ingestion and
 releases the synced folders. Facts already in company context stay. Reconnecting
 and adding folders resumes sync; duplicate files are deduplicated across the
 workspace. Reconnect when the row says **Reconnect needed**.
+
+Agents can create, change and comment on Google Docs and Sheets in synced Drive folders using the requesting person’s Google account.

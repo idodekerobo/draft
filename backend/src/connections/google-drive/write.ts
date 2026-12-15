@@ -6,7 +6,7 @@ import { recordError } from "../../errors/record-error";
 import { refuse, type ToolHandlerResult } from "../../metaharness/tools/tool-registry";
 import { attributionLine } from "../../notify/senders/agent/attribution";
 import { countRunToolCalls } from "../../people/limits";
-import { driveAccessFor, type DriveAccessDependencies } from "./access";
+import { driveAccessFor, driveWriteAllowed, type DriveAccessDependencies } from "./access";
 import { parseA1 } from "./a1";
 import { DOC_MIME, DriveApiError, FOLDER_MIME, SHEET_MIME, SLIDES_MIME, type DriveApi, type DriveFile } from "./api";
 import { buildInsert, hasBlockMarker, parseMarkdown } from "./doc-markdown";
@@ -47,11 +47,12 @@ export interface WriteContext {
 }
 
 /** The asker's own Google login, never the folder owner's. */
-export async function writeContext(deps: DriveWriteDeps, caller: ToolCaller): Promise<Step<{ ctx: WriteContext }>> {
+export async function writeContext(deps: DriveWriteDeps, caller: ToolCaller, requireWrite = true): Promise<Step<{ ctx: WriteContext }>> {
   const userId = caller.onBehalfOf;
   if (!userId) return no("person_required", "Drive writes use a person's own Google login. This call has none.");
   const access = await (deps.driveAccess ?? driveAccessFor)(deps.client, caller.workspaceId, userId, { settings: deps.settings, fetchImpl: deps.fetchImpl, now: deps.now });
   if (!access.ok) return no(access.code, access.message);
+  if (requireWrite && !driveWriteAllowed(access.scopes)) return no("google_reconnect_required", "Reconnect Google to allow edits.");
   const write = deps.writeApi ? deps.writeApi(access.accessToken) : createDriveWriteApi(access.accessToken, deps.fetchImpl);
   return { ok: true, ctx: { api: access.api, write, userId, workspaceId: caller.workspaceId } };
 }
@@ -418,13 +419,14 @@ function finishEdit(file: DriveFile, guard: FolderGuard, fields: Record<string, 
     folder: guard.folder.name,
     ...fields,
     ...(fields.versionAfter ? {} : { warning: VERSION_WARNING }),
+    ...(fields.suggest && fields.versionBefore === fields.versionAfter && fields.versionAfter ? { warning: "The suggestion was saved in Google Docs. Draft does not show pending suggestions in its stored version; review it in Google Docs." } : {}),
   };
   return { status: "ok", output: { ...output, seeChange: seeChangeFor(output) }, summary: `Edited ${labelOf(fields.kind)} '${file.name ?? file.id}'` };
 }
 
 /** The live values of cells, padded to the size of the range: the shape `expected` takes. */
 export async function readRange(deps: DriveWriteDeps, caller: ToolCaller, input: { fileId: string; range: string }, takeLiveFetch: (userId: string) => boolean): Promise<ToolHandlerResult> {
-  const made = await writeContext(deps, caller);
+  const made = await writeContext(deps, caller, false);
   if (!made.ok) return made.result;
   const { ctx } = made;
   if (!takeLiveFetch(ctx.userId)) return refuse("rate_limited", "Draft is limiting live Drive reads. Wait a minute and try again.");
