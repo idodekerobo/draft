@@ -307,6 +307,8 @@ export interface LiveSession {
   last_failure?: SessionFailure | null;
   last_event_at: string | null;
   last_seq: number;
+  /** Goes up on every change of the session row. A pushed change applies only if its revision is newer. */
+  revision?: number;
   /** Seq of the latest finished turn (turn_settled); 0 before the first. The marker for unread sessions. */
   last_turn_settled_seq?: number;
   /** The caller's seen-through seq; null when the caller never opened the session. Sessions list only. */
@@ -485,6 +487,8 @@ export interface LiveSessionInput {
   state: LiveSessionInputState;
   /** Why it waits (queued) or why it failed. */
   reason: string | null;
+  /** Goes up on every change of the input. A pushed change applies only if its revision is newer. */
+  revision?: number;
   created_at: string;
   updated_at: string;
   /** The caller wrote it. */

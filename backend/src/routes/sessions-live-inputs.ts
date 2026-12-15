@@ -21,7 +21,7 @@ type PendingRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/i
 type InputRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs/:inputId">;
 type InputStateRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs/:inputId/state">;
 
-const INPUT_COLUMNS = "id, author_user_id, author_name, kind, payload, state, reason, consumed_seq, created_at, updated_at";
+const INPUT_COLUMNS = "id, author_user_id, author_name, kind, payload, state, reason, consumed_seq, revision, created_at, updated_at";
 const VIEWER_LIMIT = VIEWER_INPUT_LIMIT;
 const REASON_MAX_CHARS = 100;
 const HOST_TARGET_STATES = new Set<SessionInputState>(["queued", "delivering", "failed", "uncertain", "consumed"]);
@@ -36,6 +36,7 @@ type PublicInput = {
   attachments: AttachmentInfo[];
   state: SessionInputState;
   reason: string | null;
+  revision: number;
   created_at: string;
   updated_at: string;
 };
@@ -53,6 +54,7 @@ function publicInput(row: SessionInputRow, files: SessionAttachmentRow[] = []): 
     attachments: files.map(attachmentInfo),
     state: row.state,
     reason: row.reason,
+    revision: row.revision,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };

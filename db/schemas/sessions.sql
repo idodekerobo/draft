@@ -30,6 +30,8 @@ create table sessions (
   last_event_at      timestamptz,
   last_seen          timestamptz not null default now(),
   last_seq           bigint not null default 0,
+  -- Goes up on every update (see db/functions/bump_revision.sql). An app applies a pushed session change only if its revision is newer.
+  revision           bigint not null default 0,
   -- Seq of the latest turn_settled event: the marker for unread sessions (session_viewer_state). 0 before the first finished turn.
   last_turn_settled_seq bigint not null default 0,
   open_approval_count integer not null default 0,
@@ -159,6 +161,10 @@ create trigger sessions_signal_update
     or old.harness_version is distinct from new.harness_version
   )
   execute function signal_session_row();
+
+create trigger sessions_bump_revision
+  before update on sessions
+  for each row execute function bump_revision();
 
 create trigger sessions_clear_waking
   before update of status, waking on sessions

@@ -318,6 +318,8 @@ export interface SessionRow {
   last_event_at: string | null;
   last_seen: string;
   last_seq: number;
+  /** Goes up on every update. A pushed session change applies only if its revision is newer. */
+  revision: number;
   last_turn_settled_seq: number;
   open_approval_count: number;
   host_id: string;
@@ -376,6 +378,8 @@ export interface SessionInputRow {
   consumed_seq: number | null;
   request_id?: string | null;
   dismissed_at: string | null;
+  /** Goes up on every update. A pushed input applies only if its revision is newer. */
+  revision: number;
   created_at: string;
   updated_at: string;
 }

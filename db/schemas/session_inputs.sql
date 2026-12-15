@@ -15,6 +15,8 @@ create table session_inputs (
   -- Set by a caller that retries safely. A repeat in the same session returns the first input.
   request_id      text,
   dismissed_at    timestamptz,
+  -- Goes up on every update (see db/functions/bump_revision.sql). An app applies a pushed input only if its revision is newer.
+  revision        bigint not null default 0,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
 
@@ -53,6 +55,10 @@ create policy session_inputs_select on session_inputs
 
 grant select on table session_inputs to authenticated;
 grant select, update on table session_inputs to service_role;
+
+create trigger session_inputs_bump_revision
+  before update on session_inputs
+  for each row execute function bump_revision();
 
 -- Signal the session topic (see db/functions/signal_session_inputs.sql).
 create trigger session_inputs_signal_insert
