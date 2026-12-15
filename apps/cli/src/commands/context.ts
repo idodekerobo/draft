@@ -585,6 +585,24 @@ async function runContextHistory(args: string[]): Promise<number> {
 
 export async function runContext(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
+  const scopeIndex = rest.findIndex((arg) => arg === "--scope" || arg.startsWith("--scope="));
+  if (scopeIndex >= 0) {
+    const flag = rest[scopeIndex]!;
+    const scope = flag === "--scope" ? rest[scopeIndex + 1] : flag.slice("--scope=".length);
+    if (scope !== "team" && scope !== "personal") {
+      console.error(red("draft context: --scope must be team or personal."));
+      return EXIT_USAGE_ERROR;
+    }
+    if (scope === "personal") {
+      const { runPersonalContext } = await import("./personal-context.ts");
+      return runPersonalContext(sub ?? "", rest);
+    }
+    rest.splice(scopeIndex, flag === "--scope" ? 2 : 1);
+  }
+  if (sub === "write" || sub === "import") {
+    console.error(red(sub === "import" ? "Import supports personal memory only. Use --scope personal." : "draft context write is for personal memory. Team context changes through synthesis or draft context edit."));
+    return EXIT_USAGE_ERROR;
+  }
   switch (sub) {
     case "list": return runContextList(rest);
     case "read": return runContextRead(rest);
@@ -592,7 +610,7 @@ export async function runContext(args: string[]): Promise<number> {
     case "edit": return runContextEdit(rest);
     case "history": return rest.includes("--help") || rest.includes("-h") ? (console.log(HISTORY_HELP), EXIT_SUCCESS) : runContextHistory(rest);
     default:
-      console.error(red(`draft context: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, export, edit or history.`));
+      console.error(red(`draft context: unknown subcommand${sub ? ` "${sub}"` : ""}. Use list, read, export, edit, write, import or history.`));
       return EXIT_USAGE_ERROR;
   }
 }
