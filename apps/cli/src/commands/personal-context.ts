@@ -92,6 +92,8 @@ export async function runPersonalContext(sub: string, args: string[]): Promise<n
       const path = flags.positional[0]; const v = flags.values;
       if (!path || flags.positional.length !== 1 || !v.summary || (!!v["edits-file"] === (v.old !== undefined || v.new !== undefined)) || (!v["edits-file"] && (v.old === undefined || v.new === undefined))) return fail("Use <path> (--old <text> --new <text> | --edits-file <file>) --summary <line>.", true);
       const edits = v["edits-file"] ? JSON.parse(await readFile(v["edits-file"], "utf8")) : [{ old_text: v.old, new_text: v.new }];
+      // An older server drops `scope` and would apply this edit to team context.
+      if ((await call("context.list", {})).scope !== "personal") return fail("Your Draft server does not support personal memory yet.");
       output = await call("context.edit", { path, summary: v.summary, ...(v.reason ? { reason: v.reason } : {}), edits });
       if (!json) console.log(`Saved ${path}.`);
     } else return fail("Unknown command.", true);

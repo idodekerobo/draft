@@ -27,3 +27,17 @@ test("personal deletion must be explicitly scoped", async () => {
   expect((await run(["write", "a.md", "--scope", "personal", "--delete", "--summary", "remove"])).exitCode).toBe(0);
   expect(seen.changes).toEqual([{ path: "a.md", delete: true }]);
 });
+test("a personal edit is not sent to a server that ignores scope", async () => {
+  const called: string[] = [];
+  backend.state.toolOutputs["context.list"] = () => { called.push("list"); return { dimensions: [] }; };
+  backend.state.toolOutputs["context.edit"] = () => { called.push("edit"); return {}; };
+  const result = await run(["edit", "notes.md", "--scope", "personal", "--old", "a", "--new", "private", "--summary", "s"]);
+  expect(result.exitCode).toBe(1); expect(result.stderr).toContain("does not support personal memory"); expect(called).toEqual(["list"]);
+});
+test("a personal edit is sent once the server confirms the scope", async () => {
+  let seen: Record<string, unknown> = {};
+  backend.state.toolOutputs["context.list"] = () => ({ scope: "personal", documents: [] });
+  backend.state.toolOutputs["context.edit"] = input => { seen = input; return { scope: "personal" }; };
+  const result = await run(["edit", "notes.md", "--scope", "personal", "--old", "a", "--new", "b", "--summary", "s"]);
+  expect(result.exitCode).toBe(0); expect(seen.scope).toBe("personal");
+});
