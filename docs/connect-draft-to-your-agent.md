@@ -11,6 +11,7 @@ This guide helps you pick a path, connect, understand what the agent can do, and
 | Best for | An agent that queries the brain during a session | Scripts, project setup, explicit reads |
 | Install | None. Add one server URL. | Install the `draft` binary |
 | Sign-in | Browser sign-in and consent, handled by the agent | `draft auth login` |
+| Read and write your memory | `context.read`, `context.write`, `context.edit` with `scope: "personal"` | `draft context read --scope personal`, `draft context edit --scope personal` |
 | Read context | `context.list`, `context.read` | `draft context list`, `draft context read` |
 | Browse/search sources | `sources.list`, `sources.search`, `sources.read` | `draft sources list`, `draft sources search`, `draft sources read` |
 | Skills: read | `skills.list`, `skills.read` | `draft skills list`, `draft skills read` |
@@ -69,3 +70,8 @@ This stops the agent from calling Draft. It does **not** cancel the token Draft 
 - [MCP and agent connections](./mcp.md)
 - [CLI reference](./cli.md)
 - [Privacy](./privacy.md)
+
+
+To give a local agent a pointer to personal memory, add this to your `CLAUDE.md` or `AGENTS.md`:
+
+> You have personal memory in Draft. At the start of a task about me, my work or how I like to work, read the index with `draft context read --scope personal --path MEMORY.md`, then read the documents that fit. Save lasting facts about me with `draft context edit` or `write --scope personal`; update an existing document before you create one.

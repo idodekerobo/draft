@@ -143,12 +143,12 @@ To follow a started run, call `routines.runs` with its returned `sessionId` unti
 
 #### Changing context
 
-`context.edit` is open to a signed-in person, their MCP client and agent runs. `context.write` is for agent runs only. A run may be limited to some paths (`pathPrefixes`), and a change outside them is refused.
+`context.edit` is open to a signed-in person, their MCP client and agent runs. `context.write` is available to agent runs for team context and to a person’s MCP client for personal memory. A run may be limited to some paths (`pathPrefixes`), and a change outside them is refused.
 
 | Tool | Input | Purpose |
 | --- | --- | --- |
 | `context.edit` | `{ path, summary, reason?, edits: [{ old_text, new_text }] }` | Change part of one existing document. Each edit replaces `old_text`, which must occur exactly once, with `new_text`; an empty `new_text` deletes it. Up to 50 edits apply in order and are saved together, only if all apply. It needs no sha: if another writer changed a different part of the document, the edits still apply (up to 3 tries). The CLI command is `draft context edit`. |
-| `context.write` | `{ summary, reason, changes: [{ path, content, baseSha? }] }` | Agent runs only. Create a document or replace one whole. Send the complete content, with the document's sha as `baseSha` (`null` for a new document). A change to a document that changed since you read it returns the current content and sha; merge and write again, or drop it. |
+| `context.write` | `{ summary, reason, changes: [{ path, content, baseSha? }] }` | Agent runs for team context; a person’s MCP client may also write personal memory with `scope: "personal"`. Create a document or replace one whole. Send the complete content, with the document's sha as `baseSha` (`null` for a new document). A change to a document that changed since you read it returns the current content and sha; merge and write again, or drop it. |
 
 `reason` (up to 4,000 characters) says why; `summary` (up to 500) is the feed line. A run must give a `reason` and is refused with `reason_required` otherwise; a person who leaves it out gets the summary. A value over its limit is refused with `text_too_long`, naming the limit and the length sent. The server records the text each change removed and added, never the model. Every saved document adds a row to the context log; read it with `context.read` (`paths` with `history`, or `historySearch` to search reasons and changed text across documents). The log keeps removed and added text in full. A read cuts each to 2,000 characters and sets `truncated`; pass an entry's `id` as `logId` to read it whole.
 
@@ -353,3 +353,8 @@ The deployment must have its Better Auth MCP/OAuth configuration enabled, and th
 
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
 - [CLI reference](./cli.md)
+
+
+### Personal memory
+
+`context.list`, `context.read`, `context.write`, `context.edit`, and `context.export` accept `scope: "personal"`; the default is `"team"`. Read `MEMORY.md` for the generated index and use `paths` to read topic documents. Personal export returns files inline. A local MCP client can create and edit personal documents, but cannot delete them; delete through the app or CLI. Shared cloud sessions and routines cannot access personal memory. Personal changes do not create workspace events or context-log entries.

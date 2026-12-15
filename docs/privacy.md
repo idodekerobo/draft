@@ -97,3 +97,8 @@ Google credential is shared with Gmail and is revoked only when no live Google
 connection uses it. A stale latest read can refresh using the asker's own Drive
 login; without one it returns the stored copy and labels it stale. Historical reads
 never fetch historical revisions from Google. Versions are retained without pruning.
+
+
+## Personal memory
+
+Personal memory is visible only to you and agents acting for you in private places, including Home and your local agents. Shared sessions and routines cannot access it. Deleting a personal document is permanent. A local agent with shell access can run the Draft CLI, including its delete command. If a local session is captured, what the agent says is captured like any other reply.

@@ -71,7 +71,7 @@ If the signed-in account already has a team and there is no unfinished setup, `s
 
 ## Context
 
-`draft context list`, `read`, `history` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. `--summary` is the one-line feed entry; `--reason` (optional for you) is why, kept in the context log with the text removed and added. It matches the MCP tool `context.edit`. Creating a document or replacing one whole is left to agent runs (`context.write`). Every change shows in `draft activity list --types context_updated`, with its actor.
+`draft context list`, `read`, `history` and `export` read. `draft context edit` corrects part of one document, as you or as an agent you run it from. `--summary` is the one-line feed entry; `--reason` (optional for you) is why, kept in the context log with the text removed and added. It matches the MCP tool `context.edit`. Creating or replacing a team document is left to agent runs (`context.write`). Every team change shows in `draft activity list --types context_updated`, with its actor.
 
 ~~~bash
 draft context list
@@ -102,7 +102,7 @@ Export writes every document in the current workspace snapshot, including `memor
 - `--json` prints `{ path, fileCount, versionNumber }`.
 - The export is a copy outside Draft's access control. Anyone with the files can read them.
 
-### Memory (chronological log)
+### Team memory (chronological log)
 
 Unlike the other dimensions, which hold a single current-state document per
 dimension, `memory` is a workspace-wide chronological log of day/week/month
@@ -920,3 +920,20 @@ Every command accepts `--json`. Most `--json` invocations write exactly one JSON
 - [Architecture](./architecture.md)
 - [Agent plugins](./agent-plugins.md)
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
+
+
+### Personal memory
+
+Personal memory belongs to you in one workspace. Home and your local agents can read and update it; team sessions and routines cannot. The generated `MEMORY.md` is an index, not an editable document.
+
+```sh
+draft context list --scope personal
+draft context read --scope personal --path MEMORY.md
+draft context import --scope personal ~/.claude/projects/my-project/memory
+draft context write preferences.md --scope personal --file preferences.md --summary "Save preferences"
+draft context edit preferences.md --scope personal --old "brief" --new "detailed" --summary "Update preference"
+draft context write preferences.md --scope personal --delete --summary "Remove preferences"
+draft context export --scope personal --out ./my-memory
+```
+
+Import skips the generated index and existing paths. Deletion is permanent. Export contains private data: protect the files you create.
