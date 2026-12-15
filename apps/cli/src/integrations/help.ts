@@ -19,7 +19,8 @@ Commands:
   leave --provider <provider> ...        Have the bot leave channels, or stop syncing folders
   read --provider <provider> ...         Read from a connected provider: Slack channel messages, a Gmail message, a Drive file
   search --provider <provider> ...       Search a connected provider (see list for which can)
-  post --provider <provider> ...         Post a message through a connected provider (slack)
+  post --provider <provider> ...         Post a message (slack), or comment on a Drive file
+  create --provider google-drive ...     Create a Doc or Sheet in a synced Drive folder
 
 Every command takes the provider as a flag, never as a bare word.
 Run \`draft connections <command> --help\` for details.
@@ -243,7 +244,7 @@ Flags:
   --file-id <id>         Google Drive: a file
   --version <id>         Google Drive: a version of the file
   --as-of <time>         Google Drive: the version current at this ISO time
-  --include versions     Google Drive: also list the file's stored versions
+  --include <list>       Google Drive: versions (list stored versions), diff (with --version: what it changed), or both
   --max-bytes <n>        Gmail and Google Drive: how many bytes to return at a time
   --meeting-id <id>      Fireflies and Granola: one meeting
   --content <kind>       Fireflies and Granola: notes (default) or transcript
@@ -254,24 +255,48 @@ Flags:
 Examples:
   draft connections read --provider slack --channel '#general'
   draft connections read --provider slack --channel C0123ABC --limit 5 --json
+  draft connections read --provider google-drive --file-id <id> --version <id> --include diff
 `;
     case "post":
-      return `Usage: draft connections post --provider <provider> --channel <channel> --text <text> [--json]
+      return `Usage: draft connections post --provider <provider> (--channel <channel> | --file-id <id> [--comment-id <id>]) --text <text> [--json]
 
-Posts a message through a connected provider. Providers that support it: slack.
-
-Slack: --channel is a channel id or #name the bot has joined. Draft adds a line saying
-who sent it. Use --text - to read the message from stdin.
+Slack: posts a message in a channel the bot has joined. Draft adds a line saying who sent it.
+Google Drive: comments on a file in a synced folder, or replies to a comment. --comment-id comes from
+\`draft connections read\`, which shows each comment's id. Writes use your own Google login.
 
 Flags:
   --provider <provider>  The provider to post through (required)
-  --channel <channel>    The channel to post in (required)
+  --channel <channel>    Slack: the channel to post in
+  --file-id <id>         Google Drive: the file to comment on
+  --comment-id <id>      Google Drive: reply to this comment
   --text <text>          The message (required; - reads stdin)
   --json                 Print the tool's output as JSON
 
 Examples:
   draft connections post --provider slack --channel '#standup' --text 'Deploy is done.'
   echo 'Deploy is done.' | draft connections post --provider slack --channel '#standup' --text -
+  draft connections post --provider google-drive --file-id <id> --text 'Please review section 2.'
+`;
+    case "create":
+      return `Usage: draft connections create --provider google-drive --type <doc|sheet> --title <title> --folder-id <id> [--content <markdown> | --values <json>] [--json]
+
+Creates a Google Doc from markdown, or a Sheet from rows, inside a synced Drive folder. It uses your own
+Google login. Headings, lists, bold, italic and links in the markdown become real formatting. Images are dropped.
+The output includes the file id, its url, and the command that shows exactly what was created.
+
+Flags:
+  --provider <provider>  google-drive (required)
+  --type <kind>          doc or sheet (required)
+  --title <title>        The file name (required)
+  --folder-id <id>       A synced folder's Google id, or a folder inside one (required; connections list shows them)
+  --content <markdown>   Doc: the text (- reads stdin)
+  --values <json>        Sheet: rows of cells as JSON (- reads stdin)
+  --json                 Print the tool's output as JSON
+
+Examples:
+  draft connections create --provider google-drive --type doc --title 'Q1 plan' --folder-id <id> --content '# Goals\\n- Ship it'
+  cat plan.md | draft connections create --provider google-drive --type doc --title 'Q1 plan' --folder-id <id> --content -
+  draft connections create --provider google-drive --type sheet --title Tracker --folder-id <id> --values '[["Name","Owner"],["Q4","Ana"]]'
 `;
     default:
       return null;

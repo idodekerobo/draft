@@ -158,7 +158,7 @@ export function createDriveApi(accessToken: string, fetchImpl: typeof fetch = fe
           pageSize: 100,
           startModifiedTime,
           includeDeleted: true,
-          fields: "nextPageToken,comments(content,resolved,deleted,createdTime,modifiedTime,author(displayName),quotedFileContent(value),replies(content,deleted,createdTime,modifiedTime,author(displayName)))",
+          fields: "nextPageToken,comments(id,content,resolved,deleted,createdTime,modifiedTime,author(displayName),quotedFileContent(value),replies(id,content,deleted,createdTime,modifiedTime,author(displayName)))",
         });
         return { items: json.comments ?? [], next: json.nextPageToken };
       }),

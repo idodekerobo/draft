@@ -1,3 +1,4 @@
+import { seeChangeFor, type SeeChange } from "draft-core/see-change";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadRunResults } from "../metaharness/runs/result-line";
 import { synthesisTriggerType } from "../routines/built-in/synthesis/run-spec";
@@ -71,6 +72,10 @@ export interface ActivityEvent {
   actorKind: "person" | "agent" | "system";
   actorPersonId: string | null;
   agentRunId: string | null;
+  /** File events only: what the write changed, with no file text. */
+  payload?: Record<string, unknown>;
+  /** File events only: the call that shows exactly what changed. Built from the payload each time. */
+  seeChange?: SeeChange;
 }
 
 export interface ActivityPage {
@@ -288,7 +293,7 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
   // History fills the same time window as the runs, so paging by run cursor never repeats or skips it.
   try {
     const fullPage = rows.length === ACTIVITY_PAGE_SIZE && last ? last.created_at : null;
-    page.events = await listHistory(client, workspaceId, viewerId, { newerThan: laterOf(fullPage, options.since ?? null), olderThan: before?.at ?? null }, options.types);
+    page.events = await listHistory(client, workspaceId, viewerId, { newerThan: laterOf(fullPage, options.since ?? null), olderThan: before?.at ?? null }, options.types, options.mine);
   } catch (error) {
     recordRouteError({ workspaceId, operation: "read", errorCode: "activity_history_read_failed", error });
   }
@@ -301,6 +306,8 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
   }
 }
 
+const FILE_EVENT_TYPES = new Set(["file_created", "file_edited", "file_commented"]);
+
 /** What the Activity feed shows unless the caller names other event types. */
 const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone"];
 const HISTORY_LIMIT = 100;
@@ -309,25 +316,33 @@ const HISTORY_LIMIT = 100;
  * Notification history from workspace events. A private event is returned only when the viewer is its audience
  * or its actor, so the filter lives here and not in the caller. Without a viewer person, only shared events are returned.
  */
-async function listHistory(client: SupabaseClient, workspaceId: string, viewerId: string | null, window: { newerThan: string | null; olderThan: string | null }, types: ReadonlyArray<string> = HISTORY_TYPES): Promise<ActivityEvent[]> {
+async function listHistory(client: SupabaseClient, workspaceId: string, viewerId: string | null, window: { newerThan: string | null; olderThan: string | null }, types: ReadonlyArray<string> = HISTORY_TYPES, mine = false): Promise<ActivityEvent[]> {
   let personId: string | null = null;
   if (viewerId) {
     const { data, error } = await client.from("people").select("id").eq("workspace_id", workspaceId).eq("user_id", viewerId).maybeSingle();
     if (error) throw error;
     personId = (data as { id: string } | null)?.id ?? null;
   }
+  // mine: only what the viewer did, or what a run did for them.
+  if (mine && !personId) return [];
   let query = client
     .from("workspace_events")
-    .select("id, event_type, summary, occurred_at, visibility, audience_person_id, actor_kind, actor_person_id, agent_run_id")
+    .select("id, event_type, summary, occurred_at, visibility, audience_person_id, actor_kind, actor_person_id, agent_run_id, payload_json")
     .eq("workspace_id", workspaceId)
     .in("event_type", [...types]);
   query = personId ? query.or(`visibility.eq.shared,audience_person_id.eq.${personId},actor_person_id.eq.${personId}`) : query.eq("visibility", "shared");
+  if (mine && personId) query = query.eq("actor_person_id", personId);
   if (window.newerThan) query = query.gte("occurred_at", window.newerThan);
   if (window.olderThan) query = query.lt("occurred_at", window.olderThan);
   const { data, error } = await query.order("occurred_at", { ascending: false }).limit(HISTORY_LIMIT);
   if (error) throw error;
-  return ((data ?? []) as Array<{ id: string; event_type: string; summary: string; occurred_at: string; visibility: "shared" | "private"; actor_kind: ActivityEvent["actorKind"]; actor_person_id: string | null; agent_run_id: string | null }>).map((row) => ({
-    id: row.id, type: row.event_type, summary: row.summary, occurredAt: row.occurred_at, visibility: row.visibility,
-    actorKind: row.actor_kind, actorPersonId: row.actor_person_id, agentRunId: row.agent_run_id,
-  }));
+  return ((data ?? []) as Array<{ id: string; event_type: string; summary: string; occurred_at: string; visibility: "shared" | "private"; actor_kind: ActivityEvent["actorKind"]; actor_person_id: string | null; agent_run_id: string | null; payload_json: Record<string, unknown> | null }>).map((row) => {
+    const event: ActivityEvent = {
+      id: row.id, type: row.event_type, summary: row.summary, occurredAt: row.occurred_at, visibility: row.visibility,
+      actorKind: row.actor_kind, actorPersonId: row.actor_person_id, agentRunId: row.agent_run_id,
+    };
+    if (!FILE_EVENT_TYPES.has(row.event_type)) return event;
+    const payload = row.payload_json ?? {};
+    return { ...event, payload, ...(seeChangeFor(payload) ? { seeChange: seeChangeFor(payload)! } : {}) };
+  });
 }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { capMarkdown, type RenderedContent } from "./render-common";
 
 export interface DriveReply {
+  id?: string;
   author?: { displayName?: string };
   content?: string;
   createdTime?: string;
@@ -15,6 +16,8 @@ export interface DriveComment extends DriveReply {
   replies?: DriveReply[];
 }
 
+/** The id an agent passes as commentId to reply. */
+const tagOf = (kind: "comment" | "reply", id?: string) => (id ? ` [${kind} ${id}]` : "");
 const textOf = (entry: DriveReply) => (entry.deleted ? "(deleted)" : entry.content ?? "");
 
 export function renderComments(comments: DriveComment[]): string {
@@ -23,9 +26,9 @@ export function renderComments(comments: DriveComment[]): string {
     const lines: string[] = [];
     const status = comment.resolved ? " (resolved)" : "";
     if (comment.quotedFileContent?.value) lines.push(`> ${comment.quotedFileContent.value.replace(/\n/g, " ")}`);
-    lines.push(`- ${comment.author?.displayName ?? "Unknown"}${status}: ${textOf(comment)}`);
+    lines.push(`- ${comment.author?.displayName ?? "Unknown"}${status}${tagOf("comment", comment.id)}: ${textOf(comment)}`);
     for (const reply of comment.replies ?? []) {
-      lines.push(`  - ${reply.author?.displayName ?? "Unknown"}: ${textOf(reply)}`);
+      lines.push(`  - ${reply.author?.displayName ?? "Unknown"}${tagOf("reply", reply.id)}: ${textOf(reply)}`);
     }
     return lines.join("\n");
   });

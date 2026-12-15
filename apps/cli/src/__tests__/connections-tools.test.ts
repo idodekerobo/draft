@@ -105,6 +105,74 @@ describe("draft connections post", () => {
   });
 });
 
+describe("draft connections read --include", () => {
+  it("accepts diff and versions,diff, and refuses anything else", async () => {
+    backend.state.toolOutputs["connections.read"] = () => ({ provider: "google_drive", diff: [] });
+    expect((await run(["read", "--provider", "google-drive", "--file-id", "f1", "--version", "v1", "--include", "diff", "--json"])).exitCode).toBe(0);
+    expect((await run(["read", "--provider", "google-drive", "--file-id", "f1", "--include", "versions,diff", "--json"])).exitCode).toBe(0);
+    expect(toolBodies("connections.read").map((body) => body.include)).toEqual([["diff"], ["versions", "diff"]]);
+    const bad = await run(["read", "--provider", "google-drive", "--file-id", "f1", "--include", "text"]);
+    expect(bad.exitCode).toBe(2);
+    expect(bad.stderr).toContain("--include takes versions, diff or both");
+  });
+});
+
+describe("draft connections create", () => {
+  const created = { provider: "google_drive", kind: "doc", fileId: "d1", title: "Plan", url: "https://docs.test/d1", seeChange: { cli: "draft connections read --provider google_drive --file-id d1 --version si_1 --include diff" } };
+
+  it("creates a Doc from markdown on stdin and prints the file, its link and the command that shows it", async () => {
+    backend.state.toolOutputs["connections.create"] = () => created;
+    const result = await run(["create", "--provider", "google-drive", "--type", "doc", "--title", "Plan", "--folder-id", "F1", "--content", "-"], "# Goals\n- ship\n");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("https://docs.test/d1");
+    expect(result.stdout).toContain("--include diff");
+    expect(toolBodies("connections.create")).toEqual([{ provider: "google_drive", type: "doc", title: "Plan", folderId: "F1", content: "# Goals\n- ship" }]);
+  });
+
+  it("creates a Sheet from JSON rows", async () => {
+    backend.state.toolOutputs["connections.create"] = () => ({ ...created, kind: "sheet" });
+    const result = await run(["create", "--provider", "google-drive", "--type", "sheet", "--title", "T", "--folder-id", "F1", "--values", '[["a","b"],["c","d"]]']);
+    expect(result.exitCode).toBe(0);
+    expect(toolBodies("connections.create")[0]).toMatchObject({ type: "sheet", values: [["a", "b"], ["c", "d"]] });
+  });
+
+  it("refuses a missing or mismatched flag before calling the tool", async () => {
+    expect((await run(["create", "--provider", "google-drive", "--title", "T", "--folder-id", "F1"])).exitCode).toBe(2);
+    expect((await run(["create", "--provider", "google-drive", "--type", "doc", "--title", "T", "--folder-id", "F1", "--values", "[]"])).exitCode).toBe(2);
+    expect((await run(["create", "--provider", "google-drive", "--type", "sheet", "--title", "T", "--folder-id", "F1", "--values", "nope"])).exitCode).toBe(2);
+    expect(toolBodies("connections.create")).toEqual([]);
+  });
+});
+
+describe("draft connections post to Google Drive", () => {
+  it("comments on a file, and replies to a comment", async () => {
+    backend.state.toolOutputs["connections.post"] = () => ({ provider: "google_drive", title: "Plan", commentId: "c1" });
+    const comment = await run(["post", "--provider", "google-drive", "--file-id", "f1", "--text", "Please review."]);
+    expect(comment.exitCode).toBe(0);
+    expect(comment.stdout).toContain("Commented on Plan.");
+    const reply = await run(["post", "--provider", "google-drive", "--file-id", "f1", "--comment-id", "c1", "--text", "Done."]);
+    expect(reply.stdout).toContain("Replied to the comment on Plan.");
+    expect(toolBodies("connections.post")).toEqual([
+      { provider: "google_drive", fileId: "f1", text: "Please review." },
+      { provider: "google_drive", fileId: "f1", commentId: "c1", text: "Done." },
+    ]);
+  });
+
+  it("needs --file-id for Drive and --channel for Slack", async () => {
+    expect((await run(["post", "--provider", "google-drive", "--text", "x"])).exitCode).toBe(2);
+    expect((await run(["post", "--provider", "google-drive", "--channel", "#a", "--file-id", "f", "--text", "x"])).exitCode).toBe(2);
+    expect((await run(["post", "--provider", "slack", "--file-id", "f", "--channel", "#a", "--text", "x"])).exitCode).toBe(2);
+  });
+});
+
+describe("draft activity list help", () => {
+  it("tells an agent to run a file event's seeChange command", async () => {
+    const result = await runCli(["activity", "--help"], { home, apiUrl: backend.url });
+    expect(result.stdout).toContain("seeChange");
+    expect(result.stdout).toContain("--mine");
+  });
+});
+
 describe("draft connections connect, already connected", () => {
   it("prints the message and no link when the provider is already connected", async () => {
     backend.state.toolOutputs["connections.connect"] = () => ({ status: "connected", provider: "linear", message: "Linear is already connected. No link is needed." });

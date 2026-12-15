@@ -139,7 +139,10 @@ export type WorkspaceEventType =
   | "connection_channels_joined"
   | "connection_channels_left"
   | "connection_disconnected"
-  | "connection_message_posted";
+  | "connection_message_posted"
+  | "file_created"
+  | "file_edited"
+  | "file_commented";
 
 export type WorkspaceEventVisibility = "shared" | "private";
 

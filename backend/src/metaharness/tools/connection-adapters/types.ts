@@ -32,6 +32,8 @@ export interface ReadInput {
   version?: string;
   asOf?: string;
   include?: string[];
+  /** Google Drive Sheet: read these cells live, in the shape `expected` takes. */
+  range?: string;
   maxBytes?: number;
   cursor?: string;
   /** Fireflies and Granola: the meeting id from connections.search. */
@@ -56,8 +58,33 @@ export interface SearchInput {
 }
 
 export interface PostInput {
+  /** Slack: the channel to post in. */
   channel?: string;
   text: string;
+  /** Google Drive: the file to comment on. */
+  fileId?: string;
+  /** Google Drive: reply to this comment. */
+  commentId?: string;
+}
+
+export interface CreateInput {
+  type: "doc" | "sheet";
+  title: string;
+  folderId: string;
+  content?: string;
+  values?: string[][];
+}
+
+export interface EditInput {
+  fileId: string;
+  oldText?: string;
+  newText?: string;
+  appendText?: string;
+  range?: string;
+  values?: string[][];
+  expected?: string[][];
+  append?: boolean;
+  suggest?: boolean;
 }
 
 export interface ScopeInput {
@@ -91,6 +118,8 @@ export interface ConnectionAdapter {
   actions: ReadonlyArray<ProviderAction>;
   read?(context: AdapterContext, input: ReadInput): Promise<ToolHandlerResult>;
   post?(context: AdapterContext, input: PostInput): Promise<ToolHandlerResult>;
+  create?(context: AdapterContext, input: CreateInput): Promise<ToolHandlerResult>;
+  edit?(context: AdapterContext, input: EditInput): Promise<ToolHandlerResult>;
   /** Answers `{ provider, results: [{ id, title, snippet, date, ... }], nextCursor }`, with nextCursor null on the last page. */
   search?(context: AdapterContext, input: SearchInput): Promise<ToolHandlerResult>;
   join?(context: AdapterContext, input: ScopeInput): Promise<ToolHandlerResult>;

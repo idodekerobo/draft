@@ -8,7 +8,8 @@ import { createDriveApi, type DriveApi } from "./api";
 export type DriveAccessFailureCode = "drive_not_connected" | "google_reconnect_required" | "google_oauth_not_configured";
 
 export type DriveAccess =
-  | { ok: true; api: DriveApi }
+  /** accessToken is for the write client only. Never log it or put it in a result. */
+  | { ok: true; api: DriveApi; accessToken: string }
   | { ok: false; code: DriveAccessFailureCode; message: string };
 
 export interface DriveAccessDependencies {
@@ -88,5 +89,5 @@ export async function driveAccessFor(
     if (updateError) throw updateError;
   }
 
-  return { ok: true, api: createDriveApi(accessToken, deps.fetchImpl ?? fetch) };
+  return { ok: true, api: createDriveApi(accessToken, deps.fetchImpl ?? fetch), accessToken };
 }

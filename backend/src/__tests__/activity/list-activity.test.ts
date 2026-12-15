@@ -411,6 +411,44 @@ describe("Home privacy and history", () => {
     expect((await listActivity(activityClient(tables), WS, null, ME)).events.map((entry) => entry.id)).toEqual(["b"]);
   });
 
+  it("gives file events their payload and the call that shows the change, and lists only the viewer's with mine", async () => {
+    const file = (id: string, actor: string, minute: number, payload: Row): Row => ({
+      id, workspace_id: WS, event_type: "file_edited", summary: `Edited Doc ${id}`, occurred_at: at(minute), visibility: "shared",
+      audience_person_id: null, actor_kind: "agent", actor_person_id: actor, agent_run_id: "run-x", payload_json: payload,
+    });
+    const tables = {
+      agent_runs: [], people,
+      workspace_events: [
+        file("mine", MY_PERSON, 5, { provider: "google_drive", fileId: "1AbC", versionAfter: "si_9", title: "Plan" }),
+        file("theirs", THEIR_PERSON, 6, { provider: "google_drive", fileId: "2XyZ", versionAfter: "si_10" }),
+        file("noVersion", MY_PERSON, 7, { provider: "google_drive", fileId: "3" }),
+      ],
+    };
+    const all = await listActivity(activityClient(tables), WS, null, ME, { types: ["file_edited"] });
+    expect(all.events.map((entry) => entry.id).sort()).toEqual(["mine", "noVersion", "theirs"]);
+    const mine = all.events.find((entry) => entry.id === "mine")!;
+    expect(mine.payload).toMatchObject({ fileId: "1AbC", title: "Plan" });
+    expect(mine.seeChange).toEqual({
+      tool: "connections.read",
+      args: { provider: "google_drive", fileId: "1AbC", version: "si_9", include: ["diff"] },
+      cli: "draft connections read --provider google_drive --file-id 1AbC --version si_9 --include diff",
+    });
+    expect(all.events.find((entry) => entry.id === "noVersion")!.seeChange).toBeUndefined();
+
+    const only = await listActivity(activityClient(tables), WS, null, ME, { types: ["file_edited"], mine: true });
+    expect(only.events.map((entry) => entry.id).sort()).toEqual(["mine", "noVersion"]);
+  });
+
+  it("tells an agent in the description that file events carry seeChange", () => {
+    const tool = createActivityTools(activityClient({})).find((candidate) => candidate.name === "activity.list")!;
+    expect(tool.description).toContain("seeChange");
+  });
+
+  it("does not put a payload on a notification event", async () => {
+    const tables = { agent_runs: [], people, workspace_events: [{ ...event("a", "notification_done", "shared", null, 5), payload_json: { secret: "x" } }] };
+    expect((await listActivity(activityClient(tables), WS, null, ME)).events[0]).not.toHaveProperty("payload");
+  });
+
   it("hides runs of another person's Home session but keeps runs with no session", async () => {
     const tables = {
       people,

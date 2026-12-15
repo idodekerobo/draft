@@ -13,7 +13,7 @@ import { defineTool, refuse, type ToolEvent, type ToolHandlerResult } from "../t
 import { requireUser } from "./shared";
 
 /** The tool a run needs a grant for to use a verb. Joining and leaving are for people. */
-const VERB_TOOL: Partial<Record<ConnectionVerb, string>> = { read: "connections.read", post: "connections.post", search: "connections.search" };
+const VERB_TOOL: Partial<Record<ConnectionVerb, string>> = { read: "connections.read", post: "connections.post", search: "connections.search", create: "connections.create", edit: "connections.edit" };
 
 /**
  * What a caller names after connecting. Gmail and Google Drive are connected together as "google", then used by their own names.
@@ -230,7 +230,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       fileId: z.string().min(1).optional().describe("Google Drive: a file, from connections.search."),
       version: z.string().min(1).optional().describe("Google Drive: a version id of the file."),
       asOf: z.string().min(1).optional().describe("Google Drive: the version that was current at this ISO time."),
-      include: z.array(z.enum(["versions"])).optional().describe("Google Drive: [\"versions\"] also lists the file's stored versions."),
+      include: z.array(z.enum(["versions", "diff"])).optional().describe("Google Drive: [\"versions\"] also lists the file's stored versions. `diff`: with `version`, show only what that version changed compared with the one before it. `activity.list` and `connections.edit` give this call in `seeChange`."),
       maxBytes: z.number().int().min(1).optional().describe("How many bytes of text or data to return at a time."),
       cursor: z.string().min(1).optional().describe("The nextCursor of the previous page, to read the rest."),
       meetingId: z.string().min(1).optional().describe("Fireflies and Granola: the meeting id from connections.search."),
@@ -281,17 +281,41 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     mcp: true,
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
-      channel: z.string().min(1).describe("Slack: a channel id or #name the bot has joined. connections.list shows them."),
-      text: z.string().min(1).max(4000).describe("The message to post."),
+      channel: z.string().min(1).optional().describe("Slack: a channel id or #name the bot has joined. connections.list shows them."),
+      fileId: z.string().min(1).optional().describe("Google Drive: the file to comment on."),
+      commentId: z.string().min(1).optional().describe("Google Drive: reply to this comment. connections.read shows each comment's id."),
+      text: z.string().min(1).max(4000).describe("The message or comment to post."),
     }),
     providerOf: (input) => input.provider,
-    description: "Post a message through a connected provider. Providers that support it: slack. Call connections.list first to see which channels the bot has joined. Read recent messages with connections.read first and do not repeat a message already sent. Draft adds an attribution line automatically.",
+    description: "Slack: post a message in a channel the bot has joined. Google Drive: comment on a file (fileId) or reply to a comment (commentId from connections.read), in a synced folder. Call connections.list first to see the channels or folders. Read first and do not repeat a message already sent. Draft adds an attribution line automatically. A Drive comment result includes seeChange, the call that shows exactly what you changed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("post", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
-      return adapter?.post ? adapter.post({ client, caller }, { channel: input.channel, text: input.text }) : Promise.resolve(unsupported(input.provider, "post"));
+      return adapter?.post ? adapter.post({ client, caller }, { channel: input.channel, fileId: input.fileId, commentId: input.commentId, text: input.text }) : Promise.resolve(unsupported(input.provider, "post"));
     },
   });
 
-  return [list, connect, disconnect, join, leave, read, search, post];
+  const create = defineTool({
+    name: "connections.create",
+    mcp: true,
+    event: adapterEvent("create"),
+    input: z.object({
+      provider: z.enum(SERVICE_PROVIDERS),
+      type: z.enum(["doc", "sheet"]).describe("Google Drive: doc or sheet."),
+      title: z.string().min(1).max(200).describe("The file name."),
+      folderId: z.string().min(1).describe("Google Drive: the Google id of a synced folder or a folder inside one. connections.list shows the synced folders."),
+      content: z.string().max(200_000).optional().describe("Doc: the text, as markdown. Headings, lists, bold, italic and links become real formatting."),
+      values: z.array(z.array(z.string().max(50_000))).max(10_000).optional().describe("Sheet: the rows of cells."),
+    }),
+    providerOf: (input) => input.provider,
+    description: "Create a Google Doc from markdown, or a Sheet from rows, inside a synced folder (folderId from connections.list). Uses your own Google login. The result includes fileId, url and seeChange, the call that shows exactly what you changed.",
+    auditArguments: (input) => adapterOf(input.provider)?.audit?.("create", input) ?? { provider: input.provider },
+    handler: ({ caller, input }) => {
+      const adapter = adapterOf(input.provider);
+      const { provider: _provider, ...fields } = input;
+      return adapter?.create ? adapter.create({ client, caller }, fields) : Promise.resolve(unsupported(input.provider, "create"));
+    },
+  });
+
+  return [list, connect, disconnect, join, leave, read, search, post, create];
 }

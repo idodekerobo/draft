@@ -191,6 +191,60 @@ describe("connections.read", () => {
   });
 });
 
+describe("connections.read include diff", () => {
+  const threeVersions = () => seed({
+    versions: [
+      version("v1", "2026-11-01T00:00:00.000Z", "# Plan\n## Targets\nship in May"),
+      version("v2", "2026-11-05T00:00:00.000Z", "# Plan\n## Targets\nship in June"),
+      version("v3", "2026-11-10T00:00:00.000Z", "# Plan\n## Targets\nship in July", "active"),
+    ],
+  });
+
+  it("shows what a version changed from the one before, under its heading, without the file text", async () => {
+    const { call } = setup(threeVersions());
+    const result = await call("connections.read", { fileId: "file-1", version: "v2", include: ["diff"] });
+    expect(result.output).toMatchObject({
+      diff: [{ section: "Targets", before: "ship in May", after: "ship in June" }],
+      comparedWith: { versionId: "v1" },
+      current: false,
+      nextStep: "A newer version exists. Read without version to see the file now.",
+    });
+    expect(result.output).not.toHaveProperty("content");
+  });
+
+  it("says the latest version is current, and has no diff for the first version", async () => {
+    const { call } = setup(threeVersions());
+    const latest = await call("connections.read", { fileId: "file-1", version: "v3", include: ["diff"] });
+    expect(latest.output).toMatchObject({ current: true, comparedWith: { versionId: "v2" } });
+    expect(latest.output).not.toHaveProperty("nextStep");
+    const first = await call("connections.read", { fileId: "file-1", version: "v1", include: ["diff"] });
+    expect(first.output).toMatchObject({ diff: [], comparedWith: null });
+  });
+
+  it("keeps the file text when asked for versions too", async () => {
+    const { call } = setup(threeVersions());
+    const result = await call("connections.read", { fileId: "file-1", version: "v3", include: ["diff", "versions"] });
+    expect(result.output).toHaveProperty("content");
+    expect(result.output).toHaveProperty("versions");
+  });
+
+  it("refuses diff without a version", async () => {
+    const { call } = setup(threeVersions());
+    const result = await call("connections.read", { fileId: "file-1", include: ["diff"] });
+    expect(codeOf(result)).toBe("invalid_input");
+  });
+
+  it("diffs Sheets by cell, past the rows the text shows", async () => {
+    const tabs = (cell: string) => ({ tabs: [{ title: "Tracker", range: null, values: Array.from({ length: 300 }, (_, i) => [String(i), i === 250 ? cell : "x"]) }] });
+    const sheet = (id: string, created: string, cell: string, status = "superseded") => ({
+      ...version(id, created, "# Tracker", status), metadata_json: { title: "Tracker", mime_type: "application/vnd.google-apps.spreadsheet" }, sanitized_raw_json: tabs(cell),
+    });
+    const { call } = setup(seed({ versions: [sheet("s1", "2026-11-01T00:00:00.000Z", "old"), sheet("s2", "2026-11-10T00:00:00.000Z", "new", "active")] }));
+    const result = await call("connections.read", { fileId: "file-1", version: "s2", include: ["diff"] });
+    expect(result.output!.diff).toEqual([{ tab: "Tracker", range: "'Tracker'!B251", before: [["old"]], after: [["new"]] }]);
+  });
+});
+
 describe("connections.search", () => {
   it("finds old phrases only with includeHistory and names each version", async () => {
     const { call } = setup();
