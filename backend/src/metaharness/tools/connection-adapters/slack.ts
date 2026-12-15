@@ -219,5 +219,7 @@ export function createSlackAdapter(client: SupabaseClient, slackDeps: SlackDeps 
       if (verb === "join" || verb === "leave") return { provider: "slack", channelCount: Array.isArray(input.channels) ? input.channels.length : 0 };
       return { provider: "slack" };
     },
+    event: (verb, input) =>
+      verb === "post" ? { type: "connection_message_posted", summary: "Posted to slack", payload: { provider: "slack", channel: input.channel } } : null,
   };
 }

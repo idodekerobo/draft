@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolCaller } from "draft-core/tools";
-import type { ToolHandlerResult } from "../tool-registry";
+import type { ToolEvent, ToolHandlerResult } from "../tool-registry";
 
 /** The verbs a provider may answer through the connections.* tools, beyond connecting and disconnecting it. */
-export type ConnectionVerb = "read" | "post" | "search" | "join" | "leave";
+export type ConnectionVerb = "read" | "post" | "search" | "join" | "leave" | "create" | "edit";
 
 export interface ProviderAction {
   verb: ConnectionVerb;
@@ -101,4 +101,6 @@ export interface ConnectionAdapter {
   describe?(context: AdapterContext): Promise<Record<string, unknown>>;
   /** What the audit row keeps of a call. Without it, only the provider is kept. */
   audit?(verb: ConnectionVerb, input: Record<string, unknown>): Record<string, unknown>;
+  /** The workspace event a successful state-changing verb leaves, or null for none. Never file or message text. */
+  event?(verb: ConnectionVerb, input: Record<string, unknown>, output: unknown): ToolEvent | null;
 }

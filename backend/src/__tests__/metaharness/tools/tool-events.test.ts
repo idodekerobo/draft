@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { DRAFT_TOOLS } from "draft-core/tools";
+import { createConnectionAdapters } from "../../../metaharness/tools/connection-adapters";
 import { createDraftToolRegistry } from "../../../metaharness/tools/definitions";
 import { fakeClient, fakeDb } from "../../routines/fake-client";
 
@@ -25,6 +26,15 @@ describe("which tools leave an event", () => {
 });
 
 describe("the events tools leave", () => {
+  it("every adapter verb that changes state has an event, or says why not", () => {
+    const STATE_VERBS = ["post", "create", "edit"] as const;
+    for (const adapter of createConnectionAdapters(fakeClient(fakeDb()), {})) {
+      for (const action of adapter.actions.filter((a) => STATE_VERBS.includes(a.verb as never))) {
+        expect(adapter.event, `${adapter.provider}.${action.verb}`).toBeDefined();
+      }
+    }
+  });
+
   it("records a created, changed and deleted routine without its prompt", () => {
     const routine = { routine: { id: "r1", title: "Digest" } };
     expect(tool("routines.create").event!({ prompt: "secret brief" }, routine)).toEqual({ type: "routine_created", summary: "Routine created: Digest", payload: { routineId: "r1" } });
@@ -69,7 +79,7 @@ describe("the events tools leave", () => {
     expect(tool("connections.join").event!(input, { changed: [{ id: "C1" }] })).toMatchObject({ type: "connection_channels_joined", payload: { provider: "slack", count: 1 } });
     expect(tool("connections.leave").event!(input, { changed: [] })).toBeNull();
     const post = tool("connections.post").event!({ provider: "slack", channel: "#a", text: "secret plan" }, {})!;
-    expect(post).toMatchObject({ type: "connection_message_posted", payload: { provider: "slack", channel: "#a" } });
+    expect(post).toMatchObject({ type: "connection_message_posted", summary: "Posted to slack", payload: { provider: "slack", channel: "#a" } });
     expect(JSON.stringify(post)).not.toContain("secret");
   });
 });

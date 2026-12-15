@@ -54,6 +54,8 @@ function scopeEvent(type: WorkspaceEventType, verb: "join" | "leave", input: { p
 export function createIntegrationTools(client: SupabaseClient, deps: IntegrationToolDeps = {}) {
   const adapters = createConnectionAdapters(client, { slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, fireflies: deps.fireflies, granola: deps.granola, extra: deps.adapters });
   const adapterOf = (provider: string) => adapters.find((adapter) => adapter.provider === provider);
+  const adapterEvent = (verb: ConnectionVerb) => (input: { provider: string } & Record<string, unknown>, output: unknown) =>
+    adapterOf(input.provider)?.event?.(verb, input, output) ?? null;
   const rowAdapters = (row: string) => adapters.filter((adapter) => (adapter.row ?? adapter.provider) === row);
   const providersWith = (has: (adapter: ConnectionAdapter) => boolean) => [...new Set(adapters.filter(has).map((adapter) => adapter.provider))].join(", ");
   const providersWithVerb = (verb: ConnectionVerb) => providersWith((adapter) => adapter.actions.some((action) => action.verb === verb));
@@ -275,7 +277,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
   const post = defineTool({
     name: "connections.post",
     // No message text: the post lives in the provider thread.
-    event: (input) => ({ type: "connection_message_posted", summary: `Posted to ${input.provider}`, payload: { provider: input.provider, channel: input.channel } }),
+    event: adapterEvent("post"),
     mcp: true,
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
