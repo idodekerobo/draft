@@ -19,6 +19,7 @@ type EventMap = {
   identityRefreshNeeded: Record<string, never>;
   liveSignal: { topic: string; event: string; payload?: unknown };
   liveConnection: { connected: boolean };
+  liveTopicState: { topic: string; connected: boolean };
   sessionMcpStatus: SessionMcpStatusUpdate;
   captureComplete: { source: string };
   updateCheckStarted: Record<string, never>;
@@ -61,6 +62,7 @@ export const rpc = Electroview.defineRPC<AppRPCType>({
 
       liveSignal: (data) => events.emit("liveSignal", data),
       liveConnection: (data) => events.emit("liveConnection", data),
+      liveTopicState: (data) => events.emit("liveTopicState", data),
       sessionMcpStatus: (data) => events.emit("sessionMcpStatus", data),
       captureComplete: (data) => events.emit("captureComplete", data),
 

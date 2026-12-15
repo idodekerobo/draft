@@ -12,6 +12,7 @@ export {
   QueryClient,
   dehydrate,
   queryOptions,
+  useIsFetching,
   useMutation,
   useQuery,
   useQueryClient,

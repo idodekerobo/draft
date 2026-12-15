@@ -423,7 +423,7 @@ export type AppRPCType = {
       folderGitRemote: { params: { folderPath: string }; response: { gitRemote: string | null } };
 
       /** The whole list of signal topics the window wants. Main joins what is new and leaves what is gone. */
-      setSignalTopics: { params: { topics: string[] }; response: void };
+      setSignalTopics: { params: { topics: string[] }; response: Record<string, boolean> };
 
       /** The other people watching a live session. Ask every few seconds while the session is open. */
       pollLiveSessionPresence: { params: { sessionId: string; viewerId: string; viewerName: string }; response: { names: string[] } };
@@ -618,6 +618,9 @@ export type AppRPCType = {
 
       /** Whether every signal topic is joined. Sent when that changes and after each topic list. */
       liveConnection: { connected: boolean };
+
+      /** Whether one signal topic is joined. Sent when that changes. */
+      liveTopicState: { topic: string; connected: boolean };
       sessionMcpStatus: SessionMcpStatusUpdate;
 
       /** Daemon completed a capture cycle. */

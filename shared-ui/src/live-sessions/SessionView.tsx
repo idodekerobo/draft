@@ -8,7 +8,7 @@ import { PlanCard } from "./PlanCard";
 import { ModeMenu, nextMode, useSwitching } from "./ModeMenu";
 import { shortName } from "./input-status";
 import type { SessionEntry, TrackFn } from "../analytics/events";
-import { DataBoundary } from "../query";
+import { DataBoundary, useIsFetching } from "../query";
 import { ColumnToggleButton } from "./SessionsLayout";
 import { SessionComposer } from "./SessionComposer";
 import { AttachmentLinksProvider } from "./attachment-links";
@@ -154,6 +154,24 @@ function Crumbs({ back, children }: { back?: ReactNode; children: ReactNode }) {
       {children}
     </nav>
   );
+}
+
+/** A catch-up that ends sooner than this is not worth a word. */
+export const CATCHING_UP_AFTER_MS = 800;
+
+/** Says so while a full read runs on the shown transcript. Its own component, so a fetch re-renders this line and not the stream. */
+function CatchingUp({ cacheKey }: { cacheKey: readonly string[] }) {
+  const fetching = useIsFetching({ queryKey: [...cacheKey], exact: true }) > 0;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!fetching) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), CATCHING_UP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [fetching]);
+  return slow ? <p className="ui-muted ui-session__notice" role="status">Catching up…</p> : null;
 }
 
 /** Its own component, so the minute tick re-renders one word and not the stream. */
@@ -734,6 +752,7 @@ function SessionContents({
       </header>
       )}
       {menu.dialog}
+      {!stream.updateError && <CatchingUp cacheKey={stream.cacheKey} />}
       {stream.updateError && <p className="ui-muted ui-session__notice" role="status">{stream.updateError} <button type="button" className="ui-link" onClick={() => void refresh()}>Retry</button></p>}
       {!home && banner && <p className={`ui-session__banner ui-session__banner--${session.status === "host_offline" ? "offline" : "warning"}`} role="status">{banner}</p>}
       {!home && <SessionLinks session={session} onOpenSession={onOpenSession} />}

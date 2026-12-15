@@ -159,7 +159,7 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
   const busy = useRef(false);
   const [windowVersion, setWindowVersion] = useState(0);
   const focusKey = (seq: number) => [...key, "window", String(seq)];
-  useEffect(() => api.watchConnection?.(setConnected), [api]);
+  useEffect(() => api.watchConnection?.(setConnected, sessionSignalTopic(sessionId)), [api, sessionId]);
   const readerAway = useRef(false);
   const { data, refetch, error: queryError } = useSuspenseQuery({
     queryKey: key,

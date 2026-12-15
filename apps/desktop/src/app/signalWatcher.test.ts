@@ -65,12 +65,62 @@ describe("createWindowSignalWatcher", () => {
     ]);
   });
 
-  it("assumes the connection is fine until main says otherwise, then follows what main says", () => {
+  it("does not assume the connection is fine before main says so, then follows what main says", () => {
     const t = setup();
     const states: boolean[] = [];
     t.watchConnection((connected) => states.push(connected));
-    t.pushConnection(false);
     t.pushConnection(true);
-    expect(states).toEqual([true, false, true]);
+    t.pushConnection(false);
+    expect(states).toEqual([false, true, false]);
+  });
+
+  it("asks again with a growing delay when main does not take the list", async () => {
+    const calls: number[] = [];
+    let fail = 2;
+    createWindowSignalWatcher({
+      setTopics: () => {
+        calls.push(Date.now());
+        if (fail-- > 0) throw new Error("not ready");
+        return {};
+      },
+      onSignal: () => () => {},
+      onConnection: () => () => {},
+    });
+    await new Promise((done) => setTimeout(done, 1_700));
+    expect(calls.length).toBe(3);
+  });
+
+  it("reports each topic on its own, from the answer of main and from later changes", async () => {
+    let pushTopic: (topic: string, connected: boolean) => void = () => {};
+    const { watch, watchConnection } = createWindowSignalWatcher({
+      setTopics: (topics) => Object.fromEntries(topics.map((topic) => [topic, topic === "a"])),
+      onSignal: () => () => {},
+      onConnection: () => () => {},
+      onTopicState: (handler) => ((pushTopic = handler), () => {}),
+    });
+    const a: boolean[] = [];
+    const b: boolean[] = [];
+    watchConnection((connected) => a.push(connected), "a");
+    watchConnection((connected) => b.push(connected), "b");
+    watch("a", () => {});
+    watch("b", () => {});
+    await tick();
+    pushTopic("b", true);
+    expect([a, b]).toEqual([[false, true], [false, true]]);
+  });
+
+  it("tells every topic catch-up when the window may have missed signals", () => {
+    let wake: () => void = () => {};
+    const { watch } = createWindowSignalWatcher({
+      setTopics: () => ({}),
+      onSignal: () => () => {},
+      onConnection: () => () => {},
+      onWake: (handler) => ((wake = handler), () => {}),
+    });
+    const seen: string[] = [];
+    watch("a", (event) => seen.push(`a:${event}`));
+    watch("b", (event) => seen.push(`b:${event}`));
+    wake();
+    expect(seen).toEqual(["a:catch-up", "b:catch-up"]);
   });
 });
