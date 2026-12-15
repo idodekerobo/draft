@@ -20,6 +20,7 @@ import { homePrompt } from "../prompt";
 import { createHomeTools } from "../tools";
 import { HomeHost } from "./host";
 import { projectOutbox } from "./project";
+import { pushEvents } from "../../metaharness/sessions/features/events/push";
 import { openHomeRun, settleHomeRun } from "./runs";
 import { createHostStore } from "./store";
 import { DEFAULT_HOME_MODEL, HOME_ADAPTER_ID } from "./spec";
@@ -79,7 +80,7 @@ export function startHome(): HomeHost | undefined {
     factory,
     project: async (session) => {
       const settled: Array<{ requestId: string; outcome: string }> = [];
-      await projectOutbox({ pool: pool!, client: serviceClient, adapterId: HOME_ADAPTER_ID, onSettled: (rows) => void settled.push(...rows) }, { id: session.id, workspaceId: session.workspaceId });
+      await projectOutbox({ pool: pool!, client: serviceClient, adapterId: HOME_ADAPTER_ID, onAppended: (workspaceId, sessionId, fromSeq, toSeq) => void pushEvents(workspaceId, sessionId, fromSeq, toSeq), onSettled: (rows) => void settled.push(...rows) }, { id: session.id, workspaceId: session.workspaceId });
       if (settled.length > 0) notifyWatches(session.workspaceId, session.id);
       return settled;
     },
