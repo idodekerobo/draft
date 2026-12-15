@@ -1,7 +1,7 @@
-import yaml from "js-yaml";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SkillRow } from "../types/tables";
 import { recordRouteError } from "../errors/route-error";
+import { parseFrontmatter } from "./frontmatter";
 
 /** The client a caller passes, or the service one, loaded on first use so code that passes its own never needs it. */
 async function dbFor(client?: SupabaseClient): Promise<SupabaseClient> {
@@ -87,21 +87,13 @@ type FrontmatterResult =
   | { ok: true; fields: FrontmatterFields | null }
   | { ok: false };
 
-/** Parses a leading `---\n...\n---` YAML block, if any. Malformed YAML is a failure, not a no-op. */
-function parseFrontmatter(content: string): FrontmatterResult {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(content);
-  if (!match) return { ok: true, fields: null };
+/** Reads the skill fields from a leading YAML block. Malformed YAML is a failure, not a no-op. */
+function parseSkillFrontmatter(content: string): FrontmatterResult {
+  const parsed = parseFrontmatter(content);
+  if (!parsed.ok) return { ok: false };
+  if (!parsed.data) return { ok: true, fields: null };
 
-  let parsed: unknown;
-  try {
-    parsed = yaml.load(match[1]!);
-  } catch {
-    return { ok: false };
-  }
-  if (parsed === null || parsed === undefined) return { ok: true, fields: null };
-  if (typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false };
-
-  const body = parsed as Record<string, unknown>;
+  const body = parsed.data;
   const fields: FrontmatterFields = {};
   if (typeof body.name === "string") fields.name = body.name;
   if (typeof body.description === "string") fields.description = body.description;
@@ -151,7 +143,7 @@ export function resolveFields(body: AddOrUpdateBody): ResolveResult {
     return { ok: false, status: 413, error: "content_too_large" };
   }
 
-  const frontmatter = parseFrontmatter(content);
+  const frontmatter = parseSkillFrontmatter(content);
   if (!frontmatter.ok) {
     return { ok: false, status: 400, error: "malformed_frontmatter" };
   }
