@@ -42,6 +42,13 @@ export async function runPersonalContext(sub: string, args: string[]): Promise<n
   }
   try {
     const flags = parse(args, ["scope", "path", "paths", "file", "summary", "base-sha", "out", "old", "new", "edits-file", "reason"], ["json", "delete", "force"]);
+    const allowedValues: Record<string, string[]> = {
+      list: [], read: ["path", "paths"], write: ["file", "summary", "base-sha"], import: [], export: ["out"], edit: ["old", "new", "edits-file", "summary", "reason"],
+    };
+    const allowedSwitches: Record<string, string[]> = { write: ["delete"], export: ["force"] };
+    const unexpectedValue = Object.keys(flags.values).find(key => key !== "scope" && !allowedValues[sub]?.includes(key));
+    const unexpectedSwitch = [...flags.switches].find(key => key !== "json" && !allowedSwitches[sub]?.includes(key));
+    if (unexpectedValue || unexpectedSwitch) return fail(`Unexpected option --${unexpectedValue ?? unexpectedSwitch}.`, true);
     const call = async (name: string, input: object) => {
       const result = await callPersonTool(name, { scope: "personal", ...input });
       if (!result.ok) throw new Error(result.toolStatus === "invalid" ? "Your Draft server does not support personal memory yet." : result.message ?? "Could not reach Draft.");
@@ -53,6 +60,7 @@ export async function runPersonalContext(sub: string, args: string[]): Promise<n
       output = await call("context.list", {});
       if (!json) for (const doc of output.documents) console.log(`${doc.path}  ${doc.description}  (by ${doc.lastEditedBy === "person" ? "you" : "agent"}, ${doc.updatedAt.slice(0, 10)})`);
     } else if (sub === "read") {
+      if (flags.values.path && flags.values.paths) return fail("Use --path or --paths, not both.", true);
       const paths = (flags.values.path ?? flags.values.paths)?.split(",").filter(Boolean);
       if (flags.positional.length) return fail("Use --path <path>.", true);
       output = await call("context.read", paths ? { paths } : {});
