@@ -111,6 +111,11 @@ When you add a concept, add it here first.
 - **Stable context**: every context dimension except memory; the current-state business map.
 - **Context log**: one append-only row for each document changed in a context version: who changed it, why, and what was removed and added, kept in full. Table `context_log`.
 - **Summarization**: the run that summarizes captured sessions. UI: "Session summaries".
+- **Memory**: what Draft remembers for agents, kept as context documents. Two kinds:
+  - **Team memory**: the workspace's day/week/month log of what happened (`memory/` in team context).
+    Synthesis writes it. Everyone in the workspace can read it. Entries say who did what.
+  - **Personal memory**: one person's memory in one workspace, kept as documents the model names. Only that
+    person, and agents working for them, can read it. Table `personal_memory_documents`.
 - **Skill**: a saved company procedure. Table `skills`.
 - **Workspace event**: one immutable, ordered item in a workspace's history of what happened, such as source items
   added, memory updated, a notification acted on (done, not mine, undo, reassign) or an identity changed. Table
