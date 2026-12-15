@@ -65,6 +65,7 @@ export function printHelp(): void {
     ["connections join --provider <provider> [--channel <list>]", "Have the bot join channels (slack)"],
     ["connections leave --provider <provider> --channel <list>", "Have the bot leave channels (slack)"],
     ["connections post --provider <provider> --channel <channel> --text <text>", "Post a message (slack), or comment on a file (drive: --file-id)"],
+    ["connections edit --provider google-drive --file-id <id> [--old-text <t> --new-text <t>]", "Change a Doc or Sheet in a synced Drive folder"],
     ["connections create --provider google-drive --type <doc|sheet> --title <t> --folder-id <id>", "Create a Doc or Sheet in a synced Drive folder"],
     ["skills list",                "List the company's skill marketplace"],
     ["skills read <name>",         "Print one skill's full description and content"],

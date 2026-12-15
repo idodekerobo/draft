@@ -21,6 +21,7 @@ Commands:
   search --provider <provider> ...       Search a connected provider (see list for which can)
   post --provider <provider> ...         Post a message (slack), or comment on a Drive file
   create --provider google-drive ...     Create a Doc or Sheet in a synced Drive folder
+  edit --provider google-drive ...       Change a Doc or Sheet in a synced Drive folder
 
 Every command takes the provider as a flag, never as a bare word.
 Run \`draft connections <command> --help\` for details.
@@ -242,6 +243,7 @@ Flags:
   --thread-id <id>       Gmail: a whole thread
   --attachment-id <id>   Gmail, with --message-id: one attachment
   --file-id <id>         Google Drive: a file
+  --range <cells>        Google Drive Sheet, with --file-id: read these cells live, in the shape --expected takes
   --version <id>         Google Drive: a version of the file
   --as-of <time>         Google Drive: the version current at this ISO time
   --include <list>       Google Drive: versions (list stored versions), diff (with --version: what it changed), or both
@@ -276,6 +278,38 @@ Examples:
   draft connections post --provider slack --channel '#standup' --text 'Deploy is done.'
   echo 'Deploy is done.' | draft connections post --provider slack --channel '#standup' --text -
   draft connections post --provider google-drive --file-id <id> --text 'Please review section 2.'
+`;
+    case "edit":
+      return `Usage: draft connections edit --provider google-drive --file-id <id> (--old-text <text> --new-text <markdown> | --append-text <markdown> | --range <cells> --values <json> --expected <json> | --range <tab> --values <json> --append) [--suggest] [--json]
+
+Changes a Doc or a Sheet in a synced Drive folder, with your own Google login. Read the file first.
+
+Doc: --old-text is copied exactly from \`draft connections read\`, from one paragraph, and must match once.
+--new-text is markdown: headings, bullets, bold, italic and links become real formatting. Plain text
+inside a heading keeps the heading. --append-text adds paragraphs at the end. --suggest leaves the change
+as a suggestion for a person to accept; use it only when asked. A flag may be - to read stdin (one only).
+Sheet: read the cells first with \`draft connections read --provider google-drive --file-id <id> --range <cells>\`.
+--values is JSON rows exactly the size of --range. --expected is the cells you read, so the write is
+refused if they changed. Cells are written as typed, never as formulas. --append adds rows instead.
+
+Flags:
+  --provider <provider>  google-drive (required)
+  --file-id <id>         The file (required)
+  --old-text <text>      Doc: the text to replace
+  --new-text <markdown>  Doc: what replaces it
+  --append-text <md>     Doc: markdown to add at the end
+  --suggest              Doc: leave a suggestion instead of changing the text
+  --range <cells>        Sheet: such as 'Tracker'!B2:D4
+  --values <json>        Sheet: the new cells
+  --expected <json>      Sheet: the current cells of --range
+  --append               Sheet: add --values as new rows
+  --json                 Print the tool's output as JSON
+
+The result prints a command that shows exactly what changed.
+
+Examples:
+  draft connections edit --provider google-drive --file-id <id> --old-text '## Goals' --new-text '## Goals for Q1'
+  draft connections edit --provider google-drive --file-id <id> --range 'Tracker'!A2:B2 --values '[["Q4","Ana"]]' --expected '[["Q3","Bo"]]'
 `;
     case "create":
       return `Usage: draft connections create --provider google-drive --type <doc|sheet> --title <title> --folder-id <id> [--content <markdown> | --values <json>] [--json]

@@ -5,7 +5,7 @@ import { driveAccessFor } from "../../../connections/google-drive/access";
 import { DriveApiError, SHEET_MIME } from "../../../connections/google-drive/api";
 import { cellDiff, lineDiff } from "../../../connections/google-drive/diff";
 import type { SheetTab } from "../../../connections/google-drive/render-sheet";
-import { createFile, labelOf, postComment, type DriveWriteDeps } from "../../../connections/google-drive/write";
+import { createFile, editFile, labelOf, postComment, readRange, type DriveWriteDeps } from "../../../connections/google-drive/write";
 import type { DriveWriteApi } from "../../../connections/google-drive/write-api";
 import { renderDriveFile } from "../../../connections/google-drive/render-file";
 import { driveVersionKey, writeDriveFile } from "../../../connections/google-drive/sync";
@@ -214,6 +214,10 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
       if (input.meetingId || input.fromTime || input.content) return refuse("invalid_input", "Google Drive read takes fileId. It does not take meetingId, content, or fromTime.");
       if (!input.fileId || input.channel || input.messageId || input.threadId || input.attachmentId) return refuse("invalid_input", "Google Drive read needs fileId, with optional version, asOf, include, maxBytes and cursor.");
       if (input.maxBytes !== undefined && (input.maxBytes < 1024 || input.maxBytes > 262144)) return refuse("invalid_input", "Drive maxBytes must be between 1024 and 262144.");
+      if (input.range) {
+        if (input.version || input.asOf || input.include || input.cursor) return refuse("invalid_input", "range reads live cells. It does not take version, asOf, include or cursor.");
+        return readRange(writeDeps, caller, { fileId: input.fileId, range: input.range }, (userId) => takeLiveFetch(userId, now().getTime()));
+      }
       const wantsVersion = input.version !== undefined && input.version !== "latest";
       if (wantsVersion && input.asOf !== undefined) return refuse("invalid_input", "Pass version or asOf, not both.");
       const asOf = input.asOf === undefined ? null : isoTime(input.asOf);
@@ -425,8 +429,9 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
     notConnectedMessage: "Connect Google with draft connections connect --provider google.",
     actions: [
       { verb: "search", description: "Search stored Drive files", fields: { query: "Keywords", fileId: "Only this file", includeHistory: "Also search older versions" } },
-      { verb: "read", description: "Read a stored Drive file, its versions, and what changed in one", fields: { fileId: "Google file id", version: "Stored version id", asOf: "ISO time", include: "[versions, diff]", maxBytes: "Bytes per page", cursor: "Next page" } },
+      { verb: "read", description: "Read a stored Drive file, its versions, and what changed in one, or live cells of a Sheet", fields: { fileId: "Google file id", range: "Sheet: cells to read live, such as 'Tab'!A1:C2", version: "Stored version id", asOf: "ISO time", include: "[versions, diff]", maxBytes: "Bytes per page", cursor: "Next page" } },
       { verb: "create", description: "Create a Doc (markdown) or Sheet in a synced folder", fields: { type: "doc | sheet", title: "File name", folderId: "A synced folder's Google id (connections.list)", content: "Doc: markdown", values: "Sheet: rows of cells" } },
+      { verb: "edit", description: "Change a Doc (oldText to newText, or appendText) or a Sheet (range, values, expected) in a synced folder", fields: { fileId: "Google file id", oldText: "Doc: text copied from read", newText: "Doc: markdown that replaces it", appendText: "Doc: markdown added at the end", suggest: "Doc: leave a suggestion", range: "Sheet: cells to write", values: "Sheet: new cells", expected: "Sheet: current cells, from read with range", append: "Sheet: add rows" } },
       { verb: "post", description: "Comment on a file, or reply to a comment", fields: { fileId: "Google file id", text: "The comment", commentId: "Reply to this comment (from read)" } },
       { verb: "join", description: "Sync Google Drive folders", personOnly: true, fields: { folders: "Google folder or shared drive ids" } },
       { verb: "leave", description: "Stop syncing Google Drive folders", personOnly: true, fields: { folders: "Synced folder ids from connections.list" } },
@@ -434,6 +439,7 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
     read: ({ caller }, input) => read(caller, input),
     search: ({ caller }, input) => search(caller, input),
     create: ({ caller }, input) => createFile(writeDeps, caller, input),
+    edit: ({ caller }, input) => editFile(writeDeps, caller, input),
     post: ({ caller }, input) => (input.fileId ? postComment(writeDeps, caller, { fileId: input.fileId, text: input.text, commentId: input.commentId }) : Promise.resolve(refuse("invalid_input", "Google Drive post needs fileId."))),
     join: ({ caller }, input) => changeFolders(caller, input, true),
     leave: ({ caller }, input) => changeFolders(caller, input, false),

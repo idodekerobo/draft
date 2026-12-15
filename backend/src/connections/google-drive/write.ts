@@ -7,7 +7,11 @@ import { refuse, type ToolHandlerResult } from "../../metaharness/tools/tool-reg
 import { attributionLine } from "../../notify/senders/agent/attribution";
 import { countRunToolCalls } from "../../people/limits";
 import { driveAccessFor, type DriveAccessDependencies } from "./access";
+import { parseA1 } from "./a1";
 import { DOC_MIME, DriveApiError, FOLDER_MIME, SHEET_MIME, SLIDES_MIME, type DriveApi, type DriveFile } from "./api";
+import { buildInsert, hasBlockMarker, parseMarkdown } from "./doc-markdown";
+import { MAX_MARKDOWN_CHARS } from "./render-common";
+import { renderDocumentWithMap } from "./render-doc";
 import { renderDriveFile } from "./render-file";
 import { createFolderResolver, listLiveWorkspaceFolders, type SyncedGoogleDriveFolder } from "./synced-folders";
 import { writeDriveFile } from "./sync";
@@ -24,8 +28,8 @@ export interface DriveWriteDeps {
   countCalls?: (runId: string, toolName: string, provider: string) => Promise<number>;
 }
 
-export type WriteVerb = "create" | "post";
-const DEFAULT_CAPS: Record<WriteVerb, number> = { create: 5, post: 10 };
+export type WriteVerb = "create" | "edit" | "post";
+const DEFAULT_CAPS: Record<WriteVerb, number> = { create: 5, edit: 20, post: 10 };
 const VERSION_WARNING = "The file was written, but Draft could not store the new version, so there is no seeChange. Read the file to check it.";
 
 export type FileKind = "doc" | "sheet" | "slides" | "file";
@@ -234,3 +238,206 @@ export async function postComment(deps: DriveWriteDeps, caller: ToolCaller, inpu
   }
 }
 
+
+export interface EditInput {
+  fileId: string;
+  oldText?: string;
+  newText?: string;
+  appendText?: string;
+  range?: string;
+  values?: string[][];
+  expected?: string[][];
+  append?: boolean;
+  suggest?: boolean;
+}
+
+/** Edits a Doc or a Sheet, by what the file is. Each kind takes its own fields. */
+export async function editFile(deps: DriveWriteDeps, caller: ToolCaller, input: EditInput): Promise<ToolHandlerResult> {
+  const capped = await runCap(deps, caller, "edit");
+  if (capped) return capped;
+  const made = await writeContext(deps, caller);
+  if (!made.ok) return made.result;
+  const { ctx } = made;
+  try {
+    const file = await ctx.api.getFile(input.fileId);
+    const kind = kindOf(file.mimeType);
+    if (kind === "slides" || kind === "file") return refuse("unsupported_file", "Draft edits Docs and Sheets. Slides and other files are not supported.");
+    if (kind === "doc" && (input.range || input.values || input.expected || input.append)) {
+      return refuse("invalid_input", "A Doc takes oldText with newText, or appendText, and suggest. It does not take range, values, expected or append.");
+    }
+    if (kind === "sheet" && (input.oldText !== undefined || input.newText !== undefined || input.appendText !== undefined)) {
+      return refuse("invalid_input", "A Sheet takes range and values, with expected (or append), not oldText, newText or appendText.");
+    }
+    const guard = await guardFolder(deps, ctx, file);
+    if (!guard.ok) return guard.result;
+    return kind === "doc" ? await editDoc(deps, ctx, file, guard, input) : await editSheet(deps, ctx, file, guard, input);
+  } catch (error) {
+    return writeFailure(deps, ctx, "edit", input.fileId, error);
+  }
+}
+
+const allIndexesOf = (haystack: string, needle: string): number[] => {
+  const found: number[] = [];
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) found.push(at);
+  return found;
+};
+
+const sectionAbove = (markdown: string, offset: number): string | null => {
+  const lines = markdown.slice(0, offset).split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const heading = /^#{1,6} (.*)$/.exec(lines[i]!);
+    if (heading) return heading[1]!;
+  }
+  return null;
+};
+
+function tabCount(tabs: Array<{ childTabs?: unknown[] }> | undefined): number {
+  return (tabs ?? []).reduce((sum, tab) => sum + 1 + tabCount(tab.childTabs as Array<{ childTabs?: unknown[] }> | undefined), 0);
+}
+
+async function editDoc(deps: DriveWriteDeps, ctx: WriteContext, file: DriveFile, guard: FolderGuard, input: EditInput): Promise<ToolHandlerResult> {
+  const replacing = input.oldText !== undefined && input.newText !== undefined;
+  if (replacing === (input.appendText !== undefined)) return refuse("invalid_input", "Pass oldText with newText, or appendText.");
+  if (replacing && input.oldText === "") return refuse("invalid_input", "oldText is empty. Copy the text to change from connections.read.");
+
+  // Only the inline view has indexes that match what the edit requests change.
+  const doc = await ctx.write.getDocumentInline(input.fileId);
+  if (tabCount(doc.tabs) > 1) return refuse("drive_tabs_not_supported", "This Doc has several tabs. Draft edits single-tab Docs.");
+  const map = renderDocumentWithMap(doc, { skipSuggestedInsertions: true });
+  if (map.markdown.length > MAX_MARKDOWN_CHARS) return refuse("drive_file_too_large", "This Doc is larger than Draft stores in full, so Draft does not edit it.");
+  const versionBefore = await storeVersion(deps, ctx, input.fileId, guard);
+  const suggest = Boolean(input.suggest);
+
+  let requests: object[];
+  let charsRemoved = 0;
+  let charsAdded = 0;
+  let section: string | null = null;
+
+  if (input.appendText !== undefined) {
+    const body = (doc.tabs?.[0]?.documentTab?.body ?? doc.body)?.content ?? [];
+    const last = body[body.length - 1];
+    if (!last?.endIndex) return refuse("drive_doc_empty", "Draft could not find the end of this Doc.");
+    const parsed = parseMarkdown(input.appendText);
+    if (!parsed.ok) return refuse("unsupported_markdown", parsed.reason);
+    if (parsed.blocks.length === 0) return refuse("invalid_input", "appendText is empty.");
+    const built = buildInsert(parsed.blocks, last.endIndex - 1, { suggest, keepParagraphStyle: false, leadingNewline: true });
+    if (!built.ok) return refuse("suggest_unsupported", built.reason);
+    requests = built.requests;
+    charsAdded = built.insertedLength;
+  } else {
+    const oldText = input.oldText!;
+    const hits = allIndexesOf(map.markdown, oldText);
+    if (hits.length === 0) return refuse("old_text_not_found", "oldText was not found. Copy it from connections.read, from one paragraph.");
+    if (hits.length > 1) return refuse("old_text_ambiguous", `oldText was found ${hits.length} times. Add nearby words so it matches once.`);
+    const hit = hits[0]!;
+    const mapped: number[] = [];
+    const paragraphs = new Set<number>();
+    for (let k = hit; k < hit + oldText.length; k++) {
+      if (map.index[k]! >= 0) mapped.push(map.index[k]!);
+      if (map.paragraph[k]! >= 0) paragraphs.add(map.paragraph[k]!);
+    }
+    if (mapped.length === 0) return refuse("old_text_only_markers", "oldText has no document text in it.");
+    if (paragraphs.size > 1) return refuse("old_text_spans_paragraphs", "oldText must be inside one paragraph or table cell.");
+    const start = Math.min(...mapped);
+    const end = Math.max(...mapped) + 1;
+    if (map.suggested.some(([from, to]) => from < end && to > start)) return refuse("pending_suggestion", "This text has a pending suggestion. Ask the person to accept or reject it first.");
+
+    const parsed = parseMarkdown(input.newText!);
+    if (!parsed.ok) return refuse("unsupported_markdown", parsed.reason);
+    const [paragraph] = [...paragraphs];
+    let first = Infinity;
+    let lastIndex = -1;
+    for (let k = 0; k < map.index.length; k++) {
+      if (map.paragraph[k] === paragraph && map.index[k]! >= 0) {
+        first = Math.min(first, map.index[k]!);
+        lastIndex = Math.max(lastIndex, map.index[k]!);
+      }
+    }
+    const wholeParagraph = start === first && end === lastIndex + 1;
+    const newIsBlock = parsed.blocks.length > 1 || parsed.blocks.some((block) => block.kind !== "p");
+    if (newIsBlock && !wholeParagraph) return refuse("block_change_needs_paragraph", "To change a heading or list, copy the whole paragraph as oldText.");
+    const keepParagraphStyle = parsed.blocks.length === 1 && parsed.blocks[0]!.kind === "p" && !hasBlockMarker(oldText);
+    const built = buildInsert(parsed.blocks, start, { suggest, keepParagraphStyle });
+    if (!built.ok) return refuse("suggest_unsupported", built.reason);
+    requests = [{ deleteContentRange: { range: { startIndex: start, endIndex: end } } }, ...built.requests];
+    charsRemoved = end - start;
+    charsAdded = built.insertedLength;
+    section = sectionAbove(map.markdown, hit);
+  }
+
+  const result = await ctx.write.docBatchUpdate(input.fileId, requests, { requiredRevisionId: doc.revisionId, ...(suggest ? { writeMode: "SUGGEST" as const } : {}) });
+  if (suggest && result.commentUpdateState !== undefined && !["ALL_SAVED", "NO_UPDATES_REQUESTED"].includes(result.commentUpdateState)) {
+    return refuse("suggestion_not_saved", "Google did not save the suggestion. Read the Doc to check, then retry.");
+  }
+  const versionAfter = await storeVersion(deps, ctx, input.fileId, guard);
+  return finishEdit(file, guard, { kind: "doc", section, suggest, suggestionIds: result.suggestionIds, versionBefore, versionAfter, change: { charsRemoved, charsAdded } });
+}
+
+const grid = (values: string[][], rows: number, cols: number) => Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => values[r]?.[c] ?? ""));
+const sameGrid = (a: string[][], b: string[][]) => a.length === b.length && a.every((row, r) => row.length === b[r]!.length && row.every((cell, c) => cell === b[r]![c]));
+
+async function editSheet(deps: DriveWriteDeps, ctx: WriteContext, file: DriveFile, guard: FolderGuard, input: EditInput): Promise<ToolHandlerResult> {
+  if (input.suggest) return refuse("suggest_not_for_sheets", "Suggest mode is for Docs only.");
+  if (!input.range || !input.values?.length) return refuse("invalid_input", "A Sheet edit needs range and values.");
+  if (input.values.some((row) => row.length !== input.values![0]!.length)) return refuse("invalid_input", "Every row of values must have the same number of cells.");
+  const versionBefore = await storeVersion(deps, ctx, input.fileId, guard);
+
+  let written: { updatedRange: string; updatedCells: number };
+  if (input.append) {
+    written = await ctx.write.appendValues(input.fileId, input.range, input.values);
+  } else {
+    if (!input.expected) return refuse("expected_required", "Pass expected: the current values of range, from connections.read with range.");
+    const a1 = parseA1(input.range);
+    if (!a1) return refuse("invalid_input", "range must be cells such as 'Tab'!B2:D4.");
+    const rows = a1.r2 - a1.r1 + 1;
+    const cols = a1.c2 - a1.c1 + 1;
+    if (input.values.length !== rows || input.values[0]!.length !== cols) {
+      return refuse("range_size_mismatch", `range is ${rows}×${cols} but values is ${input.values.length}×${input.values[0]!.length}.`);
+    }
+    const shown = await ctx.write.getValues(input.fileId, input.range, "FORMATTED_VALUE");
+    const formulas = await ctx.write.getValues(input.fileId, input.range, "FORMULA");
+    if (formulas.values.some((row) => row.some((cell) => String(cell).startsWith("=")))) {
+      return refuse("formula_cell", "A cell in range holds a formula. Draft does not overwrite formulas.");
+    }
+    const current = grid(shown.values, rows, cols);
+    if (!sameGrid(current, grid(input.expected, rows, cols))) {
+      return refuse("expected_mismatch", `The cells changed. Current values: ${JSON.stringify(current)}`);
+    }
+    written = await ctx.write.updateValues(input.fileId, input.range, input.values);
+  }
+  const versionAfter = await storeVersion(deps, ctx, input.fileId, guard);
+  return finishEdit(file, guard, { kind: "sheet", range: written.updatedRange, versionBefore, versionAfter, change: { cellsChanged: written.updatedCells } });
+}
+
+function finishEdit(file: DriveFile, guard: FolderGuard, fields: Record<string, unknown> & { versionAfter: string | null }): ToolHandlerResult {
+  const output = {
+    provider: "google_drive",
+    fileId: file.id,
+    title: file.name ?? null,
+    url: file.webViewLink ?? null,
+    folder: guard.folder.name,
+    ...fields,
+    ...(fields.versionAfter ? {} : { warning: VERSION_WARNING }),
+  };
+  return { status: "ok", output: { ...output, seeChange: seeChangeFor(output) }, summary: `Edited ${labelOf(fields.kind)} '${file.name ?? file.id}'` };
+}
+
+/** The live values of cells, padded to the size of the range: the shape `expected` takes. */
+export async function readRange(deps: DriveWriteDeps, caller: ToolCaller, input: { fileId: string; range: string }, takeLiveFetch: (userId: string) => boolean): Promise<ToolHandlerResult> {
+  const made = await writeContext(deps, caller);
+  if (!made.ok) return made.result;
+  const { ctx } = made;
+  if (!takeLiveFetch(ctx.userId)) return refuse("rate_limited", "Draft is limiting live Drive reads. Wait a minute and try again.");
+  try {
+    const file = await ctx.api.getFile(input.fileId);
+    if (file.mimeType !== SHEET_MIME) return refuse("invalid_input", "range reads cells of a Sheet.");
+    const guard = await guardFolder(deps, ctx, file);
+    if (!guard.ok) return guard.result;
+    const response = await ctx.write.getValues(input.fileId, input.range, "FORMATTED_VALUE");
+    const a1 = parseA1(input.range);
+    const values = a1 ? grid(response.values, a1.r2 - a1.r1 + 1, a1.c2 - a1.c1 + 1) : response.values;
+    return { status: "ok", output: { provider: "google_drive", fileId: input.fileId, range: response.range, values } };
+  } catch (error) {
+    return writeFailure(deps, ctx, "edit", input.fileId, error);
+  }
+}

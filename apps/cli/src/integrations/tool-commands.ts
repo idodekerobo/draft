@@ -120,6 +120,7 @@ const READ_FLAGS: FlagTable = {
   "--thread-id": ["threadId", "string"],
   "--attachment-id": ["attachmentId", "string"],
   "--file-id": ["fileId", "string"],
+  "--range": ["range", "string"],
   "--version": ["version", "string"],
   "--as-of": ["asOf", "string"],
   "--include": ["include", "include"],
@@ -332,6 +333,62 @@ export async function runConnectionsCreate(args: string[]): Promise<number> {
   }
   console.log(`Created ${type === "doc" ? "Doc" : "Sheet"} ${String(output.title ?? title)}${typeof output.url === "string" ? `: ${output.url}` : ""}`);
   console.log(dim(`File id: ${String(output.fileId ?? "")}`));
+  printSeeChange(output);
+  return EXIT_SUCCESS;
+}
+
+async function readJsonGrid(flag: string, raw: string): Promise<string[][] | string> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readText(raw));
+  } catch {
+    return `${flag} must be JSON: rows of cells, for example '[["a","b"],["c","d"]]'`;
+  }
+  if (!Array.isArray(parsed) || parsed.some((row) => !Array.isArray(row))) return `${flag} must be an array of rows`;
+  return parsed.map((row: unknown[]) => row.map((cell) => String(cell ?? "")));
+}
+
+export async function runConnectionsEdit(args: string[]): Promise<number> {
+  const command = "draft connections edit";
+  const json = args.includes("--json");
+  const parsed = parseFlags(args, {
+    "--provider": "value", "--file-id": "value", "--old-text": "value", "--new-text": "value", "--append-text": "value",
+    "--range": "value", "--values": "value", "--expected": "value", "--append": "boolean", "--suggest": "boolean", "--json": "boolean",
+  });
+  if (parsed.error) return usage(command, json, parsed.error);
+  const provider = requireProvider(command, json, parsed);
+  if (typeof provider === "number") return provider;
+  if (provider !== "google-drive") return usage(command, json, "edit is for google-drive");
+  const fileId = parsed.values["--file-id"];
+  if (!fileId) return usage(command, json, "--file-id is required");
+  const stdin = ["--old-text", "--new-text", "--append-text", "--values", "--expected"].filter((flag) => parsed.values[flag] === "-");
+  if (stdin.length > 1) return usage(command, json, `only one flag may read stdin: ${stdin.join(", ")}`);
+
+  const body: Record<string, unknown> = { provider: toBackendProvider(provider), fileId };
+  for (const [flag, field] of [["--old-text", "oldText"], ["--new-text", "newText"], ["--append-text", "appendText"], ["--range", "range"]] as const) {
+    const raw = parsed.values[flag];
+    if (raw !== undefined) body[field] = flag === "--range" ? raw : await readText(raw);
+  }
+  for (const [flag, field] of [["--values", "values"], ["--expected", "expected"]] as const) {
+    const raw = parsed.values[flag];
+    if (raw === undefined) continue;
+    const grid = await readJsonGrid(flag, raw);
+    if (typeof grid === "string") return usage(command, json, grid);
+    body[field] = grid;
+  }
+  if (parsed.flags.has("--append")) body.append = true;
+  if (parsed.flags.has("--suggest")) body.suggest = true;
+
+  const result = await callPersonTool("connections.edit", body);
+  if (!result.ok) return toolFailure(command, json, result);
+  const output = record(result.output) ?? {};
+  if (json) {
+    printJsonLine(output);
+    return EXIT_SUCCESS;
+  }
+  const change = record(output.change);
+  const what = output.kind === "sheet" ? `${String(change?.cellsChanged ?? 0)} cells in ${String(output.range ?? "")}` : output.suggest ? "a suggestion" : `${String(change?.charsRemoved ?? 0)} characters replaced by ${String(change?.charsAdded ?? 0)}`;
+  console.log(`Edited ${String(output.title ?? fileId)}: ${what}.`);
   printSeeChange(output);
   return EXIT_SUCCESS;
 }

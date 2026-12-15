@@ -144,6 +144,50 @@ describe("draft connections create", () => {
   });
 });
 
+describe("draft connections edit", () => {
+  const edited = { provider: "google_drive", kind: "doc", fileId: "d1", title: "Plan", change: { charsRemoved: 5, charsAdded: 6 }, seeChange: { cli: "draft connections read --provider google_drive --file-id d1 --version v2 --include diff" } };
+
+  it("replaces Doc text, reading the new text from stdin, and prints the command that shows the change", async () => {
+    backend.state.toolOutputs["connections.edit"] = () => edited;
+    const result = await run(["edit", "--provider", "google-drive", "--file-id", "d1", "--old-text", "$1.2M", "--new-text", "-"], "$1.45M\n");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("5 characters replaced by 6");
+    expect(result.stdout).toContain("--include diff");
+    expect(toolBodies("connections.edit")).toEqual([{ provider: "google_drive", fileId: "d1", oldText: "$1.2M", newText: "$1.45M" }]);
+  });
+
+  it("writes Sheet cells with values and expected as JSON, and appends rows", async () => {
+    backend.state.toolOutputs["connections.edit"] = () => ({ ...edited, kind: "sheet", range: "Tracker!A2:B2", change: { cellsChanged: 2 } });
+    const write = await run(["edit", "--provider", "google-drive", "--file-id", "s1", "--range", "Tracker!A2:B2", "--values", '[["Q4","Ana"]]', "--expected", '[["Q3","Bo"]]']);
+    expect(write.stdout).toContain("2 cells in Tracker!A2:B2");
+    await run(["edit", "--provider", "google-drive", "--file-id", "s1", "--range", "Tracker", "--values", '[["x","y"]]', "--append", "--suggest"]);
+    expect(toolBodies("connections.edit")).toEqual([
+      { provider: "google_drive", fileId: "s1", range: "Tracker!A2:B2", values: [["Q4", "Ana"]], expected: [["Q3", "Bo"]] },
+      { provider: "google_drive", fileId: "s1", range: "Tracker", values: [["x", "y"]], append: true, suggest: true },
+    ]);
+  });
+
+  it("refuses bad input before calling the tool", async () => {
+    expect((await run(["edit", "--provider", "google-drive", "--old-text", "a", "--new-text", "b"])).exitCode).toBe(2);
+    expect((await run(["edit", "--provider", "slack", "--file-id", "d"])).exitCode).toBe(2);
+    expect((await run(["edit", "--provider", "google-drive", "--file-id", "d", "--old-text", "-", "--new-text", "-"], "x")).exitCode).toBe(2);
+    expect((await run(["edit", "--provider", "google-drive", "--file-id", "d", "--range", "A1", "--values", "nope"])).exitCode).toBe(2);
+    expect(toolBodies("connections.edit")).toEqual([]);
+  });
+
+  it("reads live Sheet cells with --range", async () => {
+    backend.state.toolOutputs["connections.read"] = () => ({ provider: "google_drive", values: [["a"]] });
+    await run(["read", "--provider", "google-drive", "--file-id", "s1", "--range", "Tracker!A1", "--json"]);
+    expect(toolBodies("connections.read").at(-1)).toMatchObject({ fileId: "s1", range: "Tracker!A1" });
+  });
+
+  it("documents edit in --help", async () => {
+    const result = await runCli(["connections", "edit", "--help"], { home, apiUrl: backend.url });
+    expect(result.stdout).toContain("--old-text");
+    expect(result.stdout).toContain("--expected");
+  });
+});
+
 describe("draft connections post to Google Drive", () => {
   it("comments on a file, and replies to a comment", async () => {
     backend.state.toolOutputs["connections.post"] = () => ({ provider: "google_drive", title: "Plan", commentId: "c1" });

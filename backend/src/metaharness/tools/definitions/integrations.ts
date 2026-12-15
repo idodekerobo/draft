@@ -228,6 +228,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       threadId: z.string().min(1).optional().describe("Gmail: a whole thread, from connections.search."),
       attachmentId: z.string().min(1).optional().describe("Gmail, with messageId: one attachment that reading the message listed."),
       fileId: z.string().min(1).optional().describe("Google Drive: a file, from connections.search."),
+      range: z.string().min(1).max(200).optional().describe("Google Drive Sheet, with fileId: read these cells live, such as 'Tracker'!A1:C2. The values come back in the shape connections.edit takes as expected."),
       version: z.string().min(1).optional().describe("Google Drive: a version id of the file."),
       asOf: z.string().min(1).optional().describe("Google Drive: the version that was current at this ISO time."),
       include: z.array(z.enum(["versions", "diff"])).optional().describe("Google Drive: [\"versions\"] also lists the file's stored versions. `diff`: with `version`, show only what that version changed compared with the one before it. `activity.list` and `connections.edit` give this call in `seeChange`."),
@@ -238,7 +239,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       fromTime: z.string().min(1).optional().describe("Granola transcript: a passage startTime from connections.search, to start reading there."),
     }),
     providerOf: (input) => input.provider,
-    description: "Read from a connected provider. Slack: recent messages of a channel (channel). Gmail: one message or thread found with connections.search (messageId or threadId), or an attachment (messageId and attachmentId). Google Drive: a stored file (fileId). Fireflies and Granola: one meeting (meetingId) as notes or a transcript (content). connections.list shows each provider's verbs and fields. Read before posting and do not repeat a message already sent.",
+    description: "Read from a connected provider. Slack: recent messages of a channel (channel). Gmail: one message or thread found with connections.search (messageId or threadId), or an attachment (messageId and attachmentId). Google Drive: a stored file (fileId), or live cells of a Sheet (fileId and range). Fireflies and Granola: one meeting (meetingId) as notes or a transcript (content). connections.list shows each provider's verbs and fields. Read before posting and do not repeat a message already sent.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("read", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
@@ -317,5 +318,31 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     },
   });
 
-  return [list, connect, disconnect, join, leave, read, search, post, create];
+  const edit = defineTool({
+    name: "connections.edit",
+    mcp: true,
+    event: adapterEvent("edit"),
+    input: z.object({
+      provider: z.enum(SERVICE_PROVIDERS),
+      fileId: z.string().min(1).describe("Google Drive: the file to change, from connections.search."),
+      oldText: z.string().min(1).max(50_000).optional().describe("Doc: the text to replace, copied exactly from connections.read, from one paragraph. It must match once. Add nearby words if it matches more."),
+      newText: z.string().max(50_000).optional().describe("Doc, with oldText: what replaces it, as markdown. Headings, bullets, bold, italic and links become real formatting. Plain text inside a heading keeps the heading."),
+      appendText: z.string().min(1).max(50_000).optional().describe("Doc: markdown to add at the end, as new paragraphs."),
+      suggest: z.boolean().optional().describe("Doc: leave the change as a suggestion for a person to accept. Only when the person asked for suggestions. Text, headings and links only."),
+      range: z.string().min(1).max(200).optional().describe("Sheet: the cells to write, such as 'Tracker'!B2:D4. With append, the tab or a cell in the table."),
+      values: z.array(z.array(z.string().max(50_000))).max(10_000).optional().describe("Sheet: the new cells, exactly the size of range. Written as typed, never as formulas."),
+      expected: z.array(z.array(z.string().max(50_000))).max(10_000).optional().describe("Sheet: the current values of range, from connections.read with range. The write is refused if the cells changed."),
+      append: z.boolean().optional().describe("Sheet: add values as new rows after the table instead of overwriting range. expected is not needed."),
+    }),
+    providerOf: (input) => input.provider,
+    description: "Change a Google Doc or Sheet in a synced folder, with your own Google login. Doc: read it first, copy oldText exactly from connections.read, and give newText as markdown, or give appendText. Sheet: read the cells with connections.read and range, then give range, values and expected, or append rows. Never edit text you have not read. The result includes seeChange, the call that shows exactly what you changed.",
+    auditArguments: (input) => adapterOf(input.provider)?.audit?.("edit", input) ?? { provider: input.provider },
+    handler: ({ caller, input }) => {
+      const adapter = adapterOf(input.provider);
+      const { provider: _provider, ...fields } = input;
+      return adapter?.edit ? adapter.edit({ client, caller }, fields) : Promise.resolve(unsupported(input.provider, "edit"));
+    },
+  });
+
+  return [list, connect, disconnect, join, leave, read, search, post, create, edit];
 }

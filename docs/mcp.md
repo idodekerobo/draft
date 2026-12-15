@@ -158,7 +158,7 @@ To follow a started run, call `routines.runs` with its returned `sessionId` unti
 
 | Tool | Input | Purpose |
 | --- | --- | --- |
-| `activity.list` | `{ cursor?, since?, types?, expand? }` | Everything the workspace's agents have run, newest first, 50 at a time. `since` (an ISO time) keeps only runs and events from then on. `types` lists these workspace event types instead, such as `context_updated`, `question_asked`, `question_answered`; each event names its actor: a person, an agent run, or the system. Runs may call it too, and see only the private events their own person may see: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass the returned `nextCursor` as `cursor` for older runs. This is the same list as the Activity page. The first page also has `upcoming`: pending one-time routines ordered by their scheduled time, with who set each one. If that read fails, past runs still return with `upcomingError: true`. Pass `expand: "steps"` to nest each run's steps under it. |
+| `activity.list` | `{ cursor?, since?, types?, mine?, expand? }` | Everything the workspace's agents have run, newest first, 50 at a time. `since` (an ISO time) keeps only runs and events from then on. `types` lists these workspace event types instead, such as `context_updated`, `question_asked`, `question_answered`, `file_created`, `file_edited`, `file_commented`; each event names its actor: a person, an agent run, or the system. `mine` keeps only events you caused. A file event has a `payload` (the provider, file, versions, and counts, never text) and `seeChange`: the exact call that shows what changed. Run it as written. Runs may call it too, and see only the private events their own person may see: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass the returned `nextCursor` as `cursor` for older runs. This is the same list as the Activity page. The first page also has `upcoming`: pending one-time routines ordered by their scheduled time, with who set each one. If that read fails, past runs still return with `upcomingError: true`. Pass `expand: "steps"` to nest each run's steps under it. |
 
 Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`, the visible routines each run created. An Upcoming item includes `id`, `title`, `runAt`, `timezone` and `setBy`, which identifies a person or parent routine. Later pages omit Upcoming.
 
@@ -171,9 +171,11 @@ Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`,
 | `connections.disconnect` | `{ provider, accountKind?, confirm? }` | Disconnect a provider you connected. Without `confirm` it answers `{ status: "confirmation_required", stops, message }` and changes nothing. With `confirm: true` it disconnects. |
 | `connections.join` | `{ provider, channels?, folders? }` | Slack: have the bot join public channels (`channels`), by id or `#name`. It changes only the channels you name and answers which it joined (`changed`), which it was already in (`unchanged`) and which failed (`failed`). A provider that syncs folders takes `folders`. People only. |
 | `connections.leave` | `{ provider, channels?, folders? }` | Slack: have the bot leave public channels, by id or `#name`. Draft stops reading them, and messages it already read stay. Answers `changed`, `unchanged` and `failed` like join. People only. |
-| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, version?, asOf?, include?, meetingId?, content?, fromTime?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
+| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, range?, version?, asOf?, include?, meetingId?, content?, fromTime?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
 | `connections.search` | `{ provider, query?, content?, since?, until?, limit?, cursor?, fileId?, includeHistory? }` | Search a provider that supports it. Answers `{ provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. Gmail and Google Drive need `query`. Fireflies and Granola omit `query` to list recent meetings, and take `content` (`notes`, `transcript`, or `title`) when `query` is set. A routine cannot search Fireflies or Granola. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
-| `connections.post` | `{ provider, channel, text }` | Post a message through a connected provider. Slack today. Draft adds an attribution line. |
+| `connections.post` | `{ provider, channel?, fileId?, commentId?, text }` | Post through a connected provider. Slack: `channel` and `text`. Google Drive: `fileId` and `text` comment on a file; add `commentId` to reply. Draft adds an attribution line. |
+| `connections.create` | `{ provider, type, title, folderId, content?, values? }` | Create a file. Google Drive only: a Doc (`content` is markdown) or a Sheet (`values` is rows of cells) in a synced folder. |
+| `connections.edit` | `{ provider, fileId, oldText?, newText?, appendText?, suggest?, range?, values?, expected?, append? }` | Change a file. Google Drive only: a Doc or a Sheet. See [Google Drive](#google-drive). |
 
 Your agent never sees your keys: you enter them on the Draft page the link opens. Every refusal names what would have worked, such as the channels the bot has joined.
 
@@ -187,9 +189,24 @@ Use `connections.list` with `provider: "google_drive", available: true` to brows
 folders and shared drives; `query` filters names and `nextCursor` continues the page.
 A run needs a per-provider grant to search or read. Folder changes are for people.
 
+**Writes.** `connections.create`, `connections.edit` and `connections.post` change
+files. Each one uses the asker's own Google login, works only on files inside
+synced folders, and leaves a workspace event (`file_created`, `file_edited`,
+`file_commented`). Each result has `seeChange`: the exact call that shows what
+changed. A run is capped per run: 5 creates, 20 edits and 10 comments by default.
+
 | Tool | Input | Behavior |
 | --- | --- | --- |
 | `connections.read` | `{ provider: "google_drive", fileId, version?, asOf?, include?, maxBytes?, cursor? }` | Read a captured version. `version` is a version ID or `latest` (default). `asOf` is an ISO time; it cannot be combined with `version`. `include: ["versions"]` adds paged captured versions and short change summaries. Returns `versionId`, `capturedAt`, `versionCount`, `firstCapturedAt`, `lastCapturedAt`, `source` and `content`. `maxBytes` is 1 KB–256 KB, default 32 KB. Pass `nextCursor` with the same request to continue. |
+| `connections.read` | `{ provider: "google_drive", fileId, version, include: ["diff"] }` | What changed in one captured version, compared with the one before it. A Doc returns changed lines with their section. A Sheet returns the changed cells and their A1 range. A version that is not the newest also returns `current` and `nextStep`. `diff` needs `version`. |
+| `connections.read` | `{ provider: "google_drive", fileId, range }` | Read the live cells of a Sheet, such as `'Tracker'!A1:C2`. The values come back in the shape `connections.edit` takes as `expected`. |
+| `connections.create` | `{ provider: "google_drive", type: "doc" \| "sheet", title, folderId, content? \| values? }` | Create a Doc from markdown (headings, bullets, bold, italic and links) or a Sheet from rows. The folder must be synced. Returns `fileId`, `url` and `seeChange`. If a Sheet is made but not filled, the result says so with `filled: false`. |
+| `connections.edit` | `{ provider: "google_drive", fileId, oldText, newText }` | Doc: replace text. Copy `oldText` exactly from `connections.read`, from one paragraph. It must match once. `newText` is markdown. Plain text inside a heading or list item keeps that style. To change a heading or list, give the whole paragraph. |
+| `connections.edit` | `{ provider: "google_drive", fileId, appendText }` | Doc: add markdown as new paragraphs at the end. |
+| `connections.edit` | `{ provider: "google_drive", fileId, oldText, newText, suggest: true }` | Doc: leave the change as a suggestion for a person to accept. Text, headings and links only. Use it only when asked. |
+| `connections.edit` | `{ provider: "google_drive", fileId, range, values, expected }` | Sheet: write cells. `values` is the exact size of `range`. `expected` is the current cells, from `connections.read` with `range`. The write is refused if the cells changed or hold a formula. Cells are written as typed, never as formulas. |
+| `connections.edit` | `{ provider: "google_drive", fileId, range, values, append: true }` | Sheet: add rows after the table. `expected` is not needed. |
+| `connections.post` | `{ provider: "google_drive", fileId, commentId?, text }` | Comment on a file, or reply to a comment. `connections.read` shows comment and reply ids as `[comment c1]` and `[reply r1]`. |
 | `connections.search` | `{ provider: "google_drive", query, fileId?, includeHistory?, since?, until?, limit?, cursor? }` | Search shared Drive files. `includeHistory` defaults to false; set it to find text in superseded versions. Each hit names its version and capture time. `limit` is 1–50, default 10. Continue with `nextCursor`. |
 
 Latest reads fetch live when the owning connection's last successful sync is
@@ -207,7 +224,15 @@ between syncs may merge into one captured version.
 | `drive_folder_already_synced` | Another connection already syncs that folder. The folder browser names its owner. |
 | `drive_no_version_at_time` | The requested time precedes the first capture. |
 | `drive_version_not_found` | The requested captured version does not exist. |
-| `invalid_input` | Invalid arguments, including passing both `version` and `asOf`. |
+| `invalid_input` | Invalid arguments, including passing both `version` and `asOf`, or `include: ["diff"]` without `version`. |
+| `drive_outside_synced_folder` | The file is not inside a synced folder. Sync its folder first. |
+| `drive_folder_unknown` | Draft could not tell which folder holds the file. |
+| `old_text_not_found`, `old_text_ambiguous`, `old_text_spans_paragraphs` | `oldText` must match once, inside one paragraph. Copy it from `connections.read`. |
+| `pending_suggestion` | The text has a pending suggestion. A person must accept or reject it first. |
+| `doc_changed` | The Doc changed after Draft read it. Read it again and retry. |
+| `expected_required`, `expected_mismatch`, `range_size_mismatch`, `formula_cell` | A Sheet write was refused. `expected_mismatch` returns the current cells. |
+| `drive_write_may_have_applied` | Google failed in a way that may have saved the change. Read the file before retrying. |
+| `limit_reached` | The run used its cap of creates, edits or comments. |
 
 ### Gmail
 
