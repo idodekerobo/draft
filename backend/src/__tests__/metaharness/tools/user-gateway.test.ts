@@ -211,10 +211,9 @@ describe("user tool endpoint: the call itself", () => {
     expect((await call("skills.list", undefined, "ws-1")).status).toBe(404);
   });
 
-  it("refuses a tool only a run may call", async () => {
+  it("refuses a person's team context.write", async () => {
     const result = await call("context.write", { summary: "s", changes: [{ path: "a.md", content: "x" }] });
-    expect(result.status).toBe(403);
-    expect(result.body.status).toBe("denied");
+    expect(JSON.stringify(result.body)).toContain("team_write_runs_only");
   });
 
   it("lists the tools a person may call, each with an input schema, and none that are run-only", async () => {
@@ -223,7 +222,7 @@ describe("user tool endpoint: the call itself", () => {
     for (const name of ["context.read", "context.list", "context.export", "sources.search", "sources.read", "skills.list", "skills.read", "skills.add", "skills.update", "skills.delete", "routines.list"]) {
       expect(names).toContain(name);
     }
-    expect(names).not.toContain("context.write");
+    expect(names).toContain("context.write");
     expect(tools.every((tool) => tool.inputSchema.type === "object")).toBe(true);
   });
 });

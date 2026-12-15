@@ -36,3 +36,6 @@ create policy personal_memory_documents_select on personal_memory_documents
 
 grant select on table personal_memory_documents to authenticated;
 grant select, insert, update, delete on table personal_memory_documents to service_role;
+
+create trigger personal_memory_document_limit before insert on personal_memory_documents
+for each row execute function enforce_personal_memory_document_limit();

@@ -26,4 +26,4 @@ export async function personalScope(
 
 /** Deletes come from the person directly, never from an agent. */
 export const canDeletePersonal = (caller: ToolCaller): boolean =>
-  caller.origin.kind === "person" && !caller.origin.run && caller.origin.via !== "mcp";
+  caller.origin.kind === "person" && !caller.origin.run && !requestingRunOf(caller) && caller.origin.via !== "mcp";

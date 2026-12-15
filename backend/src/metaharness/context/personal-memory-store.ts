@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseFrontmatter } from "../../services/frontmatter";
 import { sha256 } from "./context-version-files";
-import { editProblem, occurrences } from "./text-edits";
+import { occurrences } from "./text-edits";
 
 export type PersonalOwner = { workspaceId: string; userId: string };
 export type PersonalActor = { kind: "person" } | { kind: "agent"; runId: string };
@@ -67,6 +67,11 @@ export function derive(content: string): { description: string | null; type: str
 }
 
 const baseName = (path: string): string => path.split("/").pop() ?? path;
+const memoryFull = () => new PersonalMemoryError("memory_full", `Personal memory holds ${MAX_DOCUMENTS} documents. Add this to an existing document, or ask the person to delete one. Nothing was saved.`);
+const checkWriteError = (error: { code?: string; message?: string } | null) => {
+  if (error?.code === "23514" && error.message === "personal_memory_document_limit") throw memoryFull();
+  if (error) throw error;
+};
 
 type Row = {
   path: string;
@@ -186,10 +191,7 @@ export async function writeDocuments(
   const known = new Set(((existing ?? []) as unknown as Array<{ path: string }>).map((row) => row.path));
   const creates = new Set(changes.filter((change) => !known.has(change.path)).map((change) => change.path));
   if (known.size + creates.size > MAX_DOCUMENTS) {
-    throw new PersonalMemoryError(
-      "memory_full",
-      `Personal memory holds ${MAX_DOCUMENTS} documents. Add this to an existing document, or ask the person to delete one. Nothing was saved.`,
-    );
+    throw memoryFull();
   }
 
   const written: string[] = [];
@@ -201,16 +203,16 @@ export async function writeDocuments(
     if (change.baseSha === null) {
       const { error } = await table().insert({ ...keys, ...columns });
       if (error?.code === "23505") conflicts.push(await currentOf(client, owner, change.path));
-      else if (error) throw error;
+      else if (error) checkWriteError(error);
       else written.push(change.path);
     } else if (typeof change.baseSha === "string") {
       const { data, error } = await table().update(columns).match(keys).eq("content_hash", change.baseSha).select("path");
-      if (error) throw error;
+      if (error) checkWriteError(error);
       if (data && data.length > 0) written.push(change.path);
       else conflicts.push(await currentOf(client, owner, change.path));
     } else {
       const { error } = await table().upsert({ ...keys, ...columns }, { onConflict: "workspace_id,user_id,path" });
-      if (error) throw error;
+      if (error) checkWriteError(error);
       written.push(change.path);
     }
   }
@@ -238,7 +240,7 @@ export async function editDocument(
     for (const [index, change] of edits.entries()) {
       const found = occurrences(text, change.old_text);
       if (found !== 1) {
-        throw new PersonalMemoryError(found === 0 ? "old_text_not_found" : "old_text_not_unique", editProblem(index, path, found, change.old_text));
+        throw new PersonalMemoryError(found === 0 ? "old_text_not_found" : "old_text_not_unique", `Edit ${index + 1} ${found === 0 ? "was not found" : "matches more than once"} in ${path}. Read the document and provide an exact, unique passage. Nothing was saved.`);
       }
       text = text.replace(change.old_text, () => change.new_text);
     }

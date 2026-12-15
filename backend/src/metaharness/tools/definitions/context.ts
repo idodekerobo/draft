@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { ANY_RUN } from "draft-core/tools";
+import { ANY_RUN, callerRun } from "draft-core/tools";
 import { createContextExportLink, exportInstructions } from "../../../context-export/link";
 import { getWorkspaceContext } from "../../../services/workspace-context";
 import { documentHistory, getContextLogEntry, searchContextLog } from "../../../services/context-history";
@@ -10,6 +10,9 @@ import { canSeeContextPath, visibleContext } from "../../context/visible-context
 import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
 import { callerWorkspaceId, requireRun, requireUser } from "./shared";
 import { editProblem, occurrences } from "../../context/text-edits";
+import { personalScope } from "../../context/personal-scope";
+import { isDelete, personalAudit, personalEdit, personalExport, personalList, personalRead, personalWrite } from "./context-personal";
+import { recordError } from "../../../errors/record-error";
 import { isSynthesisRun } from "draft-core/run-spec";
 import { lengthProblem, MAX_REASON_LENGTH, MAX_SUMMARY_LENGTH } from "../../../services/context-change";
 
@@ -57,6 +60,17 @@ const RETRY_CAP_RESULT: ToolHandlerResult = {
 
 const EDIT_ATTEMPTS = 3;
 
+const scopeField = z.enum(["team", "personal"]).optional();
+
+const SCOPE_DESCRIPTION = ` scope: "personal" reads or changes the personal memory of the person you work for (only they and their agents can see it). Default is "team".`;
+
+async function safePersonal(workspaceId: string, operation: string, work: () => Promise<ToolHandlerResult>): Promise<ToolHandlerResult> {
+  try { return await work(); } catch {
+    void recordError({ workspaceId, operation: "execution", code: "personal_memory_failed", message: "Personal memory operation failed", detail: { operation } });
+    throw new Error("Personal memory operation failed.");
+  }
+}
+
 const REASON_DESCRIPTION = `Why you are making this change, up to ${MAX_REASON_LENGTH} characters. It is kept in the context log, with the text removed and added, so a later run can see why. Required for agent runs. summary is the one-line entry in the activity feed.`;
 
 const reasonRequired = (): ToolHandlerResult =>
@@ -77,9 +91,13 @@ export function createContextTools(client: SupabaseClient) {
     name: "context.list",
     mcp: true,
     description:
-      "List dimensions in Draft's maintained business map. Use context for orientation; use sources.search when you need cross-provider evidence beyond the synthesized map.",
-    input: z.object({}),
-    handler: async ({ caller }) => {
+      "List dimensions in Draft's maintained business map. Use context for orientation; use sources.search when you need cross-provider evidence beyond the synthesized map." + SCOPE_DESCRIPTION,
+    input: z.strictObject({ scope: scopeField }),
+    handler: async ({ input, caller }) => {
+      if (input.scope === "personal") {
+        const gate = await personalScope(client, caller);
+        return gate.ok ? safePersonal(gate.owner.workspaceId, "list", () => personalList(client, gate.owner)) : gate.refusal;
+      }
       const result = await getWorkspaceContext(callerWorkspaceId(caller), undefined, client);
       if (!result.ok) return { status: "ok", output: { dimensions: [] as Array<{ name: string; path: string }> } };
       const dimensions = Object.keys(visibleContext(caller, result.snapshot.documents))
@@ -94,8 +112,9 @@ export function createContextTools(client: SupabaseClient) {
     name: "context.read",
     mcp: true,
     description:
-      "Read the latest memory or the stable business map. For the latest information, pass dimensions: [\"memory\"] and a period: memory is a chronological log of daily, weekly, and monthly summaries, and the freshest source. Without period, memory returns the whole accumulated log. Other dimensions are current-state background. For direct evidence, search sources and then read the selected source; the calling agent owns investigation and answer generation. A run can also pass paths to read exact documents.",
-    input: z.object({
+      "Read the latest memory or the stable business map. For the latest information, pass dimensions: [\"memory\"] and a period: memory is a chronological log of daily, weekly, and monthly summaries, and the freshest source. Without period, memory returns the whole accumulated log. Other dimensions are current-state background. For direct evidence, search sources and then read the selected source; the calling agent owns investigation and answer generation. A run can also pass paths to read exact documents." + SCOPE_DESCRIPTION,
+    input: z.strictObject({
+      scope: scopeField,
       dimensions: z.array(z.string()).optional().describe("Dimension names to read; omit for all."),
       period: z
         .string()
@@ -107,7 +126,12 @@ export function createContextTools(client: SupabaseClient) {
       logId: z.string().uuid().optional().describe("Read one context log entry in full, by the id a history entry gave. History entries cut long removed and added text; this returns all of it."),
       historySearch: z.string().min(1).max(200).optional().describe("Search the context log across all documents for words in a change's reason, the text it removed or the text it added. Returns the matching log entries, newest first. Use it to find out why something was removed."),
     }),
+    auditArguments: (input) => input.scope === "personal" ? personalAudit("read", input.paths ?? []) : input,
     handler: async ({ input, caller }) => {
+      if (input.scope === "personal") {
+        const gate = await personalScope(client, caller);
+        return gate.ok ? safePersonal(gate.owner.workspaceId, "read", () => personalRead(client, gate.owner, input)) : gate.refusal;
+      }
       if (input.period && input.dimensions?.length !== 1) {
         return refuse("invalid_period", "period requires exactly one dimension, e.g. dimensions: [\"memory\"]");
       }
@@ -161,10 +185,14 @@ export function createContextTools(client: SupabaseClient) {
     name: "context.export",
     mcp: true,
     description:
-      "Get a short-lived download link to the full context as a zip of markdown files (all dimensions, including memory). Prefer this over context.read when the user wants the files on disk; the bytes skip your context window. Follow the returned instructions to fetch and unzip.",
+      "Get a short-lived download link to the full context as a zip of markdown files (all dimensions, including memory). Prefer this over context.read when the user wants the files on disk; the bytes skip your context window. Follow the returned instructions to fetch and unzip. With scope \"personal\" the files are returned in the result instead of a link." + SCOPE_DESCRIPTION,
     allowedOrigins: ["person"],
-    input: z.object({}),
-    handler: async ({ caller }) => {
+    input: z.strictObject({ scope: scopeField }),
+    handler: async ({ input, caller }) => {
+      if (input.scope === "personal") {
+        const gate = await personalScope(client, caller);
+        return gate.ok ? safePersonal(gate.owner.workspaceId, "export", () => personalExport(client, gate.owner)) : gate.refusal;
+      }
       const user = requireUser(caller, "context.export");
       const result = await createContextExportLink(user.workspaceId, user.userId, undefined, client);
       if (!result.ok) return contextRefusal(result);
@@ -173,22 +201,29 @@ export function createContextTools(client: SupabaseClient) {
   });
 
   const write = defineTool({
-    name: "context.write", eventExempt: "commit_context_write writes context_updated, with the run and the person it acted for",
-    allowedOrigins: ANY_RUN,
+    name: "context.write", eventExempt: "commit_context_write writes context_updated, with the run and the person it acted for; personal writes leave no event: they are private",
+    mcp: true,
+    allowedOrigins: ["person", ...ANY_RUN],
     description:
-      "Write Markdown documents to the company's shared context. Each change is checked against that document only. " +
-      "Changes that do not conflict are written. For each one that changed since you read it, you get its current content and sha back: merge your change and write again with that sha as baseSha, or drop it. " +
-      "To change part of an existing document, use context.edit instead: it needs no sha. Use context.write to create a document or to replace one whole.",
-    input: z.object({
+      'Create, replace or delete whole Markdown documents. For scope "team" (the company\'s shared context) this is for agent runs only; team context otherwise changes through synthesis. ' +
+      'For scope "personal" (the person you work for) anyone acting for that person may call it. Each change is { path, content, baseSha } to create (baseSha: null) or replace a document. ' +
+      "Only the person can delete; if a document is wrong, tell them. Update an existing document before you create a new one. " +
+      "Each change is checked against that document only. For each one that changed since you read it, you get its current content and sha back: merge your change and write again with that sha as baseSha, or drop it. " +
+      "To change part of a document, use context.edit: it needs no sha." + SCOPE_DESCRIPTION,
+    input: z.strictObject({
+      scope: scopeField,
       summary: z.string().min(1),
       reason: z.string().optional().describe(REASON_DESCRIPTION),
       changes: z
         .array(
-          z.object({
-            path: z.string().min(1),
-            content: z.string(),
-            baseSha: z.string().regex(SHA256).nullable().optional(),
-          }),
+          z.union([
+            z.strictObject({
+              path: z.string().min(1),
+              content: z.string(),
+              baseSha: z.string().regex(SHA256).nullable().optional(),
+            }),
+            z.strictObject({ path: z.string().min(1), delete: z.literal(true) }),
+          ]),
         )
         .min(1),
     }),
@@ -198,13 +233,26 @@ export function createContextTools(client: SupabaseClient) {
       const outside = input.changes.find((change) => !prefixes.some((prefix) => change.path.startsWith(prefix)));
       return outside ? `${outside.path} is outside the paths this run may write` : null;
     },
-    auditArguments: (input) => ({
-      summary: input.summary,
-      reasonBytes: input.reason === undefined ? 0 : Buffer.byteLength(input.reason),
-      changes: input.changes.map((change) => ({ path: change.path, bytes: Buffer.byteLength(change.content), baseSha: change.baseSha })),
-    }),
+    auditArguments: (input) =>
+      input.scope === "personal"
+        ? personalAudit(input.changes.every(isDelete) ? "delete" : "write", input.changes.map((change) => change.path))
+        : {
+            summary: input.summary,
+            reasonBytes: input.reason === undefined ? 0 : Buffer.byteLength(input.reason),
+            changes: input.changes.map((change) => (isDelete(change) ? { path: change.path, delete: true } : { path: change.path, bytes: Buffer.byteLength(change.content), baseSha: change.baseSha })),
+          },
     handler: async ({ input, caller }) => {
-      const run = requireRun(caller, "context.write");
+      if (input.scope === "personal") {
+        const gate = await personalScope(client, caller);
+        if (!gate.ok) return gate.refusal;
+        const agentRun = callerRun(caller);
+        if (agentRun && (await conflictedWrites(client, agentRun.id)) >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
+        return safePersonal(gate.owner.workspaceId, "write", () => personalWrite(client, gate.owner, caller, input.changes));
+      }
+      if (caller.origin.kind !== "run") return refuse("team_write_runs_only", "Team context changes through synthesis or context.edit. Nothing was saved.");
+      const run = caller.origin.run;
+      const changes = input.changes.flatMap((change) => (isDelete(change) ? [] : [change]));
+      if (changes.length !== input.changes.length) return refuse("delete_not_supported", "Team context documents cannot be deleted with context.write. Nothing was saved.");
       const tooLong = textProblem(input);
       if (tooLong) return tooLong;
       if (!input.reason?.trim()) return reasonRequired();
@@ -216,7 +264,7 @@ export function createContextTools(client: SupabaseClient) {
         workspaceId: run.workspaceId,
         agentRunId: run.id,
         baseVersionId: run.inputs.contextVersionId,
-        changes: input.changes,
+        changes,
         summary: input.summary,
         changeReason: input.reason,
         reason: isSynthesisRun(run) ? "synthesis" : "agent_write",
@@ -250,25 +298,36 @@ export function createContextTools(client: SupabaseClient) {
       "Change part of one document. Each edit replaces old_text, which must occur exactly once in the document, with new_text. An empty new_text deletes it. " +
       "Edits apply in order and are saved together, and only if all of them apply. You need no sha: if another writer changed a different part of the document, " +
       "your edits still apply. Use context.write to create a document or to replace one whole. " +
-      "A person or their agent may call it to correct the shared context while they work; the change shows in the activity log with that person as the actor.",
-    input: z.object({
+      "A person or their agent may call it to correct the shared context while they work; the change shows in the activity log with that person as the actor." + SCOPE_DESCRIPTION,
+    input: z.strictObject({
+      scope: scopeField,
       path: z.string().min(1),
       summary: z.string().min(1),
       reason: z.string().optional().describe(`${REASON_DESCRIPTION} A person may leave it out; the summary is used.`),
-      edits: z.array(z.object({ old_text: z.string().min(1), new_text: z.string() })).min(1).max(50),
+      edits: z.array(z.strictObject({ old_text: z.string().min(1), new_text: z.string() })).min(1).max(50),
     }),
     checkLimits: (limits, input) => {
       const prefixes = limits?.pathPrefixes;
       if (!prefixes) return null;
       return prefixes.some((prefix) => input.path.startsWith(prefix)) ? null : `${input.path} is outside the paths this run may write`;
     },
-    auditArguments: (input) => ({
-      path: input.path,
-      summary: input.summary,
-      reasonBytes: input.reason === undefined ? 0 : Buffer.byteLength(input.reason),
-      edits: input.edits.map((change) => ({ oldBytes: Buffer.byteLength(change.old_text), newBytes: Buffer.byteLength(change.new_text) })),
-    }),
+    auditArguments: (input) =>
+      input.scope === "personal"
+        ? personalAudit("edit", [input.path])
+        : {
+            path: input.path,
+            summary: input.summary,
+            reasonBytes: input.reason === undefined ? 0 : Buffer.byteLength(input.reason),
+            edits: input.edits.map((change) => ({ oldBytes: Buffer.byteLength(change.old_text), newBytes: Buffer.byteLength(change.new_text) })),
+          },
     handler: async ({ input, caller }) => {
+      if (input.scope === "personal") {
+        const gate = await personalScope(client, caller);
+        if (!gate.ok) return gate.refusal;
+        const agentRun = callerRun(caller);
+        if (agentRun && (await conflictedWrites(client, agentRun.id)) >= MAX_CONFLICTED_WRITES) return RETRY_CAP_RESULT;
+        return safePersonal(gate.owner.workspaceId, "edit", () => personalEdit(client, gate.owner, caller, input));
+      }
       const { origin } = caller;
       const run = origin.kind === "run" ? requireRun(caller, "context.edit") : null;
       const person = run ? null : requireUser(caller, "context.edit");
