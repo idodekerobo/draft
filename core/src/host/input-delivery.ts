@@ -1,4 +1,5 @@
 import { normalizeInputText, type InputBlockReason, type InputFailReason, type PendingAttachment } from "../live-sessions";
+import { trace } from "../latency-trace";
 import { classifyPane, type PaneState } from "./pane-state";
 
 /*
@@ -36,6 +37,8 @@ export interface DeliveryDeps {
   sleep(ms: number): Promise<void>;
   /** The exact text to paste, when a message carries files that must be written first. Throws if a file cannot be. */
   render?(input: PendingInput): Promise<string>;
+  /** Only for the latency trace. */
+  sessionId?: string;
 }
 
 const BLOCK_REASONS: Record<Exclude<PaneState, "ready">, InputBlockReason> = {
@@ -63,6 +66,10 @@ export class InputDelivery {
 
   constructor(private readonly deps: DeliveryDeps) {}
 
+  private traceStep(step: "host_checked" | "input_claimed", inputId: string, extra?: Record<string, string>) {
+    if (this.deps.sessionId) trace(step, { sessionId: this.deps.sessionId, inputId }, extra);
+  }
+
   /** Inputs left `delivering` by an earlier run have no known outcome. Call after the transcript has caught up. */
   private async recover(pending: PendingInput[]): Promise<void> {
     for (const input of pending.filter((i) => i.state === "delivering")) {
@@ -83,16 +90,19 @@ export class InputDelivery {
 
         const state = classifyPane(await this.deps.capture());
         if (state !== "ready") {
+          this.traceStep("host_checked", next.id, { blocked: BLOCK_REASONS[state] });
           await this.report(next.id, BLOCK_REASONS[state]);
           return;
         }
         if (next.payload?.steer === false && (await this.deps.turnRunning?.())) {
+          this.traceStep("host_checked", next.id, { blocked: "turn_running" });
           await this.report(next.id, "turn_running");
           return;
         }
         const taken = await this.deps.setState(next.id, ["queued"], "delivering");
         this.claimed.add(next.id);
         if (!taken) return;
+        this.traceStep("input_claimed", next.id);
         if (!(await this.deliver(next))) return;
       }
     } finally {

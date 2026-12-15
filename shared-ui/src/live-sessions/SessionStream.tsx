@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { countRowMount, startFlickerProbe, trace } from "./latency-trace";
 import { AgentPanel } from "./agent-transcript";
 import { Disclosure } from "./view-state";
 import { cachedMarkdown } from "./markdown-cache";
@@ -291,6 +292,11 @@ function Item({ item, allItems = [], waitingSessions = NO_SESSIONS, onOpenSessio
 
 
 /** Open requests are shown in the approval panel, not in the stream. */
+function MountProbe({ id }: { id: string }) {
+  useEffect(() => countRowMount(id), [id]);
+  return null;
+}
+
 const StreamList = memo(function StreamList({
   items: all,
   ownerName = "User",
@@ -311,6 +317,7 @@ const StreamList = memo(function StreamList({
   idPrefix,
   waitingSessions,
   onOpenSession,
+  traceSessionId,
 }: {
   items: StreamItem[];
   ownerName?: string;
@@ -338,7 +345,15 @@ const StreamList = memo(function StreamList({
   waitingSessions?: ReadonlySet<string>;
   /** Opens a session inside the app. Without it, a link to a session opens its web address. */
   onOpenSession?: (sessionId: string) => void;
+  /** Only for the latency trace: which session this list shows. */
+  traceSessionId?: string;
 }) {
+  const lastSeq = [...all].reverse().find((item) => item.type !== "pending" && item.type !== "live")?.seq;
+  useLayoutEffect(() => {
+    if (!traceSessionId || lastSeq === undefined) return;
+    startFlickerProbe();
+    trace("rendered", { sessionId: traceSessionId, seq: lastSeq });
+  }, [traceSessionId, lastSeq]);
   const items = all.filter((item) => item.type !== "approval" || item.resolved !== null);
   if (items.length === 0) return showEmpty ? <p className="ui-muted" role="status">Waiting for the first message…</p> : null;
 
@@ -357,6 +372,7 @@ const StreamList = memo(function StreamList({
             id={item.type === "pending" || item.type === "live" ? undefined : `${idPrefix ?? ""}${item.type === "tool" && item.agent?.hostSeq === null ? `agent-${encodeURIComponent(item.agent.key)}` : messageDomId(item.seq)}`}
             className={`ui-stream__item ui-stream__item--${item.type === "pending" ? "user" : item.type === "live" || fromDraft ? "assistant" : item.type}${item.type === "tool" && (item.children || item.agent) ? " ui-stream__item--agent" : ""}${human ? ` ui-stream__item--human${mine ? "" : " ui-stream__item--theirs"}` : ""}${item.type !== "pending" && item.type !== "live" && item.seq === highlightSeq ? " ui-stream__item--highlight" : ""}`}
           >
+            {traceSessionId && <MountProbe id={String(keyOf(item))} />}
             <Item item={item} settled={settled} idPrefix={idPrefix} allItems={all} waitingSessions={waitingSessions} onOpenSession={onOpenSession} mine={mine} ownerName={ownerName} hostName={hostName} viewerId={viewerId} linkFor={linkFor} harness={harness} onSteer={onSteer} onCancel={onCancel} onShowRequest={onShowRequest} onSkipQuestions={onSkipQuestions} onDismissPrompt={onDismissPrompt} />
           </li>
         );

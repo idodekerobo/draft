@@ -1,5 +1,6 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { SIGNAL_EVENTS } from "draft-core/live-sessions";
+import { traceTopicMessage } from "draft-core/latency-trace";
 
 type Listener = (event: string, payload?: unknown) => void;
 interface Entry {
@@ -30,7 +31,10 @@ export function createSignalWatcher(getClient: () => Pick<SupabaseClient, "chann
       if (document.visibilityState === "visible") tell(SIGNAL_EVENTS.catchUp);
     };
     const entry: Entry = { channel, listeners, subscribed: false, leave: () => {} };
-    channel.on("broadcast", { event: "*" }, (message) => tell(message.event, message.payload)).subscribe((status) => {
+    channel.on("broadcast", { event: "*" }, (message) => {
+      traceTopicMessage(topic, message.event, message.payload);
+      tell(message.event, message.payload);
+    }).subscribe((status) => {
       entry.subscribed = status === "SUBSCRIBED";
       reportConnection();
       if (entry.subscribed) tell(SIGNAL_EVENTS.catchUp);

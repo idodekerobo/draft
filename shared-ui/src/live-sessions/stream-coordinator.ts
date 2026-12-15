@@ -1,3 +1,4 @@
+import { trace } from "./latency-trace";
 import type { QueryClient } from "@tanstack/react-query";
 import type { SessionLightState } from "draft-core/live-sessions";
 import { mergeTranscriptPage, transcriptEvents } from "./transcript-pages";
@@ -96,6 +97,7 @@ export class StreamCoordinator {
     this.pendingFullAt = this.pendingFullAt !== null && this.pendingFullAt <= startedAt ? null : this.pendingFullAt;
     try {
       const result = await read(startedAt);
+      trace("cache_applied", { sessionId: this.sessionId }, { mode: "full" });
       if (epoch === this.epoch) this.fullSucceeded(startedAt);
       return result;
     } catch (error) {
@@ -167,6 +169,7 @@ export class StreamCoordinator {
     } as LiveSession;
     const events = page.events === current.page?.events && page.dependencies === current.page.dependencies ? current.events : transcriptEvents(page);
     this.client.setQueryData<SessionStreamData>(this.key, { ...current, page, events, session, approvals: light.approvals });
+    trace("cache_applied", { sessionId: this.sessionId, seq: page?.readThrough }, { mode: "light" });
     patchSessionFields(this.client, session.id, {
       ...mergeForwardFields({}, fields),
       open_approval_count: fields.open_approval_count,

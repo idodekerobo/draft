@@ -1,3 +1,4 @@
+import { trace } from "draft-core/latency-trace";
 import { enqueueSessionMessage, type QueuedSessionMessage } from "../metaharness/sessions/features/inputs/enqueue";
 import { VIEWER_INPUT_LIMIT, viewerMessageInputs } from "../metaharness/sessions/viewer-inputs";
 import { notifyWatches } from "../metaharness/sessions/production";
@@ -93,6 +94,7 @@ async function createInput(workspaceId: string, sessionId: string, userId: strin
     const code = error instanceof Error ? error.message : "input_create_failed";
     return knownDbError(code) ?? errorResponse("input_create_failed", 500, error, workspaceId, sessionId);
   }
+  trace("input_committed", { sessionId, inputId: stored.id });
   const wake = await wakeIfSleeping(workspaceId, sessionId, stored);
   let files: SessionAttachmentRow[] = [];
   try {

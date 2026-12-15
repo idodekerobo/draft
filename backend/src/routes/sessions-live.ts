@@ -1,3 +1,4 @@
+import { trace } from "draft-core/latency-trace";
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
 import { CODEX_ROLLOUT_OBJECT, CODEX_ROLLOUT_META_OBJECT, RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
@@ -479,6 +480,7 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
       return knownDbError(error.message) ?? errorResponse("append_failed", 500, error, workspaceId, sessionId);
     }
     ({ last_seq: lastSeq, inserted } = data as { last_seq: number; inserted: number });
+    if (inserted > 0) trace("event_committed", { sessionId, seq: lastSeq }, { count: inserted });
     if (inserted > 0 && firstPrompt) await matchConsumedInputs(workspaceId, sessionId, owned.session.last_seq, lastSeq);
     if (inserted > 0 && events.some((event) => event.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
   } else if (owned.session.host_id !== hostId) {

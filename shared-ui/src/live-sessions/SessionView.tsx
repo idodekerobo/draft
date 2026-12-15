@@ -771,6 +771,7 @@ function SessionContents({
               linkFor={shareBaseUrl ? linkFor : undefined}
               onOpenSession={onOpenSession}
               highlightSeq={highlightSeq}
+              traceSessionId={sessionId}
             />
           </DisclosureState.Provider>
           </AgentTranscripts.Provider>

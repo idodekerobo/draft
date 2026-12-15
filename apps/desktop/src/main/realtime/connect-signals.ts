@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { getFreshAccessToken } from "draft-core/auth-state";
 import { SIGNAL_EVENTS } from "draft-core/live-sessions";
+import { traceTopicMessage } from "draft-core/latency-trace";
 import type { SignalSource } from "./realtime-manager";
 
 const TOKEN_REFRESH_MS = 10 * 60_000;
@@ -68,7 +69,10 @@ export function createSignalSource({ makeClient, getToken, now = Date.now }: Dep
       const channel = live.channel(topic, { config: topic.startsWith("live:") ? { private: true, broadcast: { self: true } } : { private: true } });
       let subscribed = false;
       let failureLogged = false;
-      channel.on("broadcast", { event: "*" }, (message) => onEvent(message.event, message.payload)).subscribe((status, error) => {
+      channel.on("broadcast", { event: "*" }, (message) => {
+        traceTopicMessage(topic, message.event, message.payload);
+        onEvent(message.event, message.payload);
+      }).subscribe((status, error) => {
         subscribed = status === "SUBSCRIBED";
         onConnected(subscribed);
         if (subscribed) onEvent(SIGNAL_EVENTS.catchUp);

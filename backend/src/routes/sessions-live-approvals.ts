@@ -1,3 +1,4 @@
+import { trace } from "draft-core/latency-trace";
 import { notifyWaiting, notifyWatches } from "../metaharness/sessions/production";
 import { harnessModes, isEffortFor, isKnownModel } from "draft-core/harnesses";
 import { MAX_DECISION_MESSAGE_CHARS } from "draft-core/live-sessions";
@@ -188,6 +189,7 @@ export const STOP = withAuth<StopRequest>(async (req, caller) => {
     p_payload: {},
   });
   if (error) return knownDbError(error.message) ?? errorResponse("stop_failed", 500, error, workspaceId, sessionId);
+  trace("input_committed", { sessionId }, { kind: "stop" });
   return Response.json({ ok: true, withdrawn }, { status: 201 });
 });
 
