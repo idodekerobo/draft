@@ -159,3 +159,18 @@ describe("createSignalSource", () => {
     expect(t.channels).toHaveLength(0);
   });
 });
+
+it("rejoins a session topic after five minutes and ignores the old channel", async () => {
+  const t = setup();
+  const seen: string[] = [];
+  const { leave } = t.source("signals:session:s1", (event) => seen.push(event), () => {});
+  await flush();
+  t.channels[0]!.join();
+  for (let step = 0; step < 20; step++) { t.advance(15_000); await t.tick(); }
+  expect(t.channels).toHaveLength(2);
+  t.channels[0]!.deliver("stale");
+  t.channels[1]!.join();
+  t.channels[1]!.deliver("events");
+  expect(seen).toEqual(["catch-up", "catch-up", "events"]);
+  leave();
+});

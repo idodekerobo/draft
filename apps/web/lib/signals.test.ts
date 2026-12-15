@@ -126,3 +126,19 @@ describe("createSignalWatcher", () => {
     expect(states).toEqual([true, false, false, false, true, false, true, true]);
   });
 });
+
+it("rejoins a private session topic and ignores the old channel", async () => {
+  const { client, channels } = fakeClient();
+  const watcher = createSignalWatcher(() => client);
+  const seen: string[] = [];
+  const stop = watcher.watch("signals:session:s1", (event) => seen.push(event));
+  channels[0].subscribed();
+  await watcher.rejoin("signals:session:s1");
+  expect(channels[0].removed).toBe(true);
+  expect(channels).toHaveLength(2);
+  channels[0].sendBroadcast("stale");
+  channels[1].subscribed();
+  channels[1].sendBroadcast("events");
+  expect(seen).toEqual(["catch-up", "catch-up", "events"]);
+  stop();
+});
