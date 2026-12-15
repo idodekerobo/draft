@@ -276,7 +276,7 @@ describe("Drive connection folders", () => {
 });
 
 it("disconnects both of the caller's Google products and removes synced folders", async () => {
-  const { disconnectConnection } = await import("../../../integrations/disconnect");
+  const { disconnectConnection } = await import("../../../connections/disconnect");
   const seen: string[] = [];
   const db = fakeDb({
     connections: [

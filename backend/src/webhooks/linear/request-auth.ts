@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CredentialError, resolveProviderCredential } from "../../credentials/resolve-provider-credential";
 import type { ConnectionRow } from "../../types/tables";
 import { readBoundedBody } from "../shared/read-bounded-body";
-import type { LinearWebhookPayload } from "../../ingestion/linear/normalize";
+import type { LinearWebhookPayload } from "../../connections/linear/normalize";
 
 export const DEFAULT_LINEAR_WEBHOOK_BODY_LIMIT_BYTES = 1024 * 1024;
 

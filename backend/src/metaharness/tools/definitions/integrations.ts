@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { ToolCaller } from "draft-core/tools";
-import { personalConnectionProvidersOrNone } from "../../../ingestion/gmail/access";
+import { personalConnectionProvidersOrNone } from "../../../connections/gmail/access";
 import { describeError } from "../../../errors/describe-error";
-import { disconnectConnection } from "../../../integrations/disconnect";
-import { INTEGRATION_PROVIDERS, createConnectRequest, listIntegrations } from "../../../integrations/service";
+import { disconnectConnection } from "../../../connections/disconnect";
+import { INTEGRATION_PROVIDERS, createConnectRequest, listIntegrations } from "../../../connections/service";
 import type { ConnectionProvider } from "../../../types/enums";
 import type { SlackChannelDeps } from "../connection-adapters/slack";
 import { createConnectionAdapters, type ConnectionAdapter, type ConnectionAdapterDeps, type ConnectionVerb } from "../connection-adapters";

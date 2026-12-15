@@ -1,14 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { googleOAuthSettings, type GoogleOAuthSettings } from "../../../config";
 import { recordError } from "../../../errors/record-error";
-import { driveAccessFor } from "../../../ingestion/google-drive/access";
-import { DriveApiError } from "../../../ingestion/google-drive/api";
-import { renderDriveFile } from "../../../ingestion/google-drive/render-file";
-import { driveVersionKey, writeDriveFile } from "../../../ingestion/google-drive/sync";
+import { driveAccessFor } from "../../../connections/google-drive/access";
+import { DriveApiError } from "../../../connections/google-drive/api";
+import { renderDriveFile } from "../../../connections/google-drive/render-file";
+import { driveVersionKey, writeDriveFile } from "../../../connections/google-drive/sync";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import type { ToolCaller } from "draft-core/tools";
 import type { BrowseInput, ConnectionAdapter, ReadInput, ScopeInput, SearchInput } from "./types";
-import { type DriveFoldersDependencies, listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder } from "../../../ingestion/google-drive/folders-service";
+import { type DriveFoldersDependencies, listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder } from "../../../connections/google-drive/folders-service";
 import { callerWorkspaceId } from "../definitions/shared";
 
 export interface DriveToolDeps {

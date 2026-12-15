@@ -7,7 +7,7 @@ import { setupDbIntegrationTest } from "./support";
 // path (upsert_slack_message_if_connection_active) being safe to call from
 // both live and historical capture without corruption or duplication --
 // leaving the JS-level orchestration (pagination, budget, 429 handling,
-// checkpoint resumption) to backend/src/__tests__/ingestion/slack/backfill.test.ts.
+// checkpoint resumption) to backend/src/__tests__/connections/slack/backfill.test.ts.
 const { describeWithDatabase, db, createWorkspace } = setupDbIntegrationTest("slack backfill", "backfill");
 
 async function createSlackConnection(

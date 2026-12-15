@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { GoogleOAuthError, refreshGoogleAccessToken } from "../../ingestion/google/oauth";
-import { describeGoogleError, googleRequest } from "../../ingestion/google/request";
+import { GoogleOAuthError, refreshGoogleAccessToken } from "../../connections/google/oauth";
+import { describeGoogleError, googleRequest } from "../../connections/google/request";
 
 const rateLimit = (reason = "rateLimitExceeded") =>
   new Response(JSON.stringify({ error: { code: 403, message: "User-rate limit exceeded.", errors: [{ reason }] } }), { status: 403 });

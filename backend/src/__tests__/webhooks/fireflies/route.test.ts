@@ -22,7 +22,7 @@ function bunRequest(connectionKey: string): Bun.BunRequest<"/webhooks/fireflies/
 // Capture the real functions by value up front (before any mocking touches
 // the shared exports object) and restore them in afterAll.
 const realRequestAuthModule = await import("../../../webhooks/fireflies/request-auth");
-const realNormalizeModule = await import("../../../ingestion/fireflies/normalize");
+const realNormalizeModule = await import("../../../connections/fireflies/normalize");
 const realDbClientModule = await import("../../../db/client");
 const realEnqueueModule = await import("../../../events/enqueue-routine-events");
 const realEnqueueRoutineEvents = realEnqueueModule.enqueueRoutineEvents;
@@ -80,7 +80,7 @@ function restoreRealModules() {
     FirefliesWebhookAuthError: RealFirefliesWebhookAuthError,
     authenticateFirefliesWebhookRequest: realAuthenticateFirefliesWebhookRequest,
   }));
-  mock.module("../../../ingestion/fireflies/normalize", () => ({
+  mock.module("../../../connections/fireflies/normalize", () => ({
     ingestFirefliesMeeting: realIngestFirefliesMeeting,
   }));
   mock.module("../../../db/client", () => ({ serviceClient: realServiceClient }));
@@ -106,7 +106,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         throw new RealFirefliesWebhookAuthError("Fireflies webhook signature is invalid");
       },
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => {
         throw new Error("should not be called");
       },
@@ -136,7 +136,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
     }));
 
     let called: unknown[] | undefined;
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async (...args: unknown[]) => {
         called = args;
         return { sourceItemId: "item-1" };
@@ -170,7 +170,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         meetingId: "meeting-123",
       }),
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({ ingestFirefliesMeeting: async () => ({ sourceItemId: "item-1" }) }));
+    mock.module("../../../connections/fireflies/normalize", () => ({ ingestFirefliesMeeting: async () => ({ sourceItemId: "item-1" }) }));
     return evidence;
   }
 
@@ -230,7 +230,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
     }));
 
     let called = false;
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => {
         called = true;
         return { sourceItemId: "item-1" };
@@ -256,7 +256,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         meetingId: "meeting-123",
       }),
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => { throw new Error("ingestion failed"); },
     }));
 
@@ -279,7 +279,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         meetingId: "meeting-123",
       }),
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => ({ sourceItemId: "item-1" }),
     }));
 
@@ -302,7 +302,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         meetingId: "meeting-123",
       }),
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => {
         evidence.currentCredentialId = "credential-2";
         return { sourceItemId: "item-1" };
@@ -329,7 +329,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         meetingId: "meeting-123",
       }),
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => { throw new Error("should not be called"); },
     }));
 
@@ -349,7 +349,7 @@ describe("POST /webhooks/fireflies/:connectionKey", () => {
         throw new Error("db connection refused at 10.0.0.5:5432 with credentials xyz");
       },
     }));
-    mock.module("../../../ingestion/fireflies/normalize", () => ({
+    mock.module("../../../connections/fireflies/normalize", () => ({
       ingestFirefliesMeeting: async () => ({ sourceItemId: "item-1" }),
     }));
 

@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { RunNotAllowedError } from "../routines/built-in/synthesis/check-run-allowed";
 import { OccurrenceAlreadyDispatchedError } from "../routines/built-in/synthesis/prepare-run";
-import { materializeSlackBatches } from "../ingestion/slack/materialize-batches";
-import { runSlackBackfillDispatch } from "../ingestion/slack/backfill";
-import { syncDriveConnection } from "../ingestion/google-drive/sync";
+import { materializeSlackBatches } from "../connections/slack/materialize-batches";
+import { runSlackBackfillDispatch } from "../connections/slack/backfill";
+import { syncDriveConnection } from "../connections/google-drive/sync";
 import { getPendingSynthesisSourceItemIds } from "../routines/built-in/synthesis/get-pending-source-items";
 import { launchSynthesisRun } from "../routines/built-in/synthesis/orchestrate-run";
 import { retryPlan } from "../routines/built-in/synthesis/handle-run-failure";

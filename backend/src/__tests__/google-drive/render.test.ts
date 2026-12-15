@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { commentsHash, renderComments, withComments, type DriveComment } from "../../ingestion/google-drive/comments";
-import { renderDocument } from "../../ingestion/google-drive/render-doc";
-import { MAX_MARKDOWN_CHARS } from "../../ingestion/google-drive/render-common";
-import { MAX_SHEET_ROWS, renderSpreadsheet } from "../../ingestion/google-drive/render-sheet";
-import { renderPresentation } from "../../ingestion/google-drive/render-slides";
+import { commentsHash, renderComments, withComments, type DriveComment } from "../../connections/google-drive/comments";
+import { renderDocument } from "../../connections/google-drive/render-doc";
+import { MAX_MARKDOWN_CHARS } from "../../connections/google-drive/render-common";
+import { MAX_SHEET_ROWS, renderSpreadsheet } from "../../connections/google-drive/render-sheet";
+import { renderPresentation } from "../../connections/google-drive/render-slides";
 
 const para = (text: string, extra: Record<string, unknown> = {}) => ({
   paragraph: { elements: [{ textRun: { content: `${text}\n` } }], ...extra },

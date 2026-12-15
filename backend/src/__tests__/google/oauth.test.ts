@@ -15,7 +15,7 @@ import {
   revokeGoogleToken,
   SPREADSHEETS_SCOPE,
   verifyGoogleIdToken,
-} from "../../ingestion/google/oauth";
+} from "../../connections/google/oauth";
 import { createHash } from "node:crypto";
 
 const settings = { clientId: "client-1", clientSecret: "secret-1", redirectUri: "https://api.test/workspaces/google/callback" };

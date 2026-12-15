@@ -77,7 +77,7 @@ async function refuseMissingConnections(workspaceId: string, needed: string[]): 
 
 /** Gmail is personal, so only the owner's own live connection counts, never a teammate's. */
 async function refuseGmailNotConnected(client: SupabaseClient, workspaceId: string, owner: string): Promise<ToolHandlerResult | null> {
-  const { personalConnectionProviders } = await import("../../../ingestion/gmail/access");
+  const { personalConnectionProviders } = await import("../../../connections/gmail/access");
   if ((await personalConnectionProviders(client, workspaceId, owner)).has("gmail")) return null;
   return refuse("gmail_not_connected", "Gmail is not connected for the routine's owner. Ask the person whether to connect it, then call connections.connect with provider google.");
 }

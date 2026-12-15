@@ -7,7 +7,7 @@ process.env.INFERENCE_CREDENTIAL_KEK_V1 = Buffer.alloc(32, 7).toString("base64")
 process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= Buffer.alloc(32, 7).toString("base64");
 
 const { encryptCredentialPayload, CURRENT_CREDENTIAL_KEY_VERSION } = await import("../../credentials/crypto");
-const { releaseGoogleCredential } = await import("../../ingestion/google/release-credential");
+const { releaseGoogleCredential } = await import("../../connections/google/release-credential");
 const { createFakeDb } = await import("./fake-db");
 
 function setup(extraConnections: Array<Record<string, unknown>> = []) {

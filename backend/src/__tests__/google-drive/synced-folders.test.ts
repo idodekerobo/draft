@@ -8,12 +8,12 @@ process.env.GITHUB_APP_SLUG = process.env.GITHUB_APP_SLUG ?? "draft-test";
 process.env.GITHUB_APP_PRIVATE_KEY = process.env.GITHUB_APP_PRIVATE_KEY ?? "key";
 process.env.GITHUB_APP_WEBHOOK_SECRET = process.env.GITHUB_APP_WEBHOOK_SECRET ?? "secret";
 
-const { DriveApiError } = await import("../../ingestion/google-drive/api");
-const folders = await import("../../ingestion/google-drive/synced-folders");
+const { DriveApiError } = await import("../../connections/google-drive/api");
+const folders = await import("../../connections/google-drive/synced-folders");
 const routes = await import("../../routes/google-drive-folders");
 const { fakeClient, fakeDb } = await import("../routines/fake-client");
-type DriveApi = import("../../ingestion/google-drive/api").DriveApi;
-type DriveFile = import("../../ingestion/google-drive/api").DriveFile;
+type DriveApi = import("../../connections/google-drive/api").DriveApi;
+type DriveFile = import("../../connections/google-drive/api").DriveFile;
 
 function seed() {
   return fakeDb(
@@ -42,7 +42,7 @@ function fakeApi(files: Record<string, DriveFile>, extra: Partial<DriveApi> = {}
 
 const deps = (db: ReturnType<typeof seed>, api: DriveApi = fakeApi({})) => ({
   db: fakeClient(db),
-  driveAccess: (async () => ({ ok: true, api })) as unknown as typeof import("../../ingestion/google-drive/access").driveAccessFor,
+  driveAccess: (async () => ({ ok: true, api })) as unknown as typeof import("../../connections/google-drive/access").driveAccessFor,
   now: () => new Date("2026-11-20T00:00:00.000Z"),
 });
 

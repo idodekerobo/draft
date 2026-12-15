@@ -12,31 +12,31 @@ import { saveCredential } from "../credentials/harness-credential";
 import { resolveProviderCredential } from "../credentials/resolve-provider-credential";
 import { loadConfig } from "../config";
 import { CLAUDE_SESSION_CONNECTION_KEY } from "../ingestion/captured-sessions/constants";
-import { disconnectConnection } from "../integrations/disconnect";
-import { setSlackChannelMembership } from "../integrations/slack-channels";
-import { restartSlackListener } from "../ingestion/slack/bootstrap";
+import { disconnectConnection } from "../connections/disconnect";
+import { setSlackChannelMembership } from "../connections/slack-channels";
+import { restartSlackListener } from "../connections/slack/bootstrap";
 import { syncPeopleInBackground } from "../people/sync";
-import { registerSlackBatchMaterializationTask } from "../ingestion/slack/materialize-batches";
-import { initializeSlackBackfillForConnection, registerSlackBackfillTask } from "../ingestion/slack/backfill";
+import { registerSlackBatchMaterializationTask } from "../connections/slack/materialize-batches";
+import { initializeSlackBackfillForConnection, registerSlackBackfillTask } from "../connections/slack/backfill";
 import {
   joinPublicSlackChannels,
   listPublicSlackChannels,
   SlackProviderError,
-} from "../ingestion/slack/provider";
+} from "../connections/slack/provider";
 import {
   createLinearWebhook,
   deleteLinearWebhook,
   LinearProviderError,
-} from "../ingestion/linear/provider";
+} from "../connections/linear/provider";
 import { upsertConnection } from "../ingestion/upsert-source-item";
-import { fetchFirefliesAccountIdentity } from "../ingestion/fireflies/fetch-meeting";
+import { fetchFirefliesAccountIdentity } from "../connections/fireflies/fetch-meeting";
 import {
   createGranolaWebhookEndpoint,
   deleteGranolaWebhookEndpoint,
   GranolaProviderError,
-} from "../ingestion/granola/webhook-endpoints";
-import { listGranolaNotesSince } from "../ingestion/granola/fetch-note";
-import { ingestGranolaNote } from "../ingestion/granola/normalize";
+} from "../connections/granola/webhook-endpoints";
+import { listGranolaNotesSince } from "../connections/granola/fetch-note";
+import { ingestGranolaNote } from "../connections/granola/normalize";
 import type { ConnectionProvider } from "../types/enums";
 import type { ConnectionRow } from "../types/tables";
 import { recordRouteError } from "../errors/route-error";

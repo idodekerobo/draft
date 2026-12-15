@@ -5,7 +5,7 @@ import { isCloudInteractiveRun, withCloudGithubAccess } from "../../../../metaha
 import { createGithubTools } from "../../../../metaharness/tools/definitions/github";
 import { invokeTool } from "../../../../metaharness/tools/invoke-tool";
 import { ToolRegistry } from "../../../../metaharness/tools/tool-registry";
-import { githubClient } from "../../../../ingestion/github/client-instance";
+import { githubClient } from "../../../../connections/github/client-instance";
 import * as access from "../../../../auth/workspace-access";
 import { fakeClient, fakeDb } from "../../../routines/fake-client";
 

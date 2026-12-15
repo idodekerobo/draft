@@ -17,7 +17,7 @@ function bunRequest(connectionKey: string): Bun.BunRequest<"/webhooks/granola/:c
 // these here would otherwise leak into request-auth.test.ts when both run
 // in the same `bun test` process. Capture the real exports up front.
 const realRequestAuthModule = await import("../../../webhooks/granola/request-auth");
-const realNormalizeModule = await import("../../../ingestion/granola/normalize");
+const realNormalizeModule = await import("../../../connections/granola/normalize");
 const realDbClientModule = await import("../../../db/client");
 const RealGranolaWebhookAuthError = realRequestAuthModule.GranolaWebhookAuthError;
 const realAuthenticateGranolaWebhookRequest = realRequestAuthModule.authenticateGranolaWebhookRequest;
@@ -62,7 +62,7 @@ function restoreRealModules() {
     GranolaWebhookAuthError: RealGranolaWebhookAuthError,
     authenticateGranolaWebhookRequest: realAuthenticateGranolaWebhookRequest,
   }));
-  mock.module("../../../ingestion/granola/normalize", () => ({
+  mock.module("../../../connections/granola/normalize", () => ({
     ingestGranolaNote: realIngestGranolaNote,
   }));
   mock.module("../../../db/client", () => ({ serviceClient: realServiceClient }));
@@ -88,7 +88,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
         throw new RealGranolaWebhookAuthError("Granola webhook signature is invalid");
       },
     }));
-    mock.module("../../../ingestion/granola/normalize", () => ({
+    mock.module("../../../connections/granola/normalize", () => ({
       ingestGranolaNote: async () => { throw new Error("should not be called"); },
     }));
 
@@ -116,7 +116,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
     }));
 
     let called: unknown[] | undefined;
-    mock.module("../../../ingestion/granola/normalize", () => ({
+    mock.module("../../../connections/granola/normalize", () => ({
       ingestGranolaNote: async (...args: unknown[]) => {
         called = args;
         return { sourceItemId: "item-1" };
@@ -146,7 +146,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
         noteId: "not_123",
       }),
     }));
-    mock.module("../../../ingestion/granola/normalize", () => ({ ingestGranolaNote: async () => ({ sourceItemId: "item-1" }) }));
+    mock.module("../../../connections/granola/normalize", () => ({ ingestGranolaNote: async () => ({ sourceItemId: "item-1" }) }));
     const fired: unknown[] = [];
     mock.module("../../../events/enqueue-routine-events", () => ({ fireEnqueueRoutineEvents: (input: unknown) => fired.push(input) }));
 
@@ -179,7 +179,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
       }),
     }));
     let called = false;
-    mock.module("../../../ingestion/granola/normalize", () => ({
+    mock.module("../../../connections/granola/normalize", () => ({
       ingestGranolaNote: async () => { called = true; return { sourceItemId: "item-1" }; },
     }));
 
@@ -204,7 +204,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
       }),
     }));
     let called = false;
-    mock.module("../../../ingestion/granola/normalize", () => ({
+    mock.module("../../../connections/granola/normalize", () => ({
       ingestGranolaNote: async () => { called = true; return { sourceItemId: "item-1" }; },
     }));
 
@@ -228,7 +228,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
         noteId: "not_123",
       }),
     }));
-    mock.module("../../../ingestion/granola/normalize", () => ({
+    mock.module("../../../connections/granola/normalize", () => ({
       ingestGranolaNote: async () => { throw new Error("ingestion failed"); },
     }));
 
@@ -247,7 +247,7 @@ describe("POST /webhooks/granola/:connectionKey", () => {
         throw new Error("db connection refused at 10.0.0.5:5432 with credentials xyz");
       },
     }));
-    mock.module("../../../ingestion/granola/normalize", () => ({
+    mock.module("../../../connections/granola/normalize", () => ({
       ingestGranolaNote: async () => ({ sourceItemId: "item-1" }),
     }));
 

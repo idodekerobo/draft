@@ -6,7 +6,7 @@ import {
   fetchFirefliesTranscriptText,
   FirefliesApiError,
   listFirefliesTranscripts,
-} from "../../../ingestion/fireflies/fetch-meeting";
+} from "../../../connections/fireflies/fetch-meeting";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import type { ConnectionAdapter, ProviderAction, ReadInput, SearchInput } from "./types";
 import { decodeToolCursor, encodeToolCursor, isoDate, pageBytes, personalMeetingToken } from "./meeting-access";

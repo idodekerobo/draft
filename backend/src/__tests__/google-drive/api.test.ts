@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DriveApiError, createDriveApi } from "../../ingestion/google-drive/api";
+import { DriveApiError, createDriveApi } from "../../connections/google-drive/api";
 
 function fakeFetch(responses: Array<{ status: number; body?: unknown }>) {
   const urls: URL[] = [];

@@ -2,9 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolCaller } from "draft-core/tools";
 import { recordError } from "../../../errors/record-error";
 import { googleOAuthSettings, type GoogleOAuthSettings } from "../../../config";
-import { gmailAccessFor } from "../../../ingestion/gmail/access";
-import { GmailApiError, type GmailApi } from "../../../ingestion/gmail/api";
-import { renderMessage } from "../../../ingestion/gmail/render";
+import { gmailAccessFor } from "../../../connections/gmail/access";
+import { GmailApiError, type GmailApi } from "../../../connections/gmail/api";
+import { renderMessage } from "../../../connections/gmail/render";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import type { ConnectionAdapter, ProviderAction, ReadInput, SearchInput } from "./types";
 

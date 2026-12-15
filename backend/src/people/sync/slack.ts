@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchSlackUsers, type SlackUsersResult } from "../../ingestion/slack/users";
+import { fetchSlackUsers, type SlackUsersResult } from "../../connections/slack/users";
 import { matchOrCreateFromDirectory } from "../match";
 import type { SyncCounts, SyncDeps } from "./index";
 

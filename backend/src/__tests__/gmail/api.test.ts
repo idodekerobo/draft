@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { createGmailApi, GmailApiError } from "../../ingestion/gmail/api";
+import { createGmailApi, GmailApiError } from "../../connections/gmail/api";
 
 const instant = { sleep: async () => {}, random: () => 0, maxRetries: 1 };
 

@@ -3,10 +3,10 @@ import { findToolPermission, type DraftToolLimits, type ToolCaller } from "draft
 import { fetchSlackConversationHistory, listSlackChannels } from "draft-core/integrations/slack-hosted";
 import { attributionLine } from "../../../notify/senders/agent/attribution";
 import { workspaceSlackCredentialId, resolveWorkspaceSlackBotToken } from "../../../notify/outbound/channels/slack/connection";
-import { postSlackMessage } from "../../../ingestion/slack/post";
+import { postSlackMessage } from "../../../connections/slack/post";
 import { countRunToolCalls } from "../../../people/limits";
-import { listIntegrations } from "../../../integrations/service";
-import { resolveSlackChannelEntries, updateSlackChannelMembership } from "../../../integrations/slack-channels";
+import { listIntegrations } from "../../../connections/service";
+import { resolveSlackChannelEntries, updateSlackChannelMembership } from "../../../connections/slack-channels";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import { callerWorkspaceId, requireUser } from "../definitions/shared";
 import type { ConnectionAdapter, ProviderAction } from "./types";

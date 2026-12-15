@@ -8,7 +8,7 @@ function bunRequest(connectionKey: string): Bun.BunRequest<"/webhooks/linear/:co
 }
 
 const realRequestAuthModule = await import("../../../webhooks/linear/request-auth");
-const realNormalizeModule = await import("../../../ingestion/linear/normalize");
+const realNormalizeModule = await import("../../../connections/linear/normalize");
 const RealLinearWebhookAuthError = realRequestAuthModule.LinearWebhookAuthError;
 const realAuthenticateLinearWebhookRequest = realRequestAuthModule.authenticateLinearWebhookRequest;
 const realIngestLinearEvent = realNormalizeModule.ingestLinearEvent;
@@ -21,7 +21,7 @@ function restoreRealModules() {
     LinearWebhookAuthError: RealLinearWebhookAuthError,
     authenticateLinearWebhookRequest: realAuthenticateLinearWebhookRequest,
   }));
-  mock.module("../../../ingestion/linear/normalize", () => ({
+  mock.module("../../../connections/linear/normalize", () => ({
     ingestLinearEvent: realIngestLinearEvent,
   }));
   mock.module("../../../events/enqueue-routine-events", () => ({
@@ -46,7 +46,7 @@ describe("POST /webhooks/linear/:connectionKey", () => {
       },
     }));
     let called = false;
-    mock.module("../../../ingestion/linear/normalize", () => ({
+    mock.module("../../../connections/linear/normalize", () => ({
       ingestLinearEvent: async () => {
         called = true;
       },
@@ -73,7 +73,7 @@ describe("POST /webhooks/linear/:connectionKey", () => {
       authenticateLinearWebhookRequest: async () => ({ connection, payload }),
     }));
     let called: unknown[] | undefined;
-    mock.module("../../../ingestion/linear/normalize", () => ({
+    mock.module("../../../connections/linear/normalize", () => ({
       ingestLinearEvent: async (...args: unknown[]) => {
         called = args;
         return { sourceItemId: "item-1" };
@@ -118,7 +118,7 @@ describe("POST /webhooks/linear/:connectionKey", () => {
       LinearWebhookAuthError: RealLinearWebhookAuthError,
       authenticateLinearWebhookRequest: async () => ({ connection, payload }),
     }));
-    mock.module("../../../ingestion/linear/normalize", () => ({ ingestLinearEvent: async () => ({ sourceItemId: "item-1" }) }));
+    mock.module("../../../connections/linear/normalize", () => ({ ingestLinearEvent: async () => ({ sourceItemId: "item-1" }) }));
     const fired: unknown[] = [];
     mock.module("../../../events/enqueue-routine-events", () => ({ fireEnqueueRoutineEvents: (input: unknown) => fired.push(input) }));
 

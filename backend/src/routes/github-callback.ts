@@ -1,6 +1,6 @@
 import { getInstallSession, resolveInstallSession } from "../auth/github-install-store";
-import { githubClient } from "../ingestion/github/client-instance";
-import { GithubClientError } from "../ingestion/github/client";
+import { githubClient } from "../connections/github/client-instance";
+import { GithubClientError } from "../connections/github/client";
 import { upsertConnection } from "../ingestion/upsert-source-item";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";

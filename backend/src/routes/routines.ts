@@ -14,7 +14,7 @@ import { ScheduleServiceError, createAgentRoutine, deleteRoutine, getRoutineTask
 import { validateCreate } from "../routines/validate-create";
 import { parseCursor } from "../activity/service";
 import { validatePatch } from "../routines/validate-patch";
-import { personalConnectionProviders } from "../ingestion/gmail/access";
+import { personalConnectionProviders } from "../connections/gmail/access";
 
 type SchedulesRequest = Bun.BunRequest<"/workspaces/:id/schedules">;
 type ScheduleRequest = Bun.BunRequest<"/workspaces/:id/schedules/:taskId">;

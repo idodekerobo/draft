@@ -1,5 +1,5 @@
 import { loadConfig } from "./config";
-import { startSlackListeners } from "./ingestion/slack/bootstrap";
+import { startSlackListeners } from "./connections/slack/bootstrap";
 import { startScheduler } from "./scheduling/bootstrap";
 import { registerWorkflows } from "./routines/register-workflows";
 import { registerRunResultEvents } from "./events/run-result";

@@ -11,7 +11,7 @@ const { parseAgentRunId, parseContextVersionId, parseScheduledTaskId, parseIsoTi
 const { personCaller, runCaller } = await import("draft-core/tools");
 const { encryptCredentialPayload, CURRENT_CREDENTIAL_KEY_VERSION } = await import("../../../credentials/crypto");
 const { createIntegrationTools } = await import("../../../metaharness/tools/definitions/integrations");
-const { personalConnectionProviders, personalConnectionProvidersOrNone } = await import("../../../ingestion/gmail/access");
+const { personalConnectionProviders, personalConnectionProvidersOrNone } = await import("../../../connections/gmail/access");
 const { invokeTool } = await import("../../../metaharness/tools/invoke-tool");
 const { ToolRegistry } = await import("../../../metaharness/tools/tool-registry");
 const { fakeClient, fakeDb } = await import("../../routines/fake-client");

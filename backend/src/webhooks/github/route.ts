@@ -6,13 +6,13 @@ import {
   ingestGithubPushEvent,
   type GithubPullRequestWebhookPayload,
   type GithubPushWebhookPayload,
-} from "../../ingestion/github/normalize";
+} from "../../connections/github/normalize";
 import {
   handleInstallationEvent,
   handleInstallationRepositoriesEvent,
   type GithubInstallationWebhookPayload,
   type GithubInstallationRepositoriesWebhookPayload,
-} from "../../ingestion/github/installation-sync";
+} from "../../connections/github/installation-sync";
 import { recordRouteError } from "../../errors/route-error";
 
 // GitHub posts everything to one App-level URL (no :connectionKey param,

@@ -8,8 +8,8 @@ function bunRequest(): Request {
 // exports in place, so capture the real bindings before mocking and restore
 // them in afterAll to avoid leaking into other test files in the same run.
 const realRequestAuthModule = await import("../../../webhooks/github/request-auth");
-const realNormalizeModule = await import("../../../ingestion/github/normalize");
-const realInstallationSyncModule = await import("../../../ingestion/github/installation-sync");
+const realNormalizeModule = await import("../../../connections/github/normalize");
+const realInstallationSyncModule = await import("../../../connections/github/installation-sync");
 const RealGithubWebhookAuthError = realRequestAuthModule.GithubWebhookAuthError;
 const realAuthenticateGithubWebhookRequest = realRequestAuthModule.authenticateGithubWebhookRequest;
 const realIngestGithubPullRequestEvent = realNormalizeModule.ingestGithubPullRequestEvent;
@@ -25,11 +25,11 @@ function restoreRealModules() {
     GithubWebhookAuthError: RealGithubWebhookAuthError,
     authenticateGithubWebhookRequest: realAuthenticateGithubWebhookRequest,
   }));
-  mock.module("../../../ingestion/github/normalize", () => ({
+  mock.module("../../../connections/github/normalize", () => ({
     ingestGithubPullRequestEvent: realIngestGithubPullRequestEvent,
     ingestGithubPushEvent: realIngestGithubPushEvent,
   }));
-  mock.module("../../../ingestion/github/installation-sync", () => ({
+  mock.module("../../../connections/github/installation-sync", () => ({
     handleInstallationEvent: realHandleInstallationEvent,
     handleInstallationRepositoriesEvent: realHandleInstallationRepositoriesEvent,
   }));
@@ -91,7 +91,7 @@ describe("POST /webhooks/github", () => {
       }),
     }));
     let called = false;
-    mock.module("../../../ingestion/github/normalize", () => ({
+    mock.module("../../../connections/github/normalize", () => ({
       ingestGithubPullRequestEvent: async () => {
         called = true;
       },
@@ -111,7 +111,7 @@ describe("POST /webhooks/github", () => {
       authenticateGithubWebhookRequest: async () => ({ eventType: "pull_request", payload, connection }),
     }));
     let called: unknown[] | undefined;
-    mock.module("../../../ingestion/github/normalize", () => ({
+    mock.module("../../../connections/github/normalize", () => ({
       ingestGithubPullRequestEvent: async (...args: unknown[]) => {
         called = args;
         return { skipped: true };
@@ -135,7 +135,7 @@ describe("POST /webhooks/github", () => {
       authenticateGithubWebhookRequest: async () => ({ eventType: "push", payload, connection }),
     }));
     let called: unknown[] | undefined;
-    mock.module("../../../ingestion/github/normalize", () => ({
+    mock.module("../../../connections/github/normalize", () => ({
       ingestGithubPullRequestEvent: async () => {
         throw new Error("should not be called");
       },
@@ -159,7 +159,7 @@ describe("POST /webhooks/github", () => {
       authenticateGithubWebhookRequest: async () => ({ eventType: "installation", payload, connection }),
     }));
     let called: unknown[] | undefined;
-    mock.module("../../../ingestion/github/installation-sync", () => ({
+    mock.module("../../../connections/github/installation-sync", () => ({
       handleInstallationEvent: async (...args: unknown[]) => {
         called = args;
       },
@@ -209,7 +209,7 @@ describe("POST /webhooks/github", () => {
     const connection = { id: "conn-1", workspace_id: "ws-1" };
     const fired: unknown[] = [];
     mock.module("../../../events/enqueue-routine-events", () => ({ fireEnqueueRoutineEvents: (input: unknown) => fired.push(input) }));
-    mock.module("../../../ingestion/github/normalize", () => ({
+    mock.module("../../../connections/github/normalize", () => ({
       ingestGithubPullRequestEvent: async () => ({ sourceItemId: "item-1" }),
       ingestGithubPushEvent: async () => ({ sourceItemIds: [] }),
     }));
@@ -232,7 +232,7 @@ describe("POST /webhooks/github", () => {
     const connection = { id: "conn-1", workspace_id: "ws-1" };
     const fired: unknown[] = [];
     mock.module("../../../events/enqueue-routine-events", () => ({ fireEnqueueRoutineEvents: (input: unknown) => fired.push(input) }));
-    mock.module("../../../ingestion/github/normalize", () => ({
+    mock.module("../../../connections/github/normalize", () => ({
       ingestGithubPullRequestEvent: async () => ({ skipped: true }),
       ingestGithubPushEvent: async () => ({ sourceItemIds: ["item-a", "item-b"] }),
     }));

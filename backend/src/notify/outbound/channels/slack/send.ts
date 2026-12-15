@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChannelSendResult, NotifyMessage } from "draft-core/notify";
 import { resolveWorkspaceSlackBotToken } from "./connection";
-import { openSlackDm, postSlackMessage, SlackSendError } from "../../../../ingestion/slack/post";
+import { openSlackDm, postSlackMessage, SlackSendError } from "../../../../connections/slack/post";
 import type { PersonIdentityRow } from "../../../../types/tables";
 import { DeliveryUncertainError, type NotifyChannel, type ReachablePerson } from "../../delivery/types";
 

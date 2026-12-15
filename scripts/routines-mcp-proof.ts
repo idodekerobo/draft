@@ -5,7 +5,7 @@
 import { createMcpHandler } from "../backend/node_modules/@modelcontextprotocol/server";
 import { buildMcpServer } from "../backend/src/mcp/tools";
 import { serviceClient } from "../backend/src/db/client";
-import { findConnectRequest } from "../backend/src/integrations/service";
+import { findConnectRequest } from "../backend/src/connections/service";
 
 const PRODUCTION_PROJECT_REF = "rffmhfqlkzkgkkzkxlly";
 if ((process.env.SUPABASE_URL ?? "").includes(PRODUCTION_PROJECT_REF)) {

@@ -4,7 +4,7 @@ import { assertWorkspaceAccess } from "../auth/workspace-access";
 import { createGoogleOAuthSession, getGoogleOAuthSession, type GoogleConnectProduct } from "../auth/google-oauth-state-store";
 import { googleOAuthSettings } from "../config";
 import { serviceClient } from "../db/client";
-import { buildGoogleAuthUrl, generatePkcePair } from "../ingestion/google/oauth";
+import { buildGoogleAuthUrl, generatePkcePair } from "../connections/google/oauth";
 import { recordRouteError } from "../errors/route-error";
 
 type CreateSessionRequest = Bun.BunRequest<"/workspaces/:id/google/connect-sessions">;
