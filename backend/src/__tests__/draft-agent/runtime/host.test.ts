@@ -15,6 +15,7 @@ class MemoryStore implements HostStore {
   sessions = new Map<string, HomeSessionRef & { ended: boolean }>();
   inputs: Array<PendingInput & { sessionId: string }> = [];
   transitions: Array<{ id: string; to: string; reason: string | null }> = [];
+  notes: Array<{ id: string; interrupted: boolean }> = [];
   renewResult: boolean | Error = true;
   released: string[] = [];
   addSession(n: number) {
@@ -59,6 +60,7 @@ class MemoryStore implements HostStore {
     this.transitions.push({ id: inputId, to, reason });
     return true;
   }
+  async recordStop(_session: HomeSessionRef, input: PendingInput, interrupted: boolean) { this.notes.push({ id: input.id, interrupted }); }
   async setSessionModel(sessionId: string, model: string) {
     this.sessions.get(sessionId)!.model = model;
   }
@@ -176,6 +178,7 @@ describe("the Home host", () => {
     const mode = t.store.addInput(id, "set_mode", { model: "claude-next" });
     await t.host.deliver(id);
     expect(t.store.transitions.filter((x) => x.id === stop).map((x) => x.to)).toEqual(["delivering", "consumed"]);
+    expect(t.store.notes).toEqual([{ id: stop, interrupted: true }]);
     expect(t.store.transitions.filter((x) => x.id === mode).map((x) => x.to)).toEqual(["delivering", "consumed"]);
     expect(t.store.sessions.get(id)!.model).toBe("claude-next");
   });

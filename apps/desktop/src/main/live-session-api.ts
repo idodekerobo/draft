@@ -264,11 +264,11 @@ export async function setLiveSessionMode(sessionId: string, change: { permission
   }
 }
 
-export async function stopLiveSession(sessionId: string, keepQueued = false): Promise<{ ok: true; withdrawn: string[] } | { ok: false; error: string }> {
+export async function stopLiveSession(sessionId: string, keepQueued = false): Promise<{ ok: true; withdrawn: string[]; stopId?: string } | { ok: false; error: string }> {
   try {
     const response = await hostServices().fetchServer(`${sessionBase(sessionId)}/stop`, { method: "POST", body: JSON.stringify(keepQueued ? { keepQueued: true } : {}) });
-    const body = (await response.json().catch(() => ({}))) as { withdrawn?: Array<{ text: string }> };
-    return { ok: true, withdrawn: (body.withdrawn ?? []).map((input) => input.text) };
+    const body = (await response.json().catch(() => ({}))) as { withdrawn?: Array<{ text: string }>; stopId?: string };
+    return { ok: true, withdrawn: (body.withdrawn ?? []).map((input) => input.text), stopId: body.stopId };
   } catch (error) {
     return { ok: false, error: error instanceof ServerError ? error.code : "stop_failed" };
   }

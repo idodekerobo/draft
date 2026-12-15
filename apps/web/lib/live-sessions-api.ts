@@ -95,8 +95,8 @@ export function liveSessionsApi(workspaceId: string): LiveSessionsApi {
     },
     stop: async (sessionId, options) => {
       try {
-        const result = await apiFetch<{ withdrawn?: Array<{ text: string }> }>(`${base}/${sessionId}/stop`, { method: "POST", body: JSON.stringify(options?.keepQueued ? { keepQueued: true } : {}) });
-        return { withdrawn: (result.withdrawn ?? []).map((input) => input.text) };
+        const result = await apiFetch<{ withdrawn?: Array<{ text: string }>; stopId?: string }>(`${base}/${sessionId}/stop`, { method: "POST", body: JSON.stringify(options?.keepQueued ? { keepQueued: true } : {}) });
+        return { withdrawn: (result.withdrawn ?? []).map((input) => input.text), stopId: result.stopId };
       } catch (error) {
         if (error instanceof ApiError) throw new Error(error.code);
         throw error;

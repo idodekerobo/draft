@@ -45,7 +45,7 @@ export interface LiveSessionsApi {
   actOnInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void>;
   decideApproval(sessionId: string, requestId: string, response: ApprovalResponse): Promise<ApprovalResult>;
   /** `withdrawn` holds the caller's own messages that Claude had not taken. Stop pulled them back. */
-  stop(sessionId: string, options?: { keepQueued?: boolean }): Promise<{ withdrawn: string[] }>;
+  stop(sessionId: string, options?: { keepQueued?: boolean }): Promise<{ withdrawn: string[]; stopId?: string }>;
   /** Asks the host to switch the session to these modes. It reports the mode it reaches, which the next poll shows. */
   setMode(sessionId: string, change: { permissionMode?: string; approvalMode?: string; model?: string | null; reasoningEffort?: string | null }): Promise<void>;
   /** Starts an ended session again on the owner's computer. Only the desktop app offers it. Throws with a message to show. */

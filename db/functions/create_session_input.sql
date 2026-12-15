@@ -51,6 +51,14 @@ begin
   if v_status = 'ended' then
     raise exception 'session_ended';
   end if;
+  if p_kind = 'stop' then
+    perform pg_advisory_xact_lock(hashtextextended(p_session_id::text || ':stop', 0));
+    select * into v_row from session_inputs
+    where session_id = p_session_id and kind = 'stop' and state in ('queued', 'delivering')
+    order by created_at, id limit 1;
+    if found then return to_jsonb(v_row); end if;
+  end if;
+
   if (select count(*) from session_inputs
       where session_id = p_session_id and state = 'queued') >= 20 then
     raise exception 'queue_full';

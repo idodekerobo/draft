@@ -70,7 +70,7 @@ export const liveSessionsApi: LiveSessionsApi = {
   stop: async (sessionId, options) => {
     const result = await rpc.request.stopLiveSession({ sessionId, keepQueued: options?.keepQueued });
     if (!result.ok) throw new Error(result.error);
-    return { withdrawn: result.withdrawn };
+    return { withdrawn: result.withdrawn, stopId: result.stopId };
   },
   resume: async (sessionId) => {
     const result = await rpc.request.resumeLiveSession({ sessionId });

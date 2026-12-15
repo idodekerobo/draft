@@ -250,7 +250,8 @@ export class HomeHost {
         return;
       }
       case "stop": {
-        await home.adapter.interrupt(input.id);
+        const outcome = await home.adapter.interrupt(input.id);
+        await store.recordStop(home.session, input, outcome.applied);
         await to("consumed", ["delivering", "uncertain"]);
         return;
       }
