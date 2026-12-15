@@ -6,9 +6,13 @@ import type { SynthesisRunsPage } from "../activity/ActivityList";
 import type { RunDetail, StepRunTranscript } from "../activity/run-detail-types";
 import type { ActResult, DecideResult, NeedsYou, NotificationAction } from "../home/types";
 import type { CreateRoutineInput, Routine, RoutinePatch, RoutineRun, RoutineRunOutcome, RoutinesResponse } from "../routines/types";
+import type { PersonalMemoryDocument } from "../context/PersonalMemory";
 
 /** Reads both apps share. Web implements it with the HTTP API, desktop with RPC. */
 export interface DraftApi {
+  listPersonalMemory(): Promise<PersonalMemoryDocument[]>;
+  readPersonalMemory(path: string): Promise<{ path: string; content: string }>;
+  deletePersonalMemory(path: string): Promise<void>;
   /** The newest runs, a page at a time. `before` is a run's cursor (see runCursor); omit it for the first page, which also carries upcoming routines. */
   getRuns(before?: string, options?: { mine?: boolean }): Promise<SynthesisRunsPage>;
   /** What needs this person now: approvals, questions, their to-dos, broken connections, failed sends. */

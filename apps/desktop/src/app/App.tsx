@@ -7,7 +7,7 @@
 // Server data lives in the query cache; see hooks/ and queries.ts.
 
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
-import { HomeSkeleton } from "draft-shared-ui";
+import { ContextScope, HomeSkeleton } from "draft-shared-ui";
 import { rpc } from "./rpc";
 import { useAnalytics } from "./analytics/AnalyticsContext";
 import { useUserIdentity } from "./identity/UserIdentityContext";
@@ -159,13 +159,13 @@ export function App() {
               )}
               {/* Stays mounted so the selected document and tree state survive tab changes. */}
               <div className="content__view" hidden={activeView !== "context"}>
-                <ContextViewer
+                <ContextScope workspaceId={workspaceId ?? "signed-out"}><ContextViewer
                   key={workspaceId ?? "signed-out"}
                   files={contextFiles}
                   setFiles={setContextFiles}
                   reloadFiles={reloadContextFiles}
                   loading={contextLoading}
-                />
+                /></ContextScope>
               </div>
               {activeView === "home" && <HomeScreen onOpenSessions={() => handleNavigate("sessions")} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
               {activeView === "connections" && <ConnectionsView />}

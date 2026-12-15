@@ -1,0 +1,20 @@
+import { afterEach, expect, it, mock, spyOn } from "bun:test";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { DraftApiProvider, type DraftApi } from "../query/api";
+import { ContextScope } from "./PersonalMemory";
+afterEach(() => { cleanup(); localStorage.clear(); mock.restore(); });
+it("shows personal memory and deletes only after confirmation", async () => {
+  let docs = [{ path: "work.md", description: "Work preferences", lastEditedBy: "person" as const, updatedAt: "2026-12-15T00:00:00Z" }];
+  const remove = mock(async (path: string) => { docs = docs.filter(doc => doc.path !== path); });
+  const api = { listPersonalMemory: async () => docs, readPersonalMemory: async (path: string) => ({ path, content: "# Private notes" }), deletePersonalMemory: remove } as unknown as DraftApi;
+  spyOn(window, "confirm").mockReturnValue(true);
+  render(<DraftApiProvider api={api}><ContextScope workspaceId="ws"><p>Team context</p></ContextScope></DraftApiProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
+  await screen.findByText("work.md");
+  fireEvent.click(screen.getByText("work.md"));
+  await screen.findByText("Private notes");
+  fireEvent.click(screen.getByRole("button", { name: "Delete work.md" }));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("work.md"));
+  await screen.findByText(/Nothing yet/);
+  expect(localStorage.getItem("draft.context.scope.ws")).toBe("personal");
+});

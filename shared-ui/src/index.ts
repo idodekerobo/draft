@@ -7,6 +7,7 @@ export * from "./settings/theme";
 export * from "./settings/SettingsRow";
 export * from "./privacy/PrivacyRows";
 export * from "./context/ContextReader";
+export * from "./context/PersonalMemory";
 export * from "./context/ContextSkeleton";
 export * from "./integrations/ConnectionsSkeleton";
 export * from "./context/ContextExport";

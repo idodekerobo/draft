@@ -18,10 +18,18 @@ import {
 import type { ReactNode } from "react";
 import { useAnalytics } from "./analytics/AnalyticsProvider";
 import { apiFetch, ApiError } from "@/lib/api";
+import { callTool } from "@/lib/tools";
 
 export function WebQueryProvider({ workspaceId, children }: { workspaceId: string; children: ReactNode }) {
   const { track } = useAnalytics();
   const api: DraftApi = {
+    listPersonalMemory: async () => (await callTool<{ documents: import("draft-shared-ui").PersonalMemoryDocument[] }>(apiFetch, workspaceId, "context.list", { scope: "personal" })).documents,
+    readPersonalMemory: async (path) => {
+      const result = await callTool<{ documents: Array<{ path: string; content: string }> }>(apiFetch, workspaceId, "context.read", { scope: "personal", paths: [path] });
+      if (!result.documents[0]) throw new Error("Document not found");
+      return result.documents[0];
+    },
+    deletePersonalMemory: async (path) => { await callTool(apiFetch, workspaceId, "context.write", { scope: "personal", summary: "Deleted from the app", changes: [{ path, delete: true }] }); },
     getRuns: (before, options) => {
       const query = [before ? `before=${encodeURIComponent(before)}` : "", options?.mine ? "mine=1" : ""].filter(Boolean).join("&");
       return apiFetch<SynthesisRunsPage>(`/workspaces/${workspaceId}/synthesis-runs${query ? `?${query}` : ""}`);

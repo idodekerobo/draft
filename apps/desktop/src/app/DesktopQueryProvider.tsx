@@ -6,6 +6,9 @@ import { useAnalytics } from "./analytics/AnalyticsContext";
 import { rpc } from "./rpc";
 
 const api: DraftApi = {
+  listPersonalMemory: () => rpc.request.listPersonalMemory(),
+  readPersonalMemory: (path) => rpc.request.readPersonalMemory({ path }),
+  deletePersonalMemory: (path) => rpc.request.deletePersonalMemory({ path }),
   getRuns: (before, options) => rpc.request.getWorkspaceRuns(before || options?.mine ? { ...(before ? { before } : {}), ...(options?.mine ? { mine: true } : {}) } : undefined),
   getNeedsYou: () => rpc.request.getNeedsYou(),
   dismissGetStarted: () => rpc.request.dismissGetStarted(),

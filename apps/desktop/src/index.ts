@@ -543,6 +543,23 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
             : { ok: false, code: "network" };
         }
       },
+      listPersonalMemory: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("Sign in to Draft Cloud first.");
+        return (await callServerTool<{ documents: import("draft-shared-ui").PersonalMemoryDocument[] }>(workspaceId, "context.list", { scope: "personal" })).documents;
+      },
+      readPersonalMemory: async ({ path }) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("Sign in to Draft Cloud first.");
+        const result = await callServerTool<{ documents: Array<{ path: string; content: string }> }>(workspaceId, "context.read", { scope: "personal", paths: [path] });
+        if (!result.documents[0]) throw new Error("Document not found");
+        return result.documents[0];
+      },
+      deletePersonalMemory: async ({ path }) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("Sign in to Draft Cloud first.");
+        await callServerTool(workspaceId, "context.write", { scope: "personal", summary: "Deleted from the app", changes: [{ path, delete: true }] });
+      },
       getRoutineSlackChannels: async () => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) throw new Error("Sign in to Draft Cloud first.");
