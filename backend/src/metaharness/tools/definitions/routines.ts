@@ -275,7 +275,7 @@ export function createRoutineTools(client: SupabaseClient) {
               postChannels: "\"joined\" for any channel Draft's bot is in, or a list of channel names; null (update only) turns posting off",
               canNotify: "true lets it message teammates on Slack",
               canReadGmail: "true lets it search and read the owner's own Gmail; refused with gmail_not_connected until the owner connects Google",
-              canEditDrive: "true lets it create, edit and comment on files in synced Drive folders, as the owner. Default true when the owner has Google Drive connected.",
+              canEditDrive: "true lets it create, edit and comment on files in synced Drive folders, as the owner. Left out, it is on when a person creates the routine and the owner has Google Drive connected, and off when an agent run creates it.",
               builtInTools: "the agent's built-in tools it may use, from agents[].builtInTools; a new routine gets them all when left out",
               github: "{ repos: [\"owner/repo\"], access: \"read\" | \"write\" }; write lets it open pull requests; null (update only) turns it off",
               slackChannels: slack,

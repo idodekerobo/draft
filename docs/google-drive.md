@@ -30,7 +30,7 @@ draft connections leave --provider google-drive --folder <synced-folder-id>
 The Google ID comes from its Drive URL. Remove uses the synced folder row ID
 returned by list. Google consent can grant Gmail, Drive, or both; reconnect to add
 a missing product. An administrator must enable the Drive, Docs, Sheets and Slides
-APIs and add Drive read-only access to the Google consent screen before testing.
+APIs and add the Drive scope (`drive`) to the Google consent screen before testing.
 
 ## Sync and limits
 
@@ -67,4 +67,4 @@ releases the synced folders. Facts already in company context stay. Reconnecting
 and adding folders resumes sync; duplicate files are deduplicated across the
 workspace. Reconnect when the row says **Reconnect needed**.
 
-Agents can create, change and comment on Google Docs and Sheets in synced Drive folders using the requesting person’s Google account.
+Agents can create, change and comment on Google Docs and Sheets in synced Drive folders. A person’s agent uses that person’s Google account; a routine uses its owner’s.

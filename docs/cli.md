@@ -616,7 +616,8 @@ draft connections connect --provider google --json                  # prints act
 draft connections disconnect --provider google                      # disconnects your Google products; captured Drive files stay
 ```
 
-**Google** connects your Gmail and Google Drive with read-only access. Sign-in
+**Google** connects your Gmail (read-only) and Google Drive (agents may edit files in
+synced folders). Sign-in
 happens in the browser. You can grant either product; reconnect Google to add
 Drive after connecting Gmail. Gmail is read live by your own agents; nothing
 is copied into Draft. Drive starts syncing after you choose folders. Every
