@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { toast } from "../toast";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render as renderUi, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -186,6 +187,26 @@ describe("Home with Draft's thread", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Review" }));
     expect(nav.onOpenSession).not.toHaveBeenCalled();
     expect((await screen.findAllByRole("tab"))[1]!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("takes Review on a Home approval to its card, focused and highlighted, without focusing Allow", async () => {
+    const events: LiveSessionEvent[] = [WELCOME, { seq: 2, source_id: "p", kind: "permission_request", payload: { requestId: "r1", name: "Bash", input: "ls" }, created_at: "" }];
+    renderHome({ count: 1, rows: [approval("home-1")] }, { live: liveApi({ events, last_seq: 2 }) });
+    const card = await screen.findByRole("group", { name: "Permission request: Bash" });
+    const scroll = mock(() => {});
+    card.scrollIntoView = scroll;
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await waitFor(() => expect(document.activeElement).toBe(card));
+    expect(scroll).toHaveBeenCalled();
+    expect(card.hasAttribute("data-attention")).toBe(true);
+  });
+
+  it("says so when Review is clicked and the Home approval's card is not there", async () => {
+    const message = spyOn(toast, "message");
+    renderHome({ count: 1, rows: [approval("home-1")] });
+    await screen.findByText("Hi, I'm Draft.");
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await waitFor(() => expect(message).toHaveBeenCalled(), { timeout: 3000 });
   });
 
   it("still opens another session's approval on its own page", async () => {

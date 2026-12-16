@@ -2,12 +2,37 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { LiveSessionsApi } from "../live-sessions/types";
+import { toast } from "../toast";
 import { HomeThread, type HomeThreadApi } from "./HomeThread";
 import { NeedsYouPanel, type NeedsYouPanelProps } from "./NeedsYouPanel";
 
 export interface HomeViewProps extends NeedsYouPanelProps {
   /** Draft's thread. Without it Home shows only what needs the person. */
   thread?: { api: LiveSessionsApi; home: HomeThreadApi };
+}
+
+const ATTENTION_MS = 1_600;
+const CARD_WAIT_MS = 1_500;
+
+/** Scrolls to the Home thread's open request and highlights it, waiting briefly in case the thread is still loading. */
+function revealHomeApproval(root: () => HTMLElement | null, deadline = Date.now() + CARD_WAIT_MS) {
+  requestAnimationFrame(() => {
+    const home = root();
+    if (!home) return;
+    const card = home.querySelector<HTMLElement>(".ui-session--home .ui-approval");
+    if (!card) {
+      if (Date.now() < deadline) setTimeout(() => revealHomeApproval(root, deadline), 100);
+      else toast.message("This approval isn't showing in the chat yet. Try again in a moment.");
+      return;
+    }
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    card.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+    // The card takes focus and not its Allow button, so a stray Enter cannot approve.
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
+    card.setAttribute("data-attention", "");
+    setTimeout(() => card.removeAttribute("data-attention"), ATTENTION_MS);
+  });
 }
 
 type Tab = "needs" | "chat";
@@ -25,6 +50,7 @@ export function HomeView({ thread, ...props }: HomeViewProps) {
   const [homeId, setHomeId] = useState<string | null>(null);
   const [latestSeq, setLatestSeq] = useState<number | null>(null);
   const seenSeq = useRef<number | null>(null);
+  const root = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ needs: null, chat: null });
 
   const onSeq = useCallback((seq: number) => setLatestSeq(seq), []);
@@ -49,14 +75,14 @@ export function HomeView({ thread, ...props }: HomeViewProps) {
   const openSession = (sessionId: string) => {
     if (thread && sessionId === homeId) {
       setTab("chat");
-      requestAnimationFrame(() => document.querySelector<HTMLElement>(".ui-session--home .ui-approval button, .ui-session--home .ui-question button")?.focus());
+      revealHomeApproval(() => root.current);
       return;
     }
     props.onOpenSession(sessionId);
   };
 
   return (
-    <div className="ui-home" data-tab={tab}>
+    <div ref={root} className="ui-home" data-tab={tab}>
       <h1 className="ui-page__title">Home</h1>
       {thread && (
         <div className="ui-home__tabs" role="tablist" aria-label="Home" onKeyDown={onKey}>
