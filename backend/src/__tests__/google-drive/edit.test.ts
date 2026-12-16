@@ -228,6 +228,11 @@ describe("editing a Doc", () => {
     expect(await editFile(setup().deps, person(), { fileId: "slides1", oldText: "a", newText: "b" })).toMatchObject({ code: "unsupported_file" });
   });
 
+  it("turns a request Google rejects as invalid into a refusal the agent can act on", async () => {
+    const { deps } = setup({ docBatchUpdate: async () => { throw new DriveWriteError("invalid", 400); } });
+    expect(await edit(deps, { oldText: "$1.2M", newText: "$1.4M" })).toMatchObject({ status: "refused", code: "drive_request_invalid" });
+  });
+
   it("stops a run at its edit limit", async () => {
     const { deps } = setup({ countCalls: async () => 20 });
     const caller = { workspaceId: "ws-1", onBehalfOf: "asker", origin: { kind: "run", run: { id: "r1", permissions: [] } } } as unknown as ToolCaller;

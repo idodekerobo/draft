@@ -123,8 +123,9 @@ export async function writeFailure(deps: DriveWriteDeps, ctx: WriteContext, verb
   if (code === "rate_limited") return refuse("rate_limited", "Google is limiting requests. Wait a minute and try again.");
   if (code === "forbidden") return refuse("drive_forbidden", "Your Google account cannot edit this file.");
   if (code === "not_found") return refuse("drive_file_not_found", "Google has no file with that id, or your Google account cannot see it.");
-  if (code === "unauthorized") return refuse("google_reconnect_required", "Reconnect Google to allow edits");
+  if (code === "unauthorized") return refuse("google_reconnect_required", "Reconnect Google to allow edits.");
   if (code === "revision_conflict") return refuse("doc_changed", "The Doc changed since Draft read it. Read it again, then retry.");
+  if (code === "invalid") return refuse("drive_request_invalid", "Google refused the request as invalid. Check range, values and the file id, then try again.");
   await recordError({
     client: deps.client, workspaceId: ctx.workspaceId, operation: "execution", code: "drive_write_failed",
     message: "A Drive write failed", detail: { verb, file_id: fileId }, error: error instanceof DriveWriteError ? error : undefined,

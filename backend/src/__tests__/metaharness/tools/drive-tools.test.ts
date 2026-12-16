@@ -212,13 +212,16 @@ describe("connections.read include diff", () => {
     expect(result.output).not.toHaveProperty("content");
   });
 
-  it("says the latest version is current, and has no diff for the first version", async () => {
+  it("says the latest version is current, and shows a first version (a created file) whole", async () => {
     const { call } = setup(threeVersions());
     const latest = await call("connections.read", { fileId: "file-1", version: "v3", include: ["diff"] });
     expect(latest.output).toMatchObject({ current: true, comparedWith: { versionId: "v2" } });
     expect(latest.output).not.toHaveProperty("nextStep");
     const first = await call("connections.read", { fileId: "file-1", version: "v1", include: ["diff"] });
-    expect(first.output).toMatchObject({ diff: [], comparedWith: null });
+    expect(first.output).toMatchObject({ comparedWith: null });
+    const hunks = (first.output as { diff: Array<{ before: string; after: string }> }).diff;
+    expect(hunks.map((hunk) => hunk.before).join("")).toBe("");
+    expect(hunks.map((hunk) => hunk.after).join("\n")).toContain("ship in May");
   });
 
   it("keeps the file text when asked for versions too", async () => {

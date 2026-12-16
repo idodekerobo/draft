@@ -121,12 +121,12 @@ type ReadCursor = { v: 1; kind: "drive_read"; file_id: string; version_id: strin
 type SearchCursor = { v: 1; kind: "drive_search"; key: string; rank: number; id: string };
 
 function diffOf(previous: DriveVersionRow | null, chosen: DriveVersionRow) {
-  if (!previous) return { hunks: [], comparedWith: null };
-  const comparedWith = { versionId: previous.id, capturedAt: capturedAt(previous) };
+  // A first version (a file Draft just created) is compared with nothing, so its diff is its whole content.
+  const comparedWith = previous ? { versionId: previous.id, capturedAt: capturedAt(previous) } : null;
   if (chosen.metadata_json?.mime_type === SHEET_MIME) {
-    return { hunks: cellDiff(previous.sanitized_raw_json?.tabs ?? [], chosen.sanitized_raw_json?.tabs ?? []), comparedWith };
+    return { hunks: cellDiff(previous?.sanitized_raw_json?.tabs ?? [], chosen.sanitized_raw_json?.tabs ?? []), comparedWith };
   }
-  return { hunks: lineDiff(previous.content_markdown ?? "", chosen.content_markdown ?? ""), comparedWith };
+  return { hunks: lineDiff(previous?.content_markdown ?? "", chosen.content_markdown ?? ""), comparedWith };
 }
 
 const bytes = (value: unknown) => (typeof value === "string" ? Buffer.byteLength(value, "utf8") : undefined);

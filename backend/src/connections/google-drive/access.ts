@@ -72,8 +72,9 @@ export async function driveAccessFor(
     refreshToken = credential.refresh_token;
     scopes = Array.isArray(connection.config_json?.scopes) ? connection.config_json.scopes as string[] : Array.isArray(credential.scopes) ? credential.scopes : undefined;
     if (!Array.isArray(connection.config_json?.scopes) && scopes) {
+      // Saving the scopes is a cache: a failure is recorded, and this call still goes on.
       const { error: updateError } = await client.from("connections").update({ config_json: { ...(connection.config_json ?? {}), scopes } }).eq("id", connection.id).eq("workspace_id", workspaceId);
-      if (updateError) throw updateError;
+      if (updateError) await recordError({ client, workspaceId, connectionId: connection.id, operation: "auth", code: "drive_scopes_backfill_failed", message: "Saving a Drive connection's granted scopes failed", error: updateError });
     }
   } catch (cause) {
     if (cause instanceof CredentialError) return markDegraded("credential_unusable", cause);
