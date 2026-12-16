@@ -2,7 +2,7 @@ import { MAX_INPUT_CHARS } from "draft-core/live-sessions";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "../test-render";
-import { SessionStartScreen, clearSessionStartValues, type StartRequest, type StartResult } from "./SessionStartScreen";
+import { SessionStartScreen, acceptSessionStart, clearSessionStartValues, type StartRequest, type StartResult } from "./SessionStartScreen";
 import { EnvChecklist } from "./EnvChecklist";
 
 afterEach(() => { cleanup(); clearSessionStartValues(); });
@@ -73,6 +73,31 @@ describe("SessionStartScreen", () => {
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "second task" } });
     await act(async () => { finish({ ok: true }); });
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("second task");
+  });
+
+  it("an accepted start empties the message box before the start finishes", () => {
+    const onStart = (request: StartRequest) => { acceptSessionStart(request); return new Promise<StartResult>(() => {}); };
+    const props = { recentFolders: ["/work/marigold"], onBrowse: async () => null, onStart };
+    const first = render(<SessionStartScreen {...props} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "first task" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    first.unmount();
+    render(<SessionStartScreen {...props} />);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("an accepted start that finishes does not clear the same message typed again", async () => {
+    let finish!: (result: StartResult) => void;
+    const onStart = (request: StartRequest) => { acceptSessionStart(request); return new Promise<StartResult>((resolve) => { finish = resolve; }); };
+    const props = { recentFolders: ["/work/marigold"], onBrowse: async () => null, onStart };
+    const first = render(<SessionStartScreen {...props} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "same task" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    first.unmount();
+    render(<SessionStartScreen {...props} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "same task" } });
+    await act(async () => { finish({ ok: true }); });
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("same task");
   });
 
   it("focuses the message box and defaults to the last folder", () => {
