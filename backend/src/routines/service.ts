@@ -1,3 +1,4 @@
+import { stepPermissionsFit } from "./check-step-permissions";
 import { driveWriteAllowed } from "../connections/google-drive/access";
 import { isConfigurableBuiltIn, parseBuiltInConfig, type BuiltInRoutineConfig } from "./built-in-config";
 import { captureProductEvent, type RoutineAttribution } from "../observability/product-analytics";
@@ -787,6 +788,7 @@ export async function createAgentRoutine(
   // New routines edit Drive by default when the owner has it. A saved routine without the field stays off.
   const config = input.config.canEditDrive === undefined && creator.via !== "run" && creator.via !== "system" && (await ownerHasDrive(workspaceId, creator.userId)) ? { ...input.config, canEditDrive: true } : input.config;
   await assertOwnerDrive(workspaceId, creator.userId, config.canEditDrive === true);
+  if (!stepPermissionsFit(config)) throw new ScheduleServiceError("drive_not_connected", "canEditDrive", "A step uses Google Drive, so the routine needs canEditDrive: true and the owner's Google Drive connected.");
   const resolved = resolveWhenOrThrow(input.when, now);
   const enabled = input.enabled ?? true;
 

@@ -169,6 +169,13 @@ describe("agent routines", () => {
       expect(created.agent?.canEditDrive).not.toBe(true);
       await expect(createAgentRoutine("ws-1", creator, { config: { ...config, canEditDrive: true }, when: daily }, NOW)).rejects.toMatchObject({ code: "drive_not_connected" });
     });
+    it("gives a Drive step routine its default, and refuses it when the owner has no Drive", async () => {
+      const steps = [{ key: "update", prompt: "Update the tracker.", model: "sonnet", permissions: [{ tool: "connections.edit" as const, provider: "google_drive", limits: { maxPerRun: 20 } }], output: { type: "text" as const } }];
+      await expect(createAgentRoutine("ws-1", creator, { config: { ...config, steps } as typeof config, when: daily }, NOW)).rejects.toMatchObject({ code: "drive_not_connected", field: "canEditDrive" });
+      db.tables.connections!.push(drive("user-1"));
+      const created = await createAgentRoutine("ws-1", creator, { config: { ...config, steps } as typeof config, when: daily }, NOW);
+      expect(created.agent?.canEditDrive).toBe(true);
+    });
     it("leaves old routines without the field off", async () => {
       const created = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
       db.tables.connections!.push(drive("user-1"));

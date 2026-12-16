@@ -51,6 +51,12 @@ describe("creating a routine with steps", () => {
     expect(validateCreate({ ...base, when: rule, canNotify: true, steps: [wide] }).ok).toBe(true);
   });
 
+  it("lets a new routine's Drive step through when canEditDrive is left to its default, but not when it is off", () => {
+    const driveStep = step({ permissions: [{ tool: "connections.edit", provider: "google_drive", limits: { maxPerRun: 20 } }] });
+    expect(validateCreate({ ...base, when: rule, steps: [driveStep] }).ok).toBe(true);
+    expect(validateCreate({ ...base, when: rule, canEditDrive: false, steps: [driveStep] })).toEqual({ ok: false, field: "steps" });
+  });
+
   it("refuses a step permission with wider limits than the routine's", () => {
     const wider = step({ permissions: [{ tool: "people.notify", limits: { recipients: "members", maxPerRun: 500 } }] });
     expect(validateCreate({ ...base, when: rule, canNotify: true, steps: [wider] })).toEqual({ ok: false, field: "steps" });
