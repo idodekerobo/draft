@@ -41,3 +41,13 @@ test("a personal edit is sent once the server confirms the scope", async () => {
   const result = await run(["edit", "notes.md", "--scope", "personal", "--old", "a", "--new", "b", "--summary", "s"]);
   expect(result.exitCode).toBe(0); expect(seen.scope).toBe("personal");
 });
+test("import skips oversized and invalid files with a reason and imports the rest", async () => {
+  const dir = join(home, "memory"); mkdirSync(dir);
+  writeFileSync(join(dir, "big.md"), "x".repeat(20_001)); writeFileSync(join(dir, "bad name.md"), "no"); writeFileSync(join(dir, "ok.md"), "fine");
+  let seen: Record<string, unknown> = {};
+  backend.state.toolOutputs["context.write"] = input => { seen = input; return { written: ["ok.md"], conflicts: [] }; };
+  const result = await run(["import", "--scope", "personal", dir]);
+  expect(result.exitCode).toBe(0);
+  expect(seen.changes).toEqual([{ path: "ok.md", content: "fine", baseSha: null }]);
+  expect(result.stdout).toContain("skipped big.md: over 20 KB"); expect(result.stdout).toContain("skipped bad name.md: the path is not allowed");
+});

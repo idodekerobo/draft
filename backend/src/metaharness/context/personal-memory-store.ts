@@ -4,7 +4,7 @@ import { sha256 } from "./context-version-files";
 import { occurrences } from "./text-edits";
 
 export type PersonalOwner = { workspaceId: string; userId: string };
-export type PersonalActor = { kind: "person" } | { kind: "agent"; runId: string };
+export type PersonalActor = { kind: "person" } | { kind: "agent"; runId: string | null };
 export type PersonalDocumentSummary = {
   path: string;
   description: string;

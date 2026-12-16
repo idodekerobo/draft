@@ -4,6 +4,15 @@ import { callPersonTool } from "../cloud-client.ts";
 import { EXIT_OPERATIONAL_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR, errorPayload, printJsonLine } from "../utils/json-output.ts";
 import { writeExportFolder } from "../utils/context-export.ts";
 
+const MAX_DOCUMENT_BYTES = 20_000;
+const PATH_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}\.md$/;
+/** Why the server would refuse this file, so import can skip it and keep going. Same rules as the server. */
+function importProblem(file: { path: string; content: string }): string | null {
+  if (!PATH_PATTERN.test(file.path) || file.path.startsWith("memory/") || file.path.includes("..")) return "the path is not allowed (letters, digits, _ - . / only, not under memory/)";
+  if (Buffer.byteLength(file.content) > MAX_DOCUMENT_BYTES) return `over ${MAX_DOCUMENT_BYTES / 1000} KB, split it into topic documents`;
+  return null;
+}
+
 type Flags = { positional: string[]; values: Record<string, string>; switches: Set<string> };
 function parse(args: string[], valueFlags: string[], switches: string[]): Flags {
   const out: Flags = { positional: [], values: {}, switches: new Set() };
@@ -74,11 +83,13 @@ export async function runPersonalContext(sub: string, args: string[]): Promise<n
       if (output.conflicts?.length) { if (json) printJsonLine(output); return EXIT_OPERATIONAL_ERROR; }
     } else if (sub === "import") {
       if (flags.positional.length !== 1) return fail("Give a file or directory to import.", true);
-      const files = await documents(flags.positional[0]!); const written: string[] = []; const conflicts: string[] = [];
+      const found = await documents(flags.positional[0]!); const written: string[] = []; const conflicts: string[] = [];
+      const skipped = found.flatMap((file) => { const reason = importProblem(file); return reason ? [{ path: file.path, reason }] : []; });
+      const files = found.filter((file) => !importProblem(file));
       for (let i = 0; i < files.length; i += 20) { const result = await call("context.write", { summary: "Imported personal memory", changes: files.slice(i, i + 20) }); written.push(...result.written); conflicts.push(...(result.conflicts ?? []).map((c: { path: string }) => c.path)); }
-      output = { written, conflicts };
-      if (!json) { for (const path of written) console.log(`imported ${path}`); for (const path of conflicts) console.log(`skipped ${path}: already exists`); }
-      if (files.length > 0 && written.length === 0) { if (json) printJsonLine(output); return EXIT_OPERATIONAL_ERROR; }
+      output = { written, conflicts, skipped };
+      if (!json) { for (const path of written) console.log(`imported ${path}`); for (const path of conflicts) console.log(`skipped ${path}: already exists`); for (const file of skipped) console.log(`skipped ${file.path}: ${file.reason}`); }
+      if (found.length > 0 && written.length === 0) { if (json) printJsonLine(output); return EXIT_OPERATIONAL_ERROR; }
     } else if (sub === "export") {
       output = await call("context.export", {});
       const entries = output.files.map((file: { path: string; content: string }) => {

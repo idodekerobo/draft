@@ -14,11 +14,12 @@ export type PersonalWriteChange =
   | { path: string; content: string; baseSha?: string | null }
   | { path: string; delete: true };
 
-/** A person's own call is the person; anything run by an agent, such as Home, is that run. */
+/** The person's own call through the CLI or app is the person. MCP is a local agent; Home and runs are agents too. */
 export function personalActor(caller: ToolCaller): PersonalActor {
   const { origin } = caller;
-  if (origin.kind === "person" && !origin.run) return { kind: "person" };
-  return { kind: "agent", runId: (callerRun(caller) ?? (origin.kind === "run" ? origin.run : null))!.id };
+  const run = callerRun(caller) ?? (origin.kind === "run" ? origin.run : null);
+  if (run) return { kind: "agent", runId: run.id };
+  return origin.kind === "person" && origin.via === "mcp" ? { kind: "agent", runId: null } : { kind: "person" };
 }
 
 /** Turns a store refusal into a refused tool call. Other errors are real failures and keep throwing. */
@@ -54,7 +55,8 @@ export async function personalRead(
   if (unsupported.length > 0) {
     return refuse("not_supported_for_personal", `${unsupported.join(", ")} ${unsupported.length === 1 ? "is" : "are"} not supported for personal memory. Use paths to read documents. Nothing was read.`);
   }
-  const { documents, missing } = await readDocuments(client, owner, input.paths);
+  // Without paths, only the index: reading every document at once would flood the caller's context.
+  const { documents, missing } = await readDocuments(client, owner, input.paths?.length ? input.paths : [INDEX_PATH]);
   return {
     status: "ok",
     output: {

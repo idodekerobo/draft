@@ -62,11 +62,11 @@ const EDIT_ATTEMPTS = 3;
 
 const scopeField = z.enum(["team", "personal"]).optional();
 
-const SCOPE_DESCRIPTION = ` scope: "personal" reads or changes the personal memory of the person you work for (only they and their agents can see it). Default is "team".`;
+const SCOPE_DESCRIPTION = ` scope: "personal" reads or changes the personal memory of the person you work for (only they and their agents can see it). Default is "team". A personal read without paths returns only the index, MEMORY.md; pass paths to read documents.`;
 
 async function safePersonal(workspaceId: string, operation: string, work: () => Promise<ToolHandlerResult>): Promise<ToolHandlerResult> {
-  try { return await work(); } catch {
-    void recordError({ workspaceId, operation: "execution", code: "personal_memory_failed", message: "Personal memory operation failed", detail: { operation } });
+  try { return await work(); } catch (error) {
+    void recordError({ workspaceId, operation: "execution", code: "personal_memory_failed", message: "Personal memory operation failed", detail: { operation }, error });
     throw new Error("Personal memory operation failed.");
   }
 }

@@ -89,8 +89,8 @@ export function startHome(): HomeHost | undefined {
       let index: string | null = null;
       try {
         index = renderIndex(await listDocuments(serviceClient, { workspaceId: session.workspaceId, userId: session.ownerUserId }));
-      } catch {
-        void recordError({ workspaceId: session.workspaceId, operation: "session", code: "home_memory_index_failed", message: "Could not load Home's personal memory index" });
+      } catch (error) {
+        void recordError({ workspaceId: session.workspaceId, operation: "session", code: "home_memory_index_failed", message: "Could not load Home's personal memory index", error });
       }
       return [homePrompt(), personalMemoryPrompt(index)].join("\n\n");
     },
