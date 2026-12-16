@@ -431,7 +431,7 @@ describe("Home privacy and history", () => {
     expect(mine.seeChange).toEqual({
       tool: "connections.read",
       args: { provider: "google_drive", fileId: "1AbC", version: "si_9", include: ["diff"] },
-      cli: "draft connections read --provider google_drive --file-id 1AbC --version si_9 --include diff",
+      cli: "draft connections read --provider google-drive --file-id 1AbC --version si_9 --include diff",
     });
     expect(all.events.find((entry) => entry.id === "noVersion")!.seeChange).toBeUndefined();
 

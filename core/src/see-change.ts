@@ -1,3 +1,4 @@
+import { toCliProviderName } from "./integrations/hosted-connections";
 import { TOOL_COMMANDS } from "./tool-commands";
 import type { DraftToolName } from "./tools";
 
@@ -16,6 +17,8 @@ export function cliCommand(tool: DraftToolName, args: Record<string, unknown>): 
   if (!words) return undefined;
   const flags = Object.entries(args)
     .filter(([, value]) => value !== undefined)
+    // The CLI spells provider names with hyphens (google-drive), the tools with underscores (google_drive).
+    .map(([key, value]) => [key, key === "provider" && typeof value === "string" ? toCliProviderName(value) : value] as const)
     .map(([key, value]) => `--${kebab(key)} ${quote(Array.isArray(value) ? value.join(",") : String(value))}`);
   return ["draft", words, ...flags].join(" ");
 }

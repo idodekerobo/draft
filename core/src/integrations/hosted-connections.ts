@@ -21,6 +21,9 @@ const BACKEND_PROVIDER_NAMES: Partial<Record<ServiceCliProvider, string>> = { "c
 
 /** The CLI spells providers with hyphens. The backend and the MCP tools use underscores. */
 export const toBackendProviderName = (provider: ServiceCliProvider): string => BACKEND_PROVIDER_NAMES[provider] ?? provider;
+/** The reverse: the name a terminal command takes for a backend provider name. */
+export const toCliProviderName = (provider: string): string =>
+  (Object.entries(BACKEND_PROVIDER_NAMES).find(([, backend]) => backend === provider)?.[0]) ?? provider;
 export type HostedConnectionStatus =
   | "disconnected"
   | "pending"

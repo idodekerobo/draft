@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { rmSync } from "fs";
 import { createMockBackend } from "./helpers/mock-backend.ts";
 import { makeHome, runCli, seedCliAuth } from "./helpers/cli-runner.ts";
+import { seeChangeFor } from "draft-core/see-change";
 import { runConnectionsJoin, runConnectionsLeave, type ChannelChangeDeps } from "../integrations/tool-commands.ts";
 
 let backend: ReturnType<typeof createMockBackend>;
@@ -117,8 +118,20 @@ describe("draft connections read --include", () => {
   });
 });
 
+describe("seeChange.cli", () => {
+  it("runs as given and sends the same call as seeChange's tool and args", async () => {
+    backend.state.toolOutputs["connections.read"] = () => ({ provider: "google_drive", diff: [] });
+    const see = seeChangeFor({ provider: "google_drive", fileId: "f1", versionAfter: "v2" })!;
+    const words = see.cli!.split(" ");
+    expect(words.slice(0, 3)).toEqual(["draft", "connections", "read"]);
+    const result = await run([...words.slice(2), "--json"]);
+    expect(result.exitCode).toBe(0);
+    expect(toolBodies("connections.read").at(-1)).toEqual(see.args);
+  });
+});
+
 describe("draft connections create", () => {
-  const created = { provider: "google_drive", kind: "doc", fileId: "d1", title: "Plan", url: "https://docs.test/d1", seeChange: { cli: "draft connections read --provider google_drive --file-id d1 --version si_1 --include diff" } };
+  const created = { provider: "google_drive", kind: "doc", fileId: "d1", title: "Plan", url: "https://docs.test/d1", seeChange: { cli: "draft connections read --provider google-drive --file-id d1 --version si_1 --include diff" } };
 
   it("creates a Doc from markdown on stdin and prints the file, its link and the command that shows it", async () => {
     backend.state.toolOutputs["connections.create"] = () => created;
@@ -145,7 +158,7 @@ describe("draft connections create", () => {
 });
 
 describe("draft connections edit", () => {
-  const edited = { provider: "google_drive", kind: "doc", fileId: "d1", title: "Plan", change: { charsRemoved: 5, charsAdded: 6 }, seeChange: { cli: "draft connections read --provider google_drive --file-id d1 --version v2 --include diff" } };
+  const edited = { provider: "google_drive", kind: "doc", fileId: "d1", title: "Plan", change: { charsRemoved: 5, charsAdded: 6 }, seeChange: { cli: "draft connections read --provider google-drive --file-id d1 --version v2 --include diff" } };
 
   it("replaces Doc text, reading the new text from stdin, and prints the command that shows the change", async () => {
     backend.state.toolOutputs["connections.edit"] = () => edited;
