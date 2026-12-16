@@ -61,6 +61,20 @@ describe("SessionStartScreen", () => {
     await waitFor(() => expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ harness: "codex", permissionMode: "plan", approvalMode: "approve-for-me" })));
   });
 
+  it("a start that finishes late does not clear the message typed for the next session", async () => {
+    let finish!: (result: StartResult) => void;
+    const onStart = () => new Promise<StartResult>((resolve) => { finish = resolve; });
+    const props = { recentFolders: ["/work/marigold"], onBrowse: async () => null, onStart };
+    const first = render(<SessionStartScreen {...props} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "first task" } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    first.unmount();
+    render(<SessionStartScreen {...props} />);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "second task" } });
+    await act(async () => { finish({ ok: true }); });
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("second task");
+  });
+
   it("focuses the message box and defaults to the last folder", () => {
     setup();
     expect(document.activeElement).toBe(screen.getByRole("textbox"));

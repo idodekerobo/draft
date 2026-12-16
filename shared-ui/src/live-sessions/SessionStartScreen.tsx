@@ -454,7 +454,8 @@ export function SessionStartScreen({
     try {
       const result = files.length > 0 ? await onStart(request, snapshotOn ? setStep : undefined, files) : snapshotOn ? await onStart(request, setStep) : await onStart(request);
       if (result.ok) {
-        clearDraft(NEW_SESSION_DRAFT_KEY);
+        // This screen may be gone by now, and the draft may already be the next session's message.
+        if (getDraft(NEW_SESSION_DRAFT_KEY).trim() === message) clearDraft(NEW_SESSION_DRAFT_KEY);
         attachments.clear();
         if (request.runtime === "cloud" && request.source === "repo" && request.gitRemote) setRecentRepos(rememberRepo(request.gitRemote));
       } else { setFailure(failureOf(result)); setRetryRequest(result.retryRequest ?? null); }
