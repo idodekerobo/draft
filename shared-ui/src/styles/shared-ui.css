@@ -62,6 +62,11 @@
   font: var(--font-size-body) var(--font-ui);
 }
 
+textarea.ui-input {
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
 .ui-visually-hidden {
   position: absolute;
   width: 1px;
