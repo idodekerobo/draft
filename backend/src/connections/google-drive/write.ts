@@ -292,6 +292,12 @@ const sectionAbove = (markdown: string, offset: number): string | null => {
   return null;
 };
 
+/** Whether the body paragraph that starts at this doc index is a list item. */
+function paragraphHasBullet(doc: { tabs?: Array<{ documentTab?: { body?: { content?: Array<{ startIndex?: number; paragraph?: { bullet?: unknown } }> } } }>; body?: { content?: Array<{ startIndex?: number; paragraph?: { bullet?: unknown } }> } }, start: number): boolean {
+  const content = (doc.tabs?.[0]?.documentTab?.body ?? doc.body)?.content ?? [];
+  return Boolean(content.find((element) => element.startIndex === start)?.paragraph?.bullet);
+}
+
 function tabCount(tabs: Array<{ childTabs?: unknown[] }> | undefined): number {
   return (tabs ?? []).reduce((sum, tab) => sum + 1 + tabCount(tab.childTabs as Array<{ childTabs?: unknown[] }> | undefined), 0);
 }
@@ -321,7 +327,7 @@ async function editDoc(deps: DriveWriteDeps, ctx: WriteContext, file: DriveFile,
     const parsed = parseMarkdown(input.appendText);
     if (!parsed.ok) return refuse("unsupported_markdown", parsed.reason);
     if (parsed.blocks.length === 0) return refuse("invalid_input", "appendText is empty.");
-    const built = buildInsert(parsed.blocks, last.endIndex - 1, { suggest, keepParagraphStyle: false, leadingNewline: true });
+    const built = buildInsert(parsed.blocks, last.endIndex - 1, { suggest, keepParagraphStyle: false, leadingNewline: true, clearBullets: Boolean(last.paragraph?.bullet) });
     if (!built.ok) return refuse("suggest_unsupported", built.reason);
     requests = built.requests;
     charsAdded = built.insertedLength;
@@ -358,7 +364,7 @@ async function editDoc(deps: DriveWriteDeps, ctx: WriteContext, file: DriveFile,
     const newIsBlock = parsed.blocks.length > 1 || parsed.blocks.some((block) => block.kind !== "p");
     if (newIsBlock && !wholeParagraph) return refuse("block_change_needs_paragraph", "To change a heading or list, copy the whole paragraph as oldText.");
     const keepParagraphStyle = parsed.blocks.length === 1 && parsed.blocks[0]!.kind === "p" && !hasBlockMarker(oldText);
-    const built = buildInsert(parsed.blocks, start, { suggest, keepParagraphStyle });
+    const built = buildInsert(parsed.blocks, start, { suggest, keepParagraphStyle, clearBullets: paragraphHasBullet(doc, paragraph!) });
     if (!built.ok) return refuse("suggest_unsupported", built.reason);
     requests = [{ deleteContentRange: { range: { startIndex: start, endIndex: end } } }, ...built.requests];
     charsRemoved = end - start;

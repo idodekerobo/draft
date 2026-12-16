@@ -115,6 +115,8 @@ export interface InsertOptions {
   keepParagraphStyle: boolean;
   /** Appending after the last paragraph starts a new paragraph first. */
   leadingNewline?: boolean;
+  /** The paragraph written into has a bullet, which new text paragraphs and headings would otherwise keep. */
+  clearBullets?: boolean;
 }
 
 export type InsertResult = { ok: true; requests: object[]; insertedLength: number } | { ok: false; reason: string };
@@ -155,7 +157,11 @@ export function buildInsert(blocks: Block[], at: number, options: InsertOptions)
       if (list && list.kind !== block.kind) flushList();
       if (list) list.end = end;
       else list = { kind: block.kind, start, end };
-    } else flushList();
+    } else {
+      flushList();
+      // A new paragraph copies the bullet of the one it splits from, and a list item turned into text keeps its bullet.
+      if (options.clearBullets && !options.keepParagraphStyle && !options.suggest) requests.push({ deleteParagraphBullets: { range: { startIndex: start, endIndex: end } } });
+    }
 
     for (const run of block.runs) {
       const range = { startIndex: cursor, endIndex: cursor + run.text.length };

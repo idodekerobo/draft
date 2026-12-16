@@ -62,6 +62,21 @@ describe("buildInsert", () => {
     ]);
   });
 
+  test("clears an inherited bullet from text and headings, but not from list items or kept paragraphs", () => {
+    const built = buildInsert(parse("## Risks\nplain\n- item"), 20, { suggest: false, keepParagraphStyle: false, leadingNewline: true, clearBullets: true });
+    const cleared = built.ok ? built.requests.filter((request) => "deleteParagraphBullets" in request) : [];
+    expect(cleared).toEqual([
+      { deleteParagraphBullets: { range: { startIndex: 21, endIndex: 27 } } },
+      { deleteParagraphBullets: { range: { startIndex: 27, endIndex: 33 } } },
+    ]);
+    const plainDoc = buildInsert(parse("## H"), 5, { suggest: false, keepParagraphStyle: false });
+    expect(plainDoc.ok && plainDoc.requests.some((request) => "deleteParagraphBullets" in request)).toBe(false);
+    const kept = buildInsert(parse("x"), 5, { suggest: false, keepParagraphStyle: true, clearBullets: true });
+    expect(kept.ok && kept.requests.some((request) => "deleteParagraphBullets" in request)).toBe(false);
+    const suggested = buildInsert(parse("## H"), 5, { suggest: true, keepParagraphStyle: false, clearBullets: true });
+    expect(suggested.ok && suggested.requests.some((request) => "deleteParagraphBullets" in request)).toBe(false);
+  });
+
   test("counts emoji as two UTF-16 units, as Docs does", () => {
     const built = buildInsert(parse("😀 **b**"), 1, { suggest: false, keepParagraphStyle: true });
     const styles = built.ok ? built.requests.filter((request) => "updateTextStyle" in request) : [];

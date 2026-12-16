@@ -178,6 +178,22 @@ describe("editing a Doc", () => {
     expect(requests.some((request: object) => "createParagraphBullets" in request)).toBe(true);
   });
 
+  it("clears the bullet when a list item becomes plain text, and when text is appended after a list", async () => {
+    const replaced = setup();
+    expect((await edit(replaced.deps, { oldText: "- item one", newText: "item one" })).status).toBe("ok");
+    expect(batch(replaced.calls)[1]).toContainEqual({ deleteParagraphBullets: { range: { startIndex: startOf("item one"), endIndex: startOf("item one") + 9 } } });
+
+    const listDoc = docOf([{ text: "Intro" }, { text: "last item", bullet: true }]);
+    const appended = setup({ doc: listDoc });
+    expect((await edit(appended.deps, { appendText: "Closing line" })).status).toBe("ok");
+    const end = listDoc.body.content[1]!.endIndex;
+    expect(batch(appended.calls)[1]).toContainEqual({ deleteParagraphBullets: { range: { startIndex: end, endIndex: end + 13 } } });
+
+    const plain = setup();
+    expect((await edit(plain.deps, { oldText: "Revenue is $1.2M", newText: "Revenue is $1.4M" })).status).toBe("ok");
+    expect(batch(plain.calls)[1].some((request: object) => "deleteParagraphBullets" in request)).toBe(false);
+  });
+
   it("needs oldText with newText, or appendText, and nothing else", async () => {
     const { deps } = setup();
     expect(await edit(deps, { oldText: "a" })).toMatchObject({ status: "refused", code: "invalid_input" });
