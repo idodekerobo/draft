@@ -82,10 +82,10 @@ it("an optimistic input arriving during refresh survives its older snapshot and 
  await waitFor(()=>expect(refreshes).toBe(2));expect(t.state().inputs[0]?.id).toBe(input.id);
 });
 
-it("keeps cached conversation visible and exposes a retryable state refresh error",async()=>{
+it("keeps cached conversation visible when a state refresh fails",async()=>{
  const t=setup(async q=>{if(q.after!==undefined)throw new Error("offline");return{page:page([100]),snapshot:snapshot()};});
  await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
- await waitFor(()=>expect(t.state().updateError).toBe("Session updates are delayed."));expect(screen.getByTestId("seqs").textContent).toBe("100");
+ await waitFor(()=>expect(t.client.getQueryState(t.state().cacheKey)?.status).toBe("error"));expect(screen.getByTestId("seqs").textContent).toBe("100");
 });
 
 it("catches up a small gap with one request",async()=>{

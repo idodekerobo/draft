@@ -43,7 +43,6 @@ export interface SessionStreamState extends SessionStreamData {
   readThrough: number;
   recentEvents: LiveSessionEvent[];
   fillJump(): Promise<void>;
-  updateError?: string | null;
   history?: {
     hasOlder: boolean;
     loading: boolean;
@@ -190,7 +189,7 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
   const focusKey = (seq: number) => [...key, "window", String(seq)];
   useEffect(() => api.watchConnection?.(setConnected, sessionSignalTopic(sessionId)), [api, sessionId]);
   const readerAway = useRef(false);
-  const { data, refetch, error: queryError } = useSuspenseQuery({
+  const { data, refetch } = useSuspenseQuery({
     queryKey: key,
     queryFn: streamQueryFn(api, sessionId, key, { isActive: () => active.current, readerAway: () => readerAway.current }),
     structuralSharing: false,
@@ -320,7 +319,7 @@ export function useSessionStream(api: LiveSessionsApi, sessionId: string): Sessi
     finally { fillingJump.current = false; }
   }, [api, client, key, sessionId]);
   const events = useMemo(() => focused ? transcriptEvents(focused) : data.events, [focused, data.events, windowVersion]);
-  return { ...data, events, fillJump, setReaderAway, updateError: queryError ? "Session updates are delayed." : null, cacheKey: key, recentEvents: data.events, readThrough: data.page?.readThrough ?? data.events.at(-1)?.seq ?? 0,
+  return { ...data, events, fillJump, setReaderAway, cacheKey: key, recentEvents: data.events, readThrough: data.page?.readThrough ?? data.events.at(-1)?.seq ?? 0,
     refresh,
     history: api.fetchView ? { before: visible?.before ?? null, hasOlder: visible?.hasOlder ?? false, loading, error, failedTarget, focused: windowSeq !== null, loadOlder, focus, latest: () => { focusRequest.current++; setWindowSeq(null); setError(null); setFailedTarget(null); setLoading(false); } } : undefined };
 }

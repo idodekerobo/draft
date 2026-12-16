@@ -98,7 +98,6 @@ function AgentTranscript({ agent }: { agent: SessionAgentSummary }) {
     {focused && <button className="ui-link" onClick={() => setFollowLatest(true)}>Jump to latest agent messages</button>}
     {visible?.hasOlder && <button className="ui-link" disabled={olderLoading} onClick={() => void older()}>{olderLoading ? "Loading…" : "Load older messages"}</button>}
     {olderError && <p role="alert">Could not load older messages. <button className="ui-link" onClick={() => void older()}>Retry</button></p>}
-    {query.isError && query.data && <p role="status">Agent updates are delayed. <button className="ui-link" onClick={() => void query.refetch()}>Retry</button></p>}
     <SessionStream items={items} highlightSeq={runtime.target} harness={runtime.harness} linkFor={runtime.linkFor} ownerName={runtime.ownerName} hostName={runtime.hostName} viewerId={runtime.viewerId} viewerName={runtime.viewerName} viewerIsOwner={runtime.viewerIsOwner} />
   </div>;
 }
