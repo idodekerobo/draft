@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import type { FileCursor } from "../../host/cursor-store";
@@ -241,6 +241,98 @@ describe("TranscriptForwarder", () => {
     }
     expect(raws(h.posted)).toEqual(Array.from({ length: 5000 }, (_, i) => i));
     expect(h.state.cursors["root.jsonl"]!.offset).toBe(Buffer.byteLength(text));
+  });
+
+  describe("when Claude moves the transcript to another project folder", () => {
+    // No uuid, so seen-id dedup cannot hide a replay from byte 0.
+    const plain = (n: number) => `${JSON.stringify({ n })}\n`;
+
+    function setup() {
+      const root = projectDir();
+      for (const dir of ["main", "worktree"]) mkdirSync(join(root, dir));
+      const at = (dir: string) => join(root, dir, "n1.jsonl");
+      const move = (from: string, to: string) => renameSync(at(from), at(to));
+      const posted: ForwardedLine[] = [];
+      const forwarder = new TranscriptForwarder({
+        nativeSessionId: "n1",
+        cursors: {},
+        onCursors: () => {},
+        post: async (lines) => void posted.push(...lines),
+        isFatal: () => false,
+        onFatal: () => {},
+        locate: (id) => findTranscript(id, root),
+      });
+      writeFileSync(at("main"), plain(1) + plain(2));
+      return { root, at, move, posted, forwarder };
+    }
+
+    it("follows it and resumes at the same offset", async () => {
+      const t = setup();
+      expect(await t.forwarder.tick()).toBe(true);
+
+      t.move("main", "worktree");
+      appendFileSync(t.at("worktree"), plain(3));
+      expect(await t.forwarder.tick()).toBe(true);
+      expect(raws(t.posted)).toEqual([1, 2, 3]);
+    });
+
+    it("follows it back when Claude leaves the worktree", async () => {
+      const t = setup();
+      await t.forwarder.tick();
+      t.move("main", "worktree");
+      appendFileSync(t.at("worktree"), plain(3));
+      expect(await t.forwarder.tick()).toBe(true);
+      expect(raws(t.posted)).toEqual([1, 2, 3]);
+
+      t.move("worktree", "main");
+      appendFileSync(t.at("main"), plain(4));
+      expect(await t.forwarder.tick()).toBe(true);
+      expect(raws(t.posted)).toEqual([1, 2, 3, 4]);
+    });
+
+    it("reports not caught up while the file is missing, then recovers", async () => {
+      const t = setup();
+      await t.forwarder.tick();
+
+      renameSync(t.at("main"), join(t.root, "in-flight"));
+      expect(await t.forwarder.tick()).toBe(false);
+
+      renameSync(join(t.root, "in-flight"), t.at("worktree"));
+      appendFileSync(t.at("worktree"), plain(3));
+      expect(await t.forwarder.tick()).toBe(true);
+      expect(raws(t.posted)).toEqual([1, 2, 3]);
+    });
+
+    it("does not adopt a file with the same name and different content", async () => {
+      const t = setup();
+      await t.forwarder.tick();
+
+      rmSync(t.at("main"));
+      writeFileSync(t.at("worktree"), plain(7) + plain(8) + plain(9));
+      expect(await t.forwarder.tick()).toBe(false);
+      expect(raws(t.posted)).toEqual([1, 2]);
+    });
+
+    it("follows the sub-agent files with it", async () => {
+      const t = setup();
+      const agents = join(t.root, "main", "n1", "subagents");
+      mkdirSync(agents, { recursive: true });
+      writeFileSync(join(agents, "agent-a1.jsonl"), plain(20));
+      await t.forwarder.tick();
+
+      t.move("main", "worktree");
+      renameSync(join(t.root, "main", "n1"), join(t.root, "worktree", "n1"));
+      appendFileSync(join(t.root, "worktree", "n1", "subagents", "agent-a1.jsonl"), plain(21));
+      expect(await t.forwarder.tick()).toBe(true);
+      expect(raws(t.posted, "subagents/agent-a1.jsonl")).toEqual([20, 21]);
+    });
+
+    it("gives the raw upload the new path before the next poll", async () => {
+      const t = setup();
+      await t.forwarder.tick();
+      t.move("main", "worktree");
+      expect(t.forwarder.files()).toEqual([{ label: "root.jsonl", path: t.at("worktree") }]);
+    });
   });
 
   it("waits until the transcript file exists", async () => {
