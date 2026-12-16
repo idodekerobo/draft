@@ -2,6 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { buildClaudeCommand } from "../../host/launch";
 
 describe("buildClaudeCommand", () => {
+  it("appends the Draft session prompt on launch and resume", () => {
+    for (const resume of [false, true]) {
+      const command = buildClaudeCommand("/bin/claude", "abc", null, null, resume);
+      expect(command).toContain("'--append-system-prompt' 'You are running in a Draft session.");
+    }
+  });
+
   it("starts a selected Plan session with the native flag before any message is submitted", () => {
     expect(buildClaudeCommand("/bin/claude", "abc", "opus", null, false, "high", "plan")).toContain("'--permission-mode' 'plan'");
     expect(buildClaudeCommand("/bin/claude", "abc", null)).not.toContain("--permission-mode");

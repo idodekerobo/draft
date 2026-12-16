@@ -3,17 +3,30 @@ import { join } from "node:path";
 import { homedir } from "node:os";
 import type { SessionMcpConnection } from "./drivers/harness-driver";
 
-export function claudeMcpNameAvailable(name: string, folderPath: string, userServers?: Record<string, unknown>): boolean {
+type McpConfigFile = {
+  mcpServers?: Record<string, unknown>;
+  projects?: Record<string, { mcpServers?: Record<string, unknown> }>;
+};
+
+// A file we cannot read is not evidence of a collision, and Draft's server name holds a UUID.
+function readConfig(path: string): McpConfigFile {
+  if (!existsSync(path)) return {};
   try {
-    const userPath = join(homedir(), ".claude.json");
-    const user = userServers ? null : existsSync(userPath) ? JSON.parse(readFileSync(userPath, "utf8")) : {};
-    const personal = userServers ?? user.mcpServers ?? {};
-    if (Object.hasOwn(personal, name) || Object.hasOwn(user?.projects?.[folderPath]?.mcpServers ?? {}, name)) return false;
-    const projectPath = join(folderPath, ".mcp.json");
-    if (!existsSync(projectPath)) return true;
-    const project = JSON.parse(readFileSync(projectPath, "utf8"));
-    return !Object.hasOwn(project.mcpServers ?? {}, name);
-  } catch { return false; }
+    return (JSON.parse(readFileSync(path, "utf8")) as McpConfigFile | null) ?? {};
+  } catch {
+    console.warn(`[session-mcp] could not parse ${path}; attaching Draft tools anyway`);
+    return {};
+  }
+}
+
+export function claudeMcpNameAvailable(name: string, folderPath: string, userServers?: Record<string, unknown>): boolean {
+  const user = userServers ? {} : readConfig(join(homedir(), ".claude.json"));
+  const scopes = [
+    userServers ?? user.mcpServers,
+    user.projects?.[folderPath]?.mcpServers,
+    readConfig(join(folderPath, ".mcp.json")).mcpServers,
+  ];
+  return !scopes.some((servers) => servers && Object.hasOwn(servers, name));
 }
 
 export function codexSessionMcpConfig(mcp: SessionMcpConnection, effective: Record<string, unknown>): Record<string, unknown> | null {

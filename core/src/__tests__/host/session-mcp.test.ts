@@ -12,7 +12,8 @@ test("Claude checks personal and project names without overriding them", () => {
     writeFileSync(join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { draft_session_a: { url: "https://personal.test" } } }));
     expect(claudeMcpNameAvailable("draft_session_a", folder, {})).toBe(false);
     writeFileSync(join(folder, ".mcp.json"), "invalid");
-    expect(claudeMcpNameAvailable("draft_session_a", folder, {})).toBe(false);
+    expect(claudeMcpNameAvailable("draft_session_a", folder, {})).toBe(true);
+    expect(claudeMcpNameAvailable("draft_session_a", folder, { draft_session_a: {} })).toBe(false);
   } finally { rmSync(folder, { recursive: true }); }
 });
 

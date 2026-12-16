@@ -1,4 +1,5 @@
 import { codexSessionMcpConfig } from "../../session-mcp";
+import { DRAFT_SESSION_PROMPT } from "../../session-prompt";
 import { materializeAttachments } from "../../attachments";
 import { codexAttachmentInput } from "./attachment-input";
 import { liveTextTopic, LIVE_TEXT_EVENT, type LiveTextChunk } from "../../../live-sessions";
@@ -134,6 +135,20 @@ async function sessionMcpConfig(rpc: RpcClient, mcp: SessionMcpConnection, sessi
   }
 }
 
+/**
+ * Codex replaces the person's own developer_instructions with this param, so theirs go first.
+ * If theirs cannot be read, nothing is sent.
+ */
+async function developerInstructionsParam(rpc: RpcClient, folderPath: string): Promise<{ developerInstructions?: string }> {
+  try {
+    const effective = await rpc.request<{ config: { developer_instructions?: string | null } }>("config/read", { includeLayers: false, ...(folderPath ? { cwd: folderPath } : {}) });
+    const own = effective.config.developer_instructions?.trim();
+    return { developerInstructions: own ? `${own}\n\n${DRAFT_SESSION_PROMPT}` : DRAFT_SESSION_PROMPT };
+  } catch {
+    return {};
+  }
+}
+
 /** Starts a new app server and resumes a thread from disk on it. The thread keeps the folder it ran in. */
 async function resumeConnection(input: { mcp?: SessionMcpConnection; bin: string; sessionId: string; threadId: string; folderPath: string; model: string | null; effort: string | null }): Promise<CodexConnection> {
   const { server, rpc, route } = await openServer(input.bin, input.sessionId, input.mcp, input.folderPath);
@@ -142,6 +157,7 @@ async function resumeConnection(input: { mcp?: SessionMcpConnection; bin: string
       threadId: input.threadId,
       ...(input.mcp ? { config: await sessionMcpConfig(rpc, input.mcp, input.sessionId) } : {}),
       ...(input.folderPath ? { cwd: input.folderPath } : {}),
+      ...(await developerInstructionsParam(rpc, input.folderPath)),
       approvalPolicy: "on-request",
       ...sandboxParam(),
       ...(input.model ? { model: input.model } : {}),
@@ -684,6 +700,7 @@ const launcher: HarnessLauncher = {
       const started = await rpc.request<ThreadStartResult>("thread/start", {
         ...(mcp ? { config: await sessionMcpConfig(rpc, mcp, sessionId) } : {}),
         ...(model ? { model } : {}),
+        ...(await developerInstructionsParam(rpc, folderPath)),
         cwd: folderPath,
         approvalPolicy: "on-request",
         ...sandboxParam(),
