@@ -54,8 +54,8 @@ const runs: RoutineRun[] = [
   { id: "run-1", status: "completed", startedAt: "2026-10-26T09:00:00.000Z", endedAt: "2026-10-26T09:03:00.000Z" },
 ];
 
-function setup(options: { connectedProviders?: RoutinesResponse["connectedProviders"]; gmailConnected?: boolean; onReconnect?: () => void; canEdit?: boolean; routines?: Routine[]; createRoutine?: DraftApi["createRoutine"]; updateRoutine?: DraftApi["updateRoutine"]; deleteRoutine?: DraftApi["deleteRoutine"]; agents?: RoutinesResponse["agents"]; renderAgentSetup?: (harness: string, status: RoutineAgentStatus, refresh: () => void) => ReactNode; initialOpenId?: string; track?: import("../analytics/events").TrackFn; runRoutine?: (id: string) => Promise<RoutineRunOutcome> } = {}) {
-  const response: RoutinesResponse = { routines: options.routines ?? [agentRoutine()], canEdit: options.canEdit ?? true, agents: options.agents, connectedProviders: options.connectedProviders, gmailConnected: options.gmailConnected };
+function setup(options: { connectedProviders?: RoutinesResponse["connectedProviders"]; gmailConnected?: boolean; driveConnected?: boolean; onReconnect?: () => void; canEdit?: boolean; routines?: Routine[]; createRoutine?: DraftApi["createRoutine"]; updateRoutine?: DraftApi["updateRoutine"]; deleteRoutine?: DraftApi["deleteRoutine"]; agents?: RoutinesResponse["agents"]; renderAgentSetup?: (harness: string, status: RoutineAgentStatus, refresh: () => void) => ReactNode; initialOpenId?: string; track?: import("../analytics/events").TrackFn; runRoutine?: (id: string) => Promise<RoutineRunOutcome> } = {}) {
+  const response: RoutinesResponse = { routines: options.routines ?? [agentRoutine()], canEdit: options.canEdit ?? true, agents: options.agents, connectedProviders: options.connectedProviders, gmailConnected: options.gmailConnected, driveConnected: options.driveConnected };
   const getRoutineRuns = mock(async () => runs);
   const createRoutine = mock(options.createRoutine ?? (async (input: CreateRoutineInput) => agentRoutine({ id: "new", title: input.title, agent: { prompt: input.prompt, harness: "claude", model: input.model, createdByName: "Maya", lastRun: null } })));
   const updateRoutine = mock(options.updateRoutine ?? (async () => response.routines[0]!));
@@ -198,6 +198,22 @@ describe("creating a routine", () => {
       { key: "step_1", prompt: "Write the weekly decision digest.", model: null, fanOut: { over: "none" }, output: { type: "text" } },
       { key: "step_2", prompt: "Turn the decisions into a short digest.", model: null, fanOut: { over: "none" }, output: { type: "text" }, inputsFrom: ["step_1"] },
     ]);
+  });
+
+  it("defaults Drive on for a connected owner and saves an explicit opt out", async () => {
+    const { createRoutine } = setup({ routines: [], driveConnected: true });
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "New routine" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit access" }));
+    const drive = within(dialog).getByLabelText("Edit Drive files") as HTMLInputElement;
+    expect(drive.checked).toBe(true);
+    fireEvent.click(drive);
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Read only" } });
+    fireEvent.change(within(dialog).getByLabelText("What should it do?"), { target: { value: "Review the plan." } });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create routine" })));
+    await waitFor(() => expect(createRoutine).toHaveBeenCalledTimes(1));
+    expect(createRoutine.mock.calls[0]![0]).toMatchObject({ canEditDrive: false });
   });
 
   it("offers Read my Gmail off by default and sends it only when turned on", async () => {

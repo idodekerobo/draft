@@ -8,11 +8,14 @@ import { MAX_RATE_LIMITED_STEP_ATTEMPTS, MAX_STEP_ATTEMPTS, RATE_LIMIT_BACKOFF_M
 /** The category a runner reports when the provider limited its rate. Saved in `failure_detail`. */
 export const RATE_LIMITED = "rate_limit";
 
+/** Saved in `failure_detail` when a failed run had written to Drive, so it is not retried. */
+export const DRIVE_WRITE_NOT_RETRIED = "drive_write_not_retried";
+
 export const isRateLimited = (run: Pick<AgentRunRow, "failure_detail">): boolean => run.failure_detail === RATE_LIMITED;
 
 /** True while a failed step run may still be retried. */
 export const hasAttemptsLeft = (run: Pick<AgentRunRow, "attempt" | "failure_detail">): boolean =>
-  run.attempt < (isRateLimited(run) ? MAX_RATE_LIMITED_STEP_ATTEMPTS : MAX_STEP_ATTEMPTS);
+  run.failure_detail !== DRIVE_WRITE_NOT_RETRIED && run.attempt < (isRateLimited(run) ? MAX_RATE_LIMITED_STEP_ATTEMPTS : MAX_STEP_ATTEMPTS);
 
 /** The time before which the retry of a failed run must not start. A rate limit waits; any other failure does not. */
 export function retryNotBefore(failed: Pick<AgentRunRow, "attempt" | "failure_detail" | "completed_at">): Date {
@@ -67,4 +70,15 @@ export async function failStepRun(input: FailStepRunInput): Promise<AgentRunRow 
     detail: { ...input.detail, failure_code: input.failureCode, category: input.category ?? null, step_key: run.step_key, parent_run_id: run.parent_run_id, attempt: run.attempt },
   });
   return run;
+}
+
+/** A failed run that wrote to Drive is not run again: a retry could write twice. */
+export async function wroteToDrive(client: SupabaseClient, runId: string): Promise<boolean> {
+  const { count, error } = await client.from("agent_run_tool_calls")
+    .select("id", { count: "exact", head: true })
+    .eq("agent_run_id", runId)
+    .eq("arguments->>provider", "google_drive")
+    .in("tool_name", ["connections.create", "connections.edit", "connections.post"]);
+  if (error) throw error;
+  return (count ?? 0) > 0;
 }

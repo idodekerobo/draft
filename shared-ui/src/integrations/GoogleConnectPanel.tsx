@@ -53,7 +53,7 @@ const COPY = {
 
 const OPTIONS: Array<{ source: Source; name: string; detail: string }> = [
   { source: "gmail", name: "Gmail", detail: "Your agent searches it when you ask. Private to you. Draft stores nothing." },
-  { source: "google_drive", name: "Google Drive", detail: "Syncs the folders you choose into company context. You pick the folders next." },
+  { source: "google_drive", name: "Google Drive", detail: "Syncs the folders you choose into company context. Your agent can create, change and comment on files in those folders. You pick the folders next." },
 ];
 
 export function GoogleConnectPanel({ product = "gmail", hasGmail = false, needsReconnect = false, reconnectProducts, onStatusRefresh, onDone, classPrefix, children }: GoogleConnectPanelProps) {

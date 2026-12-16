@@ -414,6 +414,8 @@ describe("the checks behind what a run may manage", () => {
   it("checks a wider access setting and names it, and passes a narrower one", () => {
     expect(widerAccess(null, {})).toBeNull();
     expect(widerAccess(null, { canNotify: false })).toBeNull();
+    expect(widerAccess({ canEditDrive: false }, { canEditDrive: true })).toBe("canEditDrive");
+    expect(widerAccess({ canEditDrive: true }, { canEditDrive: true })).toBeNull();
     expect(widerAccess({ canNotify: false }, { canNotify: true })).toBe("canNotify");
     expect(widerAccess({ canNotify: true }, { canNotify: true })).toBeNull();
 

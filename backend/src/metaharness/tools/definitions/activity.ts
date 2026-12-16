@@ -10,18 +10,18 @@ const EVENT_TYPES = [
   "notification_done", "notification_not_mine", "notification_undone", "run_result", "notification_sent", "question_asked", "question_settled",
   "question_answered", "routine_created", "routine_updated", "routine_deleted", "person_created", "person_approved", "person_rejected",
   "person_updated", "skill_added", "skill_updated", "skill_deleted", "connection_requested", "connection_channels_joined", "connection_channels_left",
-  "connection_disconnected", "connection_message_posted",
+  "connection_disconnected", "connection_message_posted", "file_created", "file_edited", "file_commented",
 ] as const satisfies ReadonlyArray<WorkspaceEventType>;
 
 export function createActivityTools(client: SupabaseClient) {
   const list = defineTool({
     name: "activity.list", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
-    input: z.object({ cursor: z.string().max(200).optional().describe("The nextCursor of the previous page, for older runs."), mine: z.boolean().optional().describe("True for only the runs started on the caller behalf."),
+    input: z.object({ cursor: z.string().max(200).optional().describe("The nextCursor of the previous page, for older runs."), mine: z.boolean().optional().describe("True for only the runs and events made on the caller behalf."),
       since: z.string().datetime().optional().describe("An ISO time. Only runs and events from then on. Use it to see what changed since a run last looked."),
       expand: z.literal("steps").optional().describe("Pass steps to nest each run's steps (status, model, cost, documents changed) under it. Without it a run only has stepCount."),
       types: z.array(z.enum(EVENT_TYPES)).max(20).optional().describe("Event types to list, such as context_updated or run_result. Without it the events are notification history."),
     }),
-    description: "What the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass nextCursor back as cursor for older runs. The first page also lists upcoming: one-time routines that have not run yet, soonest first, with who set each one (upcomingError true means that list failed to load). Pass expand: steps to nest each run's steps under it. For one routine's runs, use routines.runs. Each event names its actor: a person, an agent run, or the system. A run sees private events only for the person it works for.",
+    description: "What the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions, with status, timing and result. Pass nextCursor back as cursor for older runs. The first page also lists upcoming: one-time routines that have not run yet, soonest first, with who set each one (upcomingError true means that list failed to load). Pass expand: steps to nest each run's steps under it. For one routine's runs, use routines.runs. Each event names its actor: a person, an agent run, or the system. A run sees private events only for the person it works for. File events (`file_created`, `file_edited`, `file_commented`) include `seeChange`: the exact call that shows what changed. Run it as given. Use `types` and `mine: true` to list only the changes you made.",
     handler: async ({ caller, input }) => {
       const workspaceId = callerWorkspaceId(caller);
       // A run reads as the person it works for, so the private-event rule holds for it too.

@@ -12,6 +12,8 @@ export interface GoogleRequestOptions {
   maxRetries?: number;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
+  /** Which failures to retry. A write that may have changed the file passes a narrower rule than a read. */
+  retryable?: (info: GoogleErrorInfo) => boolean;
 }
 
 const RETRYABLE_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "backendError"]);
@@ -64,12 +66,13 @@ export async function googleRequest(
   const maxRetries = options.maxRetries ?? 4;
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
+  const retryable = options.retryable ?? isRetryable;
 
   for (let attempt = 1; ; attempt += 1) {
     const response = await send();
     if (response.ok) return { ok: true, response };
     const info = await readGoogleError(response);
-    if (attempt > maxRetries || !isRetryable(info)) return { ok: false, info, attempts: attempt };
+    if (attempt > maxRetries || !retryable(info)) return { ok: false, info, attempts: attempt };
     const backoff = Math.min(BASE_DELAY_MS * 2 ** (attempt - 1), MAX_DELAY_MS);
     await sleep(info.retryAfterMs ?? backoff + Math.floor(random() * 250));
   }

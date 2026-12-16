@@ -24,7 +24,7 @@ export function validateCreate(body: unknown): CreateValidation {
   const builtInTools = routine.builtInTools ?? defaultRoutineBuiltInTools(harness);
   const checked = validateAgentRoutineConfig({ ...routine, builtInTools, harness, ...triggerFields(when) });
   if (!checked.ok) return { ok: false, field: checked.field };
-  if (!stepPermissionsFit(checked.config)) return { ok: false, field: "steps" };
+  if (!stepPermissionsFit(checked.config, { driveMayDefaultOn: true })) return { ok: false, field: "steps" };
   return { ok: true, config: checked.config, when, ...(enabled !== undefined ? { enabled } : {}) };
 }
 

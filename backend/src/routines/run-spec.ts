@@ -20,10 +20,10 @@ export const ROUTINE_CREATE_MAX_PER_RUN = 5;
 
 /**
  * What a routine may call. Messaging is off unless the routine was saved with canNotify. Gmail needs canReadGmail
- * and the owner's own live Gmail connection, from `ownerProviders`. Routine tools are checked per call.
+ * and Drive writes need canEditDrive, each with the owner's own live connection, from `ownerProviders`. Routine tools are checked per call.
  */
 export function routinePermissions(
-  routine: Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "postChannels" | "github">,
+  routine: Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "postChannels" | "github">,
   ownerProviders: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<AnyDraftToolPermission> {
   const permissions: AnyDraftToolPermission[] = [
@@ -39,6 +39,13 @@ export function routinePermissions(
   if (routine.github) permissions.push({ tool: "github.credential", limits: routine.github });
   if (routine.canReadGmail && ownerProviders.has("gmail")) permissions.push(
     { tool: "connections.list", provider: "gmail" }, { tool: "connections.search", provider: "gmail" }, { tool: "connections.read", provider: "gmail" },
+  );
+  if (routine.canEditDrive && ownerProviders.has("google_drive")) permissions.push(
+    { tool: "connections.list", provider: "google_drive" }, { tool: "connections.search", provider: "google_drive" },
+    { tool: "connections.read", provider: "google_drive" },
+    { tool: "connections.edit", provider: "google_drive", limits: { maxPerRun: 20 } },
+    { tool: "connections.create", provider: "google_drive", limits: { maxPerRun: 5 } },
+    { tool: "connections.post", provider: "google_drive", limits: { maxPerRun: 10 } },
   );
   return permissions;
 }

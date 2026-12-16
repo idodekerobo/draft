@@ -259,7 +259,7 @@ describe("schedules routes", () => {
 
     it("returns an empty list for a workspace with no rows", async () => {
       tables.scheduled_tasks = [];
-      expect(await (await get()).json()).toEqual({ routines: [], canEdit: true, connectedProviders: ["slack"], gmailConnected: false, agents: { claude: "not_connected", codex: "not_connected" } });
+      expect(await (await get()).json()).toEqual({ routines: [], canEdit: true, connectedProviders: ["slack"], gmailConnected: false, driveConnected: false, agents: { claude: "not_connected", codex: "not_connected" } });
     });
 
     it("reports Gmail as connected only from the caller's own connection", async () => {

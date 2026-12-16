@@ -4,7 +4,7 @@ import { assertWorkspaceAccess } from "../auth/workspace-access";
 import { createGoogleOAuthSession, getGoogleOAuthSession, type GoogleConnectProduct } from "../auth/google-oauth-state-store";
 import { googleOAuthSettings } from "../config";
 import { serviceClient } from "../db/client";
-import { buildGoogleAuthUrl, generatePkcePair } from "../connections/google/oauth";
+import { buildGoogleAuthUrl, DRIVE_SCOPE, generatePkcePair } from "../connections/google/oauth";
 import { recordRouteError } from "../errors/route-error";
 
 type CreateSessionRequest = Bun.BunRequest<"/workspaces/:id/google/connect-sessions">;
@@ -30,7 +30,7 @@ export async function createGoogleConnectSession(
   // person with only one Google product may connect again to add the other.
   const { data: existing, error: existingError } = await deps.db
     .from("connections")
-    .select("provider")
+    .select("provider, config_json")
     .eq("workspace_id", workspaceId)
     .in("provider", ["gmail", "google_drive"])
     .eq("connected_by_user_id", userId)
@@ -39,7 +39,7 @@ export async function createGoogleConnectSession(
     recordRouteError({ workspaceId, operation: "auth", errorCode: "google_connect_lookup_failed", error: existingError });
     return Response.json({ error: "lookup_failed" }, { status: 500 });
   }
-  const activeProviders = new Set(((existing ?? []) as Array<{ provider: string }>).map((row) => row.provider));
+  const activeProviders = new Set(((existing ?? []) as Array<{ provider: string; config_json?: { scopes?: string[] } }>).filter((row) => row.provider !== "google_drive" || !Array.isArray(row.config_json?.scopes) || row.config_json.scopes.includes(DRIVE_SCOPE)).map((row) => row.provider));
   if (activeProviders.has("gmail") && activeProviders.has("google_drive")) {
     return Response.json({ error: "google_already_connected" }, { status: 409 });
   }

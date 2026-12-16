@@ -6,7 +6,7 @@ import { useIntegrationActions } from "./IntegrationActionsContext";
 import type { DriveFolderOption, SyncedGoogleDriveFolder } from "../types";
 import { SkeletonLines } from "../loading/Skeleton";
 
-export const DRIVE_FOLDER_CONSENT = "Every file in these folders goes into company context, including files only you can see.";
+export const DRIVE_FOLDER_CONSENT = "Every file in these folders goes into company context, including files only you can see. Agents can create, change and comment on files in synced folders.";
 
 const DRIVE_ERROR_MESSAGES: Record<string, string> = {
   drive_not_connected: "Google Drive is not connected. Connect it first.",

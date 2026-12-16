@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ROUTINE_TRIGGERS } from "draft-core/routines";
 import { HOSTED_CONNECTION_PROVIDERS, type HostedConnectionProvider } from "draft-core/integrations/hosted-connections";
+import { DRIVE_SCOPE } from "./google/oauth";
 import { loadConfig } from "../config";
 
 type ConnectionMetadata = {
@@ -97,9 +98,9 @@ function googleDriveIntegration(rows: Array<{ provider: string; status: string; 
 
 // One Google sign-in connects Gmail and Google Drive, so a connect link is still useful while either is missing.
 async function hasEveryGoogleProduct(client: SupabaseClient, workspaceId: string, userId: string): Promise<boolean> {
-  const { data, error } = await client.from("connections").select("provider, status").eq("workspace_id", workspaceId).eq("connected_by_user_id", userId).in("provider", connectionProviders("google"));
+  const { data, error } = await client.from("connections").select("provider, status, config_json").eq("workspace_id", workspaceId).eq("connected_by_user_id", userId).in("provider", connectionProviders("google"));
   if (error) throw error;
-  const live = new Set(((data ?? []) as Array<{ provider: string; status: string }>).filter((row) => LIVE.has(row.status)).map((row) => row.provider));
+  const live = new Set(((data ?? []) as Array<{ provider: string; status: string; config_json?: { scopes?: string[] } }>).filter((row) => LIVE.has(row.status) && (row.provider !== "google_drive" || !Array.isArray(row.config_json?.scopes) || row.config_json.scopes.includes(DRIVE_SCOPE))).map((row) => row.provider));
   return connectionProviders("google").every((provider) => live.has(provider));
 }
 

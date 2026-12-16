@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { capMarkdown, stripUrlFields, tableToMarkdown, type RenderedContent } from "./render-common";
 
 export const MAX_SHEET_ROWS = 200;
@@ -44,6 +45,7 @@ export function renderSpreadsheet(spreadsheet: GoogleSpreadsheet, valueRanges: S
     markdown: capped.markdown,
     structured: stripUrlFields({ title: spreadsheet.properties?.title ?? null, tabs }),
     truncated: truncated || capped.truncated,
-    fullHash: capped.fullHash,
+    // Rows past the shown ones are not in the markdown, so a change there needs its own mark in the version key.
+    fullHash: capped.fullHash ?? (truncated ? createHash("sha256").update(JSON.stringify(tabs)).digest("hex") : undefined),
   };
 }

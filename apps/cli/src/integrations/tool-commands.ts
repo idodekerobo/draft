@@ -109,7 +109,7 @@ function formatTime(ts: unknown): string {
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString().slice(0, 16).replace("T", " ") : "";
 }
 
-type FieldKind = "string" | "int" | "versions";
+type FieldKind = "string" | "int" | "include";
 type FlagTable = Record<string, readonly [field: string, kind: FieldKind]>;
 
 /** Each flag is the kebab-case of the tool field it fills. */
@@ -120,9 +120,10 @@ const READ_FLAGS: FlagTable = {
   "--thread-id": ["threadId", "string"],
   "--attachment-id": ["attachmentId", "string"],
   "--file-id": ["fileId", "string"],
+  "--range": ["range", "string"],
   "--version": ["version", "string"],
   "--as-of": ["asOf", "string"],
-  "--include": ["include", "versions"],
+  "--include": ["include", "include"],
   "--max-bytes": ["maxBytes", "int"],
   "--cursor": ["cursor", "string"],
   "--meeting-id": ["meetingId", "string"],
@@ -150,9 +151,10 @@ function readFields(parsed: ParsedFlags, table: FlagTable): Record<string, unkno
       const number = Number(value);
       if (!Number.isInteger(number) || number < 1) return `${flag} must be a whole number of 1 or more`;
       fields[field] = number;
-    } else if (kind === "versions") {
-      if (value !== "versions") return `${flag} takes "versions"`;
-      fields[field] = ["versions"];
+    } else if (kind === "include") {
+      const items = value.split(",").map((item) => item.trim());
+      if (!items.length || items.some((item) => item !== "versions" && item !== "diff")) return `${flag} takes versions, diff or both`;
+      fields[field] = [...new Set(items)];
     } else {
       fields[field] = value;
     }
@@ -248,25 +250,146 @@ async function readText(value: string): Promise<string> {
 export async function runConnectionsPost(args: string[]): Promise<number> {
   const command = "draft connections post";
   const json = args.includes("--json");
-  const parsed = parseFlags(args, { "--provider": "value", "--channel": "value", "--text": "value", "--json": "boolean" });
+  const parsed = parseFlags(args, { "--provider": "value", "--channel": "value", "--file-id": "value", "--comment-id": "value", "--text": "value", "--json": "boolean" });
   if (parsed.error) return usage(command, json, parsed.error);
   const provider = requireProvider(command, json, parsed);
   if (typeof provider === "number") return provider;
   const channel = parsed.values["--channel"];
-  if (!channel) return usage(command, json, "--channel is required");
+  const fileId = parsed.values["--file-id"];
+  const commentId = parsed.values["--comment-id"];
+  const drive = provider === "google-drive";
+  if (drive && !fileId) return usage(command, json, "--file-id is required");
+  if (!drive && !channel) return usage(command, json, "--channel is required");
+  if (drive && channel) return usage(command, json, "Google Drive takes --file-id, not --channel");
+  if (!drive && (fileId || commentId)) return usage(command, json, "--file-id and --comment-id are for Google Drive");
   const rawText = parsed.values["--text"];
   if (rawText === undefined) return usage(command, json, "--text is required (use --text - to read it from stdin)");
   const text = await readText(rawText);
   if (!text.trim()) return usage(command, json, "the message is empty");
 
-  const result = await callPersonTool("connections.post", { provider: toBackendProvider(provider), channel, text });
+  const target = drive ? { fileId, ...(commentId ? { commentId } : {}) } : { channel };
+  const result = await callPersonTool("connections.post", { provider: toBackendProvider(provider), ...target, text });
   if (!result.ok) return toolFailure(command, json, result);
   const output = record(result.output) ?? {};
   if (json) {
     printJsonLine(output);
     return EXIT_SUCCESS;
   }
+  if (drive) {
+    console.log(`${commentId ? "Replied to the comment" : "Commented"} on ${String(output.title ?? fileId)}.`);
+    printSeeChange(output);
+    return EXIT_SUCCESS;
+  }
   console.log(`Posted in #${String(record(output.channel)?.name ?? channel)}.`);
+  return EXIT_SUCCESS;
+}
+
+/** The call that shows what a write changed, when the write stored a version. */
+function printSeeChange(output: Record<string, unknown>): void {
+  if (typeof output.warning === "string") console.error(output.warning);
+  const cli = record(output.seeChange)?.cli;
+  if (typeof cli === "string") console.log(dim(`See the change: ${cli}`));
+}
+
+export async function runConnectionsCreate(args: string[]): Promise<number> {
+  const command = "draft connections create";
+  const json = args.includes("--json");
+  const parsed = parseFlags(args, { "--provider": "value", "--type": "value", "--title": "value", "--folder-id": "value", "--content": "value", "--values": "value", "--json": "boolean" });
+  if (parsed.error) return usage(command, json, parsed.error);
+  const provider = requireProvider(command, json, parsed);
+  if (typeof provider === "number") return provider;
+  const type = parsed.values["--type"];
+  const title = parsed.values["--title"];
+  const folderId = parsed.values["--folder-id"];
+  if (type !== "doc" && type !== "sheet") return usage(command, json, "--type is required: doc or sheet");
+  if (!title) return usage(command, json, "--title is required");
+  if (!folderId) return usage(command, json, "--folder-id is required");
+  const rawContent = parsed.values["--content"];
+  const rawValues = parsed.values["--values"];
+  if (type === "doc" && rawValues !== undefined) return usage(command, json, "a Doc takes --content, not --values");
+  if (type === "sheet" && rawContent !== undefined) return usage(command, json, "a Sheet takes --values, not --content");
+  if (rawContent === "-" && rawValues === "-") return usage(command, json, "only one flag may read stdin");
+  let values: unknown;
+  if (rawValues !== undefined) {
+    try {
+      values = JSON.parse(await readText(rawValues));
+    } catch {
+      return usage(command, json, "--values must be JSON: rows of cells, for example '[[\"Name\",\"Owner\"],[\"Q4\",\"Ana\"]]'");
+    }
+    if (!Array.isArray(values) || values.some((row) => !Array.isArray(row))) return usage(command, json, "--values must be an array of rows");
+  }
+  const content = rawContent === undefined ? undefined : await readText(rawContent);
+
+  const result = await callPersonTool("connections.create", {
+    provider: toBackendProvider(provider), type, title, folderId,
+    ...(content !== undefined ? { content } : {}),
+    ...(values !== undefined ? { values } : {}),
+  });
+  if (!result.ok) return toolFailure(command, json, result);
+  const output = record(result.output) ?? {};
+  if (json) {
+    printJsonLine(output);
+    return EXIT_SUCCESS;
+  }
+  console.log(`Created ${type === "doc" ? "Doc" : "Sheet"} ${String(output.title ?? title)}${typeof output.url === "string" ? `: ${output.url}` : ""}`);
+  console.log(dim(`File id: ${String(output.fileId ?? "")}`));
+  printSeeChange(output);
+  return EXIT_SUCCESS;
+}
+
+async function readJsonGrid(flag: string, raw: string): Promise<string[][] | string> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readText(raw));
+  } catch {
+    return `${flag} must be JSON: rows of cells, for example '[["a","b"],["c","d"]]'`;
+  }
+  if (!Array.isArray(parsed) || parsed.some((row) => !Array.isArray(row))) return `${flag} must be an array of rows`;
+  return parsed.map((row: unknown[]) => row.map((cell) => String(cell ?? "")));
+}
+
+export async function runConnectionsEdit(args: string[]): Promise<number> {
+  const command = "draft connections edit";
+  const json = args.includes("--json");
+  const parsed = parseFlags(args, {
+    "--provider": "value", "--file-id": "value", "--old-text": "value", "--new-text": "value", "--append-text": "value",
+    "--range": "value", "--values": "value", "--expected": "value", "--append": "boolean", "--suggest": "boolean", "--json": "boolean",
+  });
+  if (parsed.error) return usage(command, json, parsed.error);
+  const provider = requireProvider(command, json, parsed);
+  if (typeof provider === "number") return provider;
+  if (provider !== "google-drive") return usage(command, json, "edit is for google-drive");
+  const fileId = parsed.values["--file-id"];
+  if (!fileId) return usage(command, json, "--file-id is required");
+  const stdin = ["--old-text", "--new-text", "--append-text", "--values", "--expected"].filter((flag) => parsed.values[flag] === "-");
+  if (stdin.length > 1) return usage(command, json, `only one flag may read stdin: ${stdin.join(", ")}`);
+
+  const body: Record<string, unknown> = { provider: toBackendProvider(provider), fileId };
+  for (const [flag, field] of [["--old-text", "oldText"], ["--new-text", "newText"], ["--append-text", "appendText"], ["--range", "range"]] as const) {
+    const raw = parsed.values[flag];
+    if (raw !== undefined) body[field] = flag === "--range" ? raw : await readText(raw);
+  }
+  for (const [flag, field] of [["--values", "values"], ["--expected", "expected"]] as const) {
+    const raw = parsed.values[flag];
+    if (raw === undefined) continue;
+    const grid = await readJsonGrid(flag, raw);
+    if (typeof grid === "string") return usage(command, json, grid);
+    body[field] = grid;
+  }
+  if (parsed.flags.has("--append")) body.append = true;
+  if (parsed.flags.has("--suggest")) body.suggest = true;
+
+  const result = await callPersonTool("connections.edit", body);
+  if (!result.ok) return toolFailure(command, json, result);
+  const output = record(result.output) ?? {};
+  if (json) {
+    printJsonLine(output);
+    return EXIT_SUCCESS;
+  }
+  const change = record(output.change);
+  const what = output.kind === "sheet" ? `${String(change?.cellsChanged ?? 0)} cells in ${String(output.range ?? "")}` : output.suggest ? "a suggestion" : `${String(change?.charsRemoved ?? 0)} characters replaced by ${String(change?.charsAdded ?? 0)}`;
+  console.log(`Edited ${String(output.title ?? fileId)}: ${what}.`);
+  printSeeChange(output);
   return EXIT_SUCCESS;
 }
 

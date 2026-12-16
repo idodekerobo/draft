@@ -2,12 +2,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { googleOAuthSettings, type GoogleOAuthSettings } from "../../../config";
 import { recordError } from "../../../errors/record-error";
 import { driveAccessFor } from "../../../connections/google-drive/access";
-import { DriveApiError } from "../../../connections/google-drive/api";
+import { DriveApiError, SHEET_MIME } from "../../../connections/google-drive/api";
+import { cellDiff, lineDiff } from "../../../connections/google-drive/diff";
+import type { SheetTab } from "../../../connections/google-drive/render-sheet";
+import { createFile, editFile, labelOf, postComment, readRange, type DriveWriteDeps } from "../../../connections/google-drive/write";
+import type { DriveWriteApi } from "../../../connections/google-drive/write-api";
 import { renderDriveFile } from "../../../connections/google-drive/render-file";
 import { driveVersionKey, writeDriveFile } from "../../../connections/google-drive/sync";
-import { refuse, type ToolHandlerResult } from "../tool-registry";
+import { refuse, type ToolEvent, type ToolHandlerResult } from "../tool-registry";
 import type { ToolCaller } from "draft-core/tools";
-import type { BrowseInput, ConnectionAdapter, ReadInput, ScopeInput, SearchInput } from "./types";
+import type { BrowseInput, ConnectionAdapter, ConnectionVerb, ReadInput, ScopeInput, SearchInput } from "./types";
 import { type DriveFoldersDependencies, listDriveFolders, listDriveFolderOptions, addDriveFolder, removeDriveFolder } from "../../../connections/google-drive/folders-service";
 import { callerWorkspaceId } from "../definitions/shared";
 
@@ -16,6 +20,9 @@ export interface DriveToolDeps {
   driveAccess?: typeof driveAccessFor;
   settings?: () => GoogleOAuthSettings | null;
   now?: () => Date;
+  writeApi?: (accessToken: string) => DriveWriteApi;
+  attribution?: DriveWriteDeps["attribution"];
+  countCalls?: DriveWriteDeps["countCalls"];
 }
 
 const FRESH_MS = 5 * 60 * 1000;
@@ -88,6 +95,8 @@ interface DriveVersionRow {
   lifecycle_status: string;
   content_markdown: string | null;
   metadata_json: Record<string, unknown> | null;
+  /** Only selected when a diff of a Sheet needs it. */
+  sanitized_raw_json?: { tabs?: SheetTab[] } | null;
 }
 
 // A reverted file revives its old row, so normalized_at (reset on every write) is when the version became current.
@@ -111,10 +120,43 @@ export function changeSummary(previous: string | null, current: string): string 
 type ReadCursor = { v: 1; kind: "drive_read"; file_id: string; version_id: string; offset: number; versions_offset: number };
 type SearchCursor = { v: 1; kind: "drive_search"; key: string; rank: number; id: string };
 
+function diffOf(previous: DriveVersionRow | null, chosen: DriveVersionRow) {
+  // A first version (a file Draft just created) is compared with nothing, so its diff is its whole content.
+  const comparedWith = previous ? { versionId: previous.id, capturedAt: capturedAt(previous) } : null;
+  if (chosen.metadata_json?.mime_type === SHEET_MIME) {
+    return { hunks: cellDiff(previous?.sanitized_raw_json?.tabs ?? [], chosen.sanitized_raw_json?.tabs ?? []), comparedWith };
+  }
+  return { hunks: lineDiff(previous?.content_markdown ?? "", chosen.content_markdown ?? ""), comparedWith };
+}
+
+const bytes = (value: unknown) => (typeof value === "string" ? Buffer.byteLength(value, "utf8") : undefined);
+
+const filePayload = (output: Record<string, unknown>) => {
+  const keys = ["provider", "kind", "fileId", "title", "url", "folder", "range", "section", "suggest", "suggestionIds", "versionBefore", "versionAfter", "change"];
+  return Object.fromEntries(keys.filter((key) => output[key] !== undefined && output[key] !== null).map((key) => [key, output[key]]));
+};
+
+/** What a successful write leaves in the activity log. Names and ids only, never file text. */
+function driveEvent(verb: ConnectionVerb, output: unknown): ToolEvent | null {
+  const o = (output ?? {}) as Record<string, unknown>;
+  const what = `${labelOf(o.kind)} '${o.title}'`;
+  if (verb === "create") return { type: "file_created", summary: `Created ${what} in Google Drive`, payload: filePayload(o) };
+  if (verb === "post") return { type: "file_commented", summary: `Commented on ${what}`, payload: { ...filePayload(o), commentId: o.commentId } };
+  if (verb === "edit") {
+    const where = o.range ? ` (${o.range})` : o.section ? ` (section '${o.section}')` : "";
+    return { type: "file_edited", summary: `Edited ${what}${where}`, payload: filePayload(o) };
+  }
+  return null;
+}
+
 /** Drive files stored from synced folders. Only shared items; superseded versions are readable here only. */
 export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps = {}): ConnectionAdapter {
   const settings = deps.settings ?? googleOAuthSettings;
   const now = deps.now ?? (() => new Date());
+  const writeDeps: DriveWriteDeps = {
+    client, settings, fetchImpl: deps.fetch ?? fetch, now, driveAccess: deps.driveAccess,
+    writeApi: deps.writeApi, attribution: deps.attribution, countCalls: deps.countCalls,
+  };
 
   async function driveConnections(workspaceId: string): Promise<DriveConnectionRow[]> {
     const { data, error } = await client
@@ -127,18 +169,19 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
   }
 
   /** Every stored version of the file, oldest first by when each became current. */
-  async function versionsOf(workspaceId: string, fileId: string, connections: DriveConnectionRow[]): Promise<DriveVersionRow[]> {
+  async function versionsOf(workspaceId: string, fileId: string, connections: DriveConnectionRow[], withRaw = false): Promise<DriveVersionRow[]> {
     if (connections.length === 0) return [];
+    const columns: string = `id, connection_id, external_version, created_at, normalized_at, lifecycle_status, content_markdown, metadata_json${withRaw ? ", sanitized_raw_json" : ""}`;
     const { data, error } = await client
       .from("source_items")
-      .select("id, connection_id, external_version, created_at, normalized_at, lifecycle_status, content_markdown, metadata_json")
+      .select(columns)
       .eq("workspace_id", workspaceId)
       .eq("external_id", fileId)
       .eq("visibility", "shared")
       .in("connection_id", connections.map((connection) => connection.id))
       .in("lifecycle_status", ["active", "superseded"]);
     if (error) throw error;
-    return ((data ?? []) as DriveVersionRow[]).sort((a, b) => timeOf(a) - timeOf(b) || a.id.localeCompare(b.id));
+    return ((data ?? []) as unknown as DriveVersionRow[]).sort((a, b) => timeOf(a) - timeOf(b) || a.id.localeCompare(b.id));
   }
 
   /** Fetches the file with the asker's own Drive login and stores it under the connection that owns the latest copy. */
@@ -171,17 +214,23 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
       if (input.meetingId || input.fromTime || input.content) return refuse("invalid_input", "Google Drive read takes fileId. It does not take meetingId, content, or fromTime.");
       if (!input.fileId || input.channel || input.messageId || input.threadId || input.attachmentId) return refuse("invalid_input", "Google Drive read needs fileId, with optional version, asOf, include, maxBytes and cursor.");
       if (input.maxBytes !== undefined && (input.maxBytes < 1024 || input.maxBytes > 262144)) return refuse("invalid_input", "Drive maxBytes must be between 1024 and 262144.");
+      if (input.range) {
+        if (input.version || input.asOf || input.include || input.cursor) return refuse("invalid_input", "range reads live cells. It does not take version, asOf, include or cursor.");
+        return readRange(writeDeps, caller, { fileId: input.fileId, range: input.range }, (userId) => takeLiveFetch(userId, now().getTime()));
+      }
       const wantsVersion = input.version !== undefined && input.version !== "latest";
       if (wantsVersion && input.asOf !== undefined) return refuse("invalid_input", "Pass version or asOf, not both.");
       const asOf = input.asOf === undefined ? null : isoTime(input.asOf);
       if (input.asOf !== undefined && !asOf) return refuse("invalid_input", "asOf must be an ISO time.");
+      const wantsDiff = input.include?.includes("diff") ?? false;
+      if (wantsDiff && !wantsVersion) return refuse("invalid_input", "diff needs version. Use the seeChange call from activity.list or the write result.");
       const cursor = input.cursor === undefined ? null : decodeCursor<ReadCursor>(input.cursor, (parsed) =>
         parsed.kind === "drive_read" && parsed.file_id === input.fileId && typeof parsed.version_id === "string" && isOffset(parsed.offset) && isOffset(parsed.versions_offset)
           ? (parsed as ReadCursor) : null);
       if (input.cursor !== undefined && !cursor) return invalidCursor();
 
       const connections = await driveConnections(workspaceId);
-      let versions = await versionsOf(workspaceId, input.fileId, connections);
+      let versions = await versionsOf(workspaceId, input.fileId, connections, wantsDiff);
       if (versions.length === 0) return refuse("drive_file_not_found", "No stored Drive file has this file_id. Find files with connections.search with provider google_drive.");
 
       let source: "stored" | "live" = "stored";
@@ -213,7 +262,11 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
         return refuse("drive_version_not_found", "This file has no stored version with that version_id. List them with include: [\"versions\"].");
       }
 
-      const body = Buffer.from(chosen.content_markdown ?? "", "utf8");
+      const onlyDiff = wantsDiff && input.include!.length === 1;
+      const chosenIndex = versions.indexOf(chosen);
+      const previous = chosenIndex > 0 ? versions[chosenIndex - 1]! : null;
+      const diff = wantsDiff ? diffOf(previous, chosen) : undefined;
+      const body = Buffer.from(onlyDiff ? "" : chosen.content_markdown ?? "", "utf8");
       const offset = cursor?.offset ?? 0;
       if (offset > body.length) return invalidCursor();
       const end = charBoundary(body, offset + (input.maxBytes ?? 32768));
@@ -233,7 +286,8 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
         }));
         moreVersions = versionsOffset + VERSIONS_PER_PAGE < newestFirst.length;
       }
-      const next_cursor = truncated || moreVersions
+      const current = chosen.lifecycle_status === "active";
+      const next_cursor = (truncated || moreVersions) && !onlyDiff
         ? encodeCursor({
           v: 1, kind: "drive_read", file_id: input.fileId, version_id: chosen.id,
           offset: truncated ? end : body.length, versions_offset: moreVersions ? versionsOffset + VERSIONS_PER_PAGE : versions.length,
@@ -256,10 +310,10 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
           isLatest: chosen.lifecycle_status === "active",
           source,
           ...(stale ? { stale: true } : {}),
-          content: body.subarray(offset, end).toString("utf8"),
-          truncated,
+          ...(onlyDiff ? {} : { content: body.subarray(offset, end).toString("utf8"), truncated }),
           nextCursor: next_cursor,
           ...(versionList ? { versions: versionList } : {}),
+          ...(diff ? { diff: diff.hunks, comparedWith: diff.comparedWith, current, ...(current ? {} : { nextStep: "A newer version exists. Read without version to see the file now." }) } : {}),
         },
       };
   }
@@ -375,12 +429,18 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
     notConnectedMessage: "Connect Google with draft connections connect --provider google.",
     actions: [
       { verb: "search", description: "Search stored Drive files", fields: { query: "Keywords", fileId: "Only this file", includeHistory: "Also search older versions" } },
-      { verb: "read", description: "Read a stored Drive file and its versions", fields: { fileId: "Google file id", version: "Stored version id", asOf: "ISO time", include: "[versions]", maxBytes: "Bytes per page", cursor: "Next page" } },
+      { verb: "read", description: "Read a stored Drive file, its versions, and what changed in one, or live cells of a Sheet", fields: { fileId: "Google file id", range: "Sheet: cells to read live, such as 'Tab'!A1:C2", version: "Stored version id", asOf: "ISO time", include: "[versions, diff]", maxBytes: "Bytes per page", cursor: "Next page" } },
+      { verb: "create", description: "Create a Doc (markdown) or Sheet in a synced folder", fields: { type: "doc | sheet", title: "File name", folderId: "A synced folder's Google id (connections.list)", content: "Doc: markdown", values: "Sheet: rows of cells" } },
+      { verb: "edit", description: "Change a Doc (oldText to newText, or appendText) or a Sheet (range, values, expected) in a synced folder", fields: { fileId: "Google file id", oldText: "Doc: text copied from read", newText: "Doc: markdown that replaces it", appendText: "Doc: markdown added at the end", suggest: "Doc: leave a suggestion", range: "Sheet: cells to write", values: "Sheet: new cells", expected: "Sheet: current cells, from read with range", append: "Sheet: add rows" } },
+      { verb: "post", description: "Comment on a file, or reply to a comment", fields: { fileId: "Google file id", text: "The comment", commentId: "Reply to this comment (from read)" } },
       { verb: "join", description: "Sync Google Drive folders", personOnly: true, fields: { folders: "Google folder or shared drive ids" } },
       { verb: "leave", description: "Stop syncing Google Drive folders", personOnly: true, fields: { folders: "Synced folder ids from connections.list" } },
     ],
     read: ({ caller }, input) => read(caller, input),
     search: ({ caller }, input) => search(caller, input),
+    create: ({ caller }, input) => createFile(writeDeps, caller, input),
+    edit: ({ caller }, input) => editFile(writeDeps, caller, input),
+    post: ({ caller }, input) => (input.fileId ? postComment(writeDeps, caller, { fileId: input.fileId, text: input.text, commentId: input.commentId }) : Promise.resolve(refuse("invalid_input", "Google Drive post needs fileId."))),
     join: ({ caller }, input) => changeFolders(caller, input, true),
     leave: ({ caller }, input) => changeFolders(caller, input, false),
     browse: ({ caller }, input) => browse(caller, input),
@@ -397,6 +457,18 @@ export function createDriveAdapter(client: SupabaseClient, deps: DriveToolDeps =
         ...(folders.length === 0 ? { nextStep: 'Drive is connected but syncs nothing yet. Call connections.list with provider "google_drive" and available: true to see the folders, then connections.join with provider "google_drive" and folders set to the ids the person picks. Ask them which first.' } : {}),
       };
     },
-    audit: (_verb, input) => ({ provider: "google_drive", ...input, cursor: redactCursor(input.cursor as string | undefined) }),
+    audit: (verb, input) => {
+      const rows = Array.isArray(input.values) ? input.values : undefined;
+      if (verb === "create") return { provider: "google_drive", type: input.type, folderId: input.folderId, titleBytes: bytes(input.title), contentBytes: bytes(input.content), rows: rows?.length, cols: Array.isArray(rows?.[0]) ? rows![0].length : undefined };
+      if (verb === "post") return { provider: "google_drive", fileId: input.fileId, commentId: input.commentId, textBytes: bytes(input.text) };
+      if (verb === "edit") {
+        return {
+          provider: "google_drive", fileId: input.fileId, range: input.range, append: input.append, suggest: input.suggest,
+          oldTextBytes: bytes(input.oldText), newTextBytes: bytes(input.newText), appendTextBytes: bytes(input.appendText), rows: rows?.length, cols: Array.isArray(rows?.[0]) ? rows![0].length : undefined,
+        };
+      }
+      return { provider: "google_drive", ...input, cursor: redactCursor(input.cursor as string | undefined) };
+    },
+    event: (verb, _input, output) => driveEvent(verb, output),
   };
 }

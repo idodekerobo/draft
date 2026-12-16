@@ -29,7 +29,7 @@ const KIND_LABEL: Record<ActivityRun["kind"], string> = {
 
 const HELP = `${bold("draft activity")} — what the workspace's agents have run.
 
-usage: draft activity list [--cursor <c>] [--since <time>] [--types <a,b>] [--expand steps] [--json]
+usage: draft activity list [--cursor <c>] [--since <time>] [--types <a,b>] [--mine] [--expand steps] [--json]
 
 Lists runs newest first, 50 at a time: routine runs, context updates, session
 summaries and interactive sessions, with status, timing and result.
@@ -38,6 +38,9 @@ summaries and interactive sessions, with status, timing and result.
   --since <t>    Only runs and events from this ISO time on.
   --types <a,b>  List these workspace event types, such as context_updated,run_result.
                  Each event names its actor: a person, an agent run, or the system.
+  --mine         Only the runs and events made on your behalf.
+                 File events (file_created, file_edited, file_commented) include seeChange:
+                 run its cli command to see exactly what changed.
   --expand steps Nest each run's steps (status, model cost, documents changed) under it.
   --json         Print the answer as JSON, including nextCursor.
 
@@ -46,13 +49,15 @@ For one routine's runs and their transcripts, use \`draft routines runs <id>\`.
 Examples:
   draft activity list
   draft activity list --cursor '<cursor from the last page>'
-  draft activity list --since 2026-12-01T00:00:00Z --types context_updated`;
+  draft activity list --since 2026-12-01T00:00:00Z --types context_updated
+  draft activity list --types file_edited --mine`;
 
 interface ActivityEvent {
   type: string;
   summary: string;
   occurredAt: string;
   actorKind: "person" | "agent" | "system";
+  seeChange?: { cli?: string };
 }
 
 function duration(run: ActivityRun): string {
@@ -62,7 +67,8 @@ function duration(run: ActivityRun): string {
 }
 
 function formatEvent(event: ActivityEvent): string {
-  return `${event.occurredAt}  ${event.type.padEnd(10)}  ${event.summary} ${dim(`(${event.actorKind})`)}`;
+  const line = `${event.occurredAt}  ${event.type.padEnd(10)}  ${event.summary} ${dim(`(${event.actorKind})`)}`;
+  return event.seeChange?.cli ? `${line}\n  ${dim(event.seeChange.cli)}` : line;
 }
 
 function formatRun(run: ActivityRun): string {
@@ -85,9 +91,14 @@ async function runList(args: string[]): Promise<number> {
   let since: string | undefined;
   let types: string[] | undefined;
   let expand = false;
+  let mine = false;
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!;
     if (arg === "--json") continue;
+    if (arg === "--mine") {
+      mine = true;
+      continue;
+    }
     if (arg === "--cursor" || arg.startsWith("--cursor=")) {
       cursor = arg.includes("=") ? arg.slice("--cursor=".length) : args[++index];
       if (!cursor) return fail(command, json, "invalid_usage", "--cursor requires a value", EXIT_USAGE_ERROR);
@@ -113,7 +124,7 @@ async function runList(args: string[]): Promise<number> {
     return fail(command, json, "invalid_usage", `unexpected argument: ${arg}`, EXIT_USAGE_ERROR);
   }
 
-  const result = await callPersonTool("activity.list", { ...(expand ? { expand: "steps" } : {}), ...(cursor ? { cursor } : {}), ...(since ? { since } : {}), ...(types ? { types } : {}) });
+  const result = await callPersonTool("activity.list", { ...(expand ? { expand: "steps" } : {}), ...(mine ? { mine: true } : {}), ...(cursor ? { cursor } : {}), ...(since ? { since } : {}), ...(types ? { types } : {}) });
   if (!result.ok) {
     const code = result.toolStatus ? (result.refusal ?? result.code) : result.code;
     const message = result.toolStatus ? (result.message ?? "Could not read activity.") : runModeErrorMessage(code) ?? (code === "not_authenticated" ? "Not signed in. Run `draft auth login`." : "Could not reach Draft. Retry shortly.");

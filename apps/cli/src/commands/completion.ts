@@ -52,10 +52,12 @@ _draft_completion() {
       connections:join) flags="--provider --channel --folder --json" ;;
       connections:leave) flags="--provider --channel --folder --json" ;;
       connections:disconnect) flags="--provider --yes --json --workspace-key" ;;
-      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --include --max-bytes --cursor --meeting-id --content --from-time --json" ;;
+      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --range --include --max-bytes --cursor --meeting-id --content --from-time --json" ;;
       connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --json" ;;
-      connections:post) flags="--provider --channel --text --json" ;;
-      activity:list) flags="--cursor --since --types --json" ;;
+      connections:post) flags="--provider --channel --file-id --comment-id --text --json" ;;
+      connections:create) flags="--provider --type --title --folder-id --content --values --json" ;;
+      connections:edit) flags="--provider --file-id --old-text --new-text --append-text --range --values --expected --append --suggest --json" ;;
+      activity:list) flags="--cursor --since --types --mine --json" ;;
       workspace:invite-link) flags="--json" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
       sessions:read) flags="--after-seq --limit --json" ;;
@@ -65,7 +67,7 @@ _draft_completion() {
       sessions:answer) flags="--question --decline --json --help" ;;
       sessions:interrupt) flags="--children --request-id --json --help" ;;
       sources:list) flags="--provider --type --since --until --limit --cursor --json" ;;
-      routines:*) flags="--on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
+      routines:*) flags="--edit-drive --no-edit-drive --on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
       *) flags="" ;;
     esac
     COMPREPLY=( $(compgen -W "\$flags" -- "\$cur") )
@@ -122,7 +124,7 @@ _draft_completion() {
       return 0
       ;;
     connections)
-      COMPREPLY=( $(compgen -W "list connect disconnect join leave read search post" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "list connect disconnect join leave read search post create edit" -- "\$cur") )
       return 0
       ;;
     --provider)
@@ -213,7 +215,7 @@ _draft() {
           ;;
         activity)
           if [[ "\${words[3]}" == "list" ]]; then
-            _arguments '--cursor[Next page]:cursor:' '--since[Only runs and events from this ISO time]:time:' '--types[Workspace event types, comma separated]:types:' '--json[Print as JSON]'
+            _arguments '--cursor[Next page]:cursor:' '--since[Only runs and events from this ISO time]:time:' '--types[Workspace event types, comma separated]:types:' '--mine[Only what was done on your behalf]' '--json[Print as JSON]'
             return
           fi
           local subcmds=('list:What the workspace agents have run')
@@ -248,6 +250,8 @@ _draft() {
               '--github-access=[GitHub access level]:access:' \\
               '--steps=[Steps of the routine, as a JSON list]:json:' \\
               '--steps-file=[Read the routine steps from a JSON file]:file:_files' \\
+              '--edit-drive[Allow edits in synced Drive folders]' \\
+              '--no-edit-drive[Disable edits in synced Drive folders]' \\
               '--clear-steps[Remove the steps of the routine]' \\
               '--no-github[Give the routine no GitHub access]' \\
               '--schedule[Turn the schedule on]' \\
@@ -277,7 +281,7 @@ _draft() {
           ;;
         connections)
           if (( CURRENT == 3 )); then
-            local subcmds=('list:Show each connection and what you can do with it' 'connect:Connect a provider' 'disconnect:Disconnect a provider' 'join:Have the bot join channels' 'leave:Have the bot leave channels' 'read:Read from a provider' 'search:Search a provider' 'post:Post a message through a provider')
+            local subcmds=('list:Show each connection and what you can do with it' 'connect:Connect a provider' 'disconnect:Disconnect a provider' 'join:Have the bot join channels' 'leave:Have the bot leave channels' 'read:Read from a provider' 'search:Search a provider' 'post:Post a message or comment through a provider' 'create:Create a Drive Doc or Sheet' 'edit:Change a Drive Doc or Sheet')
             _describe 'subcommand' subcmds
           elif [[ \$words[3] == 'connect' ]]; then
             _arguments '--provider[The provider to connect]:provider:(${providerNames})' '--json[Print the link as one JSON line]' '--wait[Wait until connected]' '--no-open[Do not open a browser]'
@@ -290,11 +294,15 @@ _draft() {
           elif [[ \$words[3] == 'leave' ]]; then
             _arguments '--provider[The provider]:provider:(${serviceNames})' '--channel[Channels to leave]:channels:' '--folder[Drive: folders to stop syncing]:folders:' '--json[Print as JSON]'
           elif [[ \$words[3] == 'read' ]]; then
-            _arguments '--provider[The provider to read from]:provider:(${serviceNames})' '--channel[The channel to read]:channel:' '--limit[How many messages]:limit:' '--message-id[Gmail: message to read]:id:' '--thread-id[Gmail: thread to read]:id:' '--attachment-id[Gmail: attachment to read]:id:' '--file-id[Drive: file to read]:id:' '--version[Drive: version to read]:version:' '--as-of[Drive: version at this time]:date:' '--include[Drive: include versions]:include:' '--max-bytes[Maximum bytes to read]:bytes:' '--meeting-id[Fireflies or Granola: one meeting]:id:' '--content[notes or transcript]:content:(notes transcript)' '--from-time[Granola transcript: start at this time]:time:' '--cursor[The next page]:cursor:' '--json[Print as JSON]'
+            _arguments '--provider[The provider to read from]:provider:(${serviceNames})' '--channel[The channel to read]:channel:' '--limit[How many messages]:limit:' '--message-id[Gmail: message to read]:id:' '--thread-id[Gmail: thread to read]:id:' '--attachment-id[Gmail: attachment to read]:id:' '--file-id[Drive: file to read]:id:' '--version[Drive: version to read]:version:' '--as-of[Drive: version at this time]:date:' '--range[Drive Sheet: cells to read live]:range:' '--include[Drive: versions, diff]:include:(versions diff versions,diff)' '--max-bytes[Maximum bytes to read]:bytes:' '--meeting-id[Fireflies or Granola: one meeting]:id:' '--content[notes or transcript]:content:(notes transcript)' '--from-time[Granola transcript: start at this time]:time:' '--cursor[The next page]:cursor:' '--json[Print as JSON]'
           elif [[ \$words[3] == 'search' ]]; then
             _arguments '--provider[The provider to search]:provider:(${serviceNames})' '--query[What to look for]:query:' '--content[notes, transcript, or title]:content:(notes transcript title)' '--since[Only items on or after this date]:date:' '--until[Only items before this date]:date:' '--limit[How many results]:limit:' '--cursor[The next page]:cursor:' '--file-id[Drive: only inside this file]:id:' '--include-history[Drive: also search older versions]' '--json[Print as JSON]'
           elif [[ \$words[3] == 'post' ]]; then
-            _arguments '--provider[The provider to post through]:provider:(${serviceNames})' '--channel[The channel to post in]:channel:' '--text[The message]:text:' '--json[Print as JSON]'
+            _arguments '--provider[The provider to post through]:provider:(${serviceNames})' '--channel[The channel to post in]:channel:' '--file-id[Drive: file to comment on]:id:' '--comment-id[Drive: comment to reply to]:id:' '--text[The message]:text:' '--json[Print as JSON]'
+          elif [[ \$words[3] == 'edit' ]]; then
+            _arguments '--provider[The provider]:provider:(${serviceNames})' '--file-id[The file]:id:' '--old-text[Doc: text to replace]:text:' '--new-text[Doc: markdown that replaces it]:text:' '--append-text[Doc: markdown to add at the end]:text:' '--range[Sheet: cells to write]:range:' '--values[Sheet: new cells as JSON]:values:' '--expected[Sheet: current cells as JSON]:values:' '--append[Sheet: add rows]' '--suggest[Doc: leave a suggestion]' '--json[Print as JSON]'
+          elif [[ \$words[3] == 'create' ]]; then
+            _arguments '--provider[The provider]:provider:(${serviceNames})' '--type[doc or sheet]:type:(doc sheet)' '--title[The file name]:title:' '--folder-id[A synced folder id]:id:' '--content[Doc: markdown]:content:' '--values[Sheet: rows as JSON]:values:' '--json[Print as JSON]'
           fi
           ;;
         update)

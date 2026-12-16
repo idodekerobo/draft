@@ -148,6 +148,43 @@ describe("agent routines", () => {
     expect(routine!.agent!.missingConnections).toEqual(["linear"]);
   });
 
+  describe("Drive belongs to the routine owner", () => {
+    const drive = (userId: string) => ({ workspace_id: "ws-1", provider: "google_drive", status: "active", connected_by_user_id: userId });
+    it("defaults on only for the owner's live connection and respects an opt out", async () => {
+      db.tables.connections!.push(drive("user-1"));
+      const enabled = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
+      expect(enabled.agent).toMatchObject({ canEditDrive: true, ownerDriveConnected: true });
+      const disabled = await createAgentRoutine("ws-1", creator, { config: { ...config, canEditDrive: false }, when: daily }, NOW);
+      expect(disabled.agent?.canEditDrive).toBe(false);
+    });
+    it("does not use a teammate's connection and refuses enabling Drive", async () => {
+      db.tables.connections!.push(drive("user-2"));
+      const created = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
+      expect(created.agent?.canEditDrive).not.toBe(true);
+      await expect(createAgentRoutine("ws-1", creator, { config: { ...config, canEditDrive: true }, when: daily }, NOW)).rejects.toMatchObject({ code: "drive_not_connected" });
+    });
+    it("refuses enabling edits with only a read-only Drive grant", async () => {
+      db.tables.connections!.push({ ...drive("user-1"), config_json: { scopes: ["https://www.googleapis.com/auth/drive.readonly"] } });
+      const created = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
+      expect(created.agent?.canEditDrive).not.toBe(true);
+      await expect(createAgentRoutine("ws-1", creator, { config: { ...config, canEditDrive: true }, when: daily }, NOW)).rejects.toMatchObject({ code: "drive_not_connected" });
+    });
+    it("gives a Drive step routine its default, and refuses it when the owner has no Drive", async () => {
+      const steps = [{ key: "update", prompt: "Update the tracker.", model: "sonnet", permissions: [{ tool: "connections.edit" as const, provider: "google_drive", limits: { maxPerRun: 20 } }], output: { type: "text" as const } }];
+      await expect(createAgentRoutine("ws-1", creator, { config: { ...config, steps } as typeof config, when: daily }, NOW)).rejects.toMatchObject({ code: "drive_not_connected", field: "canEditDrive" });
+      db.tables.connections!.push(drive("user-1"));
+      const created = await createAgentRoutine("ws-1", creator, { config: { ...config, steps } as typeof config, when: daily }, NOW);
+      expect(created.agent?.canEditDrive).toBe(true);
+    });
+    it("leaves old routines without the field off", async () => {
+      const created = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
+      db.tables.connections!.push(drive("user-1"));
+      const [listed] = await listRoutines("ws-1");
+      expect(listed!.id).toBe(created.id);
+      expect(listed!.agent?.canEditDrive).not.toBe(true);
+    });
+  });
+
   describe("Gmail belongs to the routine's owner", () => {
     const gmail = (userId: string) => ({ workspace_id: "ws-1", provider: "gmail", status: "active", connected_by_user_id: userId });
 

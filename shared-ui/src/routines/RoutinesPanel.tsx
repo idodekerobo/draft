@@ -130,7 +130,7 @@ function RoutinesList({ workspaceId, onReconnect, onOpenRun, renderAgentSetup, i
   const api = useDraftApi();
   const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(routinesQueryOptions(api, workspaceId));
-  const { canEdit, agents, connectedProviders, gmailConnected } = data;
+  const { canEdit, agents, connectedProviders, gmailConnected, driveConnected } = data;
   // One-time routines are not listed here; the backend leaves them out by default too.
   const routines = data.routines.filter((routine) => routine.kind !== "once");
   const stateKey = `draft.routines.${workspaceId}`;
@@ -387,7 +387,7 @@ function RoutinesList({ workspaceId, onReconnect, onOpenRun, renderAgentSetup, i
           onOpenRun={onOpenRun}
           agents={agents}
           connectedProviders={connectedProviders}
-          gmailConnected={gmailConnected}
+          gmailConnected={gmailConnected} driveConnected={driveConnected}
           onConnect={onReconnect}
           renderAgentSetup={renderAgentSetup}
           refreshAgents={refreshAgents}
@@ -401,7 +401,7 @@ function RoutinesList({ workspaceId, onReconnect, onOpenRun, renderAgentSetup, i
           onCreate={onCreate}
           agents={agents}
           connectedProviders={connectedProviders}
-          gmailConnected={gmailConnected}
+          gmailConnected={gmailConnected} driveConnected={driveConnected}
           onConnect={onReconnect}
           renderAgentSetup={renderAgentSetup}
           refreshAgents={refreshAgents}

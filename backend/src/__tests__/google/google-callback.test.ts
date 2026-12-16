@@ -174,6 +174,7 @@ describe("handleGoogleCallback", () => {
     const response = await handleGoogleCallback(request(state), deps);
 
     expect(await response.text()).toContain("Google Drive connected");
+    expect(db.tables.connections.find((row: any) => row.provider === "google_drive")?.config_json).toEqual({ scopes: ["openid", DRIVE_SCOPE] });
     expect(db.tables.connections!.map((row) => row.provider)).toEqual(["google_drive"]);
   });
 

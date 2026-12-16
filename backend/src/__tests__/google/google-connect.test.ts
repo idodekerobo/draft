@@ -50,6 +50,15 @@ describe("createGoogleConnectSession", () => {
     expect(await response.json()).toEqual({ error: "google_already_connected" });
   });
 
+  it("offers an upgrade when Drive has read-only scope", async () => {
+    const db = createFakeDb({ connections: [
+      { id: "c1", workspace_id: "ws-1", provider: "gmail", connected_by_user_id: "user-1", status: "active" },
+      { id: "c2", workspace_id: "ws-1", provider: "google_drive", connected_by_user_id: "user-1", status: "active", config_json: { scopes: ["https://www.googleapis.com/auth/drive.readonly"] } },
+    ] });
+    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client });
+    expect(response.status).toBe(200);
+  });
+
   it("lets a Gmail-only person connect again to add Google Drive", async () => {
     const db = createFakeDb({
       connections: [

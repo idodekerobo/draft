@@ -15,8 +15,8 @@ export const SPREADSHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 export const PRESENTATIONS_SCOPE = "https://www.googleapis.com/auth/presentations";
 const IDENTITY_SCOPES = ["openid", EMAIL_SCOPE];
 const PRODUCT_SCOPES = {
-  gmail: [GMAIL_READONLY_SCOPE, GMAIL_SCOPE],
-  google_drive: [DOCUMENTS_SCOPE, DRIVE_SCOPE, SPREADSHEETS_SCOPE, PRESENTATIONS_SCOPE],
+  gmail: [GMAIL_READONLY_SCOPE],
+  google_drive: [DRIVE_SCOPE],
 } as const;
 export type GoogleProduct = keyof typeof PRODUCT_SCOPES;
 const ALL_PRODUCTS = Object.keys(PRODUCT_SCOPES) as GoogleProduct[];

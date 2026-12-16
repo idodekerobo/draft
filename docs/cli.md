@@ -364,7 +364,10 @@ draft activity list --cursor '<cursor from the last page>'
 draft activity list --since 2026-12-01T00:00:00Z            # only runs and events from then on
 draft activity list --expand steps                          # nest each run's steps under it
 draft activity list --types context_updated,question_answered   # workspace events of these types, with their actors
+draft activity list --types file_edited --mine              # file changes you caused
 ~~~
+
+A file event (`file_created`, `file_edited`, `file_commented`) has a `payload` and a `seeChange` command that shows exactly what changed. Run it as written. `--mine` keeps only events you caused.
 
 Each routine run includes the command that shows it, for example `draft routines runs <routine id> --session-id <session id>`.
 
@@ -613,7 +616,8 @@ draft connections connect --provider google --json                  # prints act
 draft connections disconnect --provider google                      # disconnects your Google products; captured Drive files stay
 ```
 
-**Google** connects your Gmail and Google Drive with read-only access. Sign-in
+**Google** connects your Gmail (read-only) and Google Drive (agents may edit files in
+synced folders). Sign-in
 happens in the browser. You can grant either product; reconnect Google to add
 Drive after connecting Gmail. Gmail is read live by your own agents; nothing
 is copied into Draft. Drive starts syncing after you choose folders. Every
@@ -750,7 +754,24 @@ draft connections leave --provider slack --channel '#eng'
 draft connections read --provider slack --channel '#general' --limit 20
 draft connections post --provider slack --channel '#standup' --text 'Deploy is done.'
 echo 'Deploy is done.' | draft connections post --provider slack --channel '#standup' --text -
+draft connections post --provider google-drive --file-id <id> --text 'Please review.'
+draft connections post --provider google-drive --file-id <id> --comment-id <id> --text 'Done.'
+echo '# Plan' | draft connections create --provider google-drive --type doc --title 'Plan' --folder-id <id> --content -
+draft connections create --provider google-drive --type sheet --title 'Tracker' --folder-id <id> --values '[["Task","Owner"]]'
+draft connections read --provider google-drive --file-id <id> --range "'Tracker'!A1:B2"
+draft connections edit --provider google-drive --file-id <id> --old-text '## Goals' --new-text '## Goals for Q1'
+draft connections edit --provider google-drive --file-id <id> --range "'Tracker'!A2:B2" --values '[["Q4","Ana"]]' --expected '[["Q3","Bo"]]'
 ```
+
+- **Drive writes** use your own Google login and work only inside synced
+  folders. Each prints a `seeChange` command that shows exactly what changed.
+  `post` takes `--file-id` (and `--comment-id` to reply) in place of `--channel`.
+  `create` takes `--type doc|sheet`, `--title`, `--folder-id`, and `--content`
+  (markdown) or `--values` (JSON rows). `edit` on a Doc takes `--old-text` with
+  `--new-text`, or `--append-text`, and `--suggest`. Copy `--old-text` from
+  `read`. On a Sheet it takes `--range`, `--values` and `--expected` (the cells
+  from `read --range`), or `--append`. Each text flag may be `-` to read stdin;
+  only one may. A run is capped per run: 5 creates, 20 edits and 10 comments.
 
 - **`join` and `leave`** change only the channels you name, and say which
   changed, which were already so, and which failed. They work on public
@@ -800,7 +821,7 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
   A routine cannot search Fireflies or Granola. A person uses their own connection.
 - **`read`** takes each provider's own flags: `--channel` and `--limit` for
   Slack; `--message-id`, `--thread-id` and `--attachment-id` for Gmail;
-  `--file-id`, `--version`, `--as-of` and `--include versions` for Google Drive;
+  `--file-id`, `--version`, `--as-of`, `--range` (live Sheet cells) and `--include versions,diff` for Google Drive;
   `--meeting-id` and `--content notes|transcript` for Fireflies and Granola.
   A Granola transcript also takes `--from-time`, a passage `startTime` from
   search. `--max-bytes` and `--cursor` page through long text. A provider refuses a
@@ -920,3 +941,5 @@ Every command accepts `--json`. Most `--json` invocations write exactly one JSON
 - [Architecture](./architecture.md)
 - [Agent plugins](./agent-plugins.md)
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
+
+Use `draft routines create --edit-drive` or `--no-edit-drive` to choose whether a routine may create, edit and comment on files in synced Google Drive folders as its owner. When omitted, a new routine enables access if its owner has Google Drive connected. `draft routines update` accepts the same switches.

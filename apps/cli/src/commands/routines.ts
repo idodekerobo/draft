@@ -24,8 +24,8 @@ const WAIT_INTERVAL_MS = 5_000;
 const WAIT_TIMEOUT_MS = 30 * 60_000;
 
 const CREATE_VALUES = ["title", "prompt", "prompt-file", "harness", "model", "preset", "time", "weekday", "timezone", "in", "at", "on", "post-channels", "github", "github-access", "steps", "steps-file"];
-const CREATE_SWITCHES = ["notify", "no-schedule", "disabled"];
-const UPDATE_SWITCHES = ["notify", "no-notify", "no-post", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
+const CREATE_SWITCHES = ["edit-drive", "no-edit-drive", "notify", "no-schedule", "disabled"];
+const UPDATE_SWITCHES = ["edit-drive", "no-edit-drive", "notify", "no-notify", "no-post", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
 const LIST_SWITCHES = ["once", "upcoming", "fired", "mine"];
 
 const LIST_USAGE = "usage: draft routines list [<id>] [--once] [--upcoming | --fired] [--mine] [--json]";
@@ -198,7 +198,7 @@ function createRuleProblem(flags: Flags): string | undefined {
 
 function flagConflict(flags: Flags): string | undefined {
   const s = flags.switches;
-  for (const [a, b] of [["notify", "no-notify"], ["schedule", "no-schedule"], ["enable", "disable"]] as const) {
+  for (const [a, b] of [["edit-drive", "no-edit-drive"], ["notify", "no-notify"], ["schedule", "no-schedule"], ["enable", "disable"]] as const) {
     if (s.has(a) && s.has(b)) return `give --${a} or --${b}, not both`;
   }
   if (flags.values["post-channels"] !== undefined && s.has("no-post")) return "give --post-channels or --no-post, not both";
@@ -559,6 +559,8 @@ async function runCreate(args: string[]): Promise<number> {
     model: flags.values.model ?? null,
     when: createWhen(flags),
   };
+  if (flags.switches.has("edit-drive")) body.canEditDrive = true;
+  if (flags.switches.has("no-edit-drive")) body.canEditDrive = false;
   if (flags.switches.has("notify")) body.canNotify = true;
   if (flags.values["post-channels"] !== undefined) body.postChannels = postChannelsValue(flags.values["post-channels"]);
   if (flags.values.github !== undefined) body.github = githubValue(flags);
@@ -577,6 +579,8 @@ function buildPatch(flags: Flags, promptText: string | undefined, when: Record<s
   if (when) patch.when = when;
   if (steps !== undefined) patch.steps = steps;
   const s = flags.switches;
+  if (s.has("edit-drive")) patch.canEditDrive = true;
+  if (s.has("no-edit-drive")) patch.canEditDrive = false;
   if (s.has("notify")) patch.canNotify = true;
   if (s.has("no-notify")) patch.canNotify = false;
   if (s.has("no-post")) patch.postChannels = null;
@@ -848,6 +852,8 @@ const SHARED_FLAGS = `  --title <text>           Name of the routine. Up to 120 
   --weekday <day>          sun, mon, tue, wed, thu, fri or sat. For weekly.
   --timezone <zone>        IANA zone, such as America/New_York.
   --on <trigger>           Also run on this event. Repeat the flag or pass a comma list.
+  --edit-drive / --no-edit-drive  Let it create and edit files in synced Drive folders as you.
+                           Default on when your Google Drive is connected.
   --notify                 Let the agent message teammates on Slack.
   --post-channels <list>   joined (any channel Draft is in), or channel names such as #general,#eng.
   --github <repos>         owner/repo, or a comma list, the agent can use.
@@ -897,6 +903,7 @@ Changes only the fields you pass. Other fields stay as they are.
 --in / --at reschedule a one-shot, including one that already ran.
 
 ${SHARED_FLAGS}
+  --edit-drive / --no-edit-drive  Turn access to edit synced Drive files on or off.
   --no-notify              Stop letting the agent message teammates on Slack.
   --no-post                Stop posting in Slack.
   --no-github              Remove GitHub access.

@@ -94,13 +94,13 @@ export async function handleGoogleCallback(
 
     const { data: rows, error: rowsError } = await deps.db
       .from("connections")
-      .select("id, provider, connection_key, credential_id, connected_by_user_id, status, cursor_json")
+      .select("id, provider, connection_key, credential_id, connected_by_user_id, status, cursor_json, config_json")
       .eq("workspace_id", session.workspaceId)
       .in("provider", PRODUCTS.map((product) => product.provider));
     if (rowsError) throw rowsError;
     const all = (rows ?? []) as Pick<
       ConnectionRow,
-      "id" | "provider" | "connection_key" | "credential_id" | "connected_by_user_id" | "status" | "cursor_json"
+      "id" | "provider" | "connection_key" | "credential_id" | "connected_by_user_id" | "status" | "cursor_json" | "config_json"
     >[];
     const live = all.filter((row) => row.status !== "revoked");
     // Google returns every scope granted before, so a Gmail sign-in carries Drive too. A product the
@@ -169,6 +169,7 @@ export async function handleGoogleCallback(
         credential_id: credentialId,
         connected_by_user_id: session.userId,
         cursor_json: cursor,
+        config_json: { ...(previous?.config_json ?? {}), scopes: tokens.scopes },
       });
       if (product.provider === "google_drive") {
         await deps.registerDriveSyncTask({ id: connection.id, workspace_id: connection.workspace_id }, deps.db);
