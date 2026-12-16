@@ -10,7 +10,7 @@ set search_path = public
 as $$
   select coalesce((
     select jsonb_build_object('session_id', s.id, 'last_seq', s.last_seq,
-      'last_turn_settled_seq', s.last_turn_settled_seq, 'last_event_at', s.last_event_at)
+      'last_turn_settled_seq', s.last_turn_settled_seq, 'last_event_at', s.last_event_at, 'status', s.status)
     from sessions s
     where s.id = p_session_id and s.session_type = 'interactive' and not s.is_home and s.deleted_at is null
   ), '{}'::jsonb);

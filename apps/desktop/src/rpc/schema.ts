@@ -423,7 +423,7 @@ export type AppRPCType = {
       folderGitRemote: { params: { folderPath: string }; response: { gitRemote: string | null } };
 
       /** The whole list of signal topics the window wants. Main joins what is new and leaves what is gone. */
-      setSignalTopics: { params: { topics: string[] }; response: void };
+      setSignalTopics: { params: { topics: string[] }; response: Record<string, boolean> };
 
       /** The other people watching a live session. Ask every few seconds while the session is open. */
       pollLiveSessionPresence: { params: { sessionId: string; viewerId: string; viewerName: string }; response: { names: string[] } };
@@ -462,7 +462,7 @@ export type AppRPCType = {
       setLiveSessionMode: { params: { sessionId: string; permissionMode?: string; approvalMode?: string; model?: string | null; reasoningEffort?: string | null }; response: { ok: true } | { ok: false; error: string } };
 
       /** Ask the host to interrupt the running turn of a live session. `withdrawn` holds the caller's queued messages that were pulled back. */
-      stopLiveSession: { params: { sessionId: string; keepQueued?: boolean }; response: { ok: true; withdrawn: string[] } | { ok: false; error: string } };
+      stopLiveSession: { params: { sessionId: string; keepQueued?: boolean }; response: { ok: true; withdrawn: string[]; stopId?: string } | { ok: false; error: string } };
 
       /** End a live session that runs on this computer. */
       endLiveSession: { params: { sessionId: string }; response: { ok: true } | { ok: false; error: string } };
@@ -618,6 +618,9 @@ export type AppRPCType = {
 
       /** Whether every signal topic is joined. Sent when that changes and after each topic list. */
       liveConnection: { connected: boolean };
+
+      /** Whether one signal topic is joined. Sent when that changes. */
+      liveTopicState: { topic: string; connected: boolean };
       sessionMcpStatus: SessionMcpStatusUpdate;
 
       /** Daemon completed a capture cycle. */

@@ -248,6 +248,7 @@ export interface SessionActivitySignal {
   last_seq: number;
   last_turn_settled_seq: number;
   last_event_at: string | null;
+  status?: LiveSessionStatus;
 }
 
 export function sessionActivityFrom(payload: unknown): SessionActivitySignal | null {
@@ -255,7 +256,8 @@ export function sessionActivityFrom(payload: unknown): SessionActivitySignal | n
   const p = payload as Record<string, unknown>;
   if (typeof p.session_id !== "string" || typeof p.last_seq !== "number" || typeof p.last_turn_settled_seq !== "number") return null;
   return { session_id: p.session_id, last_seq: p.last_seq, last_turn_settled_seq: p.last_turn_settled_seq,
-    last_event_at: typeof p.last_event_at === "string" ? p.last_event_at : null };
+    last_event_at: typeof p.last_event_at === "string" ? p.last_event_at : null,
+    ...(typeof p.status === "string" && ["starting", "live", "sleeping", "host_offline", "ended"].includes(p.status) ? { status: p.status as LiveSessionStatus } : {}) };
 }
 
 /**
@@ -307,6 +309,8 @@ export interface LiveSession {
   last_failure?: SessionFailure | null;
   last_event_at: string | null;
   last_seq: number;
+  /** Goes up on every change of the session row. A pushed change applies only if its revision is newer. */
+  revision?: number;
   /** Seq of the latest finished turn (turn_settled); 0 before the first. The marker for unread sessions. */
   last_turn_settled_seq?: number;
   /** The caller's seen-through seq; null when the caller never opened the session. Sessions list only. */
@@ -485,6 +489,8 @@ export interface LiveSessionInput {
   state: LiveSessionInputState;
   /** Why it waits (queued) or why it failed. */
   reason: string | null;
+  /** Goes up on every change of the input. A pushed change applies only if its revision is newer. */
+  revision?: number;
   created_at: string;
   updated_at: string;
   /** The caller wrote it. */

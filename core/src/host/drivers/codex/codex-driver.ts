@@ -530,7 +530,11 @@ export class CodexDriver implements HarnessDriver {
           if (note) { this.note(note); modesAccepted = false; }
           await this.host.setInputState(input.id, ["delivering"], note ? "failed" : "consumed", note ? "pane_unavailable" : undefined);
         } else {
-          if (connection.busy && connection.turnId) await connection.rpc.request("turn/interrupt", { threadId: connection.threadId, turnId: connection.turnId });
+          const interrupted = Boolean(connection.busy && connection.turnId);
+          if (interrupted) await connection.rpc.request("turn/interrupt", { threadId: connection.threadId, turnId: connection.turnId });
+          await this.host.postHostEvents([{ sourceId: `stop:${input.id}`, kind: "session_note", payload: interrupted
+            ? { text: `Stopped by ${input.author_name}`, interrupted_by: { id: input.author_user_id, name: input.author_name } }
+            : { text: `${input.author_name} pressed Stop, but nothing was running` } }]);
           await this.host.setInputState(input.id, ["delivering"], "consumed");
         }
       } catch (error) {

@@ -111,6 +111,8 @@ export interface ProjectorDeps {
   adapterId: string;
   /** Called with the turns that ended in a batch, after it is stored. */
   onSettled?: (settled: Projection["settled"]) => Promise<void> | void;
+  /** Called after a batch added events, with the range `fromSeq < seq <= toSeq`. */
+  onAppended?: (workspaceId: string, sessionId: string, fromSeq: number, toSeq: number) => void;
 }
 
 const BATCH = 100;
@@ -154,13 +156,15 @@ export async function projectOutbox(deps: ProjectorDeps, session: { id: string; 
       events.push(...projected.events);
       settled.push(...projected.settled);
     }
-    const { error } = await deps.client.rpc("append_backend_session_events", {
+    const { data: appended, error } = await deps.client.rpc("append_backend_session_events", {
       p_session_id: session.id,
       p_workspace_id: session.workspaceId,
       p_events: events,
       p_outbox_keys: rows.map((row) => row.key),
     });
     if (error) throw error;
+    const { last_seq: lastSeq, inserted } = (appended ?? {}) as { last_seq?: number; inserted?: number };
+    if (typeof lastSeq === "number" && typeof inserted === "number" && inserted > 0) deps.onAppended?.(session.workspaceId, session.id, lastSeq - inserted, lastSeq);
     total += rows.length;
     if (settled.length > 0) await deps.onSettled?.(settled);
     if (rows.length < BATCH) return total;

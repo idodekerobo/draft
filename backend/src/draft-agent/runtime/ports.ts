@@ -22,6 +22,7 @@ export interface HostStore {
   pendingInputs(sessionId: string): Promise<PendingInput[]>;
   transition(inputId: string, sessionId: string, from: string[], to: string, reason: string | null): Promise<boolean>;
   setSessionModel(sessionId: string, model: string): Promise<void>;
+  recordStop(session: HomeSessionRef, input: PendingInput, interrupted: boolean): Promise<void>;
   /** Backend sessions that have work and may have no owner: queued inputs, unprojected events or an open run. */
   sessionsNeedingRecovery(): Promise<string[]>;
 }

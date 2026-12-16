@@ -1,9 +1,11 @@
+import { canReadParent } from "../metaharness/sessions/access";
+import { trace } from "draft-core/latency-trace";
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
 import { CODEX_ROLLOUT_OBJECT, CODEX_ROLLOUT_META_OBJECT, RAW_BUCKET, RAW_SESSION_FILE } from "../metaharness/sessions/raw";
 import { claudeLoginFailed, reportCloudSessionLoginFailure } from "../metaharness/sessions/cloud/login-failure";
-import { canReadParent } from "../metaharness/sessions/access";
-import { peerLabel } from "../metaharness/sessions/team";
+import { loadTurnAuthors } from "../metaharness/sessions/features/events/authors";
+import { pushEvents } from "../metaharness/sessions/features/events/push";
 import { notifyWatches } from "../metaharness/sessions/production";
 import { withHostAuth } from "../auth/with-host-auth";
 import { withAuth } from "../auth/withAuth";
@@ -383,41 +385,6 @@ export async function loadRecentAuthors(workspaceId: string, sessionId: string) 
   return { ok: true as const, rows: (data ?? []) as { consumed_seq: number; author_user_id: string }[] };
 }
 
-/** Where a message came from when Draft wrote it: the result of a session the reader asked to watch. */
-export type TurnSource = import("draft-core/live-sessions").MessageSource;
-
-/** Who sent each user turn that came through Draft, by event seq. A turn typed in the terminal has no entry. */
-/** Who sent each turn and, for a message Draft wrote, its source. A lead's name shows only to a viewer who may read the lead. */
-export async function loadTurnAuthors(workspaceId: string, sessionId: string, events: { seq?: number; kind?: string }[], viewerId: string) {
-  const seqs = events.filter((e) => e.kind === "user_message").map((e) => e.seq as number);
-  const bySeq = new Map<number, string>();
-  const sourceBySeq = new Map<number, TurnSource>();
-  if (seqs.length === 0) return { ok: true as const, bySeq, sourceBySeq };
-  const { data, error } = await serviceClient
-    .from("session_inputs")
-    .select("consumed_seq, author_user_id, payload")
-    .eq("session_id", sessionId)
-    .eq("workspace_id", workspaceId)
-    .eq("kind", "message")
-    .in("consumed_seq", seqs);
-  if (error) return { ok: false as const, error };
-  for (const row of (data ?? []) as { consumed_seq: number; author_user_id: string; payload: { source?: Record<string, unknown> } }[]) {
-    bySeq.set(row.consumed_seq, row.author_user_id);
-    const source = row.payload?.source;
-    if ((source?.type === "watch_result" || source?.type === "watch_waiting") && typeof source.childSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: source.type, childSessionId: source.childSessionId });
-    else if (source?.type === "peer_message" && typeof source.fromSessionId === "string" && typeof source.fromName === "string") sourceBySeq.set(row.consumed_seq, { type: "peer_message", fromSessionId: source.fromSessionId, fromName: source.fromName });
-    else if (source?.type === "team_update" && typeof source.sessionId === "string" && typeof source.name === "string") sourceBySeq.set(row.consumed_seq, { type: "team_update", sessionId: source.sessionId, name: source.name });
-    else if (source?.type === "delegated_task" && typeof source.fromSessionId === "string") sourceBySeq.set(row.consumed_seq, { type: "delegated_task", fromSessionId: source.fromSessionId, fromName: "Draft" });
-  }
-  const leads = [...new Set([...sourceBySeq.values()].flatMap((s) => (s.type === "delegated_task" ? [s.fromSessionId] : [])))];
-  const labels = new Map(await Promise.all(leads.map(async (id) => {
-    const lead = await canReadParent(serviceClient, workspaceId, viewerId, id);
-    return [id, lead ? peerLabel(lead) : "Draft"] as const;
-  })));
-  for (const [seq, s] of sourceBySeq) if (s.type === "delegated_task") sourceBySeq.set(seq, { ...s, fromName: labels.get(s.fromSessionId) ?? "Draft" });
-  return { ok: true as const, bySeq, sourceBySeq };
-}
-
 function firstLine(text: string): string {
   return text.split("\n").find((l) => l.trim())?.trim().slice(0, TITLE_MAX_CHARS) ?? "";
 }
@@ -479,7 +446,9 @@ export const LINES = withHostAuth<LinesRequest>(async (req, caller) => {
       return knownDbError(error.message) ?? errorResponse("append_failed", 500, error, workspaceId, sessionId);
     }
     ({ last_seq: lastSeq, inserted } = data as { last_seq: number; inserted: number });
+    if (inserted > 0) trace("event_committed", { sessionId, seq: lastSeq }, { count: inserted });
     if (inserted > 0 && firstPrompt) await matchConsumedInputs(workspaceId, sessionId, owned.session.last_seq, lastSeq);
+    if (inserted > 0) void pushEvents(workspaceId, sessionId, lastSeq - inserted, lastSeq);
     if (inserted > 0 && events.some((event) => event.kind === "turn_settled")) notifyWatches(workspaceId, sessionId);
   } else if (owned.session.host_id !== hostId) {
     return errorResponse("foreign_host", 403);

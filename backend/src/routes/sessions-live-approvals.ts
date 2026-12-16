@@ -1,3 +1,4 @@
+import { trace } from "draft-core/latency-trace";
 import { notifyWaiting, notifyWatches } from "../metaharness/sessions/production";
 import { harnessModes, isEffortFor, isKnownModel } from "draft-core/harnesses";
 import { MAX_DECISION_MESSAGE_CHARS } from "draft-core/live-sessions";
@@ -177,9 +178,10 @@ export const STOP = withAuth<StopRequest>(async (req, caller) => {
   }
   const { data: waiting, error: waitingError } = waitingResult;
   if (waitingError) return errorResponse("stop_failed", 500, waitingError, workspaceId, sessionId);
-  if (((waiting ?? []) as Pick<SessionInputRow, "id">[]).length > 0) return Response.json({ ok: true, already_requested: true, withdrawn });
+  const existingStop = ((waiting ?? []) as Pick<SessionInputRow, "id">[])[0];
+  if (existingStop) return Response.json({ ok: true, already_requested: true, stopId: existingStop.id, withdrawn });
 
-  const { error } = await serviceClient.rpc("create_session_input", {
+  const { data: stop, error } = await serviceClient.rpc("create_session_input", {
     p_session_id: sessionId,
     p_workspace_id: workspaceId,
     p_author_user_id: caller.userId,
@@ -188,7 +190,9 @@ export const STOP = withAuth<StopRequest>(async (req, caller) => {
     p_payload: {},
   });
   if (error) return knownDbError(error.message) ?? errorResponse("stop_failed", 500, error, workspaceId, sessionId);
-  return Response.json({ ok: true, withdrawn }, { status: 201 });
+  if (!stop?.id) return errorResponse("stop_failed", 500, "Missing stop input ID", workspaceId, sessionId);
+  trace("input_committed", { sessionId, inputId: stop.id }, { kind: "stop" });
+  return Response.json({ ok: true, stopId: stop.id, withdrawn }, { status: 201 });
 });
 
 /** Any member can ask the host to switch the session's mode. The host applies it, and reports the mode it reached. */

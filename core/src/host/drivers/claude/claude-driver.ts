@@ -87,6 +87,7 @@ export class ClaudeDriver implements HarnessDriver {
     });
     this.delivery = new InputDelivery({
       setState: host.setInputState,
+      sessionId: host.state().sessionId,
       capture: () => capturePane(this.tmux),
       turnRunning: () => this.turnRunning(),
       paste: (text) => pasteIntoPane(this.tmux, text),

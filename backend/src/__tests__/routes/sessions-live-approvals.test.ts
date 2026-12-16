@@ -42,6 +42,7 @@ mock.module("../../db/client", () => ({
     from: (table: string) => queryBuilder(table),
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
+      if (fn === "create_session_input" && args.p_kind === "stop" && !rpcResult.error) return { data: { id: "stop-1" }, error: null };
       return rpcResult;
     },
   },
@@ -157,11 +158,12 @@ describe("Stop", () => {
     tables.sessions = [{ id: SESSION, workspace_id: WS, owner_user_id: "someone-else" }];
     const first = await routes.STOP(request("/x", {}));
     expect(first.status).toBe(201);
+    expect(await first.json()).toMatchObject({ stopId: "stop-1" });
     expect(rpcCalls[0]!.args).toMatchObject({ p_kind: "stop", p_author_user_id: "user-2" });
 
-    tables.session_inputs = [{ session_id: SESSION, workspace_id: WS, kind: "stop", state: "queued" }];
+    tables.session_inputs = [{ id: "stop-1", session_id: SESSION, workspace_id: WS, kind: "stop", state: "queued" }];
     const second = await routes.STOP(request("/x", {}));
-    expect(await second.json()).toEqual({ ok: true, already_requested: true, withdrawn: [] });
+    expect(await second.json()).toEqual({ ok: true, already_requested: true, stopId: "stop-1", withdrawn: [] });
     expect(rpcCalls.length).toBe(1);
   });
 
@@ -173,7 +175,7 @@ describe("Stop", () => {
     ];
     rpcResult = { data: true, error: null };
     const res = await routes.STOP(request("/x", {}));
-    expect(await res.json()).toEqual({ ok: true, withdrawn: [{ id: "a", text: "one" }] });
+    expect(await res.json()).toEqual({ ok: true, stopId: "stop-1", withdrawn: [{ id: "a", text: "one" }] });
     expect(rpcCalls[0]!.args).toMatchObject({ p_input_id: "a", p_from: ["queued"], p_to: "cancelled" });
     expect(rpcCalls[1]!.args).toMatchObject({ p_kind: "stop" });
   });
@@ -181,7 +183,7 @@ describe("Stop", () => {
   it("keeps the caller's queued messages when only a prompt is dismissed", async () => {
     tables.session_inputs = [{ id: "a", session_id: SESSION, workspace_id: WS, author_user_id: "user-2", kind: "message", state: "queued", payload: { text: "one" } }];
     const res = await routes.STOP(request("/x", { keepQueued: true }));
-    expect(await res.json()).toEqual({ ok: true, withdrawn: [] });
+    expect(await res.json()).toEqual({ ok: true, stopId: "stop-1", withdrawn: [] });
     expect(rpcCalls.map((c) => c.args.p_kind ?? c.args.p_to)).toEqual(["stop"]);
   });
 

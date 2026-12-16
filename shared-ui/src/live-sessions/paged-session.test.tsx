@@ -93,44 +93,42 @@ it("catches up a small gap with one request",async()=>{
  await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
  await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("100,200,300"));expect(t.calls.length).toBe(2);
 });
-it("jumps to the newest page when more than one page is new, with exactly two requests and no gap",async()=>{
- const t=setup(async q=>{
-  if(q.after!==undefined)return{page:page([300],{through:5000,readThrough:300,hasNewer:true}),snapshot:snapshot()};
-  if(q.through===5000&&q.after===undefined&&q.before===undefined)return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900,hasOlder:true})};
-  return{page:page([100,200]),snapshot:snapshot()};
+// Each page after the cursor holds one event, 100 seqs on, far short of the newest one at 5000.
+const farBehind=async(q:{after?:number;before?:number;through?:number}):Promise<SessionViewResponse>=>{
+ if(q.after!==undefined){const next=q.after+100;return{page:page([next],{through:5000,readThrough:next,hasNewer:true}),snapshot:snapshot()};}
+ if(q.through===5000)return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900,hasOlder:true})};
+ return{page:page([100,200]),snapshot:snapshot()};
+};
+const caughtUp="100,200,1100,1200,1300,1400,1500,4900,5000";
+
+it("keeps the cached range and leaves a jump marker when more than five pages are new",async()=>{
+  const t=setup(farBehind);
+  await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
+  await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe(caughtUp));
+  expect(t.calls.at(-1)).toEqual({through:5000,state:false});
+  expect(t.state().jump).toEqual({from:1500,to:4899});
  });
- await screen.findByTestId("seqs");fireEvent.click(screen.getByText("refresh"));
- await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
- expect(t.calls.length).toBe(3);expect(t.calls[2]).toEqual({through:5000,state:false});
- expect(t.state().history!.hasOlder).toBe(true);expect(t.state().history!.before).toBe(4900);
-});
-it("drops an older-history page that started before a jump replaced the range",async()=>{
- let finishOlder!:(response:SessionViewResponse)=>void;
- const t=setup(async q=>{
-  if(q.before!==undefined)return new Promise(resolve=>{finishOlder=resolve;});
-  if(q.after!==undefined)return{page:page([300],{through:5000,readThrough:300,hasNewer:true}),snapshot:snapshot()};
-  if(q.through===5000)return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900})};
-  return{page:page([100,200]),snapshot:snapshot()};
+
+it("keeps an older-history page that was loading while a catch-up appended",async()=>{
+  let finishOlder!:(response:SessionViewResponse)=>void;
+  const t=setup(async q=>{
+   if(q.before!==undefined)return new Promise(resolve=>{finishOlder=resolve;});
+   return farBehind(q);
+  });
+  await screen.findByTestId("seqs");fireEvent.click(screen.getByText("older"));await waitFor(()=>expect(finishOlder).toBeDefined());
+  fireEvent.click(screen.getByText("refresh"));await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe(caughtUp));
+  finishOlder({page:page([10],{hasOlder:false})});
+  await waitFor(()=>expect(t.state().history!.loading).toBe(false));
+  expect(screen.getByTestId("seqs").textContent).toBe(`10,${caughtUp}`);
  });
- await screen.findByTestId("seqs");fireEvent.click(screen.getByText("older"));await waitFor(()=>expect(finishOlder).toBeDefined());
- fireEvent.click(screen.getByText("refresh"));await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
- finishOlder({page:page([10],{hasOlder:false})});
- await waitFor(()=>expect(t.state().history!.loading).toBe(false));
- expect(screen.getByTestId("seqs").textContent).toBe("4900,5000");expect(t.state().history!.hasOlder).toBe(true);
-});
-it("keeps the reader's range while they are scrolled up, and catches up when they return",async()=>{
- let jumped=false;
- const t=setup(async q=>{
-  if(q.after!==undefined)return{page:page([300],{through:5000,readThrough:300,hasNewer:true}),snapshot:snapshot()};
-  if(q.through===5000){jumped=true;return{page:page([4900,5000],{through:5000,readThrough:5000,before:4900})};}
-  return{page:page([100,200]),snapshot:snapshot()};
+
+it("appends without replacing the reader's range while they are scrolled up",async()=>{
+  const t=setup(farBehind);
+  await screen.findByTestId("seqs");t.state().setReaderAway!(true);
+  fireEvent.click(screen.getByText("refresh"));
+  await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe(caughtUp));
+  expect(t.state().catchUpPending).toBeFalsy();
  });
- await screen.findByTestId("seqs");t.state().setReaderAway!(true);
- fireEvent.click(screen.getByText("refresh"));await waitFor(()=>expect(t.state().catchUpPending).toBe(true));
- expect(jumped).toBe(false);expect(screen.getByTestId("seqs").textContent).toBe("100,200,300");
- t.state().setReaderAway!(false);
- await waitFor(()=>expect(screen.getByTestId("seqs").textContent).toBe("4900,5000"));
-});
 
 const lightState=(extras:Record<string,unknown>={},approvals:LiveSessionEvent[]=[])=>({session:{id:"s",last_seq:2000,last_turn_settled_seq:0,last_event_at:"2026-12-08T00:00:01Z",status:"live" as const,waking:false,open_approval_count:approvals.length,last_failure:null,raw_uploaded_at:null,harness_version:null,...extras},approvals});
 const ask=(id:string):LiveSessionEvent=>({seq:1500,source_id:"ask-"+id,kind:"permission_request",payload:{requestId:id} as any,created_at:""});

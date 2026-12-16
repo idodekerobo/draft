@@ -1,5 +1,7 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { SIGNAL_EVENTS } from "draft-core/live-sessions";
+import { onWake } from "draft-shared-ui";
+import { traceTopicMessage } from "draft-core/latency-trace";
 
 type Listener = (event: string, payload?: unknown) => void;
 interface Entry {
@@ -7,6 +9,7 @@ interface Entry {
   listeners: Set<Listener>;
   subscribed: boolean;
   leave: () => void;
+  rejoin: () => Promise<void>;
 }
 
 /**
@@ -14,33 +17,63 @@ interface Entry {
  * because a socket cannot join one topic twice. Every listener gets `catch-up` when the channel
  * joins, rejoins after a drop, the browser comes back online or the tab becomes visible.
  */
+export const REJOIN_MS = 5 * 60_000;
+
 export function createSignalWatcher(getClient: () => Pick<SupabaseClient, "channel" | "removeChannel">) {
   const entries = new Map<string, Entry>();
-  const connectionListeners = new Set<(connected: boolean) => void>();
+  const connectionListeners = new Set<() => void>();
   const connected = () => [...entries.values()].every((entry) => entry.subscribed);
-  const reportConnection = () => connectionListeners.forEach((listener) => listener(connected()));
+  const reportConnection = () => connectionListeners.forEach((listener) => listener());
 
   function join(topic: string): Entry {
     const client = getClient();
-    const channel = client.channel(topic, { config: { private: true } });
     const listeners = new Set<Listener>();
     const tell = (event: string, payload?: unknown) => listeners.forEach((listener) => listener(event, payload));
-    const onOnline = () => tell(SIGNAL_EVENTS.catchUp);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") tell(SIGNAL_EVENTS.catchUp);
+    const stopWake = onWake(() => tell(SIGNAL_EVENTS.catchUp));
+    let stopped = false;
+    let generation = 0;
+    let rejoining: Promise<void> | undefined;
+    const entry = { channel: undefined as unknown as RealtimeChannel, listeners, subscribed: false, leave: () => {}, rejoin: async () => {} };
+    const open = () => {
+      const serial = ++generation;
+      const channel = client.channel(topic, { config: { private: true } });
+      entry.channel = channel;
+      channel.on("broadcast", { event: "*" }, (message) => {
+        if (stopped || serial !== generation) return;
+        traceTopicMessage(topic, message.event, message.payload);
+        tell(message.event, message.payload);
+      }).subscribe((status) => {
+        if (stopped || serial !== generation) return;
+        entry.subscribed = status === "SUBSCRIBED";
+        reportConnection();
+        if (entry.subscribed) tell(SIGNAL_EVENTS.catchUp);
+      });
     };
-    const entry: Entry = { channel, listeners, subscribed: false, leave: () => {} };
-    channel.on("broadcast", { event: "*" }, (message) => tell(message.event, message.payload)).subscribe((status) => {
-      entry.subscribed = status === "SUBSCRIBED";
-      reportConnection();
-      if (entry.subscribed) tell(SIGNAL_EVENTS.catchUp);
-    });
-    window.addEventListener("online", onOnline);
-    document.addEventListener("visibilitychange", onVisible);
+    open();
+    entry.rejoin = () => {
+      if (stopped) return Promise.resolve();
+      return rejoining ??= (async () => {
+        const channel = entry.channel;
+        ++generation;
+        entry.subscribed = false;
+        reportConnection();
+        await client.removeChannel(channel);
+        if (!stopped) open();
+      })().finally(() => { rejoining = undefined; });
+    };
+    const auth = (client as Partial<SupabaseClient>).auth;
+    const subscription = topic.startsWith("signals:session:") ? auth?.onAuthStateChange((event) => {
+      if (event === "TOKEN_REFRESHED") void entry.rejoin().catch(() => {});
+    }).data.subscription : undefined;
+    const timer = topic.startsWith("signals:session:") ? setInterval(() => void entry.rejoin().catch(() => {}), REJOIN_MS) : undefined;
+    if (timer && typeof timer === "object" && "unref" in timer) (timer as { unref(): void }).unref();
     entry.leave = () => {
-      window.removeEventListener("online", onOnline);
-      document.removeEventListener("visibilitychange", onVisible);
-      void client.removeChannel(channel);
+      stopped = true;
+      ++generation;
+      if (timer) clearInterval(timer);
+      subscription?.unsubscribe();
+      stopWake();
+      void client.removeChannel(entry.channel);
     };
     return entry;
   }
@@ -65,11 +98,20 @@ export function createSignalWatcher(getClient: () => Pick<SupabaseClient, "chann
     };
   }
 
-  function watchConnection(onChange: (connected: boolean) => void): () => void {
-    connectionListeners.add(onChange);
-    onChange(connected());
-    return () => void connectionListeners.delete(onChange);
+  /** With a topic, reports whether that topic is joined. Without one, whether every topic is. */
+  function watchConnection(onChange: (connected: boolean) => void, topic?: string): () => void {
+    const current = () => (topic === undefined ? connected() : entries.get(topic)?.subscribed ?? false);
+    let last = current();
+    const listener = () => {
+      const next = current();
+      if (topic !== undefined && next === last) return;
+      last = next;
+      onChange(next);
+    };
+    connectionListeners.add(listener);
+    onChange(last);
+    return () => void connectionListeners.delete(listener);
   }
 
-  return { watch, watchConnection };
+  return { watch, watchConnection, rejoin: (topic: string) => entries.get(topic)?.rejoin() ?? Promise.resolve() };
 }

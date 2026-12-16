@@ -32,6 +32,7 @@ export class RealtimeManager {
     private readonly source: SignalSource,
     private readonly sendToWindow: (topic: string, event: string, payload?: unknown) => void,
     private readonly sendConnection: (connected: boolean) => void = () => {},
+    private readonly sendTopicState: (topic: string, connected: boolean) => void = () => {},
   ) {}
 
   watch(topic: string, listener: SignalListener): () => void {
@@ -44,7 +45,9 @@ export class RealtimeManager {
         topic,
         (event, payload) => created.listeners.forEach((l) => l(event, payload)),
         (connected) => {
+          const changed = created.connected !== connected;
           created.connected = connected;
+          if (changed && this.windowStops.has(topic)) this.sendTopicState(topic, connected);
           this.reportConnection();
         },
       );
@@ -68,7 +71,8 @@ export class RealtimeManager {
     };
   }
 
-  setWindowTopics(topics: string[]): void {
+  /** Returns whether each wanted topic is joined now, so the window does not have to guess. */
+  setWindowTopics(topics: string[]): Record<string, boolean> {
     const wanted = new Set(topics);
     for (const [topic, stop] of this.windowStops) {
       if (wanted.has(topic)) continue;
@@ -81,6 +85,7 @@ export class RealtimeManager {
     }
     // A page that just loaded does not know the state, so it is told after every list.
     this.reportConnection(true);
+    return Object.fromEntries([...wanted].map((topic) => [topic, this.held.get(topic)?.connected ?? false]));
   }
 
   send(topic: string, event: string, payload: unknown): void {
@@ -100,6 +105,6 @@ export class RealtimeManager {
   }
 
   clearWindow(): void {
-    this.setWindowTopics([]);
+    void this.setWindowTopics([]);
   }
 }

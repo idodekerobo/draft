@@ -1,3 +1,6 @@
+import { trace } from "./latency-trace";
+import { applyStream, dropShownInputs, type SessionStreamMessage } from "./apply-stream";
+import { streamTransport } from "./stream-transport";
 import type { QueryClient } from "@tanstack/react-query";
 import type { SessionLightState } from "draft-core/live-sessions";
 import { mergeTranscriptPage, transcriptEvents } from "./transcript-pages";
@@ -35,6 +38,10 @@ export class StreamCoordinator {
   private observers = 0;
   private epoch = 0;
   private idleWaiters: Array<() => void> = [];
+  private streamBuffer: SessionStreamMessage[] = [];
+  private filling = false;
+  private pingTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingSeq = 0;
   api: LiveSessionsApi | null = null;
   sessionId = "";
 
@@ -53,8 +60,78 @@ export class StreamCoordinator {
       this.dirtySince = null;
       this.failures = 0;
       this.clearTimer();
+      if (this.pingTimer) clearTimeout(this.pingTimer);
+      this.pingTimer = undefined;
+      this.pendingSeq = 0;
+      this.streamBuffer = [];
       for (const waiter of this.waiters.splice(0)) waiter.resolve();
     };
+  }
+
+  /** Apply pushed data immediately; recover any missing range before applying later messages. */
+  async onMessage(message: SessionStreamMessage): Promise<void> {
+    if (this.filling) { this.streamBuffer.push(message); return; }
+    if (message.kind === "catch-up") { await this.requestFull(); return; }
+    if (message.kind === "ping") {
+      if (message.seq === undefined) { await this.requestFull(); return; }
+      const current = this.client.getQueryData<SessionStreamData>(this.key);
+      if (!current?.page) { await this.requestFull(); return; }
+      if (message.seq <= current.page.readThrough) return;
+      this.pendingSeq = Math.max(this.pendingSeq, message.seq);
+      this.pingTimer ??= setTimeout(() => {
+        this.pingTimer = undefined;
+        const target = this.pendingSeq;
+        this.pendingSeq = 0;
+        const cursor = this.client.getQueryData<SessionStreamData>(this.key)?.page?.readThrough;
+        if (cursor !== undefined && target > cursor) void this.fillRange(cursor, target);
+      }, 150);
+      return;
+    }
+    let gap: [number, number] | undefined;
+    let refresh = false;
+    this.client.setQueryData<SessionStreamData>(this.key, (current) => {
+      if (!current) { refresh = true; return current; }
+      const result = applyStream(current, message);
+      gap = result.gap;
+      refresh = !!result.refresh;
+      return result.data;
+    });
+    if (message.kind === "events" && this.pingTimer && !gap) {
+      const cursor = this.client.getQueryData<SessionStreamData>(this.key)?.page?.readThrough ?? 0;
+      if (cursor >= this.pendingSeq) { clearTimeout(this.pingTimer); this.pingTimer = undefined; this.pendingSeq = 0; }
+    }
+    if (gap) await this.fillRange(...gap);
+    if (refresh) await this.requestFull();
+  }
+
+  private async fillRange(after: number, through: number): Promise<void> {
+    if (!this.api?.fetchView || this.filling) { void this.requestFull(); return; }
+    this.filling = true;
+    const epoch = this.epoch;
+    try {
+      let cursor = after;
+      const transport = streamTransport(this.api);
+      while (cursor < through) {
+        const page = await transport.fetchRange(this.sessionId, cursor, through);
+        if (epoch !== this.epoch) return;
+        if (page.readThrough <= cursor) throw new Error("session_range_did_not_advance");
+        this.client.setQueryData<SessionStreamData>(this.key, (current) => {
+          if (!current?.page) return current;
+          if (current.page.readThrough >= page.readThrough) return current;
+          const merged = mergeTranscriptPage(current.page, page);
+          return dropShownInputs({ ...current, page: merged, events: transcriptEvents(merged) });
+        });
+        cursor = page.readThrough;
+      }
+    } catch {
+      if (epoch === this.epoch) void this.requestFull();
+    } finally {
+      this.filling = false;
+      if (epoch === this.epoch) {
+        const buffered = this.streamBuffer.splice(0);
+        for (const next of buffered) await this.onMessage(next);
+      }
+    }
   }
 
   /** A send changed status or waking on this device. Reads that started before it must not undo that. */
@@ -96,6 +173,7 @@ export class StreamCoordinator {
     this.pendingFullAt = this.pendingFullAt !== null && this.pendingFullAt <= startedAt ? null : this.pendingFullAt;
     try {
       const result = await read(startedAt);
+      trace("cache_applied", { sessionId: this.sessionId }, { mode: "full" });
       if (epoch === this.epoch) this.fullSucceeded(startedAt);
       return result;
     } catch (error) {
@@ -167,6 +245,7 @@ export class StreamCoordinator {
     } as LiveSession;
     const events = page.events === current.page?.events && page.dependencies === current.page.dependencies ? current.events : transcriptEvents(page);
     this.client.setQueryData<SessionStreamData>(this.key, { ...current, page, events, session, approvals: light.approvals });
+    trace("cache_applied", { sessionId: this.sessionId, seq: page?.readThrough }, { mode: "light" });
     patchSessionFields(this.client, session.id, {
       ...mergeForwardFields({}, fields),
       open_approval_count: fields.open_approval_count,

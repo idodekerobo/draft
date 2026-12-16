@@ -91,13 +91,23 @@ import { installHostServices } from "draft-core/host/services";
 import { desktopHostServices } from "./main/host-services";
 installHostServices(desktopHostServices);
 const presenceHub = new PresenceHub(connectPresence);
+const sendFailureLogged = new Set<string>();
+/** The window may be gone or reloading; log each topic once, with no payload. */
+function logSendFailureOnce(topic: string, error: unknown) {
+  if (sendFailureLogged.has(topic)) return;
+  sendFailureLogged.add(topic);
+  console.error(`[signals] could not send to the window for ${topic}`, error instanceof Error ? error.message : "");
+}
 setSignalSender(
   (topic, event, payload) => {
     if (event === "catch-up") void restoreDesktopMcp().catch(() => {});
-    try { rpc.send.liveSignal({ topic, event, payload }); } catch {}
+    try { rpc.send.liveSignal({ topic, event, payload }); } catch (error) { logSendFailureOnce(topic, error); }
   },
   (connected) => {
-    try { rpc.send.liveConnection({ connected }); } catch {}
+    try { rpc.send.liveConnection({ connected }); } catch (error) { logSendFailureOnce("connection", error); }
+  },
+  (topic, connected) => {
+    try { rpc.send.liveTopicState({ topic, connected }); } catch (error) { logSendFailureOnce(topic, error); }
   },
 );
 let browserSignInController: AbortController | null = null;

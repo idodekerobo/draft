@@ -45,7 +45,7 @@ export interface LiveSessionsApi {
   actOnInput(sessionId: string, inputId: string, action: "resend" | "dismiss" | "steer" | "cancel"): Promise<void>;
   decideApproval(sessionId: string, requestId: string, response: ApprovalResponse): Promise<ApprovalResult>;
   /** `withdrawn` holds the caller's own messages that Claude had not taken. Stop pulled them back. */
-  stop(sessionId: string, options?: { keepQueued?: boolean }): Promise<{ withdrawn: string[] }>;
+  stop(sessionId: string, options?: { keepQueued?: boolean }): Promise<{ withdrawn: string[]; stopId?: string }>;
   /** Asks the host to switch the session to these modes. It reports the mode it reaches, which the next poll shows. */
   setMode(sessionId: string, change: { permissionMode?: string; approvalMode?: string; model?: string | null; reasoningEffort?: string | null }): Promise<void>;
   /** Starts an ended session again on the owner's computer. Only the desktop app offers it. Throws with a message to show. */
@@ -70,8 +70,8 @@ export interface LiveSessionsApi {
   watchSignals?(topic: string, onSignal: (event: string, payload?: unknown) => void): () => void;
   /** Calls `onChunk` with each piece of text the agent is writing. Nothing is stored; a viewer who joins late sees only what comes after. Returns the stop function. Absent where Realtime is not available. */
   watchLiveText?(sessionId: string, onChunk: (chunk: LiveTextChunk) => void): () => void;
-  /** Calls `onChange` with whether every watched topic is joined, now and at each change. Returns the stop function. */
-  watchConnection?(onChange: (connected: boolean) => void): () => void;
+  /** Calls `onChange` with whether a topic is joined, or with no topic whether every watched topic is, now and at each change. Returns the stop function. */
+  watchConnection?(onChange: (connected: boolean) => void, topic?: string): () => void;
 }
 
 /** The session does not exist, or the viewer's team cannot see it. The two look the same on purpose. */

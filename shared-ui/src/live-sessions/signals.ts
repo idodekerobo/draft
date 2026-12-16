@@ -70,6 +70,24 @@ export function createRefresher(run: (events: Set<string>) => unknown, delayMs =
   };
 }
 
+export type WakeReason = "visible" | "focus" | "online";
+
+/** Calls `cb` when the app may have missed signals: the tab shows again, the window gains focus or the network returns. */
+export function onWake(cb: (reason: WakeReason) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const visible = () => document.visibilityState === "visible" && cb("visible");
+  const focus = () => cb("focus");
+  const online = () => cb("online");
+  document.addEventListener("visibilitychange", visible);
+  window.addEventListener("focus", focus);
+  window.addEventListener("online", online);
+  return () => {
+    document.removeEventListener("visibilitychange", visible);
+    window.removeEventListener("focus", focus);
+    window.removeEventListener("online", online);
+  };
+}
+
 /** A busy workspace signals on every event of every session, so its lists wait this long to gather a burst. */
 export const WORKSPACE_SIGNAL_DELAY_MS = 1_500;
 

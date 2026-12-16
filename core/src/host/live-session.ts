@@ -15,6 +15,7 @@ import { gitRemote } from "./git-remote";
 import { hostFailureAction } from "./host-failure";
 import { startHeartbeat } from "./heartbeat";
 import { InputWake } from "./input-wake";
+import { trace } from "../latency-trace";
 import { SessionTopics } from "./session-topics";
 import { LaunchError, type HarnessDriver, type HostInput } from "./drivers/harness-driver";
 
@@ -316,6 +317,7 @@ class SessionHost {
       this.inputFailureSince = null;
       this.inputFailureLogged = false;
       this.topics.open();
+      for (const input of this.pending) if (input.state === "queued") trace("host_checked", { sessionId: this.state.sessionId, inputId: input.id }, { host: "live" });
       this.inputWake.answered(this.pending.length);
       this.inputsCheckedAt = Date.now();
       if (this.pending.length > 0) this.lastInputAt = Date.now();

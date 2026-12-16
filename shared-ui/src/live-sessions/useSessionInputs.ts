@@ -57,7 +57,10 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
           client.setQueryData<SessionStreamData>(cacheKey, (data) => data && data.session.status === "sleeping" ? { ...data, session: { ...data.session, status: "starting", waking: true } } : data);
           if (session && session.status === "sleeping") patchSessionFields(client, sessionId, { status: "starting", waking: true, last_event_at: new Date().toISOString() });
         }
-        client.setQueryData<SessionStreamData>(cacheKey, (data) => (data && !data.inputs.some((i) => i.id === input.id) ? { ...data, inputs: [...data.inputs, input], ...(api.fetchView ? { inputRevision: (data.inputRevision ?? 0) + 1 } : {}) } : data));
+        client.setQueryData<SessionStreamData>(cacheKey, (data) => {
+          if (!data || data.inputs.some((item) => item.id === input.id) || (data.inputRevisions?.[input.id] !== undefined && data.inputRevisions[input.id]! >= (input.revision ?? -1))) return data;
+          return { ...data, inputs: [...data.inputs, input], ...(api.fetchView ? { inputRevision: (data.inputRevision ?? 0) + 1 } : {}) };
+        });
         void refresh().catch(() => {});
       } else {
         await refresh();
@@ -95,7 +98,7 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
     const taken = new Set<string>();
     const local: ComposerInput[] = [];
     for (const send of sending) {
-      const copy = inputs.find((input) => !taken.has(input.id) && isCopyOf(input, send));
+      const copy = inputs.find((input) => !taken.has(input.id) && input.id === send.localId) ?? inputs.find((input) => !taken.has(input.id) && isCopyOf(input, send));
       if (copy) {
         taken.add(copy.id);
         keys.current.set(copy.id, send.localId);

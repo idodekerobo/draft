@@ -1,4 +1,4 @@
-import { liveTextListener, toApprovalResult, type LiveSessionsApi } from "draft-shared-ui";
+import { liveTextListener, onWake, toApprovalResult, type LiveSessionsApi } from "draft-shared-ui";
 import { liveTextTopic } from "draft-core/live-sessions";
 import { rpc, events } from "./rpc";
 import { createWindowSignalWatcher } from "./signalWatcher";
@@ -10,6 +10,8 @@ const signals = createWindowSignalWatcher({
   setTopics: (topics) => rpc.request.setSignalTopics({ topics }),
   onSignal: (handler) => events.on("liveSignal", ({ topic, event, payload }) => handler(topic, event, payload)),
   onConnection: (handler) => events.on("liveConnection", ({ connected }) => handler(connected)),
+  onWake: (handler) => onWake(handler),
+  onTopicState: (handler) => events.on("liveTopicState", ({ topic, connected }) => handler(topic, connected)),
 });
 export const watchSignals = signals.watch;
 
@@ -68,7 +70,7 @@ export const liveSessionsApi: LiveSessionsApi = {
   stop: async (sessionId, options) => {
     const result = await rpc.request.stopLiveSession({ sessionId, keepQueued: options?.keepQueued });
     if (!result.ok) throw new Error(result.error);
-    return { withdrawn: result.withdrawn };
+    return { withdrawn: result.withdrawn, stopId: result.stopId };
   },
   resume: async (sessionId) => {
     const result = await rpc.request.resumeLiveSession({ sessionId });

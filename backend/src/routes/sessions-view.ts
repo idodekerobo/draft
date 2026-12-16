@@ -1,7 +1,9 @@
 import { withAuth } from "../auth/withAuth";
 import { serviceClient } from "../db/client";
 import { loadDisplayNames } from "./session-display-names";
-import { loadSessionLinks, loadSessionStartedBy, loadTurnAuthors, loadRecentAuthors } from "./sessions-live";
+import { loadSessionLinks, loadSessionStartedBy, loadRecentAuthors } from "./sessions-live";
+import { loadTurnAuthors } from "../metaharness/sessions/features/events/authors";
+import { nameEvents } from "../metaharness/sessions/features/events/message";
 import { loadViewerInputs } from "./sessions-live-inputs";
 import { authorize, errorResponse, knownDbError, SESSION_COLUMNS } from "./sessions-live-shared";
 import type { SessionRow } from "../types/tables";
@@ -87,13 +89,7 @@ export const VIEW = withAuth<ViewRequest>(async (req, caller) => {
   const ids = [...new Set([...(query.state ? [caller.userId] : []), ...authors.bySeq.values(), ...(result.snapshot ? [result.snapshot.session.owner_user_id] : []), ...(inputs?.inputs.map((i) => i.author_user_id) ?? []), ...(recent?.rows.map((r) => r.author_user_id) ?? [])])];
   const names = await timed(steps, "names", loadDisplayNames(serviceClient, ids, []))!;
   if (!names.ok) return errorResponse(names.code, 500, names.detail, workspaceId, sessionId);
-  const named = (events: LiveSessionEvent[]) => events.map((event) => {
-    const id = authors.bySeq.get(event.seq);
-    const source = authors.sourceBySeq.get(event.seq);
-    const attachments = files.bySeq.get(event.seq);
-    const withFiles = attachments ? { ...event, attachments } : event;
-    return id ? { ...withFiles, author_user_id: id, author_name: source ? "Draft" : names.users.get(id) ?? null, ...(source ? { source } : {}) } : withFiles;
-  });
+  const named = (events: LiveSessionEvent[]) => nameEvents(events, authors, files, names.users);
   const page = { ...result.page, events: named(result.page.events), dependencies: named(result.page.dependencies) };
   logSlowView(startedAt, queriedAt, query.light ? "light" : query.state ? "full" : "page", steps);
   if (result.light) return Response.json({ page, light: result.light });

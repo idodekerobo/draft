@@ -127,6 +127,12 @@ When you add a concept, add it here first.
   Not a person's inbox either, which is a code folder: `backend/src/notify/inbox/` holds what a person sees and acts on, the
   Needs you list (`needs-you.ts`) and their notifications (`notifications.ts`). It sits beside `outbound/` (delivery and
   channels) and `senders/` (agent and product messages) in `backend/src/notify/`.
+- **Signal**: a small Realtime message on a `signals:` topic that tells apps a session or workspace changed. It may carry
+  the changed data, with its `seq` or revision. An app that misses one catches up from its cursor. Not presence, and not
+  live text.
+- **Revision**: a counter on a session or input row that goes up on every change (`sessions.revision`,
+  `session_inputs.revision`). An app applies a pushed change only if its revision is newer than the one it holds. Not
+  `seq`, which orders events.
 - **Approval**: a person allowing or denying a tool call the agent asked for. Not the Codex approval *mode* setting.
 - **Attachment**: a file a person adds to a message in a session or in Home. It is stored in the `session-attachments`
   bucket with a row in `session_attachments`, and the host writes a local copy for the harness. Not a Slack attachment

@@ -8,7 +8,7 @@ import { PlanCard } from "./PlanCard";
 import { ModeMenu, nextMode, useSwitching } from "./ModeMenu";
 import { shortName } from "./input-status";
 import type { SessionEntry, TrackFn } from "../analytics/events";
-import { DataBoundary } from "../query";
+import { DataBoundary, useIsFetching } from "../query";
 import { ColumnToggleButton } from "./SessionsLayout";
 import { SessionComposer } from "./SessionComposer";
 import { AttachmentLinksProvider } from "./attachment-links";
@@ -54,7 +54,7 @@ import { TranscriptSkeleton } from "./SessionSkeletons";
 
 const SKIPPED_MESSAGE = "The user skipped this.";
 
-const STOPPING_MS = 3_000;
+const STOPPING_MS = 15_000;
 const HIGHLIGHT_MS = 2_000;
 const COPIED_MS = 1_500;
 
@@ -154,6 +154,24 @@ function Crumbs({ back, children }: { back?: ReactNode; children: ReactNode }) {
       {children}
     </nav>
   );
+}
+
+/** A catch-up that ends sooner than this is not worth a word. */
+export const CATCHING_UP_AFTER_MS = 800;
+
+/** Says so while a full read runs on the shown transcript. Its own component, so a fetch re-renders this line and not the stream. */
+function CatchingUp({ cacheKey }: { cacheKey: readonly string[] }) {
+  const fetching = useIsFetching({ queryKey: [...cacheKey], exact: true }) > 0;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!fetching) {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), CATCHING_UP_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [fetching]);
+  return slow ? <p className="ui-muted ui-session__notice" role="status">Catching up…</p> : null;
 }
 
 /** Its own component, so the minute tick re-renders one word and not the stream. */
@@ -320,7 +338,8 @@ function SessionContents({
     if (prependAnchor.current && scrollRef.current) scrollRef.current.style.overflowAnchor = prependAnchor.current.overflowAnchor;
     prependAnchor.current = null;
   }, [scrollRef]);
-  const [stopping, setStopping] = useState(false);
+  const [stopId, setStopId] = useState<string | null>(null);
+  const stopping = stopId !== null;
   const [actionError, setActionError] = useState<string | null>(null);
   const [resumeState, setResumeState] = useState<{ sessionId: string; pending: boolean; error: string | null; requestId?: string } | null>(null);
   const resuming = resumeState?.sessionId === sessionId && resumeState.pending;
@@ -510,17 +529,36 @@ function SessionContents({
     viewerId: viewer.id, viewerName, viewerIsOwner: session.mine ?? false,
   }), [api, sessionId, stream.cacheKey, agentTarget, scrollToWanted, shareBaseUrl, linkFor, harnessId, ownerName, hostName, viewer.id, viewerName, session.mine]);
 
+  useEffect(() => {
+    if (!stopId) return;
+    if (stopId !== "pending" && stream.recentEvents.some((event) => event.source_id === `stop:${stopId}`)) {
+      setStopId(null);
+      return;
+    }
+    if (stopId !== "pending" && ["failed", "cancelled"].includes(stream.stopStates?.[stopId] ?? "")) {
+      setStopId(null);
+      setActionError("Could not stop. Try again.");
+      return;
+    }
+  }, [stopId, stream.recentEvents, stream.stopStates]);
+  useEffect(() => {
+    if (!stopId) return;
+    const timer = setTimeout(() => { setStopId(null); setActionError("Could not stop. Try again."); }, STOPPING_MS);
+    return () => clearTimeout(timer);
+  }, [stopId]);
+
   const stop = useCallback(async () => {
-    setStopping(true);
+    setStopId("pending");
     setActionError(null);
     try {
-      const { withdrawn } = await api.stop(sessionId);
+      const { withdrawn, stopId: requestedId } = await api.stop(sessionId);
       prependToDraft(sessionId, withdrawn);
+      setStopId(requestedId ?? "pending");
       if (withdrawn.length > 0) await refresh();
     } catch {
+      setStopId(null);
       setActionError("Could not send Stop. Try again.");
     }
-    setTimeout(() => setStopping(false), STOPPING_MS);
   }, [api, sessionId, refresh]);
 
   const skipRequest = useCallback(
@@ -734,6 +772,7 @@ function SessionContents({
       </header>
       )}
       {menu.dialog}
+      {!stream.updateError && <CatchingUp cacheKey={stream.cacheKey} />}
       {stream.updateError && <p className="ui-muted ui-session__notice" role="status">{stream.updateError} <button type="button" className="ui-link" onClick={() => void refresh()}>Retry</button></p>}
       {!home && banner && <p className={`ui-session__banner ui-session__banner--${session.status === "host_offline" ? "offline" : "warning"}`} role="status">{banner}</p>}
       {!home && <SessionLinks session={session} onOpenSession={onOpenSession} />}
@@ -749,6 +788,7 @@ function SessionContents({
           <AgentTranscripts.Provider value={agentRuntime}>
           <DisclosureState.Provider value={disclosureState}>
             <SessionStream
+              jump={stream.jump && !history?.focused ? { from: stream.jump.from, onVisible: () => void stream.fillJump(), onJump: jumpToLatest } : null}
               showEmpty={session.status !== "ended" && session.status !== "starting" && !session.last_failure && waiting.length === 0}
               items={logItems}
               liveItems={items}
@@ -771,6 +811,7 @@ function SessionContents({
               linkFor={shareBaseUrl ? linkFor : undefined}
               onOpenSession={onOpenSession}
               highlightSeq={highlightSeq}
+              traceSessionId={sessionId}
             />
           </DisclosureState.Provider>
           </AgentTranscripts.Provider>

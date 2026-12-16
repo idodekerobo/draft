@@ -1,3 +1,4 @@
+import { trace } from "draft-core/latency-trace";
 import { enqueueSessionMessage, type QueuedSessionMessage } from "../metaharness/sessions/features/inputs/enqueue";
 import { VIEWER_INPUT_LIMIT, viewerMessageInputs } from "../metaharness/sessions/viewer-inputs";
 import { notifyWatches } from "../metaharness/sessions/production";
@@ -20,7 +21,7 @@ type PendingRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/i
 type InputRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs/:inputId">;
 type InputStateRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/inputs/:inputId/state">;
 
-const INPUT_COLUMNS = "id, author_user_id, author_name, kind, payload, state, reason, consumed_seq, created_at, updated_at";
+const INPUT_COLUMNS = "id, author_user_id, author_name, kind, payload, state, reason, consumed_seq, revision, created_at, updated_at";
 const VIEWER_LIMIT = VIEWER_INPUT_LIMIT;
 const REASON_MAX_CHARS = 100;
 const HOST_TARGET_STATES = new Set<SessionInputState>(["queued", "delivering", "failed", "uncertain", "consumed"]);
@@ -35,6 +36,7 @@ type PublicInput = {
   attachments: AttachmentInfo[];
   state: SessionInputState;
   reason: string | null;
+  revision: number;
   created_at: string;
   updated_at: string;
 };
@@ -52,6 +54,7 @@ function publicInput(row: SessionInputRow, files: SessionAttachmentRow[] = []): 
     attachments: files.map(attachmentInfo),
     state: row.state,
     reason: row.reason,
+    revision: row.revision,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -93,6 +96,7 @@ async function createInput(workspaceId: string, sessionId: string, userId: strin
     const code = error instanceof Error ? error.message : "input_create_failed";
     return knownDbError(code) ?? errorResponse("input_create_failed", 500, error, workspaceId, sessionId);
   }
+  trace("input_committed", { sessionId, inputId: stored.id });
   const wake = await wakeIfSleeping(workspaceId, sessionId, stored);
   let files: SessionAttachmentRow[] = [];
   try {

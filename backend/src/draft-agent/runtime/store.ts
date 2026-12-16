@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { HostStore, PendingInput } from "./ports";
+import { pushEvents } from "../../metaharness/sessions/features/events/push";
 
 const INPUT_KINDS = ["message", "permission_decision", "stop", "set_mode", "end"];
 
@@ -68,6 +69,18 @@ export function createHostStore(deps: { pool: Pool; client: SupabaseClient }): H
       const { data, error } = await client.rpc("transition_session_input", { p_input_id: inputId, p_session_id: sessionId, p_from: from, p_to: to, p_reason: reason, p_consumed_seq: null });
       if (error) throw error;
       return data === true;
+    },
+    async recordStop(session, input, interrupted) {
+      const payload = interrupted
+        ? { text: `Stopped by ${input.authorName}`, interrupted_by: { id: input.authorUserId, name: input.authorName } }
+        : { text: `${input.authorName} pressed Stop, but nothing was running` };
+      const { data, error } = await client.rpc("append_backend_session_events", {
+        p_session_id: session.id, p_workspace_id: session.workspaceId,
+        p_events: [{ source_id: `stop:${input.id}`, kind: "session_note", payload }], p_outbox_keys: [],
+      });
+      if (error) throw error;
+      const appended = data as { last_seq?: number; inserted?: number } | null;
+      if (appended?.last_seq && appended.inserted) void pushEvents(session.workspaceId, session.id, appended.last_seq - appended.inserted, appended.last_seq);
     },
     async setSessionModel(sessionId, model) {
       const { error } = await client.from("sessions").update({ model }).eq("id", sessionId);
