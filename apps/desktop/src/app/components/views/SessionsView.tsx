@@ -104,7 +104,7 @@ function useHostedSessionIds(): Set<string> {
   return ids;
 }
 
-export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => void } = {}) {
+export function SessionsView({ initialSelectedId, onOpenConnections }: { initialSelectedId?: string; onOpenConnections?: () => void } = {}) {
   const devOnlyVersionWarnings = useDevOnlyVersionWarnings();
   const { apps } = useConnectedApps();
   const githubConnected = apps ? apps.integrations.github.connected : null;
@@ -120,6 +120,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
   const { sessions, refetch, isPending, isError } = useLiveSessions(liveSessionsApi, workspaceKey);
   const selectedSessionKey = `draft.sessions.selected.${workspaceKey}`;
   const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (initialSelectedId) return initialSelectedId;
     try { return window.sessionStorage.getItem(selectedSessionKey); } catch { return null; }
   });
   useEffect(() => {
