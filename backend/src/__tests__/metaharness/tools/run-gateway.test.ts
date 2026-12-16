@@ -74,6 +74,14 @@ describe("run gateway authentication", () => {
     expect((await gateway.listTools(request("/x", { method: "GET" }), RUN_ID)).status).toBe(401);
   });
 
+  it("refuses a long-lived mcp token as soon as its run has ended", async () => {
+    for (const status of ["succeeded", "failed"]) {
+      const { gateway, request, token } = await setup([{ tool: "context.read" }], status);
+      const mcp = token({ scope: "mcp", expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1_000 });
+      expect((await mcpCall(gateway, request("/x", { token: mcp, body: { jsonrpc: "2.0", id: 1, method: "tools/list" } }))).status).toBe(401);
+    }
+  });
+
   it("accepts the agent's mcp token and a routine's unscoped token", async () => {
     const { gateway, request, token } = await setup([{ tool: "context.read" }]);
     expect((await gateway.listTools(request("/x", { method: "GET", token: token({ scope: "mcp" }) }), RUN_ID)).status).toBe(200);
