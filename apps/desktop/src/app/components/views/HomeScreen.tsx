@@ -5,8 +5,8 @@ import { rpc } from "../../rpc";
 import { useWebAppUrl } from "../../hooks/useWebAppUrl";
 import { useWorkspaceKey } from "../../DesktopQueryProvider";
 
-/** Desktop's Home. A routine run or question opens in place; an approval opens the Sessions list. */
-export function HomeScreen({ onOpenSessions, onOpenConnections, onOpenRoutines }: { onOpenSessions: () => void; onOpenConnections: () => void; onOpenRoutines: () => void }) {
+/** Desktop's Home. A routine run or question opens in place; a session opens in the Sessions tab. */
+export function HomeScreen({ onOpenSession, onOpenConnections, onOpenRoutines }: { onOpenSession: (sessionId: string) => void; onOpenConnections: () => void; onOpenRoutines: () => void }) {
   const workspaceId = useWorkspaceKey();
   const webAppUrl = useWebAppUrl();
   const [run, setRun] = useState<string | null>(null);
@@ -15,7 +15,7 @@ export function HomeScreen({ onOpenSessions, onOpenConnections, onOpenRoutines }
   return (
     <div className="activity">
       <div className="ui-page">
-        <HomeView workspaceId={workspaceId} thread={thread} onOpenSession={onOpenSessions} onOpenRun={setRun} onOpenConnections={onOpenConnections} onOpenRoutines={onOpenRoutines} />
+        <HomeView workspaceId={workspaceId} thread={thread} onOpenSession={onOpenSession} onOpenRun={setRun} onOpenConnections={onOpenConnections} onOpenRoutines={onOpenRoutines} />
       </div>
     </div>
   );

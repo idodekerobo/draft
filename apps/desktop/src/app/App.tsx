@@ -36,6 +36,7 @@ const STATUS_POLL_MS = 5_000;
 
 export function App() {
   const [activityRoutineId, setActivityRoutineId] = useState<string | undefined>();
+  const [requestedSessionId, setRequestedSessionId] = useState<string | undefined>();
   const [activeView, setActiveView]     = useState<View>("home");
   const activityVisited = useRef(false);
   if (activeView === "activity") activityVisited.current = true;
@@ -113,6 +114,7 @@ export function App() {
   // A transition keeps the current view on screen if the next one has to wait.
   const handleNavigate = useCallback((view: View) => {
     setActivityRoutineId(undefined);
+    setRequestedSessionId(undefined);
     startTransition(() => setActiveView(view));
     track("view_navigated", { view });
   }, [track]);
@@ -167,11 +169,11 @@ export function App() {
                   loading={contextLoading}
                 />
               </div>
-              {activeView === "home" && <HomeScreen onOpenSessions={() => handleNavigate("sessions")} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
+              {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
               {activeView === "connections" && <ConnectionsView />}
               {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
               {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
-              {activeView === "sessions" && <SessionsView onOpenConnections={() => handleNavigate("connections")} />}
+              {activeView === "sessions" && <SessionsView initialSelectedId={requestedSessionId} onOpenConnections={() => handleNavigate("connections")} />}
             </>
           )}
         </main>
