@@ -448,11 +448,16 @@ export async function matchConsumedInputs(workspaceId: string, sessionId: string
   }
 }
 
-/** A queued input of an ended session can never be delivered. */
-export async function failQueuedInputs(sessionId: string, reason: "session_ended" | "session_cleared" = "session_ended"): Promise<void> {
-  await serviceClient
-    .from("session_inputs")
-    .update({ state: "failed", reason, updated_at: new Date().toISOString() })
-    .eq("session_id", sessionId)
-    .eq("state", "queued");
+/**
+ * Settles the messages an ended session left unfinished. A queued one was never pasted, so it failed. A delivering one
+ * may have reached the agent, so it is uncertain. Queued goes first, to catch one the host claims between the updates.
+ */
+export async function settleUnfinishedInputs(sessionId: string, reason: "session_ended" | "session_cleared" = "session_ended"): Promise<void> {
+  for (const [from, to] of [["queued", "failed"], ["delivering", "uncertain"]] as const) {
+    await serviceClient
+      .from("session_inputs")
+      .update({ state: to, reason, updated_at: new Date().toISOString() })
+      .eq("session_id", sessionId)
+      .eq("state", from);
+  }
 }

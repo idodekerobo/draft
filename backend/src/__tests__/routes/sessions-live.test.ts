@@ -14,7 +14,7 @@ const queriedTables: string[] = [];
 type Row = Record<string, unknown>;
 let tables: Record<string, Row[]> = {};
 let inserted: Row[] = [];
-let updates: Array<{ table: string; payload: Row }> = [];
+let updates: Array<{ table: string; payload: Row; eqs: [string, unknown][] }> = [];
 let errorRows: Row[] = [];
 
 function queryBuilder(table: string) {
@@ -52,7 +52,7 @@ function queryBuilder(table: string) {
     },
     update: (payload: Row) => {
       updatePayload = payload;
-      updates.push({ table, payload });
+      updates.push({ table, payload, eqs });
       return builder;
     },
     eq: (col: string, value: unknown) => (eqs.push([col, value]), builder),
@@ -666,6 +666,48 @@ describe("live session routes", () => {
     expect(ok.status).toBe(200);
     expect(updates.find((u) => u.table === "sessions")?.payload).toMatchObject({ status: "ended", end_reason: "user_exit" });
     expect(updates.find((u) => u.table === "session_inputs")?.payload).toMatchObject({ state: "failed", reason: "session_ended" });
+  });
+
+  describe("messages of a session that ends", () => {
+    const moves = () =>
+      updates
+        .filter((u) => u.table === "session_inputs")
+        .map((u) => ({ from: u.eqs.find(([col]) => col === "state")?.[1], to: u.payload.state, reason: u.payload.reason }));
+    const settled = (reason: string) => [
+      { from: "queued", to: "failed", reason },
+      { from: "delivering", to: "uncertain", reason },
+    ];
+
+    it("are settled when the host ends it", async () => {
+      expect((await routes.END(post("/x", { hostId: "host-1", reason: "user_exit" }))).status).toBe(200);
+      expect(moves()).toEqual(settled("session_ended"));
+    });
+
+    it("are settled when the conversation is cleared", async () => {
+      expect((await routes.END(post("/x", { hostId: "host-1", reason: "cleared" }))).status).toBe(200);
+      expect(moves()).toEqual(settled("session_cleared"));
+    });
+
+    it("are settled when the owner deletes it", async () => {
+      tables.sessions = [session({ session_type: "interactive", status: "live" })];
+      expect((await routes.DELETE(post("/x", {}))).status).toBe(200);
+      expect(moves()).toEqual(settled("session_ended"));
+    });
+
+    it.each([
+      [true, settled("session_ended")],
+      [false, []],
+    ])("after a failure report, with terminal_applied %p", async (applied, expected) => {
+      const sessionId = crypto.randomUUID();
+      tables.sessions = [session({ id: sessionId })];
+      rpcResult = { data: { terminal_applied: applied }, error: null };
+      const body = {
+        id: crypto.randomUUID(), operation: "session", code: "host_exited", message: "Session ended", detail: { phase: "host_exited" }, sessionId, hostId: "host-1",
+        sessionFailure: { requestId: null, at: new Date().toISOString(), terminal: true },
+      };
+      expect((await failures.POST(post("/errors", body, { id: WS }))).status).toBe(200);
+      expect(moves()).toEqual(expected);
+    });
   });
 
   describe("deleting a session", () => {

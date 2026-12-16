@@ -31,7 +31,7 @@ import { eventsForAdapter } from "../ingestion/harness-lines";
 import { latestNativeTitle } from "draft-core/harnesses/claude/native-title";
 import type { SessionEventRow, SessionRow } from "../types/tables";
 import { loadDisplayNames } from "./session-display-names";
-import { failQueuedInputs, loadViewerInputs, matchConsumedInputs } from "./sessions-live-inputs";
+import { settleUnfinishedInputs, loadViewerInputs, matchConsumedInputs } from "./sessions-live-inputs";
 import { SESSION_COLUMNS, authorize, authorizeHostMember, authorizeHostSession, authorizeOwned, errorResponse, denyForeignHome, hostIdFor, knownDbError, loadOwnedSession, optionalString, readBody } from "./sessions-live-shared";
 
 type WorkspaceRequest = Bun.BunRequest<"/workspaces/:id/live-sessions">;
@@ -568,7 +568,7 @@ export const END = withHostAuth<EndRequest>(async (req, caller) => {
     .eq("id", sessionId)
     .neq("status", "ended");
   if (error) return errorResponse("session_end_failed", 500, error, workspaceId, sessionId);
-  await failQueuedInputs(sessionId, reason === "cleared" ? "session_cleared" : "session_ended");
+  await settleUnfinishedInputs(sessionId, reason === "cleared" ? "session_cleared" : "session_ended");
   notifyWatches(workspaceId, sessionId);
   if (caller.kind === "cloud_host") {
     const closed = await closeCloudRun(caller.runId, reason);
@@ -669,7 +669,7 @@ export const DELETE = withAuth<DeleteRequest>(async (req, caller) => {
   const ending = owned.session.status === "ended" ? {} : { status: "ended", ended_at: now, end_reason: "deleted", open_approval_count: 0 };
   const { error } = await serviceClient.from("sessions").update({ ...ending, deleted_at: now }).eq("id", sessionId).is("deleted_at", null);
   if (error) return errorResponse("session_delete_failed", 500, error, workspaceId, sessionId);
-  await failQueuedInputs(sessionId, "session_ended");
+  await settleUnfinishedInputs(sessionId, "session_ended");
   const snapshotKey = snapshotKeyOf(owned.session.seed);
   if (snapshotKey) await discardSnapshot(storageSnapshotStore(serviceClient), snapshotKey, { client: serviceClient, workspaceId, sessionId });
 
