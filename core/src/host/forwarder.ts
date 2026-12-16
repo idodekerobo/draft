@@ -123,9 +123,23 @@ export class TranscriptForwarder {
     if (this.timer) clearTimeout(this.timer);
   }
 
+  // Claude moves the transcript when the session enters or leaves a worktree. A found file is
+  // adopted only if the bytes before the cursor match, so another file is never read as this one.
+  private resolveRoot(): void {
+    if (this.rootPath && existsSync(this.rootPath)) return;
+    const found = (this.options.locate ?? findTranscript)(this.options.nativeSessionId);
+    if (!this.rootPath) {
+      this.rootPath = found;
+      return;
+    }
+    if (!found) return;
+    const cursor = this.cursors[ROOT_FILE] ?? emptyCursor();
+    if (fingerprintBefore(found, cursor.offset) === cursor.fingerprint) this.rootPath = found;
+  }
+
   /** The transcript files seen so far, for the raw upload. */
   files(): Array<{ label: string; path: string }> {
-    this.rootPath ??= (this.options.locate ?? findTranscript)(this.options.nativeSessionId);
+    this.resolveRoot();
     if (!this.rootPath) return [];
     return [{ label: ROOT_FILE, path: this.rootPath }, ...this.subagentFiles()];
   }
@@ -156,7 +170,7 @@ export class TranscriptForwarder {
     if (this.running) return false;
     this.running = true;
     try {
-      this.rootPath ??= (this.options.locate ?? findTranscript)(this.options.nativeSessionId);
+      this.resolveRoot();
       if (!this.rootPath) return true;
       for (const file of this.files()) await this.drain(file.label, file.path);
       this.backoffMs = 0;
