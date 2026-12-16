@@ -106,6 +106,14 @@ type Source = (typeof SOURCES)[number]["value"];
 
 const startValues = new Map<string, unknown>();
 
+const accepted = new WeakSet<StartRequest>();
+
+/** Call when a start is shown optimistically. Its message leaves the draft now, and finishing later leaves the draft alone. */
+export function acceptSessionStart(request: StartRequest) {
+  accepted.add(request);
+  if (getDraft(NEW_SESSION_DRAFT_KEY).trim() === request.text) clearDraft(NEW_SESSION_DRAFT_KEY);
+}
+
 export function clearSessionStartValues() {
   startValues.clear();
 }
@@ -454,7 +462,8 @@ export function SessionStartScreen({
     try {
       const result = files.length > 0 ? await onStart(request, snapshotOn ? setStep : undefined, files) : snapshotOn ? await onStart(request, setStep) : await onStart(request);
       if (result.ok) {
-        clearDraft(NEW_SESSION_DRAFT_KEY);
+        // This screen may be gone by now, and the draft may already be the next session's message.
+        if (!accepted.has(request) && getDraft(NEW_SESSION_DRAFT_KEY).trim() === message) clearDraft(NEW_SESSION_DRAFT_KEY);
         attachments.clear();
         if (request.runtime === "cloud" && request.source === "repo" && request.gitRemote) setRecentRepos(rememberRepo(request.gitRemote));
       } else { setFailure(failureOf(result)); setRetryRequest(result.retryRequest ?? null); }

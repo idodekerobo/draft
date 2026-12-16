@@ -2,7 +2,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import { SessionsLayout } from "draft-shared-ui";
+import { SessionsLayout, usePendingStarts, withPendingSessions } from "draft-shared-ui";
+import { useWorkspace } from "@/lib/workspace";
 import { useWebLiveSessions } from "@/lib/live-sessions";
 import { SessionEntryProvider, useSessionEntry } from "@/lib/session-entry";
 
@@ -19,9 +20,10 @@ function SessionsSection({ selectedId, children }: { selectedId: string | null; 
   const router = useRouter();
   const { markInAppNavigation } = useSessionEntry();
   const { sessions, isPending, isError, api, refetch } = useWebLiveSessions();
+  const { pending } = usePendingStarts(useWorkspace().workspaceId);
 
   return (
-    <SessionsLayout sessions={sessions} loading={isPending} failed={isError} selectedId={selectedId} api={api} onDeleted={(id) => {
+    <SessionsLayout sessions={withPendingSessions(sessions, pending)} loading={isPending} failed={isError} selectedId={selectedId} api={api} onDeleted={(id) => {
         void refetch();
         if (id === selectedId) router.push("/sessions");
       }} onNew={() => { markInAppNavigation(); router.push("/sessions"); }} onSelect={(id) => {
