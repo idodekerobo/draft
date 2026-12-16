@@ -1,11 +1,10 @@
 import { validateSessionMessage } from "draft-core/live-sessions";
-import { beginStartOperation, readStartOperation, saveStartOperation, type SessionStartOperation } from "../../session-start-operation";
 // SessionsView.tsx — live Claude Code sessions of the workspace
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isTestedVersion, type HarnessId } from "draft-core/harnesses";
 import { harnessForModelProvider } from "draft-core/model-provider";
-import { SessionStartScreen, prefillSessionStart, prependToDraft, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
+import { PendingSessionView, beginStartOperation, finishStartOperation, readStartOperation, saveStartOperation, sessionStartKey, usePendingStarts, useWarmSession, withPendingSessions, type PendingStart, type SessionStartOperation, type StartVariables, SessionStartScreen, acceptSessionStart, prefillSessionStart, prependToDraft, SessionView, SessionsLayout, type CloudSnapshotStartRequest, type CloudStartRequest, type LiveSession, type SessionMenuItem, readRecentFolders, rememberFolder, useLiveSessions, useQuery, useMutation, type HarnessProblem, type StartRequest, type StartResult } from "draft-shared-ui";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
 import { CodexSetupPanel } from "../connections/CodexSetupPanel";
 import { liveSessionsApi } from "../../liveSessionsApi";
@@ -134,6 +133,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const openIfStillStarting = (id: string) => { if (selectedRef.current === null) setSelectedId(id); };
+  const warmSession = useWarmSession(liveSessionsApi);
   const hostedIds = useHostedSessionIds();
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -201,13 +201,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
     });
   }
 
-  async function performStart(request: StartRequest, progress?: (step: string) => void, files: File[] = []): Promise<StartResult> {
-    if (!startOptions) return { ok: false, error: "Session settings are still loading. Try again shortly." };
-    const valid = validateSessionMessage(request.text);
-    if (!valid.ok) return { ok: false, error: valid.error };
-    let operation: SessionStartOperation;
-    try { operation = beginStartOperation(startScope, request, window.sessionStorage); }
-    catch (error) { return { ok: false, error: error instanceof Error ? error.message : "Could not start.", retryRequest: readStartOperation(startScope, window.sessionStorage)?.request }; }
+  async function performStart(operation: SessionStartOperation, request: StartRequest, progress?: (step: string) => void, files: File[] = []): Promise<StartResult & { sessionId?: string }> {
     const { harness, model, effort } = request;
     if (files.length > 0 && !operation.deferred) {
       operation.deferred = true;
@@ -220,6 +214,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
       ? await startCloud(request, operation, progress, operation.deferred === true)
       : await rpc.request.startLiveSession({ firstMessage: request.text, ...(operation.deferred ? { deferFirstMessage: true } : {}), startRequestId: operation.id, harness, folderPath: request.folderPath, model, effort, ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}), ...(request.approvalMode ? { approvalMode: request.approvalMode } : {}) });
     } catch {
+      finishStartOperation(startScope, operation, false, window.sessionStorage);
       return { ok: false, error: "Could not confirm whether the session started. Retry with the same message and settings.", retryRequest: operation.request };
     }
     if (!result.ok) {
@@ -229,13 +224,14 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
         openIfStillStarting(result.sessionId);
         setNotice("The session could not start. Your message is retained; choose New session to try again.");
       }
-      if (!["start_failed", "start_outcome_unknown"].includes(result.error) && !result.error.includes("confirm")) saveStartOperation(startScope, null, window.sessionStorage);
+      const resolved = !["start_failed", "start_outcome_unknown"].includes(result.error) && !result.error.includes("confirm");
+      finishStartOperation(startScope, operation, resolved, window.sessionStorage);
       await refetch();
       return { ...result, retryRequest: readStartOperation(startScope, window.sessionStorage)?.request };
     }
     operation.sessionId = result.sessionId;
     saveStartOperation(`${startScope}:${result.sessionId}`, operation, window.sessionStorage);
-    saveStartOperation(startScope, null, window.sessionStorage);
+    finishStartOperation(startScope, operation, true, window.sessionStorage);
 
     if (operation.deferred) {
       // The session was made without its first message, because files can only be uploaded to a session that exists.
@@ -252,18 +248,49 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
 
     track("session_started", { live_session_id: result.sessionId, harness, model: model ?? "default", effort: effort ?? "default", runtime: request.runtime ?? "local" });
     if (request.runtime !== "cloud") setRecentFolders(rememberFolder(window.localStorage, request.folderPath));
-    await refetch();
+    // The pending view stays up until this returns, so the session view opens with its data already loaded.
+    await Promise.all([refetch(), warmSession(result.sessionId)]);
     setStartedId(result.sessionId);
     openIfStillStarting(result.sessionId);
     return { ok: true };
   }
 
+  // A failed start stays in the mutation cache until it is retried or dismissed, so it must outlive this view.
   const startMutation = useMutation({
-    mutationKey: ["ws", workspaceKey, "session-start"],
-    mutationFn: ({ request, progress, files }: { request: StartRequest; progress?: (step: string) => void; files?: File[] }) => performStart(request, progress, files),
+    mutationKey: sessionStartKey(workspaceKey),
+    mutationFn: ({ operation, request, progress, files }: StartVariables & { operation: SessionStartOperation; progress?: (step: string) => void }) => performStart(operation, request, progress, files),
     retry: false,
+    gcTime: Infinity,
   });
-  const start = (request: StartRequest, progress?: (step: string) => void, files?: File[]) => startMutation.mutateAsync({ request, progress, files });
+  const { pending, dismiss } = usePendingStarts(workspaceKey);
+  const start = async (request: StartRequest, progress?: (step: string) => void, files?: File[]): Promise<StartResult> => {
+    if (!startOptions) return { ok: false, error: "Session settings are still loading. Try again shortly." };
+    const valid = validateSessionMessage(request.text);
+    if (!valid.ok) return { ok: false, error: valid.error };
+    let operation: SessionStartOperation;
+    try { operation = beginStartOperation(startScope, request, window.sessionStorage); }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : "Could not start.", retryRequest: readStartOperation(startScope, window.sessionStorage)?.request }; }
+    // A folder upload names the session itself, so that start keeps its progress on the start screen.
+    const id = request.runtime === "cloud" && request.source === "snapshot" ? null : operation.id;
+    const result = startMutation.mutateAsync({ id, operation, request, progress, files, startedAt: new Date().toISOString() });
+    if (id) {
+      acceptSessionStart(request);
+      setSelectedId(id);
+    }
+    return result.finally(() => finishStartOperation(startScope, operation, false, window.sessionStorage));
+  };
+  const retryPending = (failed: PendingStart) => {
+    dismiss(failed.id);
+    setSelectedId(null);
+    void start(failed.request, undefined, failed.files);
+  };
+  const editPending = (failed: PendingStart) => {
+    dismiss(failed.id);
+    saveStartOperation(startScope, null, window.sessionStorage);
+    prefillSessionStart(failed.request);
+    setSelectedId(null);
+  };
+  const selectedPending = pending.find((item) => item.id === selectedId);
   const startAgain = (session: LiveSession, text: string) => {
     const saved = readStartOperation(`${startScope}:${session.id}`, window.sessionStorage);
     if (saved) prefillSessionStart({ ...saved.request, text: text || saved.request.text });
@@ -277,7 +304,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
 
   return (
     <SessionsLayout
-      sessions={sessions}
+      sessions={withPendingSessions(sessions, pending)}
       loading={isPending}
       failed={isError}
       selectedId={selectedId}
@@ -288,7 +315,7 @@ export function SessionsView({ onOpenConnections }: { onOpenConnections?: () => 
       onDeleted={onDeleted}
       resizable
     >
-      {selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach defaultHarness={harnessForModelProvider(modelProvider.data?.provider)} devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
+      {selectedPending ? <PendingSessionView start={selectedPending} onRetry={() => retryPending(selectedPending)} onEdit={() => editPending(selectedPending)} /> : selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach defaultHarness={harnessForModelProvider(modelProvider.data?.provider)} devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
     </SessionsLayout>
   );
 }
