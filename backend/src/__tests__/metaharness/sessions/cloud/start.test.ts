@@ -272,7 +272,9 @@ describe("startCloudSession", () => {
     expect(env.DRAFT_MCP_TOKEN).toBeTruthy();
     expect(env.DRAFT_MCP_TOKEN).not.toBe(env.DRAFT_RUN_TOKEN);
     const claims = verifyAgentRunToken(env.DRAFT_MCP_TOKEN!, SECRET, { now: NOW });
-    expect(claims).toMatchObject({ runId: RUN, workspaceId: WS, scope: "mcp", expiresAt: NOW + 24 * 60 * 60 * 1_000 });
+    expect(claims).toMatchObject({ runId: RUN, workspaceId: WS, scope: "mcp", expiresAt: NOW + 30 * 24 * 60 * 60 * 1_000 });
+    expect(() => verifyAgentRunToken(env.DRAFT_MCP_TOKEN!, SECRET, { now: NOW + 25 * 60 * 60 * 1_000 })).not.toThrow();
+    expect(() => verifyAgentRunToken(env.DRAFT_RUN_TOKEN!, SECRET, { now: NOW + 25 * 60 * 60 * 1_000 })).toThrow("expired");
   });
 
   it("passes an open network to the run and the sandbox", async () => {

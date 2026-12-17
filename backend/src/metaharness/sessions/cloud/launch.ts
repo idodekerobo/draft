@@ -13,7 +13,9 @@ import { cloudSandboxEnv, type CloudSandboxEnvInput } from "./sandbox-env";
 import { SNAPSHOT_DOWNLOAD_TTL_SECONDS, storageSnapshotStore, type SnapshotStore } from "./snapshot-seed";
 
 export const START_FAILED = "start_failed";
-const RUN_TOKEN_TTL_MS = 24 * 60 * 60 * 1_000;
+const DAY_MS = 24 * 60 * 60 * 1_000;
+// The tool gateway refuses an mcp token once its run is no longer active, so its expiry is only a ceiling.
+const RUN_TOKEN_TTL_MS: Record<AgentRunTokenScope, number> = { host: DAY_MS, mcp: 30 * DAY_MS };
 
 /** What a cloud session's start and wake need from the deployment and the database. Tests pass fakes. */
 export interface CloudSessionDeps {
@@ -66,7 +68,7 @@ export function cloudRunEnv(run: CloudEnvRun, deps: Pick<CloudSessionDeps, "conf
       {
         runId: parseAgentRunId(run.runId),
         workspaceId: parseWorkspaceId(run.workspaceId),
-        expiresAt: (deps.now ?? Date.now)() + RUN_TOKEN_TTL_MS,
+        expiresAt: (deps.now ?? Date.now)() + RUN_TOKEN_TTL_MS[scope],
         nonce: (deps.newId ?? randomUUID)(),
         scope,
       },
