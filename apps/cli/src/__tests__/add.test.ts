@@ -60,6 +60,8 @@ describe("draft add — tool-to-file mapping", () => {
       expect(result.exitCode).toBe(0);
       const content = readFileSync(join(project, file), "utf8");
       expect(content).toContain("draft:begin");
+      expect(content).toContain("through the Draft MCP tools or the `draft` CLI");
+      expect(content).toContain("If a write fails, check whether it went through before you retry.");
       expect(content).toContain("draft context list");
       expect(content).toContain("draft:end");
     });

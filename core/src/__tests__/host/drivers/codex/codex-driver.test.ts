@@ -44,6 +44,44 @@ describe("Codex launch modes", () => {
   });
 });
 
+describe("Codex developer instructions", () => {
+  const spies: Array<{ mockRestore(): void }> = [];
+  afterEach(() => { for (const spy of spies.splice(0)) spy.mockRestore(); });
+
+  const sent = async (mode: "launch" | "resume", own: string | null | Error) => {
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const rpc = {
+      request: async (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        if (method === "config/read") {
+          if (own instanceof Error) throw own;
+          return { config: { developer_instructions: own } };
+        }
+        return { thread: { id: "t", turns: [] }, model: "gpt-6.1-sol", cwd: "/tmp" };
+      },
+      notify: () => {}, close: () => {},
+    };
+    spies.push(spyOn(appServer, "startAppServer").mockResolvedValue({ url: "ws://fake", token: "fake", stop: () => {}, exited: new Promise<number>(() => {}) }));
+    spies.push(spyOn(RpcClient, "connect").mockResolvedValue(rpc as unknown as RpcClient));
+    const common = { sessionId: `instructions-${mode}`, model: null, effort: null, options: { bin: "codex" } };
+    if (mode === "launch") await codex.launcher.launch({ ...common, workspace: { path: "/tmp" }, nativeSessionId: "" });
+    else await codex.launcher.resume({ ...common, nativeSessionId: "t" });
+    return calls.find((call) => call.method === (mode === "launch" ? "thread/start" : "thread/resume"))!.params.developerInstructions;
+  };
+
+  for (const mode of ["launch", "resume"] as const) {
+    it(`sends the Draft session prompt on ${mode}`, async () => {
+      expect(await sent(mode, null)).toStartWith("You are running in a Draft session.");
+    });
+    it(`keeps the person's own instructions first on ${mode}`, async () => {
+      expect(await sent(mode, "Always answer in French.")).toStartWith("Always answer in French.\n\nYou are running in a Draft session.");
+    });
+    it(`sends nothing on ${mode} when the person's instructions cannot be read`, async () => {
+      expect(await sent(mode, new Error("config unavailable"))).toBeUndefined();
+    });
+  }
+});
+
 const state: HostSessionState = {
   sessionId: "s1",
   workspaceId: "w1",
