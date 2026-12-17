@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createCalendarAdapter, type CalendarToolDeps } from "./google-calendar";
 import { createDriveAdapter, type DriveToolDeps } from "./google-drive";
 import { createFirefliesAdapter, type FirefliesDeps } from "./fireflies";
 import { createGmailAdapter, type GmailDeps } from "./gmail";
@@ -13,6 +14,7 @@ export interface ConnectionAdapterDeps {
   slackChannels?: Partial<SlackChannelDeps>;
   gmail?: GmailDeps;
   drive?: DriveToolDeps;
+  calendar?: CalendarToolDeps;
   fireflies?: FirefliesDeps;
   granola?: GranolaDeps;
   /** Tests add providers here. A test adapter is found before a built-in with the same name. */
@@ -26,6 +28,7 @@ export function createConnectionAdapters(client: SupabaseClient, deps: Connectio
     createSlackAdapter(client, deps.slack, deps.slackChannels),
     createGmailAdapter(client, deps.gmail),
     createDriveAdapter(client, deps.drive),
+    createCalendarAdapter(client, deps.calendar),
     createFirefliesAdapter(client, deps.fireflies),
     createGranolaAdapter(client, deps.granola),
   ];

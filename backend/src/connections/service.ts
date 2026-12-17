@@ -40,7 +40,7 @@ const REQUEST_TTL_MS = 15 * 60_000;
 const MAX_OPEN_REQUESTS = 10;
 
 export interface Integration {
-  provider: IntegrationProvider | "google_drive";
+  provider: IntegrationProvider | "google_drive" | "google_calendar";
   label: string;
   /** "pending": saved, waiting for the provider's first event (Fireflies and Granola wait for a webhook). */
   status: "connected" | "pending" | "needs_reconnect" | "not_connected";
@@ -75,7 +75,7 @@ export async function listIntegrations(client: SupabaseClient, workspaceId: stri
       connect: { cli: `draft connections connect --provider ${entry.cliName}`, mcp: `connections.connect {"provider":"${entry.provider}"}` },
     } satisfies Integration;
   });
-  return [...integrations, googleDriveIntegration(rows, userId)];
+  return [...integrations, googleDriveIntegration(rows, userId), googleCalendarIntegration(rows, userId)];
 }
 
 // Google Drive is connected through the Google sign-in, but its files go into company context, so the
@@ -92,6 +92,23 @@ function googleDriveIntegration(rows: Array<{ provider: string; status: string; 
     triggers: [],
     abilities: [],
     destination: "company_context",
+    connect: { cli: "draft connections connect --provider google", mcp: 'connections.connect {"provider":"google"}' },
+  };
+}
+
+// Google Calendar is connected through the Google sign-in. Its events stay private to the person and are never stored.
+function googleCalendarIntegration(rows: Array<{ provider: string; status: string; connected_by_user_id: string | null }>, userId: string): Integration {
+  const calendar = rows.filter((row) => row.provider === "google_calendar" && row.status !== "revoked" && row.connected_by_user_id === userId);
+  const live = calendar.filter((row) => LIVE.has(row.status));
+  return {
+    provider: "google_calendar",
+    label: "Google Calendar",
+    status: live.length ? "connected" : calendar.length ? "needs_reconnect" : "not_connected",
+    connectedByYou: live.length > 0,
+    ingests: "nothing: your agent reads and changes your calendar events only when you ask",
+    triggers: [],
+    abilities: [],
+    destination: "only_you",
     connect: { cli: "draft connections connect --provider google", mcp: 'connections.connect {"provider":"google"}' },
   };
 }

@@ -57,6 +57,19 @@ describe("draft connections search", () => {
     expect(toolBodies("connections.search")).toEqual([]);
   });
 
+  it("lists Google Calendar events without a query, names the calendar to read from, and sends calendar flags", async () => {
+    backend.state.toolOutputs["connections.search"] = () => ({ provider: "google_calendar", results: [{ id: "e1", calendarId: "me@example.com", title: "Standup", snippet: "1 guest", date: "2026-12-18T14:00:00Z" }], nextCursor: null });
+    const listed = await run(["search", "--provider", "google-calendar", "--since", "2026-12-18T00:00:00Z", "--until", "2026-12-19T00:00:00Z", "--calendar-id", "me@example.com"]);
+    expect(listed.exitCode).toBe(0);
+    expect(listed.stdout).toContain("(e1, --calendar-id me@example.com)");
+    expect(toolBodies("connections.search")).toEqual([{ provider: "google_calendar", since: "2026-12-18T00:00:00Z", until: "2026-12-19T00:00:00Z", calendarId: "me@example.com" }]);
+    backend.state.requests.length = 0;
+    backend.state.toolOutputs["connections.read"] = () => ({ provider: "google_calendar", event: { id: "e1", title: "Standup" } });
+    const read = await run(["read", "--provider", "google-calendar", "--event-id", "e1", "--calendar-id", "me@example.com"]);
+    expect(read.exitCode).toBe(0);
+    expect(toolBodies("connections.read")).toEqual([{ provider: "google_calendar", eventId: "e1", calendarId: "me@example.com" }]);
+  });
+
   it("lists recent Fireflies meetings without a query and forwards meeting flags", async () => {
     backend.state.toolOutputs["connections.search"] = () => ({ provider: "fireflies", content: null, results: [{ id: "ff-1", title: "Standup", snippet: "", date: "2026-11-20" }], nextCursor: null });
     const listed = await run(["search", "--provider", "fireflies", "--limit", "5"]);

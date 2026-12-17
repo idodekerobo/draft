@@ -9,7 +9,7 @@ import { isInteractiveTerminal, toBackendProvider, type ConnectCliProvider } fro
 import { channelSelector, type ChannelSelector } from "./channel-select.ts";
 import { PROVIDER_LABELS } from "./types.ts";
 
-/** "connect" names are what a provider is connected as. "service" adds Gmail and Google Drive, which connect together as google. */
+/** "connect" names are what a provider is connected as. "service" adds Gmail, Google Calendar and Google Drive, which connect together as google. */
 type ProviderScope = "connect" | "service";
 const PROVIDER_NAMES: Record<ProviderScope, readonly string[]> = { connect: HOSTED_CONNECTION_PROVIDERS, service: SERVICE_CLI_PROVIDERS };
 const providerList = (scope: ProviderScope) => PROVIDER_NAMES[scope].join(", ");
@@ -67,7 +67,7 @@ export function takeProviderFlag(args: readonly string[], scope: ProviderScope =
   if (taken.error) return { rest: taken.rest, error: taken.error };
   if (taken.value === undefined) return { rest: taken.rest };
   if (!PROVIDER_NAMES[scope].includes(taken.value)) {
-    const together = scope === "connect" && (taken.value === "gmail" || taken.value === "google-drive") ? " Gmail and Google Drive connect together: use --provider google." : "";
+    const together = scope === "connect" && (taken.value === "gmail" || taken.value === "google-drive" || taken.value === "google-calendar") ? " Gmail, Google Calendar and Google Drive connect together: use --provider google." : "";
     return { rest: taken.rest, error: `unknown provider "${taken.value}". Providers: ${providerList(scope)}.${together}` };
   }
   return { provider: taken.value as ServiceCliProvider, rest: taken.rest };
@@ -129,6 +129,8 @@ const READ_FLAGS: FlagTable = {
   "--meeting-id": ["meetingId", "string"],
   "--content": ["content", "string"],
   "--from-time": ["fromTime", "string"],
+  "--event-id": ["eventId", "string"],
+  "--calendar-id": ["calendarId", "string"],
 };
 
 const SEARCH_FLAGS: FlagTable = {
@@ -139,6 +141,7 @@ const SEARCH_FLAGS: FlagTable = {
   "--cursor": ["cursor", "string"],
   "--file-id": ["fileId", "string"],
   "--content": ["content", "string"],
+  "--calendar-id": ["calendarId", "string"],
 };
 
 /** Turns the flags given into tool fields, or says what is wrong with one. */
@@ -221,7 +224,7 @@ export async function runConnectionsSearch(args: string[]): Promise<number> {
   if (parsed.error) return usage(command, json, parsed.error);
   const provider = requireProvider(command, json, parsed);
   if (typeof provider === "number") return provider;
-  if (!parsed.values["--query"] && provider !== "fireflies" && provider !== "granola") return usage(command, json, "--query is required");
+  if (!parsed.values["--query"] && provider !== "fireflies" && provider !== "granola" && provider !== "google-calendar") return usage(command, json, "--query is required");
   const fields = readFields(parsed, SEARCH_FLAGS);
   if (typeof fields === "string") return usage(command, json, fields);
   if (fields.limit !== undefined && (fields.limit as number) > 50) return usage(command, json, "--limit must be a whole number from 1 to 50");
@@ -237,7 +240,8 @@ export async function runConnectionsSearch(args: string[]): Promise<number> {
   if (!results.length) console.log("No results.");
   for (const entry of results) {
     const hit = record(entry) ?? {};
-    console.log(`${oneLine(hit.date, 16).padEnd(16)}  ${oneLine(hit.title, 60)}  ${dim(oneLine(hit.snippet, 80))}  ${dim(`(${String(hit.id ?? "")})`)}`);
+    const where = provider === "google-calendar" ? `${String(hit.id ?? "")}, --calendar-id ${String(hit.calendarId ?? "")}` : String(hit.id ?? "");
+    console.log(`${oneLine(hit.date, 16).padEnd(16)}  ${oneLine(hit.title, 60)}  ${dim(oneLine(hit.snippet, 80))}  ${dim(`(${where})`)}`);
   }
   if (typeof output.nextCursor === "string") console.log(dim(`More: ${moreCommand(command, parsed, output.nextCursor)}`));
   return EXIT_SUCCESS;

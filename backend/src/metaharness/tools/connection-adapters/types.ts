@@ -42,6 +42,10 @@ export interface ReadInput {
   content?: MeetingContent;
   /** Granola transcript: start at this time, a passage startTime from search. */
   fromTime?: string;
+  /** Google Calendar: the event, from connections.search. */
+  eventId?: string;
+  /** Google Calendar: the calendar the event is on. Default: the primary calendar. */
+  calendarId?: string;
 }
 
 export interface SearchInput {
@@ -55,6 +59,8 @@ export interface SearchInput {
   includeHistory?: boolean;
   /** Fireflies and Granola, and only together with query: notes, transcript, or title. */
   content?: MeetingContent;
+  /** Google Calendar: only this calendar. Default: all of the person's selected calendars. */
+  calendarId?: string;
 }
 
 export interface PostInput {

@@ -809,7 +809,8 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
   or `title`, and only with a query), `--since` and `--until` (ISO dates),
   `--limit` (1 to 50, default 20; Granola allows at most 30), `--cursor`.
   Google Drive also takes `--file-id` (only inside that file) and
-  `--include-history` (older versions).
+  `--include-history` (older versions). Google Calendar takes `--calendar-id` and
+  needs no `--query`: see [Google Calendar](google-calendar.md).
 - **Meetings:** `draft connections search --provider fireflies` lists your
   recent meetings. Add `--query` and `--content title` or `--content transcript`
   to search. Fireflies cannot search summaries. Granola defaults `--content`
@@ -823,13 +824,14 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
 - **`read`** takes each provider's own flags: `--channel` and `--limit` for
   Slack; `--message-id`, `--thread-id` and `--attachment-id` for Gmail;
   `--file-id`, `--version`, `--as-of`, `--range` (live Sheet cells) and `--include versions,diff` for Google Drive;
+  `--event-id` and `--calendar-id` for Google Calendar;
   `--meeting-id` and `--content notes|transcript` for Fireflies and Granola.
   A Granola transcript also takes `--from-time`, a passage `startTime` from
   search. `--max-bytes` and `--cursor` page through long text. A provider refuses a
   call that lacks what it needs, and says what it needs.
 - **`join` and `leave`** take `--folder <ids>` (comma separated) for a provider
   that syncs folders, in place of `--channel`.
-- **Provider names:** use `gmail` and `google-drive` for these commands.
+- **Provider names:** use `gmail`, `google-calendar` and `google-drive` for these commands.
   `connect` takes only the names a provider is connected as: Gmail, Google
   Calendar and Google Drive connect together as `--provider google`.
 

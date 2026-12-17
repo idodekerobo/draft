@@ -52,8 +52,8 @@ _draft_completion() {
       connections:join) flags="--provider --channel --folder --json" ;;
       connections:leave) flags="--provider --channel --folder --json" ;;
       connections:disconnect) flags="--provider --yes --json --workspace-key" ;;
-      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --range --include --max-bytes --cursor --meeting-id --content --from-time --json" ;;
-      connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --json" ;;
+      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --range --include --max-bytes --cursor --meeting-id --content --from-time --event-id --calendar-id --json" ;;
+      connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --calendar-id --json" ;;
       connections:post) flags="--provider --channel --file-id --comment-id --text --json" ;;
       connections:create) flags="--provider --type --title --folder-id --content --values --json" ;;
       connections:edit) flags="--provider --file-id --old-text --new-text --append-text --range --values --expected --append --suggest --json" ;;

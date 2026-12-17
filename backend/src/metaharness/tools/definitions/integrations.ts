@@ -16,16 +16,17 @@ import { requireUser } from "./shared";
 const VERB_TOOL: Partial<Record<ConnectionVerb, string>> = { read: "connections.read", post: "connections.post", search: "connections.search", create: "connections.create", edit: "connections.edit" };
 
 /**
- * What a caller names after connecting. Gmail and Google Drive are connected together as "google", then used by their own names.
+ * What a caller names after connecting. Gmail, Google Drive and Google Calendar are connected together as "google", then used by their own names.
  * connect and disconnect take only INTEGRATION_PROVIDERS.
  */
-export const SERVICE_PROVIDERS = [...INTEGRATION_PROVIDERS, "gmail", "google_drive"] as const;
+export const SERVICE_PROVIDERS = [...INTEGRATION_PROVIDERS, "gmail", "google_drive", "google_calendar"] as const;
 
 export interface IntegrationToolDeps {
   slack?: ConnectionAdapterDeps["slack"];
   slackChannels?: SlackChannelDeps;
   gmail?: ConnectionAdapterDeps["gmail"];
   drive?: ConnectionAdapterDeps["drive"];
+  calendar?: ConnectionAdapterDeps["calendar"];
   fireflies?: ConnectionAdapterDeps["fireflies"];
   granola?: ConnectionAdapterDeps["granola"];
   /** Tests add providers here. */
@@ -52,7 +53,7 @@ function scopeEvent(type: WorkspaceEventType, verb: "join" | "leave", input: { p
 }
 
 export function createIntegrationTools(client: SupabaseClient, deps: IntegrationToolDeps = {}) {
-  const adapters = createConnectionAdapters(client, { slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, fireflies: deps.fireflies, granola: deps.granola, extra: deps.adapters });
+  const adapters = createConnectionAdapters(client, { slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, calendar: deps.calendar, fireflies: deps.fireflies, granola: deps.granola, extra: deps.adapters });
   const adapterOf = (provider: string) => adapters.find((adapter) => adapter.provider === provider);
   const adapterEvent = (verb: ConnectionVerb) => (input: { provider: string } & Record<string, unknown>, output: unknown) =>
     adapterOf(input.provider)?.event?.(verb, input, output) ?? null;
@@ -102,7 +103,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       let badCursor: ToolHandlerResult | null = null;
       const connections = await Promise.all(visible.map(async (item) => {
         const mine = rowAdapters(item.provider);
-        const row: Record<string, unknown> = { ...item, actions: mine.filter((adapter) => adapter.provider !== "gmail" || personal.has("gmail")).flatMap((adapter) => actionsFor(caller, adapter)) };
+        const row: Record<string, unknown> = { ...item, actions: mine.filter((adapter) => (adapter.provider !== "gmail" || personal.has("gmail")) && (adapter.provider !== "google_calendar" || personal.has("google_calendar"))).flatMap((adapter) => actionsFor(caller, adapter)) };
         const browseTarget = browsing ? mine.find((adapter) => adapter.provider === input.provider && adapter.browse) : undefined;
         if (item.status !== "connected") {
           if (browseTarget) row.availableError = browseTarget.notConnectedMessage;
@@ -131,7 +132,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     event: (input, output) => (output as { status?: string }).status === "action_required" ? { type: "connection_requested", summary: `Asked to connect ${input.provider}`, payload: { provider: input.provider } } : null,
     mcp: true, allowedOrigins: ["person"],
     input: z.object({ provider: z.enum(INTEGRATION_PROVIDERS) }),
-    description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels. For Google (Gmail and Google Drive), once it is connected, Drive syncs nothing until the person picks folders: call connections.list with provider \"google_drive\" and available: true, ask which folders they want, then call connections.join.",
+    description: "Start connecting a provider. Answers with a link for the person to open: they sign in or enter the key there, so it never passes through you. Ask them before calling. Call connections.list afterwards to see when it is connected. If the provider is already connected it says so and gives no link. For Slack, once it is connected, use connections.join and connections.leave to choose its channels. For Google (Gmail, Google Calendar and Google Drive), once it is connected, Drive syncs nothing until the person picks folders: call connections.list with provider \"google_drive\" and available: true, ask which folders they want, then call connections.join.",
     handler: async ({ caller, input }) => {
       const user = requireUser(caller, "connections.connect");
       const result = await createConnectRequest(client, { workspaceId: user.workspaceId, userId: user.userId, provider: input.provider, via: user.via === "cli" || user.via === "mcp" ? user.via : "http" });
@@ -237,9 +238,11 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       meetingId: z.string().min(1).optional().describe("Fireflies and Granola: the meeting id from connections.search."),
       content: z.enum(["notes", "transcript"]).optional().describe("Fireflies and Granola: notes (default) or transcript. title is only for search."),
       fromTime: z.string().min(1).optional().describe("Granola transcript: a passage startTime from connections.search, to start reading there."),
+      eventId: z.string().min(1).optional().describe("Google Calendar: one event, from connections.search."),
+      calendarId: z.string().min(1).optional().describe("Google Calendar: the calendarId a search result shows. Default: the primary calendar."),
     }),
     providerOf: (input) => input.provider,
-    description: "Read from a connected provider. Slack: recent messages of a channel (channel). Gmail: one message or thread found with connections.search (messageId or threadId), or an attachment (messageId and attachmentId). Google Drive: a stored file (fileId), or live cells of a Sheet (fileId and range). Fireflies and Granola: one meeting (meetingId) as notes or a transcript (content). connections.list shows each provider's verbs and fields. Read before posting and do not repeat a message already sent.",
+    description: "Read from a connected provider. Slack: recent messages of a channel (channel). Gmail: one message or thread found with connections.search (messageId or threadId), or an attachment (messageId and attachmentId). Google Drive: a stored file (fileId), or live cells of a Sheet (fileId and range). Google Calendar: one event (eventId, and calendarId from the search result). Fireflies and Granola: one meeting (meetingId) as notes or a transcript (content). connections.list shows each provider's verbs and fields. Read before posting and do not repeat a message already sent.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("read", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
@@ -252,7 +255,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     name: "connections.search", mcp: true,
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
-      query: z.string().min(1).max(500).optional().describe("Words to look for. Required for Gmail and Google Drive. Omit it for recent Fireflies or Granola meetings. Gmail takes Gmail search syntax (from:, subject:, has:attachment): cal meeting needs both words, \"cal meeting\" the phrase."),
+      query: z.string().min(1).max(500).optional().describe("Words to look for. Required for Gmail and Google Drive. Omit it for recent Fireflies or Granola meetings, or to list Google Calendar events. Gmail takes Gmail search syntax (from:, subject:, has:attachment): cal meeting needs both words, \"cal meeting\" the phrase."),
       since: z.string().min(1).optional().describe("Only items on or after this ISO date."),
       until: z.string().min(1).optional().describe("Only items before this ISO date."),
       limit: z.number().int().min(1).max(50).optional().describe("How many results, up to 50. Default 20. Granola allows at most 30."),
@@ -260,9 +263,10 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       fileId: z.string().min(1).optional().describe("Google Drive: only inside this file."),
       includeHistory: z.boolean().optional().describe("Google Drive: also search older versions, not only the latest."),
       content: z.enum(["notes", "transcript", "title"]).optional().describe("Fireflies and Granola, with a query: which text to search. Recent meetings omit this. Granola defaults to notes. Fireflies defaults to title."),
+      calendarId: z.string().min(1).optional().describe("Google Calendar: only this calendar. Default: all the person's selected calendars."),
     }),
     providerOf: (input) => input.provider,
-    description: "Search a connected provider live. Answers { provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }; pass nextCursor back as cursor for the next page. Gmail and Google Drive need query. Fireflies and Granola omit query to list recent meetings, and take content (notes, transcript, or title) when query is set. Providers that support it: see actions in connections.list. Then connections.read takes a result's id. For Slack messages Draft already stored, use sources.search with provider slack. A routine cannot search Fireflies or Granola.",
+    description: "Search a connected provider live. Answers { provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }; pass nextCursor back as cursor for the next page. Gmail and Google Drive need query. Google Calendar lists the events that overlap since to until (default: from now) across all the person's calendars, in start order, and query is optional; give since and until as ISO times with an offset or Z. Fireflies and Granola omit query to list recent meetings, and take content (notes, transcript, or title) when query is set. Providers that support it: see actions in connections.list. Then connections.read takes a result's id. For Slack messages Draft already stored, use sources.search with provider slack. A routine cannot search Fireflies or Granola.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("search", input) ?? { provider: input.provider, queryBytes: input.query ? Buffer.byteLength(input.query, "utf8") : 0 },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);

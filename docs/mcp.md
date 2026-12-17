@@ -171,13 +171,19 @@ Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`,
 | `connections.disconnect` | `{ provider, accountKind?, confirm? }` | Disconnect a provider you connected. Without `confirm` it answers `{ status: "confirmation_required", stops, message }` and changes nothing. With `confirm: true` it disconnects. |
 | `connections.join` | `{ provider, channels?, folders? }` | Slack: have the bot join public channels (`channels`), by id or `#name`. It changes only the channels you name and answers which it joined (`changed`), which it was already in (`unchanged`) and which failed (`failed`). A provider that syncs folders takes `folders`. People only. |
 | `connections.leave` | `{ provider, channels?, folders? }` | Slack: have the bot leave public channels, by id or `#name`. Draft stops reading them, and messages it already read stay. Answers `changed`, `unchanged` and `failed` like join. People only. |
-| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, range?, version?, asOf?, include?, meetingId?, content?, fromTime?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
-| `connections.search` | `{ provider, query?, content?, since?, until?, limit?, cursor?, fileId?, includeHistory? }` | Search a provider that supports it. Answers `{ provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. Gmail and Google Drive need `query`. Fireflies and Granola omit `query` to list recent meetings, and take `content` (`notes`, `transcript`, or `title`) when `query` is set. A routine cannot search Fireflies or Granola. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
+| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, range?, version?, asOf?, include?, meetingId?, content?, fromTime?, eventId?, calendarId?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Google Calendar reads one event (`eventId`, and the `calendarId` a search result shows). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
+| `connections.search` | `{ provider, query?, content?, since?, until?, limit?, cursor?, fileId?, includeHistory?, calendarId? }` | Search a provider that supports it. Answers `{ provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. Gmail and Google Drive need `query`. Google Calendar lists the events that overlap `since` to `until` (see [Google Calendar](google-calendar.md)). Fireflies and Granola omit `query` to list recent meetings, and take `content` (`notes`, `transcript`, or `title`) when `query` is set. A routine cannot search Fireflies or Granola. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
 | `connections.post` | `{ provider, channel?, fileId?, commentId?, text }` | Post through a connected provider. Slack: `channel` and `text`. Google Drive: `fileId` and `text` comment on a file; add `commentId` to reply. Draft adds an attribution line. |
 | `connections.create` | `{ provider, type, title, folderId, content?, values? }` | Create a file. Google Drive only: a Doc (`content` is markdown) or a Sheet (`values` is rows of cells) in a synced folder. |
 | `connections.edit` | `{ provider, fileId, oldText?, newText?, appendText?, suggest?, range?, values?, expected?, append? }` | Change a file. Google Drive only: a Doc or a Sheet. See [Google Drive](#google-drive). |
 
 Your agent never sees your keys: you enter them on the Draft page the link opens. Every refusal names what would have worked, such as the channels the bot has joined.
+
+### Google Calendar
+
+Pass `provider: "google_calendar"` to `connections.search` or `connections.read`. Both
+use your own Google login and store nothing. See [Google Calendar](google-calendar.md)
+for fields, time rules and errors.
 
 ### Google Drive
 
@@ -221,6 +227,10 @@ between syncs may merge into one captured version.
 | --- | --- |
 | `drive_not_connected` | Connect Google Drive to browse or sync folders. Stored shared files remain readable without your own login. |
 | `google_reconnect_required` | Google access expired or was revoked; reconnect Google. |
+| `calendar_not_connected` | Connect Google to let your agent use your calendar. |
+| `calendar_not_found` | The event or calendar does not exist, or you cannot open it. |
+| `calendar_forbidden` | Google Calendar refused the request. The message is Google's own. |
+| `calendar_rate_limited` | Google Calendar is limiting requests. Try again in a minute. |
 | `drive_folder_already_synced` | Another connection already syncs that folder. The folder browser names its owner. |
 | `drive_no_version_at_time` | The requested time precedes the first capture. |
 | `drive_version_not_found` | The requested captured version does not exist. |

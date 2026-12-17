@@ -10,7 +10,7 @@ const GMAIL_SEARCH = `Gmail:
     has:attachment         messages with a file
   --since and --until are added as after: and before:. Each result shows its id; read it with:
     draft connections read --provider gmail --message-id <id>
-  Gmail and Google Drive connect together: draft connections connect --provider google
+  Gmail, Google Calendar and Google Drive connect together: draft connections connect --provider google
 `;
 
 const GMAIL_READ = `Gmail:
@@ -27,6 +27,12 @@ export const PROVIDER_HELP: Readonly<Record<string, Readonly<Record<string, stri
     read: `Google Drive: --file-id is required. --range with a Sheet reads live cells. Use --version or --as-of for history, --include versions to list captured versions, --include diff with --version to see what a version changed, and --max-bytes with --cursor for long files.`,
     join: `Google Drive: --folder takes a Google folder or shared drive id. Its files become shared company context.`,
     leave: `Google Drive: --folder takes a synced folder id from connections list. Captured files stay.`,
+  },
+  "google-calendar": {
+    list: `Google Calendar: lists your calendars (id, name, your role, time zone, whether searches include it).`,
+    search: `Google Calendar: lists the events that overlap --since to --until (default: from now) across your selected calendars, in start order. --query is optional and matches the title, description, location or a guest's email, whole words only. --since and --until take an ISO time with an offset or Z (2026-12-18T09:00:00-05:00), or a date, which means that day in UTC. --calendar-id limits it to one calendar. Each result shows its id and --calendar-id; read it with:
+    draft connections read --provider google-calendar --event-id <id> --calendar-id <calendar-id>`,
+    read: `Google Calendar: --event-id is required, from search. Add --calendar-id from the result (default: your primary calendar). Shows guests and their answers, your own answer, the Meet link, the repeat rule and the description. For an all-day event, end is the day after the last day.`,
   },
   gmail: { search: GMAIL_SEARCH, read: GMAIL_READ },
 };
