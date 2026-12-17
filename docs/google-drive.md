@@ -1,8 +1,9 @@
 # Google Drive
 
 Connect Google on the Connections page, then choose **Google Drive → Edit** to
-add folders or shared drives. If Gmail is already connected, **Add Drive** opens
-Google consent again. Allow Drive access, then choose folders in the browser.
+add folders or shared drives. One Google sign-in connects Gmail, Google Calendar
+and Google Drive together. If Drive shows "Reconnect", sign in again to give Draft
+the Drive access it needs, then choose folders in the browser.
 
 **Every file in these folders goes into company context, including files only you
 can see.** Draft supports native Google Docs, Sheets and Slides. PDFs, Office files
@@ -28,9 +29,10 @@ draft connections leave --provider google-drive --folder <synced-folder-id>
 ```
 
 The Google ID comes from its Drive URL. Remove uses the synced folder row ID
-returned by list. Google consent can grant Gmail, Drive, or both; reconnect to add
-a missing product. An administrator must enable the Drive, Docs, Sheets and Slides
-APIs and add the Drive scope (`drive`) to the Google consent screen before testing.
+returned by list. Google asks for Gmail, Calendar and Drive in one consent screen.
+The person can untick a product there; the products they leave on still connect.
+An administrator must enable the Drive, Docs, Sheets, Slides and Calendar APIs and
+add the Drive and Calendar scopes to the Google consent screen before testing.
 
 ## Sync and limits
 

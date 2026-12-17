@@ -1,5 +1,5 @@
 import { normalizeHostedConnectionList, normalizeHostedConnections } from "draft-core/integrations/hosted-connections";
-import { driveToolStatus, gmailToolStatus, googleToolStatus, toolStatusesFromConnections, type ToolId, type ToolStatus } from "draft-shared-ui";
+import { calendarToolStatus, driveToolStatus, gmailToolStatus, googleToolStatus, toolStatusesFromConnections, type ToolId, type ToolStatus } from "draft-shared-ui";
 
 export function webToolStatuses(raw: unknown[]): Partial<Record<ToolId, ToolStatus>> {
   const personal = [...normalizeHostedConnectionList("fireflies", raw), ...normalizeHostedConnectionList("granola", raw)];
@@ -11,6 +11,7 @@ export function webToolStatuses(raw: unknown[]): Partial<Record<ToolId, ToolStat
     ...toolStatusesFromConnections(personal, normalizeHostedConnections(raw)),
     google: googleToolStatus(raw, null),
     gmail: gmailToolStatus(raw),
+    "google-calendar": calendarToolStatus(raw),
     "google-drive": driveToolStatus(raw, null),
     "coding-sessions": sessionsOn ? { state: "connected" } : { state: "disconnected" },
   };

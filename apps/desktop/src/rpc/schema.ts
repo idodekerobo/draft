@@ -223,6 +223,7 @@ export interface ConnectedAppsStatus {
   /** The caller's own Gmail rows. The server never lists a teammate's Gmail. */
   driveConnections: Array<{ provider: "google_drive"; status: string | null; display_name: string | null }>;
   gmailConnections: Array<{ provider: "gmail"; status: string | null; display_name: string | null }>;
+  calendarConnections: Array<{ provider: "google_calendar"; status: string | null; display_name: string | null }>;
 }
 
 /**
@@ -322,7 +323,7 @@ export type AppRPCType = {
       listRoutineRuns: { params: { id: string; before?: string }; response: RoutineRun[] };
 
       /** Disconnect an input source by revoking its cloud connections row. Granola also takes an optional accountKind (default "personal") to pick which of the caller's rows to revoke. */
-      disconnectIntegration: { params: { source: "granola" | "slack" | "github" | "fireflies" | "linear" | "gmail" | "google_drive"; accountKind?: "personal" | "workspace" }; response: ActionResult };
+      disconnectIntegration: { params: { source: "granola" | "slack" | "github" | "fireflies" | "linear" | "gmail" | "google_drive" | "google_calendar"; accountKind?: "personal" | "workspace" }; response: ActionResult };
 
       /**
        * Connect GitHub via the GitHub App install flow: opens the system
@@ -353,7 +354,7 @@ export type AppRPCType = {
       connectLinear: { params: { apiKey: string }; response: ActionResult };
 
       /** Start a Google sign-in for the caller's own Gmail. Returns the code to poll and the page to open. */
-      startGoogleConnect: { params: { products?: Array<"gmail" | "google_drive"> }; response: ActionResult & { code?: string; authUrl?: string } };
+      startGoogleConnect: { params: Record<string, never>; response: ActionResult & { code?: string; authUrl?: string } };
 
       /** Poll a Google sign-in started by startGoogleConnect. */
       pollGoogleConnect: { params: { code: string }; response: { status: "pending" | "connected" | "error"; message?: string } };

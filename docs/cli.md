@@ -512,7 +512,7 @@ If any of the given directories fail validation, `status` is `partial_error`, ea
 
 ## Hosted connections
 
-`draft connections` connects and manages your workspace's data sources: GitHub, Linear, Slack, Fireflies, Granola, Claude Code, and Google (Gmail and Google Drive). This is different from `draft add`: `add` points a coding agent *inside a project* at the CLI's read commands (`auth login`, `context list`, `context read`); `connections` is workspace-level and has nothing to do with any one project's directory. Run `draft connections <command> --help` for details.
+`draft connections` connects and manages your workspace's data sources: GitHub, Linear, Slack, Fireflies, Granola, Claude Code, and Google (Gmail, Google Calendar and Google Drive). This is different from `draft add`: `add` points a coding agent *inside a project* at the CLI's read commands (`auth login`, `context list`, `context read`); `connections` is workspace-level and has nothing to do with any one project's directory. Run `draft connections <command> --help` for details.
 
 ### `draft connections list [--provider <provider>] [--available ...] [--json]`
 
@@ -616,10 +616,11 @@ draft connections connect --provider google --json                  # prints act
 draft connections disconnect --provider google                      # disconnects your Google products; captured Drive files stay
 ```
 
-**Google** connects your Gmail (read-only) and Google Drive (agents may edit files in
-synced folders). Sign-in
-happens in the browser. You can grant either product; reconnect Google to add
-Drive after connecting Gmail. Gmail is read live by your own agents; nothing
+**Google** connects your Gmail (read-only), Google Calendar (agents may read and
+change your events) and Google Drive (agents may edit files in synced folders)
+in one sign-in. Sign-in happens in the browser. The consent screen lets you
+untick a product; the ones you leave on connect. Reconnect Google if a product
+is missing. Gmail and Calendar are read live by your own agents; nothing
 is copied into Draft. Drive starts syncing after you choose folders. Every
 native Google Doc, Sheet and Slide in those folders goes into shared company
 context, including files only you can see.
@@ -829,8 +830,8 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
 - **`join` and `leave`** take `--folder <ids>` (comma separated) for a provider
   that syncs folders, in place of `--channel`.
 - **Provider names:** use `gmail` and `google-drive` for these commands.
-  `connect` takes only the names a provider is connected as: Gmail and Google
-  Drive connect together as `--provider google`.
+  `connect` takes only the names a provider is connected as: Gmail, Google
+  Calendar and Google Drive connect together as `--provider google`.
 
 ### JSON Lines event vocabulary
 

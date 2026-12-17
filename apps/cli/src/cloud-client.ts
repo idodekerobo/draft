@@ -388,7 +388,7 @@ async function authedFetch(path: string, init?: RequestInit): Promise<{ ok: true
   return { ok: true, token: resolved.token, workspaceId: resolved.workspaceId, response };
 }
 
-export type BackendProvider = Exclude<HostedConnectionProvider, "claude-code" | "google"> | "claude_code" | "gmail" | "google_drive";
+export type BackendProvider = Exclude<HostedConnectionProvider, "claude-code" | "google"> | "claude_code" | "gmail" | "google_drive" | "google_calendar";
 export type BackendConnectionProvider = BackendProvider | "claude_session";
 export type BackendConnectionStatus = "pending" | "active" | "degraded" | "error" | "revoked" | "expired";
 
@@ -487,6 +487,7 @@ const BACKEND_PROVIDERS = new Set<BackendConnectionProvider>([
   "claude_session",
   "gmail",
   "google_drive",
+  "google_calendar",
 ]);
 const BACKEND_CONNECTION_STATUSES = new Set<BackendConnectionStatus>([
   "pending",

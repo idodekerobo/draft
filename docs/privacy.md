@@ -40,7 +40,7 @@ The remote MCP server provides authenticated, read-only access to workspace cont
 
 ## Gmail
 
-When you connect Google, Draft reads your Gmail live, with your own Google login, only when an agent asks. Draft does not copy or store your mail. Only your own agents can read it, plus the routines where you turn on **Read my Gmail**. Teammates and their agents cannot. Google consent requests read-only Gmail access and Drive access that allows edits in synced folders; partial grants work. Your Google refresh token is encrypted like other credentials. When you disconnect Gmail, Draft stops using that connection. The shared Google credential is revoked once no live Google product uses it. Gmail search terms are not written to Draft's logs. If a captured coding session used a Gmail tool, Draft makes that session's summary private to you.
+When you connect Google, Draft reads your Gmail live, with your own Google login, only when an agent asks. Draft does not copy or store your mail. Only your own agents can read it, plus the routines where you turn on **Read my Gmail**. Teammates and their agents cannot. One Google consent screen requests read-only Gmail access, Google Calendar access (see below) and Drive access that allows edits in synced folders; partial grants work. Your Google refresh token is encrypted like other credentials. When you disconnect Gmail, Draft stops using that connection. The shared Google credential is revoked once no live Google product uses it. Gmail search terms are not written to Draft's logs. If a captured coding session used a Gmail tool, Draft makes that session's summary private to you.
 
 Known gap: the raw transcript of a captured session is still visible to your teammates. If a session read your mail, parts of it can show in that transcript.
 
@@ -74,6 +74,10 @@ Hosted team collaboration uses Draft organizations, teams, workspaces, and invit
 - [Architecture](./architecture.md)
 - [Hosted team collaboration](./setting-up-collaboration.md)
 - [MCP and agent connections](./mcp.md)
+
+## Google Calendar
+
+Connecting Google also connects your Google Calendar. Draft reads and changes your calendar events live, with your own Google login, only when an agent asks. Draft does not copy or store calendar data, and nothing from your calendar goes into company context. Only your own agents can use your calendar; teammates and their agents cannot. Google consent asks for two Calendar permissions: change events on your calendars, and list which calendars you have. It does not ask for your Google settings or other people's free/busy times. Your Google refresh token is the same encrypted credential Gmail and Drive use. When you disconnect, Draft stops using the connection, and the shared credential is revoked once no live Google product uses it.
 
 ## Google Drive
 

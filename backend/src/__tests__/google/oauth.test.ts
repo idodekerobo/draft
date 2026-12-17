@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
   buildGoogleAuthUrl,
+  CALENDAR_EVENTS_SCOPE,
+  CALENDAR_LIST_READONLY_SCOPE,
   DOCUMENTS_SCOPE,
   DRIVE_SCOPE,
   EMAIL_SCOPE,
@@ -47,14 +49,15 @@ describe("buildGoogleAuthUrl", () => {
       EMAIL_SCOPE,
       GMAIL_READONLY_SCOPE,
       DRIVE_SCOPE,
+      CALENDAR_EVENTS_SCOPE,
+      CALENDAR_LIST_READONLY_SCOPE,
     ]);
   });
 
-  it("requests only the named product's scopes", () => {
-    const gmail = new URL(buildGoogleAuthUrl(settings, { state: "s", codeChallenge: "c", products: ["gmail"] }));
-    expect(gmail.searchParams.get("scope")?.split(" ")).toEqual(["openid", EMAIL_SCOPE, GMAIL_READONLY_SCOPE]);
-    const drive = new URL(buildGoogleAuthUrl(settings, { state: "s", codeChallenge: "c", products: ["google_drive"] }));
-    expect(drive.searchParams.get("scope")?.split(" ")).toEqual(["openid", EMAIL_SCOPE, DRIVE_SCOPE]);
+  it("asks only for the narrow Calendar scopes", () => {
+    const scopes = new URL(buildGoogleAuthUrl(settings, { state: "s", codeChallenge: "c" })).searchParams.get("scope")?.split(" ") ?? [];
+    expect(scopes).not.toContain("https://www.googleapis.com/auth/calendar");
+    expect(scopes).not.toContain("https://www.googleapis.com/auth/calendar.readonly");
   });
 
   it("omits login_hint when unknown", () => {

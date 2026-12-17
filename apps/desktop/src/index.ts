@@ -464,6 +464,15 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
               display_name: typeof connection.display_name === "string" ? connection.display_name : null,
             }];
           }),
+          calendarConnections: (Array.isArray(cloudConnections) ? cloudConnections : []).flatMap((row: unknown) => {
+            const connection = row as { provider?: unknown; status?: unknown; display_name?: unknown };
+            if (connection.provider !== "google_calendar") return [];
+            return [{
+              provider: "google_calendar" as const,
+              status: typeof connection.status === "string" ? connection.status : null,
+              display_name: typeof connection.display_name === "string" ? connection.display_name : null,
+            }];
+          }),
           gmailConnections: (Array.isArray(cloudConnections) ? cloudConnections : []).flatMap((row: unknown) => {
             const connection = row as { provider?: unknown; status?: unknown; display_name?: unknown };
             if (connection.provider !== "gmail") return [];
@@ -655,14 +664,12 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         }
       },
 
-      startGoogleConnect: async ({ products }) => {
+      startGoogleConnect: async () => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) return { ok: false, error: "Sign in to Draft Cloud first." };
         try {
           const body = await fetchServerJSON<{ code: string; authUrl: string }>(`workspaces/${workspaceId}/google/connect-sessions`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ products }),
           });
           return { ok: true, ...body };
         } catch (err) {

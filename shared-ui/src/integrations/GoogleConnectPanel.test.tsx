@@ -23,45 +23,25 @@ function renderPanel(props: Partial<Parameters<typeof GoogleConnectPanel>[0]> = 
   return { startGoogleConnect, onDone, track: actions.track as ReturnType<typeof mock> };
 }
 
-const box = (name: string) => screen.getByRole("checkbox", { name: new RegExp(name) }) as HTMLInputElement;
-
-describe("GoogleConnectPanel with product google", () => {
-  it("starts with Gmail and Google Drive both ticked, and says what each does", () => {
+describe("GoogleConnectPanel", () => {
+  it("offers no product choice and says one sign-in covers Gmail, Calendar and Drive", () => {
     renderPanel();
-    expect(box("Gmail").checked).toBe(true);
-    expect(box("Google Drive").checked).toBe(true);
-    expect(screen.getByText(/Private to you/)).toBeTruthy();
-    expect(screen.getByText(/into company context/)).toBeTruthy();
-  });
-
-  it("asks Google for both products by default", async () => {
-    const { startGoogleConnect, onDone } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Connect with Google" }));
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(startGoogleConnect).toHaveBeenCalledWith({ products: ["gmail", "google_drive"] });
-  });
-
-  it("asks only for the products left ticked", async () => {
-    const { startGoogleConnect, onDone } = renderPanel();
-    fireEvent.click(box("Gmail"));
-    fireEvent.click(screen.getByRole("button", { name: "Connect with Google" }));
-    await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(startGoogleConnect).toHaveBeenCalledWith({ products: ["google_drive"] });
-  });
-
-  it("blocks the button and says why when nothing is ticked", () => {
-    renderPanel();
-    fireEvent.click(box("Gmail"));
-    fireEvent.click(box("Google Drive"));
-    expect((screen.getByRole("button", { name: "Connect with Google" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Choose at least one to continue.")).toBeTruthy();
-  });
-
-  it("reconnects without the choice, for the products already connected", async () => {
-    const { startGoogleConnect, onDone } = renderPanel({ needsReconnect: true, reconnectProducts: ["gmail"] });
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText(/One Google sign-in connects Gmail, Google Calendar and Google Drive/)).toBeTruthy();
+  });
+
+  it("starts one sign-in that asks for every product", async () => {
+    const { startGoogleConnect, onDone } = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Connect with Google" }));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(startGoogleConnect).toHaveBeenCalledWith();
+  });
+
+  it("reconnects through the same single sign-in from the Calendar row", async () => {
+    const { startGoogleConnect, onDone } = renderPanel({ product: "calendar", needsReconnect: true });
+    expect(screen.getByText(/Sign in again so your agent can use your calendar/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reconnect with Google" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(startGoogleConnect).toHaveBeenCalledWith({ products: ["gmail"] });
+    expect(startGoogleConnect).toHaveBeenCalledWith();
   });
 });

@@ -3,6 +3,7 @@ import {
   AGENT_SETUP_PROMPT,
   FirefliesConnectPanel,
   GoogleConnectPanel,
+  calendarToolStatus,
   DriveFoldersPanel,
   driveToolStatus,
   hasDriveConnection,
@@ -26,7 +27,7 @@ import { rpc } from "../../rpc";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
 import { GithubConnectPanel } from "../../adapters/GithubConnectPanel";
 
-type Source = "slack" | "fireflies" | "linear" | "github" | "granola" | "gmail" | "google_drive";
+type Source = "slack" | "fireflies" | "linear" | "github" | "granola" | "gmail" | "google_drive" | "google_calendar";
 
 export function desktopToolStatuses(apps: ConnectedAppsStatus): Partial<Record<ToolId, ToolStatus>> {
   const team = (["slack", "github", "linear"] as const).map((provider) => ({
@@ -40,8 +41,9 @@ export function desktopToolStatuses(apps: ConnectedAppsStatus): Partial<Record<T
   ];
   return {
     ...toolStatusesFromConnections(personal, team),
-    google: googleToolStatus([...apps.gmailConnections, ...(apps.driveConnections ?? [])], null),
+    google: googleToolStatus([...apps.gmailConnections, ...(apps.calendarConnections ?? []), ...(apps.driveConnections ?? [])], null),
     gmail: gmailToolStatus(apps.gmailConnections),
+    "google-calendar": calendarToolStatus(apps.calendarConnections ?? []),
     "google-drive": driveToolStatus(apps.driveConnections ?? [], null),
   };
 }
@@ -83,7 +85,7 @@ export function DesktopToolList({ apps, refresh, groups, onboarding = false, all
 }) {
   const driveFolders = useSyncedGoogleDriveFolders(hasDriveConnection(apps.driveConnections ?? []));
   const folderCount = driveFolders.status === "ready" ? driveFolders.folders.length : null;
-  const googleRows = [...apps.gmailConnections, ...(apps.driveConnections ?? [])];
+  const googleRows = [...apps.gmailConnections, ...(apps.calendarConnections ?? []), ...(apps.driveConnections ?? [])];
   const statuses = { ...desktopToolStatuses(apps), google: googleToolStatus(googleRows, folderCount), "google-drive": driveToolStatus(apps.driveConnections ?? [], folderCount) };
   const reload = async () => { await refresh(); };
   const connectedAndClose = (close: () => void) => async () => { await refresh(); close(); };
@@ -94,7 +96,6 @@ export function DesktopToolList({ apps, refresh, groups, onboarding = false, all
       <GoogleConnectPanel
         product="google"
         needsReconnect={statuses.google.state === "error"}
-        reconnectProducts={[...(hasGmailConnection(apps.gmailConnections) ? ["gmail" as const] : []), ...(hasDriveConnection(apps.driveConnections ?? []) ? ["google_drive" as const] : [])]}
         classPrefix="ui-panel"
         onStatusRefresh={refresh}
         onDone={driveFolders.reload}
@@ -108,7 +109,15 @@ export function DesktopToolList({ apps, refresh, groups, onboarding = false, all
         </GoogleConnectPanel>
       );
     },
-    "google-drive": () => <GoogleConnectPanel product="drive" hasGmail={hasGmailConnection(apps.gmailConnections)} needsReconnect={statuses["google-drive"].state === "error"} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={driveFolders.reload}>{statuses["google-drive"].state === "error" && allowManage && <DisconnectButton source="google_drive" onDone={refresh} />}</GoogleConnectPanel>,
+    "google-calendar": (close) => {
+      const needsReconnect = statuses["google-calendar"]?.state === "error";
+      return (
+        <GoogleConnectPanel product="calendar" needsReconnect={needsReconnect} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={close}>
+          {needsReconnect && allowManage && <DisconnectButton source="google_calendar" onDone={refresh} />}
+        </GoogleConnectPanel>
+      );
+    },
+    "google-drive": () => <GoogleConnectPanel product="drive" needsReconnect={statuses["google-drive"].state === "error"} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={driveFolders.reload}>{statuses["google-drive"].state === "error" && allowManage && <DisconnectButton source="google_drive" onDone={refresh} />}</GoogleConnectPanel>,
     linear: (close) => <LinearConnectPanel detail={apps.integrations.linear} classPrefix="ui-panel" onConnected={connectedAndClose(close)} />,
     slack: (close) => <SlackConnectPanel detail={apps.integrations.slack} mode="connect" classPrefix="ui-panel" onMembershipUpdated={reload} onConnected={connectedAndClose(close)} />,
     github: (close) => <GithubConnectPanel detail={apps.integrations.github} classPrefix="ui-panel" onConnected={connectedAndClose(close)} />,
@@ -130,6 +139,7 @@ export function DesktopToolList({ apps, refresh, groups, onboarding = false, all
     github: <DisconnectButton source="github" onDone={refresh} />,
     linear: <DisconnectButton source="linear" onDone={refresh} />,
     gmail: <DisconnectButton source="gmail" onDone={refresh} />,
+    "google-calendar": <DisconnectButton source="google_calendar" onDone={refresh} />,
     "google-drive": <DisconnectButton source="google_drive" onDone={refresh} />,
   } : {};
 

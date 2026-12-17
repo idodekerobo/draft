@@ -128,9 +128,9 @@ export function WorkspaceProvider({ identity: initialIdentity, children }: { ide
           return { ok: false, channelIds: [], failed: [], error: errorMessage(error, "Could not update Slack channels.") };
         }
       },
-      startGoogleConnect: async (input) => {
+      startGoogleConnect: async () => {
         try {
-          const body = await apiFetch<{ code: string; authUrl: string }>(`/workspaces/${workspaceId}/google/connect-sessions`, { method: "POST", body: JSON.stringify({ products: input?.products }) });
+          const body = await apiFetch<{ code: string; authUrl: string }>(`/workspaces/${workspaceId}/google/connect-sessions`, { method: "POST" });
           return { ok: true, ...body };
         } catch (error) {
           return { ok: false, error: error instanceof ApiError ? error.code : undefined };

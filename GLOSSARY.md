@@ -100,6 +100,12 @@ When you add a concept, add it here first.
 - **Synced Google Drive folder**: a Google Drive folder or shared drive a person chose; Draft syncs every native
   file in it into company context. One per folder per workspace; the connection that added it owns it. Table
   `synced_google_drive_folders`.
+- **Google Calendar**: a person's own Google calendars, connected with the same Google sign-in as Gmail and Google
+  Drive. Private to the person. Draft stores no calendar data: the agent reads and changes events live, only when asked.
+  Provider `google_calendar` (CLI `google-calendar`).
+- **Calendar event**: one entry on a Google Calendar. It may be one of a repeating series.
+- **Event scope**: which events an edit or delete touches: `this` (one occurrence), `series` (all of them) or
+  `following` (this one and every later one).
 - **Context**: the company brain: synthesized documents by dimension, versioned in `workspace_context_versions`.
 - **Synthesis**: the run that updates context. UI: "Context update".
 - **Capture (synthesis)**: the synthesis step that reads new source items in batches and returns memory entries with

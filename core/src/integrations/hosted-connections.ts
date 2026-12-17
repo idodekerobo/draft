@@ -12,12 +12,12 @@ export type HostedConnectionProvider = typeof HOSTED_CONNECTION_PROVIDERS[number
 
 /**
  * What a caller names after connecting: the connect names plus the services that connect together under one name.
- * Gmail and Google Drive are connected as "google" and used by their own names.
+ * Gmail, Google Drive and Google Calendar are connected as "google" and used by their own names.
  */
-export const SERVICE_CLI_PROVIDERS = [...HOSTED_CONNECTION_PROVIDERS, "gmail", "google-drive"] as const;
+export const SERVICE_CLI_PROVIDERS = [...HOSTED_CONNECTION_PROVIDERS, "gmail", "google-drive", "google-calendar"] as const;
 export type ServiceCliProvider = typeof SERVICE_CLI_PROVIDERS[number];
 
-const BACKEND_PROVIDER_NAMES: Partial<Record<ServiceCliProvider, string>> = { "claude-code": "claude_session", "google-drive": "google_drive" };
+const BACKEND_PROVIDER_NAMES: Partial<Record<ServiceCliProvider, string>> = { "claude-code": "claude_session", "google-drive": "google_drive", "google-calendar": "google_calendar" };
 
 /** The CLI spells providers with hyphens. The backend and the MCP tools use underscores. */
 export const toBackendProviderName = (provider: ServiceCliProvider): string => BACKEND_PROVIDER_NAMES[provider] ?? provider;
@@ -76,7 +76,7 @@ export function normalizeBackfillSummary(value: unknown): HostedConnectionBackfi
 
 function normalizedProvider(value: unknown): HostedConnectionProvider | null {
   if (value === "claude_code") return "claude-code";
-  if (value === "gmail" || value === "google_drive") return "google";
+  if (value === "gmail" || value === "google_drive" || value === "google_calendar") return "google";
   return HOSTED_CONNECTION_PROVIDERS.includes(value as HostedConnectionProvider)
     ? value as HostedConnectionProvider
     : null;
@@ -184,7 +184,7 @@ export function normalizeHostedConnections(
     if (!raw) continue;
     const provider = normalizedProvider(raw.provider);
     if (!provider) continue;
-    // Google has one row per product: a live Gmail or Google Drive row makes Google connected.
+    // Google has one row per product: a live Gmail, Google Drive or Google Calendar row makes Google connected.
     const current = byProvider.get(provider);
     if (!current || (provider === "google" && !isLive(current) && isLive(raw))) byProvider.set(provider, raw);
   }

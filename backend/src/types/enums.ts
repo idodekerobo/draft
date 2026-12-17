@@ -47,6 +47,7 @@ export type ConnectionProvider =
   | "github"
   | "gmail"
   | "google_drive"
+  | "google_calendar"
   | "claude_session"
   | "codex_session"
   | "manual_upload"
