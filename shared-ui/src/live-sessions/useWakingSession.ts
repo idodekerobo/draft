@@ -8,8 +8,10 @@ export function useWakingSession(session: LiveSession): LiveSession {
   const client = useContext(QueryClientContext) ?? standaloneClient;
   const sending = useMutationState({
     filters: { mutationKey: ["live-session-send"], status: "pending" },
-    select: (mutation) => mutation.state.variables as { sessionId?: string; wakeIntent?: boolean },
+    select: (mutation) => ({ ...(mutation.state.variables as { sessionId?: string; wakeIntent?: boolean }), submittedAt: mutation.state.submittedAt }),
   }, client);
-  return session.execution_target === "sandbox" && session.status === "sleeping" && sending.some((send) => send.sessionId === session.id && send.wakeIntent)
-    ? { ...session, status: "starting", waking: true } : session;
+  if (session.execution_target !== "sandbox" || session.status !== "sleeping") return session;
+  const wake = sending.find((send) => send.sessionId === session.id && send.wakeIntent);
+  // The send's own start time keeps the clock steady across renders.
+  return wake ? { ...session, status: "starting", waking: true, attempt_started_at: new Date(wake.submittedAt).toISOString() } : session;
 }

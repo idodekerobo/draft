@@ -23,7 +23,7 @@ export function CloudStartNoticeView({ session }: { session: LiveSession }) {
     <div className={`ui-session__start ui-session__start--${notice.tone}`} role={error ? "alert" : "status"}>
         <p className="ui-session__start-title">
           {notice.title}
-          {!error && <span className="ui-muted ui-session__start-clock"> {elapsedLabel(session.started_at, now)}</span>}
+          {!error && <span className="ui-muted ui-session__start-clock"> {elapsedLabel(session.attempt_started_at ?? session.started_at, now)}</span>}
         </p>
         <p className="ui-muted">{notice.detail}</p>
     </div>

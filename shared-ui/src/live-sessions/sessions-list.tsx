@@ -18,6 +18,7 @@ type SessionsListData = { sessions: LiveSession[] };
 
 const PENDING_INPUT_STATES = new Set(["queued", "delivering", "uncertain"]);
 const activityMs = (session: Pick<LiveSession, "last_event_at">) => (session.last_event_at ? Date.parse(session.last_event_at) : -Infinity);
+const newerTime = (a: string | undefined, b: string | undefined) => (a === undefined ? b : b === undefined ? a : Date.parse(b) > Date.parse(a) ? b : a);
 const maxSeq = (a: number | null | undefined, b: number | null | undefined) => (a == null ? b : b == null ? a : Math.max(a, b));
 
 /**
@@ -30,6 +31,7 @@ export function mergeForwardFields<T extends Partial<LiveSession>>(current: T, i
   if (incoming.last_turn_settled_seq !== undefined || current.last_turn_settled_seq !== undefined) merged.last_turn_settled_seq = maxSeq(current.last_turn_settled_seq, incoming.last_turn_settled_seq) ?? 0;
   if (incoming.seen_through_seq !== undefined || current.seen_through_seq !== undefined) merged.seen_through_seq = maxSeq(current.seen_through_seq, incoming.seen_through_seq) ?? null;
   if (incoming.last_event_at !== undefined || current.last_event_at !== undefined) merged.last_event_at = activityMs({ last_event_at: incoming.last_event_at ?? null }) > activityMs({ last_event_at: current.last_event_at ?? null }) ? incoming.last_event_at ?? null : current.last_event_at ?? null;
+  if (incoming.attempt_started_at !== undefined || current.attempt_started_at !== undefined) merged.attempt_started_at = newerTime(current.attempt_started_at, incoming.attempt_started_at);
   return merged;
 }
 

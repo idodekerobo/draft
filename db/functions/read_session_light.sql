@@ -22,7 +22,8 @@ begin
     'session', jsonb_build_object('id', s.id, 'last_seq', s.last_seq, 'last_turn_settled_seq', s.last_turn_settled_seq,
       'last_event_at', s.last_event_at, 'status', s.status, 'waking', s.waking,
       'open_approval_count', s.open_approval_count, 'last_failure', s.last_failure,
-      'raw_uploaded_at', s.raw_uploaded_at, 'harness_version', s.harness_version),
+      'raw_uploaded_at', s.raw_uploaded_at, 'harness_version', s.harness_version,
+      'attempt_started_at', s.attempt_started_at),
     'approvals', approvals));
 end;
 $$;

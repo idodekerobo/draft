@@ -15,6 +15,7 @@ begin
       'revision', new.revision,
       'status', new.status,
       'waking', new.waking,
+      'attempt_started_at', new.attempt_started_at,
       'title', new.title,
       'model', new.model,
       'reasoning_effort', new.reasoning_effort,

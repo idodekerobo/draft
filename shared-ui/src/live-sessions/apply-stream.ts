@@ -27,7 +27,7 @@ export function dropShownInputs(data: SessionStreamData): SessionStreamData {
   return { ...data, consumedInputs, inputs: data.inputs.filter((input) => !shown.includes(input.id)) };
 }
 
-const SESSION_FIELDS = ['status', 'waking', 'title', 'model', 'reasoning_effort', 'permission_mode', 'approval_mode', 'last_seq', 'last_turn_settled_seq', 'open_approval_count', 'end_reason', 'host_name', 'last_failure', 'raw_uploaded_at', 'harness_version'] as const;
+const SESSION_FIELDS = ['status', 'waking', 'attempt_started_at', 'title', 'model', 'reasoning_effort', 'permission_mode', 'approval_mode', 'last_seq', 'last_turn_settled_seq', 'open_approval_count', 'end_reason', 'host_name', 'last_failure', 'raw_uploaded_at', 'harness_version'] as const;
 
 export function applyStream(data: SessionStreamData, message: SessionStreamMessage): { data: SessionStreamData; gap?: [number, number]; refresh?: boolean } {
   if (message.kind === 'events') {

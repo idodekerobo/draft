@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import { isUnread } from "draft-core/live-sessions";
-import { applySessionActivity, keepNewerActivity, liveSessionsQueryKey, markSeenInLists, patchSessionFields, sessionTitle, syncSessionIntoLists } from "./sessions-list";
+import { applySessionActivity, keepNewerActivity, mergeForwardFields, liveSessionsQueryKey, markSeenInLists, patchSessionFields, sessionTitle, syncSessionIntoLists } from "./sessions-list";
 import type { LiveSession } from "./types";
 
 describe("sessionTitle", () => {
@@ -161,5 +161,17 @@ describe("sidebar freshness", () => {
     expect(first(client)).toMatchObject({ status: "sleeping", last_seq: 9, last_event_at: "2026-10-27T11:00:00Z" });
     patchSessionFields(client, "a", { status: "starting" });
     expect(first(client).status).toBe("starting");
+  });
+});
+
+describe("mergeForwardFields attempt_started_at", () => {
+  it("keeps the newer attempt time, so an older read never undoes a newer wake", () => {
+    expect(mergeForwardFields({ attempt_started_at: "2026-12-18T10:00:05Z" }, { attempt_started_at: "2026-12-10T08:00:00Z" }).attempt_started_at).toBe("2026-12-18T10:00:05Z");
+    expect(mergeForwardFields({ attempt_started_at: "2026-12-10T08:00:00Z" }, { attempt_started_at: "2026-12-18T10:00:05Z" }).attempt_started_at).toBe("2026-12-18T10:00:05Z");
+  });
+
+  it("takes the incoming time when the row had none, and leaves it unset when neither has one", () => {
+    expect(mergeForwardFields({}, { attempt_started_at: "2026-12-18T10:00:05Z" }).attempt_started_at).toBe("2026-12-18T10:00:05Z");
+    expect("attempt_started_at" in mergeForwardFields({}, {})).toBe(false);
   });
 });

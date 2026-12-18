@@ -138,6 +138,20 @@ describeWithDatabase("recover_stuck_cloud_start", () => {
     expect((await sessionRow(f)).status).toBe("starting");
   });
 
+  test("the light read carries the wake attempt time, so a viewer's clock counts from the wake", async () => {
+    const f = await cloudSession({ status: "sleeping" });
+    await addRun(f, { status: "succeeded", slept: true, ageSeconds: 3_600 });
+    await db()`update sessions set started_at = now() - interval '1 hour', attempt_started_at = now() - interval '1 hour' where id = ${f.sessionId}`;
+
+    expect(await claimWake(f)).toBe(true);
+    const [{ light }] = await db()<[{ light: { session: { attempt_started_at: string; waking: boolean } } }]>`
+      select read_session_light(p_workspace_id => ${f.workspaceId}, p_session_id => ${f.sessionId}, p_viewer_user_id => ${f.ownerId})->'light' as light
+    `;
+    expect(light.session.waking).toBe(true);
+    expect(Date.parse(light.session.attempt_started_at)).toBe(Date.parse((await sessionRow(f)).attempt_started_at));
+    expect(Date.parse(light.session.attempt_started_at)).toBeGreaterThan(Date.now() - 60_000);
+  });
+
   test("skips when a newer attempt began after the caller read the session", async () => {
     const f = await cloudSession({ status: "host_offline" });
     await addRun(f, { status: "succeeded", slept: true, ageSeconds: 3_600 });

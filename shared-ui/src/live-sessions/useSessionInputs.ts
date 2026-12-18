@@ -53,9 +53,10 @@ export function useSessionInputs(api: LiveSessionsApi, sessionId: string, inputs
       if (session) track?.("session_message_sent", { live_session_id: sessionId, is_owner: session.mine === true });
       if (input) {
         if (input.wake === "claimed") {
+          const claimedAt = new Date().toISOString();
           if (api.fetchView) streamCoordinator(client, cacheKey).markLocal();
-          client.setQueryData<SessionStreamData>(cacheKey, (data) => data && data.session.status === "sleeping" ? { ...data, session: { ...data.session, status: "starting", waking: true } } : data);
-          if (session && session.status === "sleeping") patchSessionFields(client, sessionId, { status: "starting", waking: true, last_event_at: new Date().toISOString() });
+          client.setQueryData<SessionStreamData>(cacheKey, (data) => data && data.session.status === "sleeping" ? { ...data, session: { ...data.session, status: "starting", waking: true, attempt_started_at: claimedAt } } : data);
+          if (session && session.status === "sleeping") patchSessionFields(client, sessionId, { status: "starting", waking: true, attempt_started_at: claimedAt, last_event_at: claimedAt });
         }
         client.setQueryData<SessionStreamData>(cacheKey, (data) => {
           if (!data || data.inputs.some((item) => item.id === input.id) || (data.inputRevisions?.[input.id] !== undefined && data.inputRevisions[input.id]! >= (input.revision ?? -1))) return data;

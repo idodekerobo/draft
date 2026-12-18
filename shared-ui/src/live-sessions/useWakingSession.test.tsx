@@ -37,3 +37,30 @@ test("zero-event cloud sessions show Waking immediately, survive stale list refr
   act(() => { client.setQueryData(liveSessionsQueryKey("w1"), { sessions: [{ ...session, status: "live", last_event_at: new Date().toISOString() }] }); });
   await screen.findByText("Live");
 });
+
+test("the optimistic wake clock starts at the send and does not reset when the row re-renders", async () => {
+  const client = new QueryClient();
+  const longAgo = "2026-12-01T00:00:00.000Z";
+  const session = { id: "s1", status: "sleeping", execution_target: "sandbox", last_seq: 4, started_at: longAgo, last_event_at: longAgo } as LiveSession;
+  client.setQueryData(sessionStreamKey("s1"), { session, inputs: [] });
+  let finish!: (input: LiveSessionInput) => void;
+  const api = { sendMessage: () => new Promise<LiveSessionInput>((resolve) => { finish = resolve; }) } as unknown as LiveSessionsApi;
+  let send!: (text: string) => Promise<void>;
+  function Probe({ tick }: { tick: number }) {
+    const { data } = useQuery<SessionStreamData>({ queryKey: sessionStreamKey("s1"), enabled: false });
+    send = useSessionInputs(api, "s1", data?.inputs ?? [], async () => {}).send;
+    const row = useWakingSession(data!.session);
+    return <span data-testid="attempt" data-tick={tick}>{row.attempt_started_at ?? "none"}</span>;
+  }
+  const view = render(<QueryClientProvider client={client}><Probe tick={0} /></QueryClientProvider>);
+  expect(screen.getByTestId("attempt").textContent).toBe("none");
+  let pending!: Promise<void>;
+  act(() => { pending = send("wake up"); });
+  await waitFor(() => expect(screen.getByTestId("attempt").textContent).not.toBe("none"));
+  const first = screen.getByTestId("attempt").textContent!;
+  expect(Date.parse(first)).toBeGreaterThan(Date.now() - 5000);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  view.rerender(<QueryClientProvider client={client}><Probe tick={1} /></QueryClientProvider>);
+  expect(screen.getByTestId("attempt").textContent).toBe(first);
+  await act(async () => { finish({ id: "input", text: "wake up", state: "queued", mine: true, wake: "claimed" } as LiveSessionInput); await pending; });
+});

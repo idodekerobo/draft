@@ -48,6 +48,10 @@ describe('applyStream', () => {
     expect(applyStream(data, { kind: 'session', session: { id: 's', revision: 2, open_approval_count: 1 } }).refresh).toBe(true);
     expect(applyStream(data, { kind: 'session', session: { id: 's', revision: 2, open_approval_count: 0 } }).refresh).toBeFalsy();
   });
+  it('applies the attempt time a wake pushes with the waking flag', () => {
+    const result = applyStream(initial(), { kind: 'session', session: { id: 's', revision: 2, status: 'starting', waking: true, attempt_started_at: '2026-12-18T10:00:05Z' } });
+    expect(result.data.session).toMatchObject({ waking: true, attempt_started_at: '2026-12-18T10:00:05Z' });
+  });
   it('does not apply stale session fields or incomplete inputs', () => {
     const data = initial();
     expect(applyStream(data, { kind: 'session', session: { id: 's', revision: 1, title: 'stale' } }).data).toBe(data);

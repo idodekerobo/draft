@@ -284,6 +284,8 @@ export type LiveSessionStatus = "starting" | "live" | "host_offline" | "sleeping
 
 export interface LiveSession {
   waking?: boolean;
+  /** When the current start or wake attempt began. The start clock counts from here, not from `started_at`. */
+  attempt_started_at?: string;
   /** The viewer owns this ended cloud session and its disk is kept, so it can be resumed. */
   can_resume?: boolean;
   id: string;
@@ -546,7 +548,7 @@ export interface SessionViewSnapshot {
 }
 
 /** The session fields that change during a turn. A light view carries only these. */
-export type SessionLightFields = Pick<LiveSession, "id" | "last_seq" | "last_turn_settled_seq" | "last_event_at" | "status" | "waking" | "open_approval_count" | "last_failure" | "raw_uploaded_at" | "harness_version">;
+export type SessionLightFields = Pick<LiveSession, "id" | "last_seq" | "last_turn_settled_seq" | "last_event_at" | "status" | "waking" | "attempt_started_at" | "open_approval_count" | "last_failure" | "raw_uploaded_at" | "harness_version">;
 
 export interface SessionLightState {
   session: SessionLightFields;
