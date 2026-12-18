@@ -356,8 +356,8 @@ describe("connections help and completion", () => {
   it("includes current top-level commands and integrations choices in bash and zsh completion", async () => {
     const bash = await runCli(["completion"], { home, apiUrl: backend.url });
     expect(bash.exitCode).toBe(0);
-    expect(bash.stdout).toContain('commands="add auth context people routines activity home notifications sources sessions skills connections update uninstall completion"');
-    expect(bash.stdout).toContain('compgen -W "list connect disconnect join leave read search post"');
+    expect(bash.stdout).toContain('commands="add auth context people routines activity workspace home notifications sources sessions skills connections update uninstall completion"');
+    expect(bash.stdout).toContain('compgen -W "list connect disconnect join leave read search post create edit"');
     expect(bash.stdout).toContain('compgen -W "github slack linear fireflies granola claude-code google gmail google-drive"');
     expect(bash.stdout).toContain('compgen -W "list options create update delete run runs"');
     expect(bash.stdout).toContain('connections:connect) flags="--provider --json --wait --no-open');
@@ -366,8 +366,8 @@ describe("connections help and completion", () => {
     expect(bash.stdout).toContain('connections:leave) flags="--provider --channel --folder --json"');
     expect(bash.stdout).toContain('connections:read) flags="--provider --channel --limit --message-id');
     expect(bash.stdout).toContain('connections:search) flags="--provider --query --since --until');
-    expect(bash.stdout).toContain('connections:post) flags="--provider --channel --text --json"');
-    expect(bash.stdout).toContain('routines:*) flags="--on --github --github-access');
+    expect(bash.stdout).toContain('connections:post) flags="--provider --channel --file-id --comment-id --text --json"');
+    expect(bash.stdout).toContain('routines:*) flags="--edit-drive --no-edit-drive --on --github --github-access');
     expect(bash.stdout).toContain('--provider)');
 
     const zsh = await runCli(["completion", "--zsh"], { home, apiUrl: backend.url });
@@ -382,7 +382,7 @@ describe("connections help and completion", () => {
     expect(zsh.stdout).toContain("'leave:Have the bot leave channels'");
     expect(zsh.stdout).toContain("'--available[Also list every public channel]'");
     expect(zsh.stdout).toContain("'read:Read from a provider'");
-    expect(zsh.stdout).toContain("'post:Post a message through a provider'");
+    expect(zsh.stdout).toContain("'post:Post a message or comment through a provider'");
     expect(zsh.stdout).toContain("'--provider[The provider to connect]:provider:(github slack linear fireflies granola claude-code google)'");
     expect(zsh.stdout).toContain("'--provider[The provider to read from]:provider:(github slack linear fireflies granola claude-code google gmail google-drive)'");
     for (const flag of ["message-id", "thread-id", "attachment-id", "file-id", "version", "as-of", "include", "max-bytes", "cursor", "folder"]) {

@@ -280,7 +280,7 @@ describe("draft connections connect github", () => {
     for (const args of [["connections", "connect"], ["connections", "connect", "--provider", "unknown-provider"]]) {
       const human = await runCli(args, { home, apiUrl: backend.url });
       expect(human.exitCode).toBe(2);
-      expect(human.stderr).toContain("github|linear|claude-code|slack|fireflies");
+      expect(human.stderr).toContain("github|slack|linear|fireflies|granola|claude-code|google");
 
       const json = await runCli([...args, "--json"], { home, apiUrl: backend.url });
       expect(json.exitCode).toBe(2);
