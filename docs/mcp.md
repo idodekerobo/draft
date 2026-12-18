@@ -171,13 +171,50 @@ Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`,
 | `connections.disconnect` | `{ provider, accountKind?, confirm? }` | Disconnect a provider you connected. Without `confirm` it answers `{ status: "confirmation_required", stops, message }` and changes nothing. With `confirm: true` it disconnects. |
 | `connections.join` | `{ provider, channels?, folders? }` | Slack: have the bot join public channels (`channels`), by id or `#name`. It changes only the channels you name and answers which it joined (`changed`), which it was already in (`unchanged`) and which failed (`failed`). A provider that syncs folders takes `folders`. People only. |
 | `connections.leave` | `{ provider, channels?, folders? }` | Slack: have the bot leave public channels, by id or `#name`. Draft stops reading them, and messages it already read stay. Answers `changed`, `unchanged` and `failed` like join. People only. |
-| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, range?, version?, asOf?, include?, meetingId?, content?, fromTime?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
-| `connections.search` | `{ provider, query?, content?, since?, until?, limit?, cursor?, fileId?, includeHistory? }` | Search a provider that supports it. Answers `{ provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. Gmail and Google Drive need `query`. Fireflies and Granola omit `query` to list recent meetings, and take `content` (`notes`, `transcript`, or `title`) when `query` is set. A routine cannot search Fireflies or Granola. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
+| `connections.read` | `{ provider, channel?, limit?, messageId?, threadId?, attachmentId?, fileId?, range?, version?, asOf?, include?, meetingId?, content?, fromTime?, eventId?, calendarId?, maxBytes?, cursor? }` | Read from a connected provider. Each provider takes its own fields and refuses a call that lacks them: Slack reads a channel id or `#name` the bot has joined (`channel`, `limit`). Google Calendar reads one event (`eventId`, and the `calendarId` a search result shows). Fireflies and Granola read one meeting (`meetingId`, `content` of `notes` or `transcript`). `connections.list` shows what each provider takes. |
+| `connections.search` | `{ provider, query?, content?, since?, until?, limit?, cursor?, fileId?, includeHistory?, calendarId? }` | Search a provider that supports it. Answers `{ provider, content, results: [{ id, title, snippet, date, ... }], nextCursor }`; pass `nextCursor` as `cursor` for the next page. Gmail and Google Drive need `query`. Google Calendar lists the events that overlap `since` to `until` (see Google Calendar below). Fireflies and Granola omit `query` to list recent meetings, and take `content` (`notes`, `transcript`, or `title`) when `query` is set. A routine cannot search Fireflies or Granola. Slack has no live search: use `sources.search` with `provider: "slack"` for messages Draft stored. |
 | `connections.post` | `{ provider, channel?, fileId?, commentId?, text }` | Post through a connected provider. Slack: `channel` and `text`. Google Drive: `fileId` and `text` comment on a file; add `commentId` to reply. Draft adds an attribution line. |
 | `connections.create` | `{ provider, type, title, folderId, content?, values? }` | Create a file. Google Drive only: a Doc (`content` is markdown) or a Sheet (`values` is rows of cells) in a synced folder. |
 | `connections.edit` | `{ provider, fileId, oldText?, newText?, appendText?, suggest?, range?, values?, expected?, append? }` | Change a file. Google Drive only: a Doc or a Sheet. See [Google Drive](#google-drive). |
 
 Your agent never sees your keys: you enter them on the Draft page the link opens. Every refusal names what would have worked, such as the channels the bot has joined.
+
+### Google Calendar
+
+Your calendar is private to you. Every call uses your own Google login, and Draft stores
+nothing. Pass `provider: "google_calendar"`. `connections.list` shows your calendars (id,
+name, role, time zone, `selected`, `writable`).
+
+- **`connections.search`** lists the events that overlap `since` to `until` across your primary
+  and selected calendars, in start order. `since` and `until` take an ISO time with an offset or
+  `Z`, or a date (that day in UTC). Without `since`, the window starts now. `query` is optional
+  and matches the title, description, location or a guest's email, whole words only.
+  `calendarId` limits it to one calendar. A repeating event shows as separate occurrences.
+  `limit` is 1 to 50 (default 20). Pass `nextCursor` back with the same filters.
+- **`connections.read`** takes `eventId` and the result's `calendarId` (default: primary). It
+  shows guests and their answers, your own answer, `meetLink`, the repeat rule and the description
+  (cut at 4,000 characters). For an all-day event, `end` is the day after the last day.
+- **`connections.create`** with `type: "event"`: `title`, `start`, `end`, and optionally
+  `timeZone`, `allDay`, `attendees`, `location`, `description`, `meet`, `recurrence` (such as
+  `RRULE:FREQ=WEEKLY;COUNT=10`) and `calendarId`. A time with no offset needs `timeZone`; it
+  defaults to the calendar's zone. You can only create on a calendar you can change.
+- **`connections.edit`** takes `eventId` and the fields to change. To move an event, give `start`
+  and `end` together. `response` (`accepted`, `declined`, `tentative`) answers an invitation and
+  cannot go with other changes. A guest can change only their own response.
+- **`connections.delete`** removes an event. If you were invited, it declines the event and
+  removes it from your calendar.
+- **Repeating events:** `scope` is `this` (one occurrence), `series` (all of them) or `following`
+  (this one and every later one). The default is `this` for an occurrence id and `series` for the
+  series' own id. Editing the series overwrites later occurrences that were changed one by one,
+  and the result says how many (`exceptionsReplaced`). `following` starts a new series and ends the
+  old one, so guests' answers reset to needs action. `following` is not available for `response`.
+- **Email:** guests see a created, changed or deleted event on their own calendars at once, even
+  with no email. Pass `emailGuests: true` to also email them. The default is no email.
+- **Audit:** the audit row keeps ids, counts and flags, never a title, description or address.
+  Calendar writes leave no workspace event, because the calendar is private.
+
+An administrator must enable the Google Calendar API in the Google Cloud project and add both
+Calendar scopes to the consent screen before testing.
 
 ### Google Drive
 
@@ -221,6 +258,13 @@ between syncs may merge into one captured version.
 | --- | --- |
 | `drive_not_connected` | Connect Google Drive to browse or sync folders. Stored shared files remain readable without your own login. |
 | `google_reconnect_required` | Google access expired or was revoked; reconnect Google. |
+| `calendar_not_connected` | Connect Google to let your agent use your calendar. |
+| `calendar_not_found` | The event or calendar does not exist, or you cannot open it. |
+| `calendar_forbidden` | Google Calendar refused the request. The message is Google's own. |
+| `calendar_rate_limited` | Google Calendar is limiting requests. Try again in a minute. |
+| `calendar_read_only` | You can only read that calendar. Choose one marked `writable`. |
+| `guest_can_only_respond` | You are a guest on the event, so you can only change your `response`. |
+| `not_a_guest` | You were not invited to the event, so there is no answer to give. |
 | `drive_folder_already_synced` | Another connection already syncs that folder. The folder browser names its owner. |
 | `drive_no_version_at_time` | The requested time precedes the first capture. |
 | `drive_version_not_found` | The requested captured version does not exist. |
@@ -380,3 +424,5 @@ The deployment must have its Better Auth MCP/OAuth configuration enabled, and th
 - [CLI reference](./cli.md)
 
 Routines can create, edit and comment on files in synced Google Drive folders with `canEditDrive: true`. A new routine that a person creates defaults to this access when its owner has Google Drive connected (a routine an agent run creates stays off unless it sets the field); set `canEditDrive: false` to turn it off. Writes use the owner’s Google login.
+
+Routines can use the owner's Google Calendar with `canUseCalendar: true`. The routine then lists, searches and reads events on the owner's calendars, and creates (up to 10 per run), edits (20) and deletes (10) events, all with the owner's Google login. Turning it on is refused with `calendar_not_connected` until the owner connects Google. A routine never emails guests: `emailGuests: true` is refused, though guests still see changes on their own calendars. A routine cannot use `scope: "following"` on an event that has guests, because it resets their answers. A new routine that a person creates turns on Calendar, Drive and Gmail when its owner has each connected (a routine an agent run creates stays off unless it sets the field). Set the field to `false` to turn one off. A routine an agent run creates cannot be given more access than that run has.

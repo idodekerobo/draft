@@ -97,7 +97,7 @@ type ConnectBody =
   | ClaudeCodeConnectBody
   | ClaudeSessionConnectBody
   | GranolaConnectBody;
-type SupportedProvider = "slack" | "fireflies" | "linear" | "claude_code" | "github" | "claude_session" | "granola" | "gmail" | "google_drive";
+type SupportedProvider = "slack" | "fireflies" | "linear" | "claude_code" | "github" | "claude_session" | "granola" | "gmail" | "google_drive" | "google_calendar";
 
 interface SlackConnectResponse {
   ok: true;
@@ -209,7 +209,8 @@ function isSupportedProvider(value: unknown): value is SupportedProvider {
     value === "claude_session" ||
     value === "granola" ||
     value === "gmail" ||
-    value === "google_drive"
+    value === "google_drive" ||
+    value === "google_calendar"
   );
 }
 
@@ -289,12 +290,12 @@ export const GET = withAuth<ConnectionsRequest>(async (req, caller) => {
     .from("connections")
     .select("id, provider, status, display_name, last_success_at, last_error_at, config_json, cursor_json, updated_at, connected_by_user_id")
     .eq("workspace_id", req.params.id)
-    .in("provider", [...SINGLETON_CONNECTION_PROVIDERS, "gmail", "google_drive"]);
+    .in("provider", [...SINGLETON_CONNECTION_PROVIDERS, "gmail", "google_drive", "google_calendar"]);
   if (error) return errorResponse("lookup_failed", 500, error, req.params.id);
 
   const allRows = (data ?? []) as ListedConnectionRow[];
-  // Google rows are per person: a person sees only their own Gmail and Google Drive rows.
-  const isGoogle = (provider: string) => provider === "gmail" || provider === "google_drive";
+  // Google rows are per person: a person sees only their own Gmail, Google Drive and Google Calendar rows.
+  const isGoogle = (provider: string) => provider === "gmail" || provider === "google_drive" || provider === "google_calendar";
   const gmailRows = allRows.filter(
     (connection) => isGoogle(connection.provider) && connection.connected_by_user_id === caller.userId,
   );
@@ -1162,7 +1163,7 @@ export const DELETE = withAuth<ConnectionProviderRequest>(async (req, caller) =>
   let accountKind: string | null = null;
   if (req.params.provider === "granola") {
     accountKind = new URL(req.url).searchParams.get("account_kind") === "workspace" ? "workspace" : "personal";
-  } else if (req.params.provider === "gmail" || req.params.provider === "google_drive") {
+  } else if (req.params.provider === "gmail" || req.params.provider === "google_drive" || req.params.provider === "google_calendar") {
     accountKind = "personal";
   }
 

@@ -38,7 +38,7 @@ import { webToolStatuses } from "@/lib/tool-statuses";
 import { useGithubInstall } from "@/lib/use-github-install";
 import { useWorkspace } from "@/lib/workspace";
 
-function DisconnectButton({ provider, query = "" }: { provider: "fireflies" | "granola" | "github" | "slack" | "gmail" | "google_drive"; query?: string }) {
+function DisconnectButton({ provider, query = "" }: { provider: "fireflies" | "granola" | "github" | "slack" | "gmail" | "google_drive" | "google_calendar"; query?: string }) {
   const { workspaceId } = useWorkspace();
   const reloadConnections = useRefreshQuery(queryKeys.connections(workspaceId));
   const { track } = useIntegrationActions();
@@ -118,7 +118,6 @@ function WebToolListBody({ groups, onboarding, allowDisconnect, unavailableHint,
       <GoogleConnectPanel
         product="google"
         needsReconnect={statuses.google.state === "error"}
-        reconnectProducts={[...(hasGmailConnection(connections.connections) ? ["gmail" as const] : []), ...(hasDriveConnection(connections.connections) ? ["google_drive" as const] : [])]}
         classPrefix="ui-panel"
         onStatusRefresh={refresh}
         onDone={driveFolders.reload}
@@ -132,7 +131,15 @@ function WebToolListBody({ groups, onboarding, allowDisconnect, unavailableHint,
         </GoogleConnectPanel>
       );
     },
-    "google-drive": () => <GoogleConnectPanel product="drive" hasGmail={hasGmailConnection(connections.connections)} needsReconnect={baseStatuses["google-drive"]?.state === "error"} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={driveFolders.reload}>{baseStatuses["google-drive"]?.state === "error" && allowDisconnect && <DisconnectButton provider="google_drive" />}</GoogleConnectPanel>,
+    "google-calendar": (close) => {
+      const needsReconnect = baseStatuses["google-calendar"]?.state === "error";
+      return (
+        <GoogleConnectPanel product="calendar" needsReconnect={needsReconnect} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={close}>
+          {needsReconnect && allowDisconnect && <DisconnectButton provider="google_calendar" />}
+        </GoogleConnectPanel>
+      );
+    },
+    "google-drive": () => <GoogleConnectPanel product="drive" needsReconnect={baseStatuses["google-drive"]?.state === "error"} classPrefix="ui-panel" onStatusRefresh={refresh} onDone={driveFolders.reload}>{baseStatuses["google-drive"]?.state === "error" && allowDisconnect && <DisconnectButton provider="google_drive" />}</GoogleConnectPanel>,
     linear: (close) => <LinearConnectPanel detail={undefined} classPrefix="ui-panel" onConnected={async () => { await refresh(); close(); }} />,
     github: (close) => <GithubPanel onDone={close} />,
     slack: (close) => <SlackConnectPanel detail={slackDetail} mode="connect" stateKey={workspaceId} classPrefix="ui-panel" onMembershipUpdated={async () => { await refresh(); }} onConnected={async () => { await refresh(); close(); }} />,
@@ -167,6 +174,7 @@ function WebToolListBody({ groups, onboarding, allowDisconnect, unavailableHint,
         github: <DisconnectButton provider="github" />,
         slack: <DisconnectButton provider="slack" />,
         gmail: <DisconnectButton provider="gmail" />,
+        "google-calendar": <DisconnectButton provider="google_calendar" />,
         "google-drive": <DisconnectButton provider="google_drive" />,
       } : {}}
       unavailableHint={unavailableHint}

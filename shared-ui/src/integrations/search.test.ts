@@ -17,7 +17,7 @@ describe("connection search", () => {
     for (const query of ["gmail", "email"]) {
       expect(filterToolGroups(grouped, query).flatMap((section) => section.tools.map((tool) => tool.id))).toEqual(["gmail"]);
     }
-    expect(filterToolGroups(grouped, "Google").flatMap((section) => section.tools.map((tool) => tool.id)).sort()).toEqual(["gmail", "google-drive"]);
+    expect(filterToolGroups(grouped, "Google").flatMap((section) => section.tools.map((tool) => tool.id)).sort()).toEqual(["gmail", "google-calendar", "google-drive"]);
   });
 
   test("finds Google Drive by drive, docs, sheets or slides", () => {

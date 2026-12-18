@@ -512,7 +512,7 @@ If any of the given directories fail validation, `status` is `partial_error`, ea
 
 ## Hosted connections
 
-`draft connections` connects and manages your workspace's data sources: GitHub, Linear, Slack, Fireflies, Granola, Claude Code, and Google (Gmail and Google Drive). This is different from `draft add`: `add` points a coding agent *inside a project* at the CLI's read commands (`auth login`, `context list`, `context read`); `connections` is workspace-level and has nothing to do with any one project's directory. Run `draft connections <command> --help` for details.
+`draft connections` connects and manages your workspace's data sources: GitHub, Linear, Slack, Fireflies, Granola, Claude Code, and Google (Gmail, Google Calendar and Google Drive). This is different from `draft add`: `add` points a coding agent *inside a project* at the CLI's read commands (`auth login`, `context list`, `context read`); `connections` is workspace-level and has nothing to do with any one project's directory. Run `draft connections <command> --help` for details.
 
 ### `draft connections list [--provider <provider>] [--available ...] [--json]`
 
@@ -616,10 +616,11 @@ draft connections connect --provider google --json                  # prints act
 draft connections disconnect --provider google                      # disconnects your Google products; captured Drive files stay
 ```
 
-**Google** connects your Gmail (read-only) and Google Drive (agents may edit files in
-synced folders). Sign-in
-happens in the browser. You can grant either product; reconnect Google to add
-Drive after connecting Gmail. Gmail is read live by your own agents; nothing
+**Google** connects your Gmail (read-only), Google Calendar (agents may read and
+change your events) and Google Drive (agents may edit files in synced folders)
+in one sign-in. Sign-in happens in the browser. The consent screen lets you
+untick a product; the ones you leave on connect. Reconnect Google if a product
+is missing. Gmail and Calendar are read live by your own agents; nothing
 is copied into Draft. Drive starts syncing after you choose folders. Every
 native Google Doc, Sheet and Slide in those folders goes into shared company
 context, including files only you can see.
@@ -761,7 +762,20 @@ draft connections create --provider google-drive --type sheet --title 'Tracker' 
 draft connections read --provider google-drive --file-id <id> --range "'Tracker'!A1:B2"
 draft connections edit --provider google-drive --file-id <id> --old-text '## Goals' --new-text '## Goals for Q1'
 draft connections edit --provider google-drive --file-id <id> --range "'Tracker'!A2:B2" --values '[["Q4","Ana"]]' --expected '[["Q3","Bo"]]'
+draft connections create --provider google-calendar --type event --title 'Lunch' --start 2026-12-21T12:00:00-05:00 --end 2026-12-21T13:00:00-05:00 --attendees ada@example.com --meet
+draft connections edit --provider google-calendar --event-id <id> --calendar-id <calendar-id> --start 2026-12-21T13:00:00-05:00 --end 2026-12-21T14:00:00-05:00
+draft connections edit --provider google-calendar --event-id <id> --response accepted
+draft connections edit --provider google-calendar --event-id <id> --scope following --title 'New name'
+draft connections delete --provider google-calendar --event-id <id> --scope series
 ```
+
+- **Calendar writes** use your own Google login. `create` takes `--type event`, `--title`,
+  `--start`, `--end`, and optionally `--time-zone`, `--all-day`, `--attendees` (comma separated),
+  `--location`, `--description`, `--meet`, `--recurrence` and `--calendar-id`. `edit` and
+  `delete` take `--event-id` and `--calendar-id` from `search`. For a repeating event, `--scope`
+  is `this`, `series` or `following`. `--response accepted|declined|tentative` answers an
+  invitation. Guests see changes on their own calendars at once; `--email-guests` also emails
+  them. See the Google Calendar section of [MCP](mcp.md) for the full rules.
 
 - **Drive writes** use your own Google login and work only inside synced
   folders. Each prints a `seeChange` command that shows exactly what changed.
@@ -808,7 +822,8 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
   or `title`, and only with a query), `--since` and `--until` (ISO dates),
   `--limit` (1 to 50, default 20; Granola allows at most 30), `--cursor`.
   Google Drive also takes `--file-id` (only inside that file) and
-  `--include-history` (older versions).
+  `--include-history` (older versions). Google Calendar takes `--calendar-id` and
+  needs no `--query`: it lists the events that overlap `--since` to `--until`.
 - **Meetings:** `draft connections search --provider fireflies` lists your
   recent meetings. Add `--query` and `--content title` or `--content transcript`
   to search. Fireflies cannot search summaries. Granola defaults `--content`
@@ -822,15 +837,16 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
 - **`read`** takes each provider's own flags: `--channel` and `--limit` for
   Slack; `--message-id`, `--thread-id` and `--attachment-id` for Gmail;
   `--file-id`, `--version`, `--as-of`, `--range` (live Sheet cells) and `--include versions,diff` for Google Drive;
+  `--event-id` and `--calendar-id` for Google Calendar;
   `--meeting-id` and `--content notes|transcript` for Fireflies and Granola.
   A Granola transcript also takes `--from-time`, a passage `startTime` from
   search. `--max-bytes` and `--cursor` page through long text. A provider refuses a
   call that lacks what it needs, and says what it needs.
 - **`join` and `leave`** take `--folder <ids>` (comma separated) for a provider
   that syncs folders, in place of `--channel`.
-- **Provider names:** use `gmail` and `google-drive` for these commands.
-  `connect` takes only the names a provider is connected as: Gmail and Google
-  Drive connect together as `--provider google`.
+- **Provider names:** use `gmail`, `google-calendar` and `google-drive` for these commands.
+  `connect` takes only the names a provider is connected as: Gmail, Google
+  Calendar and Google Drive connect together as `--provider google`.
 
 ### JSON Lines event vocabulary
 
@@ -943,3 +959,5 @@ Every command accepts `--json`. Most `--json` invocations write exactly one JSON
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
 
 Use `draft routines create --edit-drive` or `--no-edit-drive` to choose whether a routine may create, edit and comment on files in synced Google Drive folders as its owner. When omitted, a new routine enables access if its owner has Google Drive connected. `draft routines update` accepts the same switches.
+
+Google access works the same way for your calendar and Gmail: `--use-calendar` or `--no-use-calendar`, and `--read-gmail` or `--no-read-gmail`. A new routine that a person creates turns each one on when its owner has that connection, unless you choose otherwise. A routine's calendar access lists, searches and reads events, and creates (up to 10 per run), edits (20) and deletes (10) them. It never emails guests, and it cannot use `--scope following` on an event with guests. A routine an agent run creates gets none of these unless it asks, and never more than its parent has.

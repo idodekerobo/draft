@@ -52,11 +52,12 @@ _draft_completion() {
       connections:join) flags="--provider --channel --folder --json" ;;
       connections:leave) flags="--provider --channel --folder --json" ;;
       connections:disconnect) flags="--provider --yes --json --workspace-key" ;;
-      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --range --include --max-bytes --cursor --meeting-id --content --from-time --json" ;;
-      connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --json" ;;
+      connections:read) flags="--provider --channel --limit --message-id --thread-id --attachment-id --file-id --version --as-of --range --include --max-bytes --cursor --meeting-id --content --from-time --event-id --calendar-id --json" ;;
+      connections:search) flags="--provider --query --since --until --limit --cursor --file-id --include-history --content --calendar-id --json" ;;
       connections:post) flags="--provider --channel --file-id --comment-id --text --json" ;;
-      connections:create) flags="--provider --type --title --folder-id --content --values --json" ;;
-      connections:edit) flags="--provider --file-id --old-text --new-text --append-text --range --values --expected --append --suggest --json" ;;
+      connections:create) flags="--provider --type --title --folder-id --content --values --start --end --time-zone --all-day --attendees --location --description --meet --recurrence --calendar-id --email-guests --json" ;;
+      connections:edit) flags="--provider --file-id --old-text --new-text --append-text --range --values --expected --append --suggest --event-id --scope --response --title --start --end --time-zone --all-day --add-attendees --remove-attendees --location --description --meet --calendar-id --email-guests --json" ;;
+      connections:delete) flags="--provider --event-id --calendar-id --scope --email-guests --json" ;;
       activity:list) flags="--cursor --since --types --mine --json" ;;
       workspace:invite-link) flags="--json" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
@@ -67,7 +68,7 @@ _draft_completion() {
       sessions:answer) flags="--question --decline --json --help" ;;
       sessions:interrupt) flags="--children --request-id --json --help" ;;
       sources:list) flags="--provider --type --since --until --limit --cursor --json" ;;
-      routines:*) flags="--edit-drive --no-edit-drive --on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
+      routines:*) flags="--edit-drive --no-edit-drive --use-calendar --no-use-calendar --read-gmail --no-read-gmail --on --github --github-access --steps --steps-file --clear-steps --no-github --schedule --no-schedule --no-triggers --enable --disable --disabled --wait --session-id --transcript --cursor --in --at --once --upcoming --fired --mine --json" ;;
       *) flags="" ;;
     esac
     COMPREPLY=( $(compgen -W "\$flags" -- "\$cur") )
@@ -124,7 +125,7 @@ _draft_completion() {
       return 0
       ;;
     connections)
-      COMPREPLY=( $(compgen -W "list connect disconnect join leave read search post create edit" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "list connect disconnect join leave read search post create edit delete" -- "\$cur") )
       return 0
       ;;
     --provider)
@@ -252,6 +253,10 @@ _draft() {
               '--steps-file=[Read the routine steps from a JSON file]:file:_files' \\
               '--edit-drive[Allow edits in synced Drive folders]' \\
               '--no-edit-drive[Disable edits in synced Drive folders]' \\
+              '--use-calendar[Allow reading and changing calendar events]' \\
+              '--no-use-calendar[Disable calendar access]' \\
+              '--read-gmail[Allow reading your Gmail]' \\
+              '--no-read-gmail[Disable Gmail access]' \\
               '--clear-steps[Remove the steps of the routine]' \\
               '--no-github[Give the routine no GitHub access]' \\
               '--schedule[Turn the schedule on]' \\

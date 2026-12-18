@@ -17,11 +17,12 @@ Commands:
   disconnect --provider <provider>       Disconnect a provider (--yes to confirm)
   join --provider <provider> ...         Have the bot join channels, or choose the folders Draft syncs
   leave --provider <provider> ...        Have the bot leave channels, or stop syncing folders
-  read --provider <provider> ...         Read from a connected provider: Slack channel messages, a Gmail message, a Drive file
+  read --provider <provider> ...         Read from a connected provider: Slack channel messages, a Gmail message, a Calendar event, a Drive file
   search --provider <provider> ...       Search a connected provider (see list for which can)
   post --provider <provider> ...         Post a message (slack), or comment on a Drive file
-  create --provider google-drive ...     Create a Doc or Sheet in a synced Drive folder
-  edit --provider google-drive ...       Change a Doc or Sheet in a synced Drive folder
+  create --provider <provider> ...       Create a Drive Doc or Sheet, or a Calendar event
+  edit --provider <provider> ...         Change a Drive Doc or Sheet, or a Calendar event (or answer an invitation)
+  delete --provider google-calendar ...  Delete a Calendar event
 
 Every command takes the provider as a flag, never as a bare word.
 Run \`draft connections <command> --help\` for details.
@@ -79,13 +80,14 @@ Slack has no live search. Messages Draft stored are searched with \`draft source
 
 Flags:
   --provider <provider>  The provider to search (required)
-  --query <text>         What to look for. Required for Gmail and Google Drive. Omit it for recent Fireflies or Granola meetings
+  --query <text>         What to look for. Required for Gmail and Google Drive. Omit it for recent Fireflies or Granola meetings, or to list Google Calendar events
   --content <kind>       Fireflies and Granola, with --query: notes, transcript, or title. Omit it for recent meetings
-  --since <date>         Only items on or after this ISO date
-  --until <date>         Only items before this ISO date
+  --since <date>         Only items on or after this ISO date. Google Calendar: an ISO time with an offset or Z, or a date (that day in UTC); default now
+  --until <date>         Only items before this ISO date. Google Calendar: the end of the window
   --limit <n>            How many results, 1 to 50 (default 20). Granola allows at most 30
   --cursor <cursor>      The cursor of the previous page
   --file-id <id>         Google Drive: only inside this file
+  --calendar-id <id>     Google Calendar: only this calendar (default: all your selected calendars)
   --include-history      Google Drive: also search older versions
   --json                 Print the tool's output as JSON
 
@@ -233,6 +235,7 @@ Slack: --channel is a channel id or #name the bot has joined (\`draft connection
 shows them). Read before you post, and do not repeat a message already sent.
 Gmail: --message-id or --thread-id, from \`draft connections search\`. Add --attachment-id to download one attachment.
 Google Drive: --file-id, from \`draft connections search\`. Add --version or --as-of to pick a version.
+Google Calendar: --event-id, from \`draft connections search\`, with the --calendar-id it shows.
 Fireflies and Granola: --meeting-id, from \`draft connections search\`. --content is notes (default) or transcript. Granola transcripts also take --from-time.
 
 Flags:
@@ -243,6 +246,8 @@ Flags:
   --thread-id <id>       Gmail: a whole thread
   --attachment-id <id>   Gmail, with --message-id: one attachment
   --file-id <id>         Google Drive: a file
+  --event-id <id>        Google Calendar: one event
+  --calendar-id <id>     Google Calendar: the calendar the event is on (default: primary)
   --range <cells>        Google Drive Sheet, with --file-id: read these cells live, in the shape --expected takes
   --version <id>         Google Drive: a version of the file
   --as-of <time>         Google Drive: the version current at this ISO time

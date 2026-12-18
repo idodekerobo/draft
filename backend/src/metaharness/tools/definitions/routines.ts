@@ -89,6 +89,13 @@ async function refuseDriveNotConnected(client: SupabaseClient, workspaceId: stri
   return refuse("drive_not_connected", "Google Drive is not connected for the routine's owner. Ask the person whether to connect it, then call connections.connect with provider google.");
 }
 
+/** Calendar uses the owner's own Google login, so only the owner's live connection counts. */
+async function refuseCalendarNotConnected(client: SupabaseClient, workspaceId: string, owner: string): Promise<ToolHandlerResult | null> {
+  const { personalConnectionProviders } = await import("../../../connections/gmail/access");
+  if ((await personalConnectionProviders(client, workspaceId, owner)).has("google_calendar")) return null;
+  return refuse("calendar_not_connected", "Google Calendar is not connected for the routine's owner. Ask the person whether to connect it, then call connections.connect with provider google.");
+}
+
 /** The routine as routines.list shows it, so a write answers with exactly what was stored. */
 async function savedRoutine(workspaceId: string, callerId: string | undefined, taskId: string) {
   return (await (await scheduleService()).listRoutines(workspaceId, callerId)).find((routine) => routine.id === taskId) ?? null;
@@ -125,6 +132,7 @@ function givenAccess(patch: RoutinePatch, agent: AgentRoutineConfig | undefined)
     ...(patch.canNotify !== undefined ? { canNotify: agent.canNotify } : {}),
     ...(patch.canReadGmail !== undefined ? { canReadGmail: agent.canReadGmail } : {}),
     ...(patch.canEditDrive !== undefined ? { canEditDrive: agent.canEditDrive } : {}),
+    ...(patch.canUseCalendar !== undefined ? { canUseCalendar: agent.canUseCalendar } : {}),
     ...(patch.postChannels !== undefined ? { postChannels: agent.postChannels } : {}),
     ...(patch.github !== undefined ? { github: agent.github } : {}),
     ...(patch.builtInTools !== undefined ? { harness: agent.harness, builtInTools: agent.builtInTools } : {}),
@@ -177,6 +185,7 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
     canNotify: input.canNotify ?? from?.canNotify,
     canReadGmail: input.canReadGmail ?? from?.canReadGmail,
     canEditDrive: input.canEditDrive ?? from?.canEditDrive,
+    canUseCalendar: input.canUseCalendar ?? from?.canUseCalendar,
     postChannels: input.postChannels ?? from?.postChannels,
     github: input.github ?? from?.github,
     builtInTools: input.builtInTools ?? (inherit ? effectiveBuiltInTools(inherit) : undefined),
@@ -193,6 +202,10 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
   if (config.canEditDrive) {
     const driveMissing = await refuseDriveNotConnected(client, actor.workspaceId, owner);
     if (driveMissing) return driveMissing;
+  }
+  if (config.canUseCalendar) {
+    const calendarMissing = await refuseCalendarNotConnected(client, actor.workspaceId, owner);
+    if (calendarMissing) return calendarMissing;
   }
   const { routineAgentProblem } = await import("../../../routines/agent-status");
   const agentProblem = await routineAgentProblem(client, actor.workspaceId, config.harness);
@@ -276,6 +289,7 @@ export function createRoutineTools(client: SupabaseClient) {
               canNotify: "true lets it message teammates on Slack",
               canReadGmail: "true lets it search and read the owner's own Gmail; refused with gmail_not_connected until the owner connects Google",
               canEditDrive: "true lets it create, edit and comment on files in synced Drive folders, as the owner. Left out, it is on when a person creates the routine and the owner has Google Drive connected, and off when an agent run creates it.",
+              canUseCalendar: "true lets it list, search and read the owner's own Google Calendar, and create, edit and delete events, as the owner. It never emails guests, and cannot use scope following on an event with guests. Left out, it is on when a person creates the routine and the owner has Calendar connected, and off when an agent run creates it.",
               builtInTools: "the agent's built-in tools it may use, from agents[].builtInTools; a new routine gets them all when left out",
               github: "{ repos: [\"owner/repo\"], access: \"read\" | \"write\" }; write lets it open pull requests; null (update only) turns it off",
               slackChannels: slack,
@@ -344,6 +358,10 @@ export function createRoutineTools(client: SupabaseClient) {
         if (input.patch.canEditDrive) {
           const driveMissing = await refuseDriveNotConnected(client, actor.workspaceId, task.task.created_by_user_id ?? owner);
           if (driveMissing) return driveMissing;
+        }
+        if (input.patch.canUseCalendar) {
+          const calendarMissing = await refuseCalendarNotConnected(client, actor.workspaceId, task.task.created_by_user_id ?? owner);
+          if (calendarMissing) return calendarMissing;
         }
         if (input.patch.canReadGmail) {
           const gmailMissing = await refuseGmailNotConnected(client, actor.workspaceId, task.task.created_by_user_id ?? owner);

@@ -17,7 +17,7 @@ import type { CreateRoutineInput, RoutineAgentStatus, RoutineEventName, Routines
 import { WhenFields, triggerPreview, type WhenMode } from "./WhenFields";
 
 /** Asks what the routine does, which agent runs it, when, and what it may reach. Nothing is saved until Create. */
-export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedProviders, gmailConnected, driveConnected, onConnect, renderAgentSetup, refreshAgents, returnFocusTo }: {
+export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedProviders, gmailConnected, driveConnected, calendarConnected, onConnect, renderAgentSetup, refreshAgents, returnFocusTo }: {
   onClose: () => void;
   onCreate: (input: CreateRoutineInput) => Promise<void>;
   /** Whether each agent is connected for this workspace's routines, by harness id. */
@@ -25,6 +25,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
   connectedProviders?: RoutinesResponse["connectedProviders"];
   gmailConnected?: RoutinesResponse["gmailConnected"];
   driveConnected?: RoutinesResponse["driveConnected"];
+  calendarConnected?: RoutinesResponse["calendarConnected"];
   /** Opens Connections, for a trigger or ability whose connection is missing. */
   onConnect?: () => void;
   /** Help to connect an agent, shown while it blocks Create. Call `refresh` after a connection changes. Null for an agent with none. */
@@ -46,7 +47,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
   const [mode, setMode] = useState<WhenMode>("schedule");
   const [events, setEvents] = useState<RoutineEventName[]>([]);
   const [schedule, setSchedule] = useState<ScheduleValue>(() => ({ preset: "daily", time: "09:00", weekday: "mon", timezone: browserTimezone() }));
-  const [capabilities, setCapabilities] = useState<CapabilityValue>(() => defaultCapabilities(connectedProviders, agent.harness, driveConnected));
+  const [capabilities, setCapabilities] = useState<CapabilityValue>(() => defaultCapabilities(connectedProviders, agent.harness, { gmail: gmailConnected === true, drive: driveConnected === true, calendar: calendarConnected === true }));
   // Each harness has its own built-in tools, so a new harness starts with all of its own.
   const toolsHarness = useRef(agent.harness);
   useEffect(() => {
@@ -80,8 +81,9 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
         reasoningEffort: agent.effort,
         when: onSchedule ? { schedule: scheduleInput(schedule) } : { schedule: null, events },
         ...(capabilities.canNotify ? { canNotify: true } : {}),
-        ...(capabilities.canReadGmail ? { canReadGmail: true } : {}),
+        canReadGmail: capabilities.canReadGmail,
         canEditDrive: capabilities.canEditDrive,
+        canUseCalendar: capabilities.canUseCalendar,
         ...(capabilities.postChannels ? { postChannels: capabilities.postChannels } : {}),
         ...(capabilities.github ? { github: capabilities.github } : {}),
         builtInTools: capabilities.builtInTools,
@@ -142,7 +144,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
                 fieldError={fieldError}
                 schedule={<ScheduleFields value={schedule} onChange={setSchedule} disabled={saving} fieldError={fieldError} zones={zones} />}
               />
-              <AbilityFields harness={agent.harness} value={capabilities} onChange={setCapabilities} disabled={saving} fieldError={fieldError} connectedProviders={connectedProviders} gmailConnected={gmailConnected} driveConnected={driveConnected} onConnect={onConnect} />
+              <AbilityFields harness={agent.harness} value={capabilities} onChange={setCapabilities} disabled={saving} fieldError={fieldError} connectedProviders={connectedProviders} gmailConnected={gmailConnected} driveConnected={driveConnected} calendarConnected={calendarConnected} onConnect={onConnect} />
             </div>
             {onSchedule && isHeavyCadence(schedule.preset) && (
               <p className="ui-routines__notice" role="status">Hourly runs use your agent plan every hour.</p>

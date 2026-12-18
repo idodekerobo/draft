@@ -9,7 +9,7 @@ import { routinePermissions } from "./run-spec";
 export function stepPermissionsFit(config: AgentRoutineConfig, options: { driveMayDefaultOn?: boolean } = {}): boolean {
   if (!config.steps) return true;
   // A new routine that leaves canEditDrive out may still get it on by default; the service checks again after.
-  const effective = options.driveMayDefaultOn && config.canEditDrive === undefined ? { ...config, canEditDrive: true } : config;
-  const result = checkRoutineSteps(config.steps, { harness: config.harness, routinePermissions: routinePermissions(effective, new Set(["gmail", "google_drive"])), allowSourceBatches: false });
+  const effective = options.driveMayDefaultOn && config.canEditDrive === undefined ? { ...config, canEditDrive: true, ...(config.canUseCalendar === undefined ? { canUseCalendar: true } : {}) } : config;
+  const result = checkRoutineSteps(config.steps, { harness: config.harness, routinePermissions: routinePermissions(effective, new Set(["gmail", "google_drive", "google_calendar"])), allowSourceBatches: false });
   return result.ok;
 }

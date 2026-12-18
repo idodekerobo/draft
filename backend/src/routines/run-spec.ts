@@ -20,10 +20,10 @@ export const ROUTINE_CREATE_MAX_PER_RUN = 5;
 
 /**
  * What a routine may call. Messaging is off unless the routine was saved with canNotify. Gmail needs canReadGmail
- * and Drive writes need canEditDrive, each with the owner's own live connection, from `ownerProviders`. Routine tools are checked per call.
+ *, Drive writes need canEditDrive and Calendar needs canUseCalendar, each with the owner's own live connection, from `ownerProviders`. Routine tools are checked per call.
  */
 export function routinePermissions(
-  routine: Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "postChannels" | "github">,
+  routine: Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "github">,
   ownerProviders: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<AnyDraftToolPermission> {
   const permissions: AnyDraftToolPermission[] = [
@@ -46,6 +46,13 @@ export function routinePermissions(
     { tool: "connections.edit", provider: "google_drive", limits: { maxPerRun: 20 } },
     { tool: "connections.create", provider: "google_drive", limits: { maxPerRun: 5 } },
     { tool: "connections.post", provider: "google_drive", limits: { maxPerRun: 10 } },
+  );
+  if (routine.canUseCalendar && ownerProviders.has("google_calendar")) permissions.push(
+    { tool: "connections.list", provider: "google_calendar" }, { tool: "connections.search", provider: "google_calendar" },
+    { tool: "connections.read", provider: "google_calendar" },
+    { tool: "connections.create", provider: "google_calendar", limits: { maxPerRun: 10 } },
+    { tool: "connections.edit", provider: "google_calendar", limits: { maxPerRun: 20 } },
+    { tool: "connections.delete", provider: "google_calendar", limits: { maxPerRun: 10 } },
   );
   return permissions;
 }

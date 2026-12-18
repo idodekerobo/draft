@@ -20,7 +20,7 @@ export async function disconnectConnection(
 ): Promise<DisconnectResult> {
   if (input.provider === "google") {
     let outcome: DisconnectOutcome = "not_found";
-    for (const provider of ["gmail", "google_drive"] as const) {
+    for (const provider of ["gmail", "google_drive", "google_calendar"] as const) {
       const result = await disconnectConnection(client, { ...input, provider, accountKind: "personal" });
       if (!result.ok || result.outcome === "not_owner") return result;
       if (result.outcome === "disconnected") outcome = "disconnected";
@@ -49,7 +49,7 @@ export async function disconnectConnection(
       recordRouteError({ workspaceId: input.workspaceId, connectionId: result.connection_id, operation: "auth", errorCode: "drive_synced_folders_cleanup_failed", error });
     }
   }
-  if (provider === "gmail" || provider === "google_drive") await releaseGoogleBestEffort(client, input.workspaceId, result.connection_id);
+  if (provider === "gmail" || provider === "google_drive" || provider === "google_calendar") await releaseGoogleBestEffort(client, input.workspaceId, result.connection_id);
   return { ok: true, outcome };
 }
 

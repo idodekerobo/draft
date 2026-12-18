@@ -13,18 +13,22 @@ export const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 export const DOCUMENTS_SCOPE = "https://www.googleapis.com/auth/documents";
 export const SPREADSHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 export const PRESENTATIONS_SCOPE = "https://www.googleapis.com/auth/presentations";
+/** Read and write events on every calendar the person can access. It does not allow changing calendar settings or sharing. */
+export const CALENDAR_EVENTS_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+/** Lists the person's calendars with their access role and time zone. calendar.events alone cannot do this. */
+export const CALENDAR_LIST_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 const IDENTITY_SCOPES = ["openid", EMAIL_SCOPE];
 const PRODUCT_SCOPES = {
   gmail: [GMAIL_READONLY_SCOPE],
   google_drive: [DRIVE_SCOPE],
+  google_calendar: [CALENDAR_EVENTS_SCOPE, CALENDAR_LIST_READONLY_SCOPE],
 } as const;
 export type GoogleProduct = keyof typeof PRODUCT_SCOPES;
-const ALL_PRODUCTS = Object.keys(PRODUCT_SCOPES) as GoogleProduct[];
+export const GOOGLE_PRODUCTS = Object.keys(PRODUCT_SCOPES) as GoogleProduct[];
 
-/** Sign-in scopes for the named products, or for every product when none are named. */
-function requestedScopes(products?: readonly GoogleProduct[]): string[] {
-  const named = products?.length ? products : ALL_PRODUCTS;
-  return [...IDENTITY_SCOPES, ...named.flatMap((product) => PRODUCT_SCOPES[product])];
+/** One sign-in always asks for every Google product, so a person makes one choice. */
+function requestedScopes(): string[] {
+  return [...IDENTITY_SCOPES, ...GOOGLE_PRODUCTS.flatMap((product) => PRODUCT_SCOPES[product])];
 }
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -66,13 +70,13 @@ export function generatePkcePair(): { verifier: string; challenge: string } {
 // offline + consent force Google to return a refresh token on every connect.
 export function buildGoogleAuthUrl(
   settings: GoogleOAuthSettings,
-  input: { state: string; codeChallenge: string; loginHint?: string | null; products?: readonly GoogleProduct[] },
+  input: { state: string; codeChallenge: string; loginHint?: string | null },
 ): string {
   const params = new URLSearchParams({
     client_id: settings.clientId,
     redirect_uri: settings.redirectUri,
     response_type: "code",
-    scope: requestedScopes(input.products).join(" "),
+    scope: requestedScopes().join(" "),
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",

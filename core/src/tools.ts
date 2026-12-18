@@ -45,6 +45,7 @@ export const DRAFT_TOOLS = [
   { name: "connections.post", access: "write" },
   { name: "connections.create", access: "write" },
   { name: "connections.edit", access: "write" },
+  { name: "connections.delete", access: "write" },
   { name: "github.credential", access: "read" },
   { name: "people.find", access: "read" },
   { name: "people.create", access: "write" },
@@ -113,6 +114,7 @@ export interface DraftToolLimits {
   /** Slack is the only provider that posts today, so `channels` is a Slack channel id or name. */
   "connections.create": { maxPerRun?: number };
   "connections.edit": { maxPerRun?: number };
+  "connections.delete": { maxPerRun?: number };
   "connections.post": { channels?: "joined" | ReadonlyArray<string>; maxPerRun?: number };
   "github.credential": { repos?: ReadonlyArray<string> | "connected"; access?: "read" | "write" };
   "people.find": Record<string, never>;

@@ -128,6 +128,7 @@ describe("normalizeHostedConnections", () => {
     expect(google([{ provider: "gmail", status: "revoked" }, { provider: "google_drive", status: "active" }]).connected).toBe(true);
     expect(google([{ provider: "gmail", status: "active" }, { provider: "google_drive", status: "revoked" }]).connected).toBe(true);
     expect(google([{ provider: "google_drive", status: "revoked" }]).connected).toBe(false);
+    expect(google([{ provider: "google_calendar", status: "active" }]).connected).toBe(true);
   });
 
   it("ignores unsupported providers and the session-capture toggle", () => {

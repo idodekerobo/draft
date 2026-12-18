@@ -9,7 +9,7 @@ import { isInteractiveTerminal, toBackendProvider, type ConnectCliProvider } fro
 import { channelSelector, type ChannelSelector } from "./channel-select.ts";
 import { PROVIDER_LABELS } from "./types.ts";
 
-/** "connect" names are what a provider is connected as. "service" adds Gmail and Google Drive, which connect together as google. */
+/** "connect" names are what a provider is connected as. "service" adds Gmail, Google Calendar and Google Drive, which connect together as google. */
 type ProviderScope = "connect" | "service";
 const PROVIDER_NAMES: Record<ProviderScope, readonly string[]> = { connect: HOSTED_CONNECTION_PROVIDERS, service: SERVICE_CLI_PROVIDERS };
 const providerList = (scope: ProviderScope) => PROVIDER_NAMES[scope].join(", ");
@@ -67,7 +67,7 @@ export function takeProviderFlag(args: readonly string[], scope: ProviderScope =
   if (taken.error) return { rest: taken.rest, error: taken.error };
   if (taken.value === undefined) return { rest: taken.rest };
   if (!PROVIDER_NAMES[scope].includes(taken.value)) {
-    const together = scope === "connect" && (taken.value === "gmail" || taken.value === "google-drive") ? " Gmail and Google Drive connect together: use --provider google." : "";
+    const together = scope === "connect" && (taken.value === "gmail" || taken.value === "google-drive" || taken.value === "google-calendar") ? " Gmail, Google Calendar and Google Drive connect together: use --provider google." : "";
     return { rest: taken.rest, error: `unknown provider "${taken.value}". Providers: ${providerList(scope)}.${together}` };
   }
   return { provider: taken.value as ServiceCliProvider, rest: taken.rest };
@@ -129,6 +129,8 @@ const READ_FLAGS: FlagTable = {
   "--meeting-id": ["meetingId", "string"],
   "--content": ["content", "string"],
   "--from-time": ["fromTime", "string"],
+  "--event-id": ["eventId", "string"],
+  "--calendar-id": ["calendarId", "string"],
 };
 
 const SEARCH_FLAGS: FlagTable = {
@@ -139,6 +141,7 @@ const SEARCH_FLAGS: FlagTable = {
   "--cursor": ["cursor", "string"],
   "--file-id": ["fileId", "string"],
   "--content": ["content", "string"],
+  "--calendar-id": ["calendarId", "string"],
 };
 
 /** Turns the flags given into tool fields, or says what is wrong with one. */
@@ -221,7 +224,7 @@ export async function runConnectionsSearch(args: string[]): Promise<number> {
   if (parsed.error) return usage(command, json, parsed.error);
   const provider = requireProvider(command, json, parsed);
   if (typeof provider === "number") return provider;
-  if (!parsed.values["--query"] && provider !== "fireflies" && provider !== "granola") return usage(command, json, "--query is required");
+  if (!parsed.values["--query"] && provider !== "fireflies" && provider !== "granola" && provider !== "google-calendar") return usage(command, json, "--query is required");
   const fields = readFields(parsed, SEARCH_FLAGS);
   if (typeof fields === "string") return usage(command, json, fields);
   if (fields.limit !== undefined && (fields.limit as number) > 50) return usage(command, json, "--limit must be a whole number from 1 to 50");
@@ -237,7 +240,8 @@ export async function runConnectionsSearch(args: string[]): Promise<number> {
   if (!results.length) console.log("No results.");
   for (const entry of results) {
     const hit = record(entry) ?? {};
-    console.log(`${oneLine(hit.date, 16).padEnd(16)}  ${oneLine(hit.title, 60)}  ${dim(oneLine(hit.snippet, 80))}  ${dim(`(${String(hit.id ?? "")})`)}`);
+    const where = provider === "google-calendar" ? `${String(hit.id ?? "")}, --calendar-id ${String(hit.calendarId ?? "")}` : String(hit.id ?? "");
+    console.log(`${oneLine(hit.date, 16).padEnd(16)}  ${oneLine(hit.title, 60)}  ${dim(oneLine(hit.snippet, 80))}  ${dim(`(${where})`)}`);
   }
   if (typeof output.nextCursor === "string") console.log(dim(`More: ${moreCommand(command, parsed, output.nextCursor)}`));
   return EXIT_SUCCESS;
@@ -294,10 +298,11 @@ function printSeeChange(output: Record<string, unknown>): void {
 export async function runConnectionsCreate(args: string[]): Promise<number> {
   const command = "draft connections create";
   const json = args.includes("--json");
-  const parsed = parseFlags(args, { "--provider": "value", "--type": "value", "--title": "value", "--folder-id": "value", "--content": "value", "--values": "value", "--json": "boolean" });
+  const parsed = parseFlags(args, { "--provider": "value", "--type": "value", "--title": "value", "--folder-id": "value", "--content": "value", "--values": "value", "--json": "boolean", ...CALENDAR_EVENT_FLAGS });
   if (parsed.error) return usage(command, json, parsed.error);
   const provider = requireProvider(command, json, parsed);
   if (typeof provider === "number") return provider;
+  if (provider === "google-calendar") return runCalendarCreate(command, json, parsed);
   const type = parsed.values["--type"];
   const title = parsed.values["--title"];
   const folderId = parsed.values["--folder-id"];
@@ -354,11 +359,13 @@ export async function runConnectionsEdit(args: string[]): Promise<number> {
   const parsed = parseFlags(args, {
     "--provider": "value", "--file-id": "value", "--old-text": "value", "--new-text": "value", "--append-text": "value",
     "--range": "value", "--values": "value", "--expected": "value", "--append": "boolean", "--suggest": "boolean", "--json": "boolean",
+    ...CALENDAR_EVENT_FLAGS, "--event-id": "value", "--scope": "value", "--response": "value", "--add-attendees": "value", "--remove-attendees": "value",
   });
   if (parsed.error) return usage(command, json, parsed.error);
   const provider = requireProvider(command, json, parsed);
   if (typeof provider === "number") return provider;
-  if (provider !== "google-drive") return usage(command, json, "edit is for google-drive");
+  if (provider === "google-calendar") return runCalendarEdit(command, json, parsed);
+  if (provider !== "google-drive") return usage(command, json, "edit is for google-drive and google-calendar");
   const fileId = parsed.values["--file-id"];
   if (!fileId) return usage(command, json, "--file-id is required");
   const stdin = ["--old-text", "--new-text", "--append-text", "--values", "--expected"].filter((flag) => parsed.values[flag] === "-");
@@ -390,6 +397,116 @@ export async function runConnectionsEdit(args: string[]): Promise<number> {
   const what = output.kind === "sheet" ? `${String(change?.cellsChanged ?? 0)} cells in ${String(output.range ?? "")}` : output.suggest ? "a suggestion" : `${String(change?.charsRemoved ?? 0)} characters replaced by ${String(change?.charsAdded ?? 0)}`;
   console.log(`Edited ${String(output.title ?? fileId)}: ${what}.`);
   printSeeChange(output);
+  return EXIT_SUCCESS;
+}
+
+const CALENDAR_EVENT_FLAGS: Record<string, FlagKind> = {
+  "--start": "value", "--end": "value", "--time-zone": "value", "--all-day": "boolean", "--attendees": "value", "--location": "value",
+  "--description": "value", "--meet": "boolean", "--recurrence": "value", "--calendar-id": "value", "--email-guests": "boolean",
+};
+
+const splitList = (value: string | undefined): string[] | undefined => (value === undefined ? undefined : value.split(",").map((item) => item.trim()).filter(Boolean));
+
+/** The flags a calendar create and edit share, as tool fields. */
+async function calendarFields(parsed: ParsedFlags): Promise<Record<string, unknown>> {
+  const fields: Record<string, unknown> = {};
+  for (const [flag, field] of [["--start", "start"], ["--end", "end"], ["--time-zone", "timeZone"], ["--location", "location"], ["--calendar-id", "calendarId"]] as const) {
+    if (parsed.values[flag] !== undefined) fields[field] = parsed.values[flag];
+  }
+  if (parsed.values["--description"] !== undefined) fields.description = await readText(parsed.values["--description"]);
+  if (parsed.flags.has("--all-day")) fields.allDay = true;
+  if (parsed.flags.has("--meet")) fields.meet = true;
+  if (parsed.flags.has("--email-guests")) fields.emailGuests = true;
+  return fields;
+}
+
+function printCalendarNotes(output: Record<string, unknown>): void {
+  for (const key of ["note", "guestNote"]) if (typeof output[key] === "string") console.log(dim(String(output[key])));
+}
+
+const eventLine = (output: Record<string, unknown>): string => {
+  const event = record(output.event) ?? {};
+  return `${String(event.title ?? "")} ${dim(`(${String(event.id ?? "")}, --calendar-id ${String(event.calendarId ?? "")})`)}`;
+};
+
+async function runCalendarCreate(command: string, json: boolean, parsed: ParsedFlags): Promise<number> {
+  const title = parsed.values["--title"];
+  if (parsed.values["--type"] !== "event") return usage(command, json, "--type is required: event");
+  if (!title) return usage(command, json, "--title is required");
+  if (!parsed.values["--start"]) return usage(command, json, "--start is required");
+  if (parsed.values["--folder-id"] || parsed.values["--content"] || parsed.values["--values"]) return usage(command, json, "--folder-id, --content and --values are for Google Drive");
+  const body: Record<string, unknown> = { provider: "google_calendar", type: "event", title, ...(await calendarFields(parsed)) };
+  const attendees = splitList(parsed.values["--attendees"]);
+  if (attendees) body.attendees = attendees;
+  if (parsed.values["--recurrence"] !== undefined) body.recurrence = parsed.values["--recurrence"].split(";;").map((line) => line.trim()).filter(Boolean);
+  const result = await callPersonTool("connections.create", body);
+  if (!result.ok) return toolFailure(command, json, result);
+  const output = record(result.output) ?? {};
+  if (json) {
+    printJsonLine(output);
+    return EXIT_SUCCESS;
+  }
+  console.log(`Created ${eventLine(output)}`);
+  const link = record(output.event)?.link;
+  if (typeof link === "string") console.log(dim(link));
+  printCalendarNotes(output);
+  return EXIT_SUCCESS;
+}
+
+async function runCalendarEdit(command: string, json: boolean, parsed: ParsedFlags): Promise<number> {
+  const eventId = parsed.values["--event-id"];
+  if (!eventId) return usage(command, json, "--event-id is required");
+  if (parsed.values["--file-id"] || parsed.values["--old-text"] || parsed.values["--new-text"] || parsed.values["--append-text"] || parsed.values["--range"] || parsed.values["--values"]) return usage(command, json, "--file-id, --old-text, --new-text, --append-text, --range and --values are for Google Drive");
+  const scope = parsed.values["--scope"];
+  if (scope !== undefined && scope !== "this" && scope !== "series" && scope !== "following") return usage(command, json, "--scope takes this, series or following");
+  const response = parsed.values["--response"];
+  if (response !== undefined && response !== "accepted" && response !== "declined" && response !== "tentative") return usage(command, json, "--response takes accepted, declined or tentative");
+  const body: Record<string, unknown> = { provider: "google_calendar", eventId, ...(await calendarFields(parsed)) };
+  if (parsed.values["--title"] !== undefined) body.title = parsed.values["--title"];
+  if (scope) body.scope = scope;
+  if (response) body.response = response;
+  const add = splitList(parsed.values["--add-attendees"]);
+  const remove = splitList(parsed.values["--remove-attendees"]);
+  if (add) body.addAttendees = add;
+  if (remove) body.removeAttendees = remove;
+  const result = await callPersonTool("connections.edit", body);
+  if (!result.ok) return toolFailure(command, json, result);
+  const output = record(result.output) ?? {};
+  if (json) {
+    printJsonLine(output);
+    return EXIT_SUCCESS;
+  }
+  console.log(response ? `Answered ${response}: ${eventLine(output)}` : `Changed ${eventLine(output)}`);
+  printCalendarNotes(output);
+  return EXIT_SUCCESS;
+}
+
+export async function runConnectionsDelete(args: string[]): Promise<number> {
+  const command = "draft connections delete";
+  const json = args.includes("--json");
+  const parsed = parseFlags(args, { "--provider": "value", "--event-id": "value", "--calendar-id": "value", "--scope": "value", "--email-guests": "boolean", "--json": "boolean" });
+  if (parsed.error) return usage(command, json, parsed.error);
+  const provider = requireProvider(command, json, parsed);
+  if (typeof provider === "number") return provider;
+  if (provider !== "google-calendar") return usage(command, json, "delete is for google-calendar");
+  const eventId = parsed.values["--event-id"];
+  if (!eventId) return usage(command, json, "--event-id is required");
+  const scope = parsed.values["--scope"];
+  if (scope !== undefined && scope !== "this" && scope !== "series" && scope !== "following") return usage(command, json, "--scope takes this, series or following");
+  const result = await callPersonTool("connections.delete", {
+    provider: "google_calendar", eventId,
+    ...(parsed.values["--calendar-id"] ? { calendarId: parsed.values["--calendar-id"] } : {}),
+    ...(scope ? { scope } : {}),
+    ...(parsed.flags.has("--email-guests") ? { emailGuests: true } : {}),
+  });
+  if (!result.ok) return toolFailure(command, json, result);
+  const output = record(result.output) ?? {};
+  if (json) {
+    printJsonLine(output);
+    return EXIT_SUCCESS;
+  }
+  console.log(output.declined === true ? "Declined the event and removed it from your calendar." : "Deleted.");
+  printCalendarNotes(output);
   return EXIT_SUCCESS;
 }
 

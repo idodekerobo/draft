@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { driveToolStatus, gmailToolStatus, googleToolStatus, hasDriveConnection, hasGmailConnection, toolStatusesFromConnections } from "./tool-status";
+import { calendarToolStatus, driveToolStatus, gmailToolStatus, googleToolStatus, hasDriveConnection, hasGmailConnection, toolStatusesFromConnections } from "./tool-status";
 
 describe("toolStatusesFromConnections", () => {
   test("personal tools use only the caller's own connection", () => {
@@ -87,5 +87,15 @@ describe("googleToolStatus", () => {
 
   test("needs a reconnect when either product does", () => {
     expect(googleToolStatus([gmail, { ...drive, status: "degraded" }], 1)).toEqual({ state: "error", detail: "Reconnect needed" });
+  });
+});
+
+describe("calendarToolStatus", () => {
+  it("reads the caller's Calendar row, and folds it into the single Google row", () => {
+    const calendar = { provider: "google_calendar", status: "active" };
+    expect(calendarToolStatus([])).toEqual({ state: "disconnected" });
+    expect(calendarToolStatus([calendar])).toEqual({ state: "connected", detail: "Connected" });
+    expect(calendarToolStatus([{ ...calendar, status: "degraded" }])).toEqual({ state: "error", detail: "Reconnect needed" });
+    expect(googleToolStatus([{ provider: "gmail", status: "active" }, calendar], null)).toEqual({ state: "connected", detail: "Connected · Gmail and Calendar" });
   });
 });

@@ -14,7 +14,7 @@ const { handleGoogleCallback } = await import("../../routes/google-callback");
 const { createGoogleOAuthSession, getGoogleOAuthSession, resetGoogleOAuthSessionStore } = await import(
   "../../auth/google-oauth-state-store"
 );
-const { DRIVE_READONLY_SCOPE, DRIVE_SCOPE, GMAIL_READONLY_SCOPE, GoogleOAuthError } = await import("../../connections/google/oauth");
+const { CALENDAR_EVENTS_SCOPE, DRIVE_READONLY_SCOPE, DRIVE_SCOPE, GMAIL_READONLY_SCOPE, GoogleOAuthError } = await import("../../connections/google/oauth");
 const { decryptCredentialPayload } = await import("../../credentials/crypto");
 const { createFakeDb } = await import("./fake-db");
 
@@ -241,36 +241,45 @@ describe("handleGoogleCallback", () => {
     expect(db.tables.connections!.find((row) => row.provider === "google_drive")!.cursor_json).not.toHaveProperty("reauth_required");
   });
 
-  it("does not bring back a disconnected Drive on a Gmail sign-in, but does on a Drive sign-in", async () => {
-    const seedDb = () => createFakeDb({
-      connections: [
-        { id: "conn-2", workspace_id: "ws-1", provider: "google_drive", connection_key: "sub-1", connected_by_user_id: "user-1", status: "revoked" },
-      ],
-    });
-    const both = () => mock(async () => tokens({ scopes: ["openid", "email", GMAIL_READONLY_SCOPE, DRIVE_READONLY_SCOPE] }));
-
-    const gmailDb = seedDb();
-    const gmailDeps = makeDeps(gmailDb, { exchangeCode: both() });
-    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", ["gmail"])), gmailDeps);
-    expect(gmailDb.tables.connections!.find((row) => row.provider === "google_drive")!.status).toBe("revoked");
-    expect(gmailDb.tables.connections!.find((row) => row.provider === "gmail")!.status).toBe("active");
-    expect(gmailDeps.registerDriveSyncTask).not.toHaveBeenCalled();
-
-    const driveDb = seedDb();
-    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", ["google_drive"])), makeDeps(driveDb, { exchangeCode: both() }));
-    expect(driveDb.tables.connections!.find((row) => row.provider === "google_drive")!.status).toBe("active");
+  it("connects a row for every product Google granted, including Calendar", async () => {
+    const db = createFakeDb();
+    const exchangeCode = mock(async () => tokens({ scopes: ["openid", "email", GMAIL_READONLY_SCOPE, DRIVE_SCOPE, CALENDAR_EVENTS_SCOPE] }));
+    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v")), makeDeps(db, { exchangeCode }));
+    const rows = db.tables.connections!;
+    expect(rows.map((row) => row.provider).sort()).toEqual(["gmail", "google_calendar", "google_drive"]);
+    expect(rows.every((row) => row.status === "active")).toBe(true);
+    expect(rows.find((row) => row.provider === "google_calendar")!.config_json).toMatchObject({ scopes: expect.arrayContaining([CALENDAR_EVENTS_SCOPE]) });
   });
 
-  it("brings back a disconnected Drive when the sign-in asked for Gmail and Drive", async () => {
+  it("connects only the products the person left on in Google's consent screen", async () => {
+    const db = createFakeDb();
+    const exchangeCode = mock(async () => tokens({ scopes: ["openid", "email", GMAIL_READONLY_SCOPE, CALENDAR_EVENTS_SCOPE] }));
+    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v")), makeDeps(db, { exchangeCode }));
+    expect(db.tables.connections!.map((row) => row.provider).sort()).toEqual(["gmail", "google_calendar"]);
+  });
+
+  it("brings back a disconnected Drive on the next Google sign-in", async () => {
     const db = createFakeDb({
       connections: [
         { id: "conn-2", workspace_id: "ws-1", provider: "google_drive", connection_key: "sub-1", connected_by_user_id: "user-1", status: "revoked" },
       ],
     });
     const exchangeCode = mock(async () => tokens({ scopes: ["openid", "email", GMAIL_READONLY_SCOPE, DRIVE_READONLY_SCOPE] }));
-    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v", ["gmail", "google_drive"])), makeDeps(db, { exchangeCode }));
+    await handleGoogleCallback(request(createGoogleOAuthSession("ws-1", "user-1", "v")), makeDeps(db, { exchangeCode }));
     expect(db.tables.connections!.find((row) => row.provider === "google_drive")!.status).toBe("active");
     expect(db.tables.connections!.find((row) => row.provider === "gmail")!.status).toBe("active");
+  });
+
+  it("refuses a Google account a teammate already connected for Calendar", async () => {
+    const db = createFakeDb({
+      connections: [
+        { id: "conn-9", workspace_id: "ws-1", provider: "google_calendar", connection_key: "sub-1", connected_by_user_id: "user-2", status: "active" },
+      ],
+    });
+    const state = createGoogleOAuthSession("ws-1", "user-1", "v");
+    const deps = makeDeps(db, { exchangeCode: mock(async () => tokens({ scopes: ["openid", "email", CALENDAR_EVENTS_SCOPE] })) });
+    await handleGoogleCallback(request(state), deps);
+    expect(getGoogleOAuthSession(state)).toMatchObject({ status: "error", errorCode: "calendar_account_already_connected" });
   });
 
   it("refuses a Google account a teammate already connected for Drive", async () => {

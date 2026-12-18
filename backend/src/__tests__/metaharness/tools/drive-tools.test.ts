@@ -332,22 +332,23 @@ describe("Drive connection folders", () => {
   });
 });
 
-it("disconnects both of the caller's Google products and removes synced folders", async () => {
+it("disconnects all of the caller's Google products and removes synced folders", async () => {
   const { disconnectConnection } = await import("../../../connections/disconnect");
   const seen: string[] = [];
   const db = fakeDb({
     connections: [
       { id: "gmail", workspace_id: WS, credential_id: null },
       { id: "drive", workspace_id: WS, credential_id: null },
+      { id: "calendar", workspace_id: WS, credential_id: null },
     ],
     synced_google_drive_folders: [{ id: "f", workspace_id: WS, connection_id: "drive" }],
   }, { rpcs: { disconnect_connection: (args) => {
     expect(args.p_connected_by_user_id).toBe(ASKER);
     expect(args.p_account_kind).toBe("personal");
     seen.push(String(args.p_provider));
-    return { data: { outcome: "disconnected", connection_id: args.p_provider === "gmail" ? "gmail" : "drive" }, error: null };
+    return { data: { outcome: "disconnected", connection_id: args.p_provider === "gmail" ? "gmail" : args.p_provider === "google_calendar" ? "calendar" : "drive" }, error: null };
   } } });
   expect(await disconnectConnection(fakeClient(db), { workspaceId: WS, userId: ASKER, provider: "google", accountKind: null })).toEqual({ ok: true, outcome: "disconnected" });
-  expect(seen).toEqual(["gmail", "google_drive"]);
+  expect(seen).toEqual(["gmail", "google_drive", "google_calendar"]);
   expect(db.tables.synced_google_drive_folders).toEqual([]);
 });

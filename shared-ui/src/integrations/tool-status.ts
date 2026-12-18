@@ -89,16 +89,41 @@ export function driveToolStatus(raw: unknown[], syncedFolderCount: number | null
   return { state: "connected", detail: `Connected · ${syncedFolderCount} synced ${syncedFolderCount === 1 ? "folder" : "folders"}` };
 }
 
-/** The single Google row in onboarding: connected when either product is, and it asks for folders until some are chosen. */
+type CalendarRow = { provider: "google_calendar"; status?: unknown; display_name?: unknown };
+
+/** The caller's own Google Calendar rows. Like Gmail, the list never carries a teammate's. */
+function calendarRows(raw: unknown[]): CalendarRow[] {
+  return raw.filter((row): row is CalendarRow => {
+    const candidate = row as { provider?: unknown; status?: unknown } | null;
+    return typeof candidate === "object" && candidate !== null && candidate.provider === "google_calendar" && candidate.status !== "revoked";
+  });
+}
+
+export function hasCalendarConnection(raw: unknown[]): boolean {
+  return calendarRows(raw).length > 0;
+}
+
+export function calendarToolStatus(raw: unknown[]): ToolStatus {
+  const rows = calendarRows(raw);
+  if (rows.length === 0) return { state: "disconnected" };
+  if (rows.some((row) => row.status === "degraded" || row.status === "error")) return { state: "error", detail: "Reconnect needed" };
+  if (rows.some((row) => row.status === "pending")) return { state: "pending", detail: "Waiting for Google" };
+  const name = rows.map((row) => row.display_name).find((value): value is string => typeof value === "string" && value.length > 0);
+  return { state: "connected", detail: name ? `Connected · ${name}` : "Connected" };
+}
+
+/** The single Google row in onboarding: connected when any product is, and it asks for folders until some are chosen. */
 export function googleToolStatus(raw: unknown[], syncedFolderCount: number | null): ToolStatus {
   const hasGmail = hasGmailConnection(raw);
   const hasDrive = hasDriveConnection(raw);
-  if (!hasGmail && !hasDrive) return { state: "disconnected" };
-  const parts = [hasGmail ? gmailToolStatus(raw) : null, hasDrive ? driveToolStatus(raw, syncedFolderCount) : null].filter((status): status is ToolStatus => status !== null);
+  const hasCalendar = hasCalendarConnection(raw);
+  if (!hasGmail && !hasDrive && !hasCalendar) return { state: "disconnected" };
+  const parts = [hasGmail ? gmailToolStatus(raw) : null, hasDrive ? driveToolStatus(raw, syncedFolderCount) : null, hasCalendar ? calendarToolStatus(raw) : null].filter((status): status is ToolStatus => status !== null);
   if (parts.some((status) => status.state === "error")) return { state: "error", detail: "Reconnect needed" };
   if (parts.some((status) => status.linked)) return { state: "pending", detail: "Choose Drive folders", linked: true };
   if (parts.some((status) => status.state === "pending")) return { state: "pending", detail: "Waiting for Google" };
-  const names = hasGmail && hasDrive ? "Gmail and Drive" : hasGmail ? "Gmail" : "Drive";
+  const connected = [hasGmail ? "Gmail" : null, hasCalendar ? "Calendar" : null, hasDrive ? "Drive" : null].filter((name): name is string => name !== null);
+  const names = connected.length > 1 ? `${connected.slice(0, -1).join(", ")} and ${connected[connected.length - 1]}` : connected[0]!;
   const folders = hasDrive && syncedFolderCount ? ` · ${syncedFolderCount} synced ${syncedFolderCount === 1 ? "folder" : "folders"}` : "";
   return { state: "connected", detail: `Connected · ${names}${folders}` };
 }

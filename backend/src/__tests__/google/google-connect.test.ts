@@ -38,11 +38,12 @@ describe("createGoogleConnectSession", () => {
     expect(pollGoogleConnectSession("ws-1", "user-1", body.code).status).toBe(200);
   });
 
-  it("refuses a new connect when the user already has both Google products active", async () => {
+  it("refuses a new connect when the user already has every Google product active", async () => {
     const db = createFakeDb({
       connections: [
         { id: "c1", workspace_id: "ws-1", provider: "gmail", connected_by_user_id: "user-1", status: "active" },
         { id: "c2", workspace_id: "ws-1", provider: "google_drive", connected_by_user_id: "user-1", status: "active" },
+        { id: "c3", workspace_id: "ws-1", provider: "google_calendar", connected_by_user_id: "user-1", status: "active" },
       ],
     });
     const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client });
@@ -54,35 +55,44 @@ describe("createGoogleConnectSession", () => {
     const db = createFakeDb({ connections: [
       { id: "c1", workspace_id: "ws-1", provider: "gmail", connected_by_user_id: "user-1", status: "active" },
       { id: "c2", workspace_id: "ws-1", provider: "google_drive", connected_by_user_id: "user-1", status: "active", config_json: { scopes: ["https://www.googleapis.com/auth/drive.readonly"] } },
+      { id: "c3", workspace_id: "ws-1", provider: "google_calendar", connected_by_user_id: "user-1", status: "active" },
     ] });
     const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client });
     expect(response.status).toBe(200);
   });
 
-  it("lets a Gmail-only person connect again to add Google Drive", async () => {
+  it("lets a person without Calendar connect again to add it", async () => {
     const db = createFakeDb({
       connections: [
         { id: "c1", workspace_id: "ws-1", provider: "gmail", connected_by_user_id: "user-1", status: "active" },
+        { id: "c2", workspace_id: "ws-1", provider: "google_drive", connected_by_user_id: "user-1", status: "active" },
       ],
     });
     const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client });
     expect(response.status).toBe(200);
   });
 
-  it("remembers which products the sign-in was started for", async () => {
-    const db = createFakeDb();
-    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client }, ["google_drive"]);
-    const { code } = (await response.json()) as { code: string };
-    expect(getGoogleOAuthSession(code)).toMatchObject({ status: "pending", products: ["google_drive"] });
+  it("lets a Calendar row that lacks the events scope connect again", async () => {
+    const db = createFakeDb({
+      connections: [
+        { id: "c1", workspace_id: "ws-1", provider: "gmail", connected_by_user_id: "user-1", status: "active" },
+        { id: "c2", workspace_id: "ws-1", provider: "google_drive", connected_by_user_id: "user-1", status: "active" },
+        { id: "c3", workspace_id: "ws-1", provider: "google_calendar", connected_by_user_id: "user-1", status: "active", config_json: { scopes: ["openid"] } },
+      ],
+    });
+    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client });
+    expect(response.status).toBe(200);
   });
 
-  it("asks Google only for the chosen products", async () => {
+  it("always asks Google for every product", async () => {
     const db = createFakeDb();
-    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client }, ["gmail", "google_drive"]);
+    const response = await createGoogleConnectSession("ws-1", "user-1", { settings: () => settings, db: db.client });
     const { authUrl } = (await response.json()) as { authUrl: string };
     const scopes = new URL(authUrl).searchParams.get("scope") ?? "";
     expect(scopes).toContain("gmail.readonly");
     expect(scopes).toContain("auth/drive");
+    expect(scopes).toContain("calendar.events");
+    expect(scopes).toContain("calendar.calendarlist.readonly");
   });
 
   it("ignores a teammate's Gmail connection", async () => {

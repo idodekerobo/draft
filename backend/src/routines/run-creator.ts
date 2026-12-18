@@ -16,7 +16,7 @@ export interface ParentRoutine {
 }
 
 /** The access a routine holds. A run may give a routine no more than it holds itself. */
-export type RoutineAccess = Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "postChannels" | "github"> & Partial<Pick<AgentRoutineConfig, "harness" | "builtInTools" | "toolset">>;
+export type RoutineAccess = Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "github"> & Partial<Pick<AgentRoutineConfig, "harness" | "builtInTools" | "toolset">>;
 
 async function runTaskId(client: SupabaseClient, runId: string, workspaceId: string): Promise<string | null> {
   const { data, error } = await client.from("agent_runs").select("scheduled_task_id").eq("id", runId).eq("workspace_id", workspaceId).maybeSingle();
@@ -84,6 +84,7 @@ export function widerAccess(parent: RoutineAccess | null, child: RoutineAccess):
   if (child.canNotify && !parent?.canNotify) return "canNotify";
   if (child.canReadGmail && !parent?.canReadGmail) return "canReadGmail";
   if (child.canEditDrive && !parent?.canEditDrive) return "canEditDrive";
+  if (child.canUseCalendar && !parent?.canUseCalendar) return "canUseCalendar";
   if (child.postChannels !== undefined) {
     const allowed = parent?.postChannels;
     const wider = allowed === undefined || (allowed !== "joined" && (child.postChannels === "joined" || !isSubset(child.postChannels, allowed, channelKey)));

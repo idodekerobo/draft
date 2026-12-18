@@ -27,7 +27,7 @@ describe("which tools leave an event", () => {
 
 describe("the events tools leave", () => {
   it("every adapter verb that changes state has an event, or says why not", () => {
-    const STATE_VERBS = ["post", "create", "edit"] as const;
+    const STATE_VERBS = ["post", "create", "edit", "delete"] as const;
     for (const adapter of createConnectionAdapters(fakeClient(fakeDb()), {})) {
       for (const action of adapter.actions.filter((a) => STATE_VERBS.includes(a.verb as never))) {
         expect(adapter.event, `${adapter.provider}.${action.verb}`).toBeDefined();

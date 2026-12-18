@@ -4,7 +4,7 @@ import { googleOAuthSettings, type GoogleOAuthSettings } from "../config";
 import { CURRENT_CREDENTIAL_KEY_VERSION, encryptCredentialPayload } from "../credentials/crypto";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
-import { DRIVE_READONLY_SCOPE, DRIVE_SCOPE, exchangeGoogleCode, GMAIL_READONLY_SCOPE, GMAIL_SCOPE, GoogleOAuthError, verifyGoogleIdToken } from "../connections/google/oauth";
+import { CALENDAR_EVENTS_SCOPE, DRIVE_READONLY_SCOPE, DRIVE_SCOPE, exchangeGoogleCode, GMAIL_READONLY_SCOPE, GMAIL_SCOPE, GoogleOAuthError, verifyGoogleIdToken } from "../connections/google/oauth";
 import { registerDriveSyncTask } from "../connections/google-drive/register-task";
 import { upsertConnection } from "../ingestion/upsert-source-item";
 import { oauthResultResponse } from "./oauth-result-page";
@@ -40,6 +40,7 @@ const defaultDependencies: GoogleCallbackDependencies = {
 const PRODUCTS = [
   { provider: "gmail", scopes: [GMAIL_READONLY_SCOPE, GMAIL_SCOPE], label: "Gmail", noun: "mailbox", codePrefix: "gmail", teammateCode: "gmail_mailbox_already_connected" },
   { provider: "google_drive", scopes: [DRIVE_READONLY_SCOPE, DRIVE_SCOPE], label: "Google Drive", noun: "Google account", codePrefix: "drive", teammateCode: "drive_account_already_connected" },
+  { provider: "google_calendar", scopes: [CALENDAR_EVENTS_SCOPE], label: "Google Calendar", noun: "Google account", codePrefix: "calendar", teammateCode: "calendar_account_already_connected" },
 ] as const;
 
 class ConnectRejected extends Error {
@@ -86,9 +87,10 @@ export async function handleGoogleCallback(
     if (!tokens.refreshToken || !tokens.idToken) {
       throw new ConnectRejected("google_no_refresh_token", "Google did not return a refresh token. Try connecting again.");
     }
-    const scoped = PRODUCTS.filter((product) => product.scopes.some((scope) => tokens.scopes.includes(scope)));
-    if (scoped.length === 0) {
-      throw new ConnectRejected("google_scope_missing", "Gmail or Google Drive access was not granted. Allow at least one and try again.");
+    // One sign-in asks for every product, and Google lets the person turn some off. Each product they kept is connected.
+    const granted = PRODUCTS.filter((product) => product.scopes.some((scope) => tokens.scopes.includes(scope)));
+    if (granted.length === 0) {
+      throw new ConnectRejected("google_scope_missing", "No Google access was granted. Allow at least one and try again.");
     }
     const identity = await deps.verifyIdToken(tokens.idToken, settings.clientId);
 
@@ -103,15 +105,6 @@ export async function handleGoogleCallback(
       "id" | "provider" | "connection_key" | "credential_id" | "connected_by_user_id" | "status" | "cursor_json" | "config_json"
     >[];
     const live = all.filter((row) => row.status !== "revoked");
-    // Google returns every scope granted before, so a Gmail sign-in carries Drive too. A product the
-    // person disconnected comes back only when this sign-in asked for it, or for Google as a whole.
-    const granted = scoped.filter((product) =>
-      !session.products || session.products.includes(product.provider) ||
-      !all.some((row) => row.provider === product.provider && row.connection_key === identity.sub && row.status === "revoked"));
-    if (granted.length === 0) {
-      throw new ConnectRejected("google_scope_missing", "Gmail or Google Drive access was not granted. Allow at least one and try again.");
-    }
-
     for (const product of granted) {
       const ofProduct = live.filter((row) => row.provider === product.provider);
       const sameAccount = ofProduct.find((row) => row.connection_key === identity.sub);
@@ -179,10 +172,12 @@ export async function handleGoogleCallback(
     resolveGoogleOAuthSession(state, { status: "connected" });
     const hasDrive = granted.some((product) => product.provider === "google_drive");
     const hasGmail = granted.some((product) => product.provider === "gmail");
+    const hasCalendar = granted.some((product) => product.provider === "google_calendar");
     const next = [
       hasGmail ? "Your agent searches and reads your mail only when you ask. Draft stores no mail." : null,
       hasDrive ? "Choose the Google Drive folders to sync in Connections. Every file in them goes into company context." : null,
-      hasGmail ? "If Claude Code was already open, restart it or run /mcp to see the Gmail tools." : null,
+      hasCalendar ? "Your agent reads and changes your calendar events only when you ask. Draft stores no calendar data." : null,
+      hasGmail || hasCalendar ? "If Claude Code was already open, restart it or run /mcp to see the new tools." : null,
     ].filter(Boolean).join(" ");
     return oauthResultResponse({
       kind: "success",

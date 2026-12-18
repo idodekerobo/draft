@@ -1,8 +1,8 @@
 export type Platform = "web" | "desktop";
-export type ToolId = "fireflies" | "granola" | "google" | "gmail" | "google-drive" | "claude-code" | "slack" | "github" | "linear" | "coding-sessions";
+export type ToolId = "fireflies" | "granola" | "google" | "gmail" | "google-calendar" | "google-drive" | "claude-code" | "slack" | "github" | "linear" | "coding-sessions";
 /** "sessions" is omitted from the onboarding group lists, which keep their current tools. */
 export type ToolGroup = "meetings" | "email" | "google" | "agent" | "team" | "sessions";
-/** Where a list shows. Onboarding offers one Google row. Connections lists Gmail and Google Drive apart. */
+/** Where a list shows. Onboarding offers one Google row. Connections lists Gmail, Google Calendar and Google Drive apart, and all three connect with the same Google sign-in. */
 export type ToolSurface = "onboarding" | "connections";
 /** Page headings. Data flowing into Draft, and Draft feeding an agent. */
 export type ToolSection = "sources" | "agent";
@@ -23,8 +23,9 @@ export interface ToolEntry {
 export const TOOL_REGISTRY: ToolEntry[] = [
   { id: "fireflies", name: "Fireflies", description: "Meeting notes from your Fireflies account", group: "meetings", scope: "personal", platforms: ["web", "desktop"], popularity: 80 },
   { id: "granola", name: "Granola", description: "Meeting notes from your Granola account", group: "meetings", scope: "personal", platforms: ["web", "desktop"], popularity: 60 },
-  { id: "google", name: "Google", description: "Gmail for your agent, Drive folders for team context", group: "google", scope: "personal", platforms: ["web", "desktop"], popularity: 95, surface: "onboarding" },
+  { id: "google", name: "Google", description: "Gmail and Calendar for your agent, Drive folders for team context", group: "google", scope: "personal", platforms: ["web", "desktop"], popularity: 95, surface: "onboarding" },
   { id: "gmail", name: "Gmail", description: "Your agent can search it. Nothing stored.", group: "email", scope: "personal", platforms: ["web", "desktop"], popularity: 75, surface: "connections" },
+  { id: "google-calendar", name: "Google Calendar", description: "Your agent can read and change your events. Nothing stored.", group: "google", scope: "personal", platforms: ["web", "desktop"], popularity: 74, surface: "connections" },
   { id: "claude-code", name: "Claude Code, Codex or Cursor", description: "Gives your agent your team's context", group: "agent", scope: "personal", platforms: ["web", "desktop"], popularity: 100 },
   { id: "slack", name: "Slack", description: "Reads the channels you choose", group: "team", scope: "workspace", platforms: ["web", "desktop"], popularity: 100 },
   { id: "github", name: "GitHub", description: "Reads pull requests and commits", group: "team", scope: "workspace", platforms: ["web", "desktop"], popularity: 90 },
@@ -69,8 +70,9 @@ const TOOL_ALIASES: Partial<Record<ToolId, string[]>> = {
   "claude-code": ["claude", "codex", "cursor", "agent"],
   "coding-sessions": ["sessions", "terminal"],
   github: ["gh"],
-  google: ["gmail", "drive", "email", "docs"],
+  google: ["gmail", "drive", "email", "docs", "calendar"],
   gmail: ["google", "email"],
+  "google-calendar": ["google", "calendar", "events", "meetings"],
   "google-drive": ["drive", "docs", "sheets", "slides"],
 };
 
