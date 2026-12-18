@@ -189,6 +189,14 @@ describe("edit a series", () => {
 });
 
 describe("edit this and following", () => {
+  it("stops an unattended caller from splitting a series that has guests", async () => {
+    const day = instance("2026-12-10");
+    const { api, calls } = fakeApi([master, day], { instances: [instance("2026-12-09")] });
+    const result = await editEvent(api, { eventId: day.id, scope: "following", title: "x" }, NOW, { unattended: true });
+    expect(failed(result)).toBe("not_permitted");
+    expect(calls.filter((call) => call.method !== "get")).toHaveLength(0);
+  });
+
   it("starts a new series, then cuts the old one just before the occurrence, turning a COUNT into what is left", async () => {
     const day = instance("2026-12-10");
     const before = Array.from({ length: 9 }, (_, index) => instance(`2026-12-0${index + 1}`));

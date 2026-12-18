@@ -93,6 +93,18 @@ describe("routine permissions", () => {
     expect(granted).toContainEqual({ tool: "connections.post", provider: "google_drive", limits: { maxPerRun: 10 } });
   });
 
+  it("grants Calendar reads and capped writes only when enabled and the owner is connected", () => {
+    const connected = new Set(["google_calendar"]);
+    const base = routinePermissions({}, connected);
+    expect(routinePermissions({ canUseCalendar: false }, connected)).toEqual(base);
+    expect(routinePermissions({ canUseCalendar: true }, new Set())).toEqual(base);
+    const granted = routinePermissions({ canUseCalendar: true }, connected);
+    for (const tool of ["connections.list", "connections.search", "connections.read"]) expect(granted).toContainEqual({ tool, provider: "google_calendar" });
+    expect(granted).toContainEqual({ tool: "connections.create", provider: "google_calendar", limits: { maxPerRun: 10 } });
+    expect(granted).toContainEqual({ tool: "connections.edit", provider: "google_calendar", limits: { maxPerRun: 20 } });
+    expect(granted).toContainEqual({ tool: "connections.delete", provider: "google_calendar", limits: { maxPerRun: 10 } });
+  });
+
   it("lets every routine run create up to 5 routines, and a routine's runs manage routines through the per-call guards", () => {
     expect(ROUTINE_CREATE_MAX_PER_RUN).toBe(5);
     expect(routinePermissions({})).toContainEqual({ tool: "routines.create", limits: { maxPerRun: ROUTINE_CREATE_MAX_PER_RUN } });

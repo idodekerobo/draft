@@ -54,8 +54,8 @@ const runs: RoutineRun[] = [
   { id: "run-1", status: "completed", startedAt: "2026-10-26T09:00:00.000Z", endedAt: "2026-10-26T09:03:00.000Z" },
 ];
 
-function setup(options: { connectedProviders?: RoutinesResponse["connectedProviders"]; gmailConnected?: boolean; driveConnected?: boolean; onReconnect?: () => void; canEdit?: boolean; routines?: Routine[]; createRoutine?: DraftApi["createRoutine"]; updateRoutine?: DraftApi["updateRoutine"]; deleteRoutine?: DraftApi["deleteRoutine"]; agents?: RoutinesResponse["agents"]; renderAgentSetup?: (harness: string, status: RoutineAgentStatus, refresh: () => void) => ReactNode; initialOpenId?: string; track?: import("../analytics/events").TrackFn; runRoutine?: (id: string) => Promise<RoutineRunOutcome> } = {}) {
-  const response: RoutinesResponse = { routines: options.routines ?? [agentRoutine()], canEdit: options.canEdit ?? true, agents: options.agents, connectedProviders: options.connectedProviders, gmailConnected: options.gmailConnected, driveConnected: options.driveConnected };
+function setup(options: { connectedProviders?: RoutinesResponse["connectedProviders"]; gmailConnected?: boolean; driveConnected?: boolean; calendarConnected?: boolean; onReconnect?: () => void; canEdit?: boolean; routines?: Routine[]; createRoutine?: DraftApi["createRoutine"]; updateRoutine?: DraftApi["updateRoutine"]; deleteRoutine?: DraftApi["deleteRoutine"]; agents?: RoutinesResponse["agents"]; renderAgentSetup?: (harness: string, status: RoutineAgentStatus, refresh: () => void) => ReactNode; initialOpenId?: string; track?: import("../analytics/events").TrackFn; runRoutine?: (id: string) => Promise<RoutineRunOutcome> } = {}) {
+  const response: RoutinesResponse = { routines: options.routines ?? [agentRoutine()], canEdit: options.canEdit ?? true, agents: options.agents, connectedProviders: options.connectedProviders, gmailConnected: options.gmailConnected, driveConnected: options.driveConnected, calendarConnected: options.calendarConnected };
   const getRoutineRuns = mock(async () => runs);
   const createRoutine = mock(options.createRoutine ?? (async (input: CreateRoutineInput) => agentRoutine({ id: "new", title: input.title, agent: { prompt: input.prompt, harness: "claude", model: input.model, createdByName: "Maya", lastRun: null } })));
   const updateRoutine = mock(options.updateRoutine ?? (async () => response.routines[0]!));
@@ -216,21 +216,23 @@ describe("creating a routine", () => {
     expect(createRoutine.mock.calls[0]![0]).toMatchObject({ canEditDrive: false });
   });
 
-  it("offers Read my Gmail off by default and sends it only when turned on", async () => {
-    const { createRoutine } = setup({ routines: [], gmailConnected: true });
+  it("turns Read my Gmail and Use my calendar on by default when connected, and sends the choice", async () => {
+    const { createRoutine } = setup({ routines: [], gmailConnected: true, calendarConnected: true });
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "New routine" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Edit access" }));
     const gmail = within(dialog).getByLabelText("Read my Gmail") as HTMLInputElement;
-    expect(gmail.checked).toBe(false);
+    const calendar = within(dialog).getByLabelText("Use my calendar") as HTMLInputElement;
+    expect(gmail.checked).toBe(true);
+    expect(calendar.checked).toBe(true);
     fireEvent.click(gmail);
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Inbox watch" } });
     fireEvent.change(within(dialog).getByLabelText("What should it do?"), { target: { value: "Flag urgent mail." } });
 
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create routine" })));
     await waitFor(() => expect(createRoutine).toHaveBeenCalledTimes(1));
-    expect(createRoutine.mock.calls[0]![0]).toMatchObject({ canReadGmail: true });
+    expect(createRoutine.mock.calls[0]![0]).toMatchObject({ canReadGmail: false, canUseCalendar: true });
   });
 
   it("shows Gmail as not connected with a Connect action when the viewer has no Gmail", async () => {

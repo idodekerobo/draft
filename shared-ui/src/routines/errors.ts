@@ -16,6 +16,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   canNotify: "Choose whether it may message teammates.",
   canReadGmail: "Choose whether it may read your Gmail.",
   canEditDrive: "Choose whether it may edit Drive files.",
+  canUseCalendar: "Choose whether it may use your calendar.",
   postChannels: "Choose up to 20 channels.",
   github: "Choose repositories Draft can reach.",
 };
@@ -37,6 +38,7 @@ export function toRoutineError(code: string, field?: string): RoutineError {
   if (code === "codex_not_connected" || code === "codex_needs_reconnect") return new RoutineError("Connect Codex for routines first.", "harness");
   if (code === "claude_not_connected" || code === "claude_needs_reconnect") return new RoutineError("Connect Claude Code for routines first.", "harness");
   if (code === "drive_not_connected") return new RoutineError("Connect your Google Drive in Connections first.", "canEditDrive");
+  if (code === "calendar_not_connected") return new RoutineError("Connect your Google Calendar in Connections first.", "canUseCalendar");
   if (code === "gmail_not_connected") return new RoutineError("Connect your Gmail in Connections first.", "canReadGmail");
   if (code === "too_far_ahead") return new RoutineError(`That time is more than ${ROUTINE_ONCE_MAX_DAYS} days away. Pick a closer time.`, "when");
   if (code === "in_the_past") return new RoutineError("That time has already passed. Pick a later time.", "when");

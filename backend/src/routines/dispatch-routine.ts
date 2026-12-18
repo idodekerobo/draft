@@ -142,7 +142,7 @@ export async function dispatchAgentRoutine(options: DispatchAgentRoutineOptions)
       : manual
         ? { type: "manual" as const, requestedBy: parseUserId(manual.requestedBy) }
         : undefined;
-    const ownerConnectionProviders = routine.canReadGmail || routine.canEditDrive
+    const ownerConnectionProviders = routine.canReadGmail || routine.canEditDrive || routine.canUseCalendar
       ? await personalConnectionProvidersOrNone(client, task.workspace_id, task.created_by_user_id, "routine_dispatch")
       : undefined;
     const run = buildRoutineRunSpec({

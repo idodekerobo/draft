@@ -959,3 +959,5 @@ Every command accepts `--json`. Most `--json` invocations write exactly one JSON
 - [Connect Draft to your agent](./connect-draft-to-your-agent.md)
 
 Use `draft routines create --edit-drive` or `--no-edit-drive` to choose whether a routine may create, edit and comment on files in synced Google Drive folders as its owner. When omitted, a new routine enables access if its owner has Google Drive connected. `draft routines update` accepts the same switches.
+
+Google access works the same way for your calendar and Gmail: `--use-calendar` or `--no-use-calendar`, and `--read-gmail` or `--no-read-gmail`. A new routine that a person creates turns each one on when its owner has that connection, unless you choose otherwise. A routine's calendar access lists, searches and reads events, and creates (up to 10 per run), edits (20) and deletes (10) them. It never emails guests, and it cannot use `--scope following` on an event with guests. A routine an agent run creates gets none of these unless it asks, and never more than its parent has.

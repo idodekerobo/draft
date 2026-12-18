@@ -48,11 +48,16 @@ export interface DeleteEventInput {
 }
 
 export interface WriteFailure { ok: false; code: string; message: string }
+/** What a caller may not do. A routine runs with nobody watching, so it never emails guests and never splits a series that has guests. */
+export interface WritePolicy { unattended?: boolean }
+
 export type WriteResult = { ok: true; output: Record<string, unknown>; summary: string } | WriteFailure;
 
 const refuse = (code: string, message: string): WriteFailure => ({ ok: false, code, message });
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const MAX_GUESTS = 100;
+const FOLLOWING_WITH_GUESTS = "A routine cannot use scope following on an event with guests, because it resets their answers. Use this or series, or ask a person.";
+const hasOtherGuests = (event: CalendarEvent) => Boolean(event.attendees?.some((attendee) => !attendee.self && !attendee.resource));
 const NO_EMAIL_NOTE = "No email was sent, but the event is already on your guests' calendars. Pass emailGuests to email them.";
 
 const sendUpdates = (emailGuests: boolean | undefined, hasGuests: boolean) => (emailGuests && hasGuests ? "all" as const : "none" as const);
@@ -153,7 +158,7 @@ const isTargetFailure = (value: Target | WriteFailure): value is WriteFailure =>
 
 const seriesId = (target: Target) => target.event.recurringEventId ?? target.event.id;
 
-export async function editEvent(api: CalendarApi, input: EditEventInput, now: () => Date): Promise<WriteResult> {
+export async function editEvent(api: CalendarApi, input: EditEventInput, now: () => Date, policy: WritePolicy = {}): Promise<WriteResult> {
   const calendarId = input.calendarId ?? "primary";
   const zoneProblem = checkZone(input.timeZone);
   if (zoneProblem) return zoneProblem;
@@ -173,7 +178,7 @@ export async function editEvent(api: CalendarApi, input: EditEventInput, now: ()
   if (target.isGuest) return refuse("guest_can_only_respond", "You are a guest on this event, so you can only change your answer (response). Ask the organizer to change anything else.");
   if (target.scope === "following") {
     const first = await firstOccurrence(api, calendarId, target);
-    if (!first) return editFollowing(api, calendarId, target, input, add, remove);
+    if (!first) return editFollowing(api, calendarId, target, input, add, remove, policy);
     target.scope = "series";
   }
   return editWhole(api, calendarId, target, input, add, remove, now);
@@ -321,8 +326,9 @@ async function cutSeries(api: CalendarApi, calendarId: string, master: CalendarE
   return recurrence;
 }
 
-async function editFollowing(api: CalendarApi, calendarId: string, target: Target, input: EditEventInput, add: string[], remove: string[]): Promise<WriteResult> {
+async function editFollowing(api: CalendarApi, calendarId: string, target: Target, input: EditEventInput, add: string[], remove: string[], policy: WritePolicy): Promise<WriteResult> {
   const master = await api.getEvent(calendarId, seriesId(target));
+  if (policy.unattended && (hasOtherGuests(master) || add.length > 0)) return refuse("not_permitted", FOLLOWING_WITH_GUESTS);
   const rule = ruleOf(master.recurrence ?? []);
   if (!rule) return refuse("invalid_input", "This series has no repeat rule that can be split.");
   const occurrence = target.event;
@@ -371,7 +377,7 @@ async function editFollowing(api: CalendarApi, calendarId: string, target: Targe
   };
 }
 
-export async function deleteEvent(api: CalendarApi, input: DeleteEventInput): Promise<WriteResult> {
+export async function deleteEvent(api: CalendarApi, input: DeleteEventInput, policy: WritePolicy = {}): Promise<WriteResult> {
   const calendarId = input.calendarId ?? "primary";
   const target = await resolveTarget(api, calendarId, input.eventId, input.scope);
   if (isTargetFailure(target)) return target;
@@ -386,6 +392,7 @@ export async function deleteEvent(api: CalendarApi, input: DeleteEventInput): Pr
   if (target.scope === "following") {
     if (!(await firstOccurrence(api, calendarId, target))) {
       const master = await api.getEvent(calendarId, seriesId(target));
+      if (policy.unattended && hasOtherGuests(master)) return refuse("not_permitted", FOLLOWING_WITH_GUESTS);
       await cutSeries(api, calendarId, master, target.event.originalStartTime ?? target.event.start!, emails);
       return { ok: true, summary: "Deleted this and following calendar events", output: { provider: "google_calendar", deleted: true, scope: "following", emailedGuests: emails === "all", seriesId: master.id } };
     }

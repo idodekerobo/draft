@@ -277,6 +277,21 @@ describe("Google Calendar writes through the tools", () => {
     expect(await noGrant.invoke(runCaller({ ...run, permissions: [] } as never), "connections.delete", { provider: "google_calendar", eventId: "a" })).toMatchObject({ status: "denied", code: "not_permitted" });
   });
 
+  it("never lets a run email guests", async () => {
+    const sent: Sent[] = [];
+    const run = {
+      id: parseAgentRunId("33333333-3333-4333-8333-333333333333"), kind: "routine" as const, workspaceId: parseWorkspaceId(WS),
+      trigger: { type: "cron" as const, scheduledTaskId: parseScheduledTaskId("66666666-6666-4666-8666-666666666666"), occurrenceAt: parseIsoTimestamp("2026-12-18T09:00:00.000Z") },
+      onBehalfOf: parseUserId(OWNER), execution: sandboxExecution("claude-print"), toolset: { nativeTools: [], mcpServers: [], skills: [], instructions: [] },
+      computer: sandboxComputer("open", SANDBOX_RUN_DIRECTORY), harness: "claude" as const, model: null, instructions: "",
+      inputs: { contextVersionId: parseContextVersionId("77777777-7777-4777-8777-777777777777") },
+      permissions: [{ tool: "connections.delete", provider: "google_calendar", limits: { maxPerRun: 2 } }], output: { type: "text" as const },
+    };
+    const result = await setup(writeFetch(sent)).invoke(runCaller(run as never), "connections.delete", { provider: "google_calendar", eventId: "a", emailGuests: true });
+    expect(result).toMatchObject({ status: "refused", code: "not_permitted" });
+    expect(sent).toHaveLength(0);
+  });
+
   it("refuses Drive-only fields on a Calendar call and calendar fields on a Drive call", async () => {
     const { invoke } = setup(writeFetch([]));
     expect(await invoke(person(OWNER), "connections.create", { provider: "google_calendar", type: "doc", title: "x", folderId: "F" })).toMatchObject({ status: "refused", code: "invalid_input" });

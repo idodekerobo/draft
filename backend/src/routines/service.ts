@@ -1,5 +1,6 @@
 import { stepPermissionsFit } from "./check-step-permissions";
 import { driveWriteAllowed } from "../connections/google-drive/access";
+import { CALENDAR_EVENTS_SCOPE } from "../connections/google/oauth";
 import { isConfigurableBuiltIn, parseBuiltInConfig, type BuiltInRoutineConfig } from "./built-in-config";
 import { captureProductEvent, type RoutineAttribution } from "../observability/product-analytics";
 import { randomUUID } from "node:crypto";
@@ -73,6 +74,8 @@ export interface AgentRoutineInfo extends Omit<AgentRoutineConfig, "title"> {
   ownerGmailConnected: boolean;
   /** Whether the routine's owner has their own live Google Drive connection. */
   ownerDriveConnected: boolean;
+  /** Whether the routine's owner has their own live Google Calendar connection. */
+  ownerCalendarConnected: boolean;
   /** Whether the person who asked for this list owns the routine. Absent when nobody asked. */
   ownedByViewer?: boolean;
 }
@@ -120,7 +123,7 @@ export interface Routine {
 type ConnectionInfo = Pick<ConnectionRow, "id" | "provider" | "status">;
 type RunInfo = Pick<AgentRunRow, "status" | "outcome" | "completed_at">;
 
-export type ScheduleErrorCode = "not_found" | "forbidden" | "gmail_not_connected" | "drive_not_connected" | WhenRefusal["code"];
+export type ScheduleErrorCode = "not_found" | "forbidden" | "gmail_not_connected" | "drive_not_connected" | "calendar_not_connected" | WhenRefusal["code"];
 
 export class ScheduleServiceError extends Error {
   constructor(
@@ -314,7 +317,7 @@ async function loadCreatorSessions(workspaceId: string, runIds: string[]): Promi
 }
 
 /** Which of these users have their own live connection to the provider. A failed lookup counts as none. */
-async function loadOwnerProviders(workspaceId: string, userIds: string[], provider: "gmail" | "google_drive"): Promise<Set<string>> {
+async function loadOwnerProviders(workspaceId: string, userIds: string[], provider: "gmail" | "google_drive" | "google_calendar"): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   const { data, error } = await serviceClient
     .from("connections")
@@ -327,7 +330,7 @@ async function loadOwnerProviders(workspaceId: string, userIds: string[], provid
     await recordError({ workspaceId, operation: "read", code: "routine_owner_connection_lookup_failed", message: `Loading which routine owners have ${provider} failed`, error });
     return new Set();
   }
-  return new Set(((data ?? []) as Array<{ connected_by_user_id: string | null; config_json?: { scopes?: string[] } }>).flatMap((row) => (row.connected_by_user_id && (provider !== "google_drive" || driveWriteAllowed(row.config_json?.scopes)) ? [row.connected_by_user_id] : [])));
+  return new Set(((data ?? []) as Array<{ connected_by_user_id: string | null; config_json?: { scopes?: string[] } }>).flatMap((row) => (row.connected_by_user_id && (provider === "gmail" || (provider === "google_drive" ? driveWriteAllowed(row.config_json?.scopes) : !row.config_json?.scopes || row.config_json.scopes.includes(CALENDAR_EVENTS_SCOPE))) ? [row.connected_by_user_id] : [])));
 }
 
 /** Turning on Gmail needs the owner's own connection. A routine that already has it keeps working if Gmail drops. */
@@ -342,6 +345,25 @@ export async function assertOwnerDrive(workspaceId: string, ownerId: string | nu
   if (!turningOn) return;
   if (ownerId && (await loadOwnerProviders(workspaceId, [ownerId], "google_drive")).has(ownerId)) return;
   throw new ScheduleServiceError("drive_not_connected", "canEditDrive", "Google Drive is not connected for the routine's owner. The owner connects Google on the Connections page.");
+}
+
+/** Turning on Calendar needs the owner's own connection. A routine that already has it keeps working if Calendar drops. */
+async function assertOwnerCalendar(workspaceId: string, ownerId: string | null, turningOn: boolean): Promise<void> {
+  if (!turningOn) return;
+  if (ownerId && (await loadOwnerProviders(workspaceId, [ownerId], "google_calendar")).has(ownerId)) return;
+  throw new ScheduleServiceError("calendar_not_connected", "canUseCalendar", "Google Calendar is not connected for the routine's owner. The owner connects Google on the Connections page.");
+}
+
+/** Which Google abilities a new routine gets by default: each one the owner has connected. */
+async function googleDefaults(workspaceId: string, userId: string | null): Promise<{ gmail: boolean; drive: boolean; calendar: boolean }> {
+  if (!userId) return { gmail: false, drive: false, calendar: false };
+  const owned = await Promise.all((["gmail", "google_drive", "google_calendar"] as const).map(async (provider) => (await loadOwnerProviders(workspaceId, [userId], provider)).has(userId)));
+  return { gmail: owned[0]!, drive: owned[1]!, calendar: owned[2]! };
+}
+
+/** Whether the person has their own live Google Calendar connection. */
+export async function ownerHasCalendar(workspaceId: string, userId: string | null): Promise<boolean> {
+  return !!userId && (await loadOwnerProviders(workspaceId, [userId], "google_calendar")).has(userId);
 }
 
 /** Whether the person has their own live Google Drive connection. */
@@ -364,7 +386,7 @@ async function buildRoutines(
 
   const creatorRunIds = [...new Set(tasks.flatMap((task) => (task.created_by_run_id ? [task.created_by_run_id] : [])))];
   const gmailOwnerIds = [...new Set(tasks.flatMap((task) => (task.task_type === "agent_routine" && task.created_by_user_id ? [task.created_by_user_id] : [])))];
-  const [connections, lastRun, names, lastAgentRuns, connectedProviders, creatorSessions, gmailOwners, driveOwners] = await Promise.all([
+  const [connections, lastRun, names, lastAgentRuns, connectedProviders, creatorSessions, gmailOwners, driveOwners, calendarOwners] = await Promise.all([
     knownConnections ?? loadConnections(workspaceId, connectionIds),
     hasSynthesis ? loadLastSynthesisRun(workspaceId) : Promise.resolve(null),
     loadUserNames(workspaceId, editorIds),
@@ -373,6 +395,7 @@ async function buildRoutines(
     loadCreatorSessions(workspaceId, creatorRunIds),
     loadOwnerProviders(workspaceId, gmailOwnerIds, "gmail"),
     loadOwnerProviders(workspaceId, gmailOwnerIds, "google_drive"),
+    loadOwnerProviders(workspaceId, gmailOwnerIds, "google_calendar"),
   ]);
 
   return tasks.flatMap((task): Routine[] => {
@@ -386,6 +409,7 @@ async function buildRoutines(
       // Gmail is personal: a routine reads its owner's mailbox, so only the owner's connection counts.
       const ownerHasGmail = !!task.created_by_user_id && gmailOwners.has(task.created_by_user_id);
       const ownerHasDriveConnection = !!task.created_by_user_id && driveOwners.has(task.created_by_user_id);
+      const ownerHasCalendarConnection = !!task.created_by_user_id && calendarOwners.has(task.created_by_user_id);
       const agent: AgentRoutineInfo = {
         ...agentConfig,
         builtInTools: effectiveBuiltInTools(config),
@@ -395,9 +419,11 @@ async function buildRoutines(
           ...routineProviders(config).filter((provider) => !connectedProviders.includes(provider)),
           ...(config.canReadGmail && !ownerHasGmail ? ["gmail"] : []),
           ...(config.canEditDrive && !ownerHasDriveConnection ? ["google_drive"] : []),
+          ...(config.canUseCalendar && !ownerHasCalendarConnection ? ["google_calendar"] : []),
         ],
         ownerGmailConnected: ownerHasGmail,
         ownerDriveConnected: ownerHasDriveConnection,
+        ownerCalendarConnected: ownerHasCalendarConnection,
         ...(viewerId !== undefined ? { ownedByViewer: task.created_by_user_id === viewerId } : {}),
       };
       const routine = toRoutine(
@@ -524,6 +550,8 @@ export async function updateRoutine(
   await assertOwnerGmail(task.workspace_id, task.created_by_user_id, patch.agent?.canReadGmail === true && !wasReadingGmail);
   const wasEditingDrive = parseAgentRoutineConfig(task.config_json)?.canEditDrive === true;
   await assertOwnerDrive(task.workspace_id, task.created_by_user_id, patch.agent?.canEditDrive === true && !wasEditingDrive);
+  const wasUsingCalendar = parseAgentRoutineConfig(task.config_json)?.canUseCalendar === true;
+  await assertOwnerCalendar(task.workspace_id, task.created_by_user_id, patch.agent?.canUseCalendar === true && !wasUsingCalendar);
   const changes: Partial<ScheduledTaskRow> = {};
   if (patch.enabled !== undefined) changes.enabled = patch.enabled;
   if (patch.agent) changes.config_json = { ...patch.agent };
@@ -784,11 +812,19 @@ export async function createAgentRoutine(
   now: Date = new Date(),
 ): Promise<Routine> {
   if (!(await canEditSchedules(workspaceId, creator.userId))) throw new ScheduleServiceError("forbidden");
-  await assertOwnerGmail(workspaceId, creator.userId, input.config.canReadGmail === true);
-  // New routines edit Drive by default when the owner has it. A saved routine without the field stays off.
-  const config = input.config.canEditDrive === undefined && creator.via !== "run" && creator.via !== "system" && (await ownerHasDrive(workspaceId, creator.userId)) ? { ...input.config, canEditDrive: true } : input.config;
+  // A routine a person creates gets each Google ability its owner has connected, unless it says otherwise. A saved routine without the field stays off.
+  const byPerson = creator.via !== "run" && creator.via !== "system";
+  const defaults = byPerson && [input.config.canReadGmail, input.config.canEditDrive, input.config.canUseCalendar].includes(undefined) ? await googleDefaults(workspaceId, creator.userId) : null;
+  const config = defaults ? {
+    ...input.config,
+    ...(input.config.canReadGmail === undefined && defaults.gmail ? { canReadGmail: true } : {}),
+    ...(input.config.canEditDrive === undefined && defaults.drive ? { canEditDrive: true } : {}),
+    ...(input.config.canUseCalendar === undefined && defaults.calendar ? { canUseCalendar: true } : {}),
+  } : input.config;
+  await assertOwnerGmail(workspaceId, creator.userId, config.canReadGmail === true);
   await assertOwnerDrive(workspaceId, creator.userId, config.canEditDrive === true);
-  if (!stepPermissionsFit(config)) throw new ScheduleServiceError("drive_not_connected", "canEditDrive", "A step uses Google Drive, so the routine needs canEditDrive: true and the owner's Google Drive connected.");
+  await assertOwnerCalendar(workspaceId, creator.userId, config.canUseCalendar === true);
+  if (!stepPermissionsFit(config)) throw new ScheduleServiceError("drive_not_connected", "canEditDrive", "A step asks for access the routine does not have. Turn on the matching Google ability and connect Google for the owner.");
   const resolved = resolveWhenOrThrow(input.when, now);
   const enabled = input.enabled ?? true;
 

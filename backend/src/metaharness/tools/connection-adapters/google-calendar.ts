@@ -7,7 +7,7 @@ import { recordError } from "../../../errors/record-error";
 import { calendarAccessFor } from "../../../connections/google-calendar/access";
 import { CalendarApiError, type CalendarApi, type CalendarEvent, type CalendarListEntry } from "../../../connections/google-calendar/api";
 import { renderEvent, renderEventSummary, startMs } from "../../../connections/google-calendar/render";
-import { createEvent, deleteEvent, editEvent, type WriteResult } from "../../../connections/google-calendar/write";
+import { createEvent, deleteEvent, editEvent, type WritePolicy, type WriteResult } from "../../../connections/google-calendar/write";
 import { countRunToolCalls } from "../../../people/limits";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
 import type { ConnectionAdapter, ConnectionVerb, CreateInput, DeleteInput, EditInput, ProviderAction, ReadInput, SearchInput } from "./types";
@@ -228,11 +228,13 @@ export function createCalendarAdapter(client: SupabaseClient, deps: CalendarTool
   }
 
   /** Runs a write, then turns its result into the tool's answer. */
-  async function write(caller: ToolCaller, verb: WriteVerb, work: (api: CalendarApi) => Promise<WriteResult>): Promise<ToolHandlerResult> {
+  async function write(caller: ToolCaller, verb: WriteVerb, emailGuests: boolean | undefined, work: (api: CalendarApi, policy: WritePolicy) => Promise<WriteResult>): Promise<ToolHandlerResult> {
+    const unattended = callerRun(caller) !== null;
+    if (unattended && emailGuests) return refuse("not_permitted", "A routine cannot email guests. Leave emailGuests out; guests still see the change on their calendars.");
     const capped = await runCap(caller, verb);
     if (capped) return capped;
     return withCalendar(caller, async (api) => {
-      const result = await work(api);
+      const result = await work(api, { unattended });
       return result.ok ? { status: "ok", output: result.output, summary: result.summary } : refuse(result.code, result.message);
     });
   }
@@ -252,15 +254,15 @@ export function createCalendarAdapter(client: SupabaseClient, deps: CalendarTool
       if (input.type !== "event") return Promise.resolve(refuse("invalid_input", "Google Calendar create takes type event."));
       if (!input.start) return Promise.resolve(refuse("invalid_input", "Google Calendar create needs start."));
       if (input.folderId || input.content || input.values) return Promise.resolve(refuse("invalid_input", "folderId, content and values are for Google Drive files."));
-      return write(caller, "create", (api) => createEvent(api, eventFields(input)));
+      return write(caller, "create", input.emailGuests, (api) => createEvent(api, eventFields(input)));
     },
     edit: ({ caller }, input: EditInput) => {
       if (!input.eventId) return Promise.resolve(refuse("invalid_input", "Google Calendar edit needs eventId, from connections.search."));
       if (input.fileId || input.oldText || input.newText || input.appendText || input.range || input.values || input.expected || input.append || input.suggest) return Promise.resolve(refuse("invalid_input", "Those fields are for Google Drive files."));
       const { fileId: _fileId, oldText: _a, newText: _b, appendText: _c, range: _d, values: _e, expected: _f, append: _g, suggest: _h, ...fields } = input;
-      return write(caller, "edit", (api) => editEvent(api, { ...fields, eventId: input.eventId! }, now));
+      return write(caller, "edit", input.emailGuests, (api, policy) => editEvent(api, { ...fields, eventId: input.eventId! }, now, policy));
     },
-    delete: ({ caller }, input: DeleteInput) => write(caller, "delete", (api) => deleteEvent(api, input)),
+    delete: ({ caller }, input: DeleteInput) => write(caller, "delete", input.emailGuests, (api, policy) => deleteEvent(api, input, policy)),
     describe: async ({ caller }) => {
       if (!caller.onBehalfOf) return {};
       const result = await withCalendar(caller, async (api) => ({

@@ -62,9 +62,11 @@ export interface AgentRoutine {
   /** Lets it search and read the owner's own Gmail. */
   canReadGmail?: boolean;
   canEditDrive?: boolean;
+  canUseCalendar?: boolean;
   /** Whether the routine's owner has their own Gmail connected. A teammate's never counts. */
   ownerGmailConnected?: boolean;
   ownerDriveConnected?: boolean;
+  ownerCalendarConnected?: boolean;
   /** Whether the viewer owns this routine. Only the owner can connect the Gmail it reads. */
   ownedByViewer?: boolean;
   postChannels?: "joined" | string[] | null;
@@ -125,6 +127,7 @@ export interface RoutinesResponse {
   /** Whether the person viewing has their own Gmail connected. Missing means unknown, so the form treats it as connected. */
   gmailConnected?: boolean;
   driveConnected?: boolean;
+  calendarConnected?: boolean;
 }
 
 /** What a person can change on an agent routine. Send only the fields that changed. */
@@ -137,6 +140,7 @@ export interface AgentRoutineEdit {
   canNotify?: boolean;
   canReadGmail?: boolean;
   canEditDrive?: boolean;
+  canUseCalendar?: boolean;
   postChannels?: "joined" | string[] | null;
   github?: { repos: string[]; access: "read" | "write" } | null;
   builtInTools?: string[];
@@ -169,6 +173,7 @@ export interface CreateRoutineInput {
   canNotify?: boolean;
   canReadGmail?: boolean;
   canEditDrive?: boolean;
+  canUseCalendar?: boolean;
   postChannels?: "joined" | string[] | null;
   github?: { repos: string[]; access: "read" | "write" } | null;
   builtInTools?: string[];

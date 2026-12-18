@@ -24,8 +24,8 @@ const WAIT_INTERVAL_MS = 5_000;
 const WAIT_TIMEOUT_MS = 30 * 60_000;
 
 const CREATE_VALUES = ["title", "prompt", "prompt-file", "harness", "model", "preset", "time", "weekday", "timezone", "in", "at", "on", "post-channels", "github", "github-access", "steps", "steps-file"];
-const CREATE_SWITCHES = ["edit-drive", "no-edit-drive", "notify", "no-schedule", "disabled"];
-const UPDATE_SWITCHES = ["edit-drive", "no-edit-drive", "notify", "no-notify", "no-post", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
+const CREATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-schedule", "disabled"];
+const UPDATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-notify", "no-post", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
 const LIST_SWITCHES = ["once", "upcoming", "fired", "mine"];
 
 const LIST_USAGE = "usage: draft routines list [<id>] [--once] [--upcoming | --fired] [--mine] [--json]";
@@ -198,7 +198,7 @@ function createRuleProblem(flags: Flags): string | undefined {
 
 function flagConflict(flags: Flags): string | undefined {
   const s = flags.switches;
-  for (const [a, b] of [["edit-drive", "no-edit-drive"], ["notify", "no-notify"], ["schedule", "no-schedule"], ["enable", "disable"]] as const) {
+  for (const [a, b] of [["edit-drive", "no-edit-drive"], ["use-calendar", "no-use-calendar"], ["read-gmail", "no-read-gmail"], ["notify", "no-notify"], ["schedule", "no-schedule"], ["enable", "disable"]] as const) {
     if (s.has(a) && s.has(b)) return `give --${a} or --${b}, not both`;
   }
   if (flags.values["post-channels"] !== undefined && s.has("no-post")) return "give --post-channels or --no-post, not both";
@@ -561,6 +561,10 @@ async function runCreate(args: string[]): Promise<number> {
   };
   if (flags.switches.has("edit-drive")) body.canEditDrive = true;
   if (flags.switches.has("no-edit-drive")) body.canEditDrive = false;
+  if (flags.switches.has("use-calendar")) body.canUseCalendar = true;
+  if (flags.switches.has("no-use-calendar")) body.canUseCalendar = false;
+  if (flags.switches.has("read-gmail")) body.canReadGmail = true;
+  if (flags.switches.has("no-read-gmail")) body.canReadGmail = false;
   if (flags.switches.has("notify")) body.canNotify = true;
   if (flags.values["post-channels"] !== undefined) body.postChannels = postChannelsValue(flags.values["post-channels"]);
   if (flags.values.github !== undefined) body.github = githubValue(flags);
@@ -581,6 +585,10 @@ function buildPatch(flags: Flags, promptText: string | undefined, when: Record<s
   const s = flags.switches;
   if (s.has("edit-drive")) patch.canEditDrive = true;
   if (s.has("no-edit-drive")) patch.canEditDrive = false;
+  if (s.has("use-calendar")) patch.canUseCalendar = true;
+  if (s.has("no-use-calendar")) patch.canUseCalendar = false;
+  if (s.has("read-gmail")) patch.canReadGmail = true;
+  if (s.has("no-read-gmail")) patch.canReadGmail = false;
   if (s.has("notify")) patch.canNotify = true;
   if (s.has("no-notify")) patch.canNotify = false;
   if (s.has("no-post")) patch.postChannels = null;
@@ -854,6 +862,9 @@ const SHARED_FLAGS = `  --title <text>           Name of the routine. Up to 120 
   --on <trigger>           Also run on this event. Repeat the flag or pass a comma list.
   --edit-drive / --no-edit-drive  Let it create and edit files in synced Drive folders as you.
                            Default on when your Google Drive is connected.
+  --use-calendar / --no-use-calendar  Let it read your calendars and create, change and delete events.
+                           It never emails guests. Default on when your Google Calendar is connected.
+  --read-gmail / --no-read-gmail  Let it search and read your Gmail. Default on when your Gmail is connected.
   --notify                 Let the agent message teammates on Slack.
   --post-channels <list>   joined (any channel Draft is in), or channel names such as #general,#eng.
   --github <repos>         owner/repo, or a comma list, the agent can use.
@@ -904,6 +915,8 @@ Changes only the fields you pass. Other fields stay as they are.
 
 ${SHARED_FLAGS}
   --edit-drive / --no-edit-drive  Turn access to edit synced Drive files on or off.
+  --use-calendar / --no-use-calendar  Turn access to your calendar on or off.
+  --read-gmail / --no-read-gmail  Turn access to read your Gmail on or off.
   --no-notify              Stop letting the agent message teammates on Slack.
   --no-post                Stop posting in Slack.
   --no-github              Remove GitHub access.
