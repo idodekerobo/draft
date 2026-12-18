@@ -762,7 +762,20 @@ draft connections create --provider google-drive --type sheet --title 'Tracker' 
 draft connections read --provider google-drive --file-id <id> --range "'Tracker'!A1:B2"
 draft connections edit --provider google-drive --file-id <id> --old-text '## Goals' --new-text '## Goals for Q1'
 draft connections edit --provider google-drive --file-id <id> --range "'Tracker'!A2:B2" --values '[["Q4","Ana"]]' --expected '[["Q3","Bo"]]'
+draft connections create --provider google-calendar --type event --title 'Lunch' --start 2026-12-21T12:00:00-05:00 --end 2026-12-21T13:00:00-05:00 --attendees ada@example.com --meet
+draft connections edit --provider google-calendar --event-id <id> --calendar-id <calendar-id> --start 2026-12-21T13:00:00-05:00 --end 2026-12-21T14:00:00-05:00
+draft connections edit --provider google-calendar --event-id <id> --response accepted
+draft connections edit --provider google-calendar --event-id <id> --scope following --title 'New name'
+draft connections delete --provider google-calendar --event-id <id> --scope series
 ```
+
+- **Calendar writes** use your own Google login. `create` takes `--type event`, `--title`,
+  `--start`, `--end`, and optionally `--time-zone`, `--all-day`, `--attendees` (comma separated),
+  `--location`, `--description`, `--meet`, `--recurrence` and `--calendar-id`. `edit` and
+  `delete` take `--event-id` and `--calendar-id` from `search`. For a repeating event, `--scope`
+  is `this`, `series` or `following`. `--response accepted|declined|tentative` answers an
+  invitation. Guests see changes on their own calendars at once; `--email-guests` also emails
+  them. See the Google Calendar section of [MCP](mcp.md) for the full rules.
 
 - **Drive writes** use your own Google login and work only inside synced
   folders. Each prints a `seeChange` command that shows exactly what changed.
@@ -810,7 +823,7 @@ draft connections read --provider fireflies --meeting-id <id> --content notes
   `--limit` (1 to 50, default 20; Granola allows at most 30), `--cursor`.
   Google Drive also takes `--file-id` (only inside that file) and
   `--include-history` (older versions). Google Calendar takes `--calendar-id` and
-  needs no `--query`: see [Google Calendar](google-calendar.md).
+  needs no `--query`: it lists the events that overlap `--since` to `--until`.
 - **Meetings:** `draft connections search --provider fireflies` lists your
   recent meetings. Add `--query` and `--content title` or `--content transcript`
   to search. Fireflies cannot search summaries. Granola defaults `--content`

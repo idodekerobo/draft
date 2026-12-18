@@ -1,5 +1,5 @@
 import { callPersonTool } from "../cloud-client.ts";
-import { runConnectionsDisconnect, runConnectionsCreate, runConnectionsEdit, runConnectionsJoin, runConnectionsLeave, runConnectionsPost, runConnectionsRead, runConnectionsSearch, takeProviderFlag, takeValueFlag, usageError } from "../integrations/tool-commands.ts";
+import { runConnectionsDisconnect, runConnectionsCreate, runConnectionsEdit, runConnectionsDelete, runConnectionsJoin, runConnectionsLeave, runConnectionsPost, runConnectionsRead, runConnectionsSearch, takeProviderFlag, takeValueFlag, usageError } from "../integrations/tool-commands.ts";
 import { createIntegrationOutput, INTEGRATION_ERROR_REGISTRY, type IntegrationErrorCode } from "../integrations/safe-output.ts";
 import { isInteractiveTerminal, parseAgentConnectArgs, runAgentConnect, toBackendProvider } from "../integrations/agent.ts";
 import { integrationsGroupHelp, integrationsSubcommandHelp } from "../integrations/help.ts";
@@ -376,6 +376,7 @@ export async function runIntegrations(args: string[]): Promise<number> {
   if (subcommand === "post") return runConnectionsPost(rest);
   if (subcommand === "create") return runConnectionsCreate(rest);
   if (subcommand === "edit") return runConnectionsEdit(rest);
+  if (subcommand === "delete") return runConnectionsDelete(rest);
 
   const json = args.includes("--json");
   return createIntegrationOutput({ json }).error("invalid_usage");

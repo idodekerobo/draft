@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { callerRun, findToolPermission } from "draft-core/tools";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolCaller } from "draft-core/tools";
 import { googleOAuthSettings, type GoogleOAuthSettings } from "../../../config";
@@ -6,14 +7,21 @@ import { recordError } from "../../../errors/record-error";
 import { calendarAccessFor } from "../../../connections/google-calendar/access";
 import { CalendarApiError, type CalendarApi, type CalendarEvent, type CalendarListEntry } from "../../../connections/google-calendar/api";
 import { renderEvent, renderEventSummary, startMs } from "../../../connections/google-calendar/render";
+import { createEvent, deleteEvent, editEvent, type WriteResult } from "../../../connections/google-calendar/write";
+import { countRunToolCalls } from "../../../people/limits";
 import { refuse, type ToolHandlerResult } from "../tool-registry";
-import type { ConnectionAdapter, ProviderAction, ReadInput, SearchInput } from "./types";
+import type { ConnectionAdapter, ConnectionVerb, CreateInput, DeleteInput, EditInput, ProviderAction, ReadInput, SearchInput } from "./types";
 
 export interface CalendarToolDeps {
   fetch?: typeof fetch;
   settings?: () => GoogleOAuthSettings | null;
   now?: () => Date;
+  /** Tests count a run's earlier calls without a database. */
+  countCalls?: (runId: string, tool: string, provider: string) => Promise<number>;
 }
+
+type WriteVerb = Extract<ConnectionVerb, "create" | "edit" | "delete">;
+const DEFAULT_CAPS: Record<WriteVerb, number> = { create: 10, edit: 20, delete: 10 };
 
 const DEFAULT_LIMIT = 20;
 const CALENDAR_CONCURRENCY = 3;
@@ -71,6 +79,55 @@ const CALENDAR_ACTIONS: ReadonlyArray<ProviderAction> = [
     verb: "read",
     description: "Read one event found with search: guests and their answers, your own answer, Meet link, repeat rule and description.",
     fields: { eventId: "From connections.search (an id of one occurrence of a repeating event works too)", calendarId: "The calendarId the search result shows (default: primary)" },
+  },
+  {
+    verb: "create",
+    description: "Create an event on one of your calendars, with guests, a Meet link or a repeat rule. Guests see it on their calendars at once; pass emailGuests to also email them.",
+    fields: {
+      type: "event",
+      title: "The event's title",
+      start: "ISO time with an offset or Z, or a local time with timeZone; a date for an all-day event",
+      end: "Same form as start. For an all-day event, the day after the last day (default: the next day)",
+      timeZone: "IANA name such as America/New_York. Default: the calendar's zone",
+      allDay: "true for a date-only event",
+      attendees: "Guest email addresses (optional)",
+      location: "optional",
+      description: "optional",
+      meet: "true to add a Google Meet link (optional)",
+      recurrence: "Repeat lines such as RRULE:FREQ=WEEKLY;COUNT=10 (optional)",
+      calendarId: "A calendar you can change (default: primary)",
+      emailGuests: "true to email guests (default: false)",
+    },
+  },
+  {
+    verb: "edit",
+    description: "Change an event, or answer an invitation with response. For a repeating event, scope says whether the change reaches this occurrence, the whole series or this and every later one. A guest can only change their own response.",
+    fields: {
+      eventId: "From connections.search",
+      calendarId: "The calendarId the search result shows (default: primary)",
+      scope: "this (default for one occurrence), series (default for a series id), or following",
+      response: "accepted, declined or tentative: your answer to the invitation. Cannot go with other changes",
+      title: "optional",
+      start: "A move: give start and end together, in the same form as create",
+      end: "A move: give start and end together",
+      timeZone: "optional",
+      location: "optional",
+      description: "optional",
+      addAttendees: "Emails to add (optional)",
+      removeAttendees: "Emails to remove (optional)",
+      meet: "true to add a Google Meet link (optional)",
+      emailGuests: "true to email guests about the change (default: false)",
+    },
+  },
+  {
+    verb: "delete",
+    description: "Delete an event, an occurrence, a whole series or this and later occurrences. Deleting an event you were invited to declines it and removes it from your calendar.",
+    fields: {
+      eventId: "From connections.search",
+      calendarId: "The calendarId the search result shows (default: primary)",
+      scope: "this, series or following (see edit)",
+      emailGuests: "true to email guests (default: false)",
+    },
   },
 ];
 
@@ -161,12 +218,49 @@ export function createCalendarAdapter(client: SupabaseClient, deps: CalendarTool
     });
   }
 
+  async function runCap(caller: ToolCaller, verb: WriteVerb): Promise<ToolHandlerResult | null> {
+    const run = callerRun(caller);
+    if (!run) return null;
+    const tool = `connections.${verb}` as const;
+    const max = (findToolPermission(run, tool, "google_calendar")?.limits as { maxPerRun?: number } | undefined)?.maxPerRun ?? DEFAULT_CAPS[verb];
+    const count = deps.countCalls ?? ((runId: string, name: string, provider: string) => countRunToolCalls(client, runId, name, provider));
+    return (await count(run.id, tool, "google_calendar")) >= max ? refuse("limit_reached", `This run has made ${max} calendar ${verb === "create" ? "events" : verb === "edit" ? "changes" : "deletions"}, its limit.`) : null;
+  }
+
+  /** Runs a write, then turns its result into the tool's answer. */
+  async function write(caller: ToolCaller, verb: WriteVerb, work: (api: CalendarApi) => Promise<WriteResult>): Promise<ToolHandlerResult> {
+    const capped = await runCap(caller, verb);
+    if (capped) return capped;
+    return withCalendar(caller, async (api) => {
+      const result = await work(api);
+      return result.ok ? { status: "ok", output: result.output, summary: result.summary } : refuse(result.code, result.message);
+    });
+  }
+
+  const eventFields = (input: CreateInput) => ({
+    calendarId: input.calendarId, title: input.title, start: input.start!, end: input.end, timeZone: input.timeZone, allDay: input.allDay,
+    attendees: input.attendees, location: input.location, description: input.description, meet: input.meet, recurrence: input.recurrence, emailGuests: input.emailGuests,
+  });
+
   return {
     provider: "google_calendar",
     notConnectedMessage: "Google Calendar is not connected. A person can connect it with connections.connect.",
     actions: CALENDAR_ACTIONS,
     search: ({ caller }, input) => search(caller, input),
     read: ({ caller }, input) => read(caller, input),
+    create: ({ caller }, input: CreateInput) => {
+      if (input.type !== "event") return Promise.resolve(refuse("invalid_input", "Google Calendar create takes type event."));
+      if (!input.start) return Promise.resolve(refuse("invalid_input", "Google Calendar create needs start."));
+      if (input.folderId || input.content || input.values) return Promise.resolve(refuse("invalid_input", "folderId, content and values are for Google Drive files."));
+      return write(caller, "create", (api) => createEvent(api, eventFields(input)));
+    },
+    edit: ({ caller }, input: EditInput) => {
+      if (!input.eventId) return Promise.resolve(refuse("invalid_input", "Google Calendar edit needs eventId, from connections.search."));
+      if (input.fileId || input.oldText || input.newText || input.appendText || input.range || input.values || input.expected || input.append || input.suggest) return Promise.resolve(refuse("invalid_input", "Those fields are for Google Drive files."));
+      const { fileId: _fileId, oldText: _a, newText: _b, appendText: _c, range: _d, values: _e, expected: _f, append: _g, suggest: _h, ...fields } = input;
+      return write(caller, "edit", (api) => editEvent(api, { ...fields, eventId: input.eventId! }, now));
+    },
+    delete: ({ caller }, input: DeleteInput) => write(caller, "delete", (api) => deleteEvent(api, input)),
     describe: async ({ caller }) => {
       if (!caller.onBehalfOf) return {};
       const result = await withCalendar(caller, async (api) => ({
@@ -185,11 +279,20 @@ export function createCalendarAdapter(client: SupabaseClient, deps: CalendarTool
       }));
       return result.status === "ok" ? (result.output as Record<string, unknown>) : { calendarsError: result.status === "refused" ? result.message : "Could not list calendars." };
     },
-    // The query and event ids are the person's own, so the audit row keeps neither the words nor a cursor.
+    // Calendar text is the person's own. The audit row keeps ids, counts and flags, never a title, a description or an address.
+    // A calendar write leaves no workspace event either, because the calendar is private to the person.
+    event: () => null,
     audit: (verb, input) => ({
       provider: "google_calendar",
       ...(verb === "search" ? { query: input.query ? "[redacted]" : undefined, since: input.since, until: input.until, calendarId: input.calendarId, limit: input.limit, cursor: input.cursor ? "[redacted]" : undefined } : {}),
       ...(verb === "read" ? { calendarId: input.calendarId } : {}),
+      ...(verb === "create" ? { calendarId: input.calendarId, allDay: input.allDay, guests: Array.isArray(input.attendees) ? input.attendees.length : 0, meet: input.meet, repeats: Array.isArray(input.recurrence) && input.recurrence.length > 0, emailGuests: input.emailGuests === true } : {}),
+      ...(verb === "edit" ? {
+        calendarId: input.calendarId, eventId: input.eventId, scope: input.scope, response: input.response, emailGuests: input.emailGuests === true,
+        fields: ["title", "start", "end", "timeZone", "allDay", "location", "description", "meet"].filter((field) => input[field] !== undefined),
+        added: Array.isArray(input.addAttendees) ? input.addAttendees.length : 0, removed: Array.isArray(input.removeAttendees) ? input.removeAttendees.length : 0,
+      } : {}),
+      ...(verb === "delete" ? { calendarId: input.calendarId, eventId: input.eventId, scope: input.scope, emailGuests: input.emailGuests === true } : {}),
     }),
   };
 }

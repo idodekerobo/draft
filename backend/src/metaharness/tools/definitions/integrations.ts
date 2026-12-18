@@ -13,7 +13,7 @@ import { defineTool, refuse, type ToolEvent, type ToolHandlerResult } from "../t
 import { requireUser } from "./shared";
 
 /** The tool a run needs a grant for to use a verb. Joining and leaving are for people. */
-const VERB_TOOL: Partial<Record<ConnectionVerb, string>> = { read: "connections.read", post: "connections.post", search: "connections.search", create: "connections.create", edit: "connections.edit" };
+const VERB_TOOL: Partial<Record<ConnectionVerb, string>> = { read: "connections.read", post: "connections.post", search: "connections.search", create: "connections.create", edit: "connections.edit", delete: "connections.delete" };
 
 /**
  * What a caller names after connecting. Gmail, Google Drive and Google Calendar are connected together as "google", then used by their own names.
@@ -300,20 +300,36 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     },
   });
 
+  const eventFields = {
+    start: z.string().min(1).optional().describe("Google Calendar: an ISO time with an offset or Z (2026-12-18T09:00:00-05:00), a local time with timeZone, or a date for an all-day event."),
+    end: z.string().min(1).optional().describe("Google Calendar: same form as start. For an all-day event it is the day after the last day."),
+    timeZone: z.string().min(1).optional().describe("Google Calendar: an IANA name such as America/New_York. Default: the calendar's own."),
+    allDay: z.boolean().optional().describe("Google Calendar: a date-only event."),
+    attendees: z.array(z.string().min(1)).max(100).optional().describe("Google Calendar: guest email addresses."),
+    location: z.string().max(1000).optional().describe("Google Calendar: where."),
+    description: z.string().max(8000).optional().describe("Google Calendar: the event's notes."),
+    meet: z.boolean().optional().describe("Google Calendar: true adds a Google Meet link."),
+    recurrence: z.array(z.string().min(1)).max(10).optional().describe("Google Calendar: repeat lines such as RRULE:FREQ=WEEKLY;COUNT=10."),
+    calendarId: z.string().min(1).optional().describe("Google Calendar: a calendar you can change. connections.list shows them. Default: the primary calendar."),
+    emailGuests: z.boolean().optional().describe("Google Calendar: true emails guests about this. Default false: guests still see the change on their calendars."),
+    title: z.string().min(1).max(200).describe("The file name, or the event's title."),
+  };
+  const scopeField = z.enum(["this", "series", "following"]).optional().describe("Google Calendar, repeating events: this occurrence, the whole series, or this and every later one. Default: this for one occurrence, series for a series id.");
+
   const create = defineTool({
     name: "connections.create",
     mcp: true,
     event: adapterEvent("create"),
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
-      type: z.enum(["doc", "sheet"]).describe("Google Drive: doc or sheet."),
-      title: z.string().min(1).max(200).describe("The file name."),
-      folderId: z.string().min(1).describe("Google Drive: the Google id of a synced folder or a folder inside one. connections.list shows the synced folders."),
+      type: z.enum(["doc", "sheet", "event"]).describe("Google Drive: doc or sheet. Google Calendar: event."),
+      folderId: z.string().min(1).optional().describe("Google Drive: the Google id of a synced folder or a folder inside one. connections.list shows the synced folders."),
       content: z.string().max(200_000).optional().describe("Doc: the text, as markdown. Headings, lists, bold, italic and links become real formatting."),
       values: z.array(z.array(z.string().max(50_000))).max(10_000).optional().describe("Sheet: the rows of cells."),
+      ...eventFields,
     }),
     providerOf: (input) => input.provider,
-    description: "Create a Google Doc from markdown, or a Sheet from rows, inside a synced folder (folderId from connections.list). Uses your own Google login. The result includes fileId, url and seeChange, the call that shows exactly what you changed.",
+    description: "Google Drive: create a Google Doc from markdown, or a Sheet from rows, inside a synced folder (folderId from connections.list). The result includes fileId, url and seeChange, the call that shows exactly what you changed. Google Calendar: create an event (type event) with title, start and end, and optionally attendees, location, description, meet, recurrence and calendarId. Guests see the event on their own calendars at once; add emailGuests: true only if the person wants them emailed. Both use your own Google login.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("create", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
@@ -328,7 +344,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     event: adapterEvent("edit"),
     input: z.object({
       provider: z.enum(SERVICE_PROVIDERS),
-      fileId: z.string().min(1).describe("Google Drive: the file to change, from connections.search."),
+      fileId: z.string().min(1).optional().describe("Google Drive: the file to change, from connections.search."),
       oldText: z.string().min(1).max(50_000).optional().describe("Doc: the text to replace, copied exactly from connections.read, from one paragraph. It must match once. Add nearby words if it matches more."),
       newText: z.string().max(50_000).optional().describe("Doc, with oldText: what replaces it, as markdown. Headings, bullets, bold, italic and links become real formatting. Plain text inside a heading keeps the heading."),
       appendText: z.string().min(1).max(50_000).optional().describe("Doc: markdown to add at the end, as new paragraphs."),
@@ -337,9 +353,17 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       values: z.array(z.array(z.string().max(50_000))).max(10_000).optional().describe("Sheet: the new cells, exactly the size of range. Written as typed, never as formulas."),
       expected: z.array(z.array(z.string().max(50_000))).max(10_000).optional().describe("Sheet: the current values of range, from connections.read with range. The write is refused if the cells changed."),
       append: z.boolean().optional().describe("Sheet: add values as new rows after the table instead of overwriting range. expected is not needed."),
+      eventId: z.string().min(1).optional().describe("Google Calendar: the event to change, from connections.search."),
+      scope: scopeField,
+      response: z.enum(["accepted", "declined", "tentative"]).optional().describe("Google Calendar: your answer to an invitation. It cannot go with other changes."),
+      title: eventFields.title.optional(),
+      start: eventFields.start, end: eventFields.end, timeZone: eventFields.timeZone, allDay: eventFields.allDay, location: eventFields.location, description: eventFields.description, meet: eventFields.meet,
+      calendarId: eventFields.calendarId, emailGuests: eventFields.emailGuests,
+      addAttendees: z.array(z.string().min(1)).max(100).optional().describe("Google Calendar: guest emails to add."),
+      removeAttendees: z.array(z.string().min(1)).max(100).optional().describe("Google Calendar: guest emails to remove."),
     }),
     providerOf: (input) => input.provider,
-    description: "Change a Google Doc or Sheet in a synced folder, with your own Google login. Doc: read it first, copy oldText exactly from connections.read, and give newText as markdown, or give appendText. Sheet: read the cells with connections.read and range, then give range, values and expected, or append rows. Never edit text you have not read. The result includes seeChange, the call that shows exactly what you changed.",
+    description: "Google Calendar: change an event found with connections.search (eventId), or answer an invitation with response. To move it, give start and end together. For a repeating event, scope says whether the change reaches this occurrence, the whole series or this and every later one; a guest can only change their own response. Google Drive: change a Google Doc or Sheet in a synced folder, with your own Google login. Doc: read it first, copy oldText exactly from connections.read, and give newText as markdown, or give appendText. Sheet: read the cells with connections.read and range, then give range, values and expected, or append rows. Never edit text you have not read. The result includes seeChange, the call that shows exactly what you changed.",
     auditArguments: (input) => adapterOf(input.provider)?.audit?.("edit", input) ?? { provider: input.provider },
     handler: ({ caller, input }) => {
       const adapter = adapterOf(input.provider);
@@ -348,5 +372,26 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
     },
   });
 
-  return [list, connect, disconnect, join, leave, read, search, post, create, edit];
+  const remove = defineTool({
+    name: "connections.delete",
+    mcp: true,
+    event: adapterEvent("delete"),
+    input: z.object({
+      provider: z.enum(SERVICE_PROVIDERS),
+      eventId: z.string().min(1).describe("Google Calendar: the event to delete, from connections.search."),
+      calendarId: eventFields.calendarId,
+      scope: scopeField,
+      emailGuests: eventFields.emailGuests,
+    }),
+    providerOf: (input) => input.provider,
+    description: "Google Calendar: delete an event, one occurrence of a repeating event, the whole series (scope series), or this and every later occurrence (scope following). If you were invited, this declines the event and removes it from your calendar. Guests lose the event from their calendars either way; add emailGuests: true only if the person wants them emailed. Confirm with the person before deleting.",
+    auditArguments: (input) => adapterOf(input.provider)?.audit?.("delete", input) ?? { provider: input.provider },
+    handler: ({ caller, input }) => {
+      const adapter = adapterOf(input.provider);
+      const { provider: _provider, ...fields } = input;
+      return adapter?.delete ? adapter.delete({ client, caller }, fields) : Promise.resolve(unsupported(input.provider, "delete"));
+    },
+  });
+
+  return [list, connect, disconnect, join, leave, read, search, post, create, edit, remove];
 }

@@ -6,8 +6,8 @@ process.env.SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY ?? "service-ke
 process.env.INFERENCE_CREDENTIAL_KEK_V1 ??= Buffer.alloc(32, 7).toString("base64");
 process.env.INFERENCE_CREDENTIAL_KEK_V2 ??= Buffer.alloc(32, 7).toString("base64");
 
-const { parseUserId, parseWorkspaceId } = await import("draft-core/run-spec");
-const { personCaller } = await import("draft-core/tools");
+const { parseUserId, parseWorkspaceId, parseAgentRunId, parseContextVersionId, parseScheduledTaskId, parseIsoTimestamp, sandboxComputer, sandboxExecution, SANDBOX_RUN_DIRECTORY } = await import("draft-core/run-spec");
+const { personCaller, runCaller } = await import("draft-core/tools");
 const { encryptCredentialPayload, CURRENT_CREDENTIAL_KEY_VERSION } = await import("../../../credentials/crypto");
 const { createIntegrationTools } = await import("../../../metaharness/tools/definitions/integrations");
 const { invokeTool } = await import("../../../metaharness/tools/invoke-tool");
@@ -65,7 +65,7 @@ function calendarFetch(options: { urls?: string[]; token?: { status: number; bod
   }) as unknown as typeof fetch;
 }
 
-function setup(fetchFn = calendarFetch(), scopes: string[] | null = [CALENDAR_EVENTS_SCOPE]) {
+function setup(fetchFn = calendarFetch(), scopes: string[] | null = [CALENDAR_EVENTS_SCOPE], countCalls?: (runId: string, tool: string, provider: string) => Promise<number>) {
   const db = fakeDb({
     connections: [{ id: "conn-1", workspace_id: WS, provider: "google_calendar", connected_by_user_id: OWNER, credential_id: "cred-1", status: "active", last_error_at: null, config_json: scopes ? { scopes } : {} }],
     credentials: [{
@@ -74,7 +74,7 @@ function setup(fetchFn = calendarFetch(), scopes: string[] | null = [CALENDAR_EV
       encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION,
     }],
   });
-  const registry = new ToolRegistry(createIntegrationTools(fakeClient(db), { calendar: { fetch: fetchFn, settings: () => settings, now: () => NOW } }));
+  const registry = new ToolRegistry(createIntegrationTools(fakeClient(db), { calendar: { fetch: fetchFn, settings: () => settings, now: () => NOW, countCalls } }));
   const audits: Array<{ arguments: unknown }> = [];
   const invoke = (caller: ToolCaller, tool: string, input: unknown) =>
     invokeTool({ registry, audit: async (entry) => { audits.push(entry as never); }, authorizeUser: async () => null }, caller, tool, input);
@@ -186,7 +186,7 @@ describe("Google Calendar access", () => {
     const result = await invoke(person(OWNER), "connections.list", { provider: "google_calendar" }) as { output: { connections: Array<Record<string, unknown>> } };
     const row = result.output.connections[0]!;
     expect(row).toMatchObject({ provider: "google_calendar", status: "connected", destination: "only_you" });
-    expect((row.actions as Array<{ verb: string }>).map((action) => action.verb)).toEqual(["search", "read"]);
+    expect((row.actions as Array<{ verb: string }>).map((action) => action.verb)).toEqual(["search", "read", "create", "edit", "delete"]);
     expect(row.calendars).toEqual([
       { id: "me@example.com", name: "Me", role: "owner", timeZone: "America/New_York", primary: true, selected: true, writable: true },
       { id: "team@example.com", name: "Team", role: "reader", timeZone: "UTC", primary: false, selected: true, writable: false },
@@ -198,5 +198,89 @@ describe("Google Calendar access", () => {
     const { invoke } = setup();
     const result = await invoke(person(TEAMMATE), "connections.list", { provider: "google_calendar" }) as { output: { connections: Array<Record<string, unknown>> } };
     expect(result.output.connections[0]).toMatchObject({ provider: "google_calendar", status: "not_connected", actions: [] });
+  });
+});
+
+type Sent = { method: string; url: URL; headers: Headers; body: Record<string, unknown> | null };
+
+/** A Calendar that records every write it gets. */
+function writeFetch(sent: Sent[], options: { deleteStatus?: number } = {}) {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? "GET";
+    if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "access", expires_in: 3600 });
+    if (url.pathname.endsWith("/calendarList")) return Response.json({ items: CALENDARS });
+    if (method === "GET") return Response.json({ id: "a", etag: "e1", summary: "Standup", start: at("2026-12-18T14:00:00Z"), end: at("2026-12-18T15:00:00Z"), organizer: { self: true, email: "me@example.com" } });
+    sent.push({ method, url, headers: new Headers(init?.headers), body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (method === "DELETE") return options.deleteStatus ? Response.json({ error: { code: options.deleteStatus } }, { status: options.deleteStatus }) : new Response(null, { status: 204 });
+    return Response.json({ id: "made", ...(sent[sent.length - 1]!.body ?? {}) });
+  }) as unknown as typeof fetch;
+}
+
+describe("Google Calendar writes through the tools", () => {
+  it("creates with no email and a Meet request, and keeps no event text in the audit row", async () => {
+    const sent: Sent[] = [];
+    const { invoke, audits } = setup(writeFetch(sent));
+    const result = await invoke(person(OWNER), "connections.create", { provider: "google_calendar", type: "event", title: "Secret therapy", start: "2026-12-21T09:00:00-05:00", end: "2026-12-21T10:00:00-05:00", attendees: ["ada@example.com"], meet: true, description: "private notes" });
+    expect(result).toMatchObject({ status: "ok", output: { provider: "google_calendar", emailedGuests: false } });
+    expect(sent[0]!.method).toBe("POST");
+    expect(sent[0]!.url.searchParams.get("sendUpdates")).toBe("none");
+    expect(sent[0]!.url.searchParams.get("conferenceDataVersion")).toBe("1");
+    expect(JSON.stringify(audits)).not.toContain("therapy");
+    expect(JSON.stringify(audits)).not.toContain("private notes");
+    expect(JSON.stringify(audits)).not.toContain("ada@example.com");
+    expect(audits[0]?.arguments).toMatchObject({ provider: "google_calendar", guests: 1, meet: true, emailGuests: false });
+  });
+
+  it("refuses to create on a calendar the person can only read, without calling Google", async () => {
+    const sent: Sent[] = [];
+    const { invoke } = setup(writeFetch(sent));
+    expect(await invoke(person(OWNER), "connections.create", { provider: "google_calendar", type: "event", title: "x", start: "2026-12-21T09:00:00Z", end: "2026-12-21T10:00:00Z", calendarId: "team@example.com" })).toMatchObject({ status: "refused", code: "calendar_read_only" });
+    expect(sent).toEqual([]);
+  });
+
+  it("sends the etag it read on an edit, and treats a delete of something already gone as done", async () => {
+    const sent: Sent[] = [];
+    const { invoke } = setup(writeFetch(sent));
+    expect(await invoke(person(OWNER), "connections.edit", { provider: "google_calendar", eventId: "a", title: "Daily" })).toMatchObject({ status: "ok" });
+    expect(sent[0]).toMatchObject({ method: "PUT" });
+    expect(sent[0]!.headers.get("if-match")).toBe("e1");
+    const gone = setup(writeFetch(sent, { deleteStatus: 410 }));
+    expect(await gone.invoke(person(OWNER), "connections.delete", { provider: "google_calendar", eventId: "a" })).toMatchObject({ status: "ok", output: { deleted: true } });
+  });
+
+  it("passes Google's own reason through when it refuses a write", async () => {
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.host === "oauth2.googleapis.com") return Response.json({ access_token: "access", expires_in: 3600 });
+      if ((init?.method ?? "GET") === "GET") return Response.json({ id: "a", etag: "e1", summary: "x", start: at("2026-12-18T14:00:00Z"), end: at("2026-12-18T15:00:00Z"), organizer: { self: true } });
+      return Response.json({ error: { code: 403, message: "You need to have writer access to this calendar.", errors: [{ reason: "requiredAccessLevel" }] } }, { status: 403 });
+    }) as unknown as typeof fetch;
+    const { invoke } = setup(fetchFn);
+    expect(await invoke(person(OWNER), "connections.delete", { provider: "google_calendar", eventId: "a" })).toMatchObject({ status: "refused", code: "calendar_forbidden", message: "You need to have writer access to this calendar." });
+  });
+
+  it("lets a run write only with a grant, and stops at its cap", async () => {
+    const sent: Sent[] = [];
+    const run = {
+      id: parseAgentRunId("33333333-3333-4333-8333-333333333333"), kind: "routine" as const, workspaceId: parseWorkspaceId(WS),
+      trigger: { type: "cron" as const, scheduledTaskId: parseScheduledTaskId("66666666-6666-4666-8666-666666666666"), occurrenceAt: parseIsoTimestamp("2026-12-18T09:00:00.000Z") },
+      onBehalfOf: parseUserId(OWNER), execution: sandboxExecution("claude-print"), toolset: { nativeTools: [], mcpServers: [], skills: [], instructions: [] },
+      computer: sandboxComputer("open", SANDBOX_RUN_DIRECTORY), harness: "claude" as const, model: null, instructions: "",
+      inputs: { contextVersionId: parseContextVersionId("77777777-7777-4777-8777-777777777777") },
+      permissions: [{ tool: "connections.delete", provider: "google_calendar", limits: { maxPerRun: 2 } }], output: { type: "text" as const },
+    };
+    const call = (used: number) => setup(writeFetch(sent), [CALENDAR_EVENTS_SCOPE], async () => used).invoke(runCaller(run as never), "connections.delete", { provider: "google_calendar", eventId: "a" });
+    expect(await call(1)).toMatchObject({ status: "ok" });
+    expect(await call(2)).toMatchObject({ status: "refused", code: "limit_reached" });
+    const noGrant = setup(writeFetch(sent));
+    expect(await noGrant.invoke(runCaller({ ...run, permissions: [] } as never), "connections.delete", { provider: "google_calendar", eventId: "a" })).toMatchObject({ status: "denied", code: "not_permitted" });
+  });
+
+  it("refuses Drive-only fields on a Calendar call and calendar fields on a Drive call", async () => {
+    const { invoke } = setup(writeFetch([]));
+    expect(await invoke(person(OWNER), "connections.create", { provider: "google_calendar", type: "doc", title: "x", folderId: "F" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await invoke(person(OWNER), "connections.edit", { provider: "google_calendar", fileId: "F", oldText: "a", newText: "b" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await invoke(person(OWNER), "connections.create", { provider: "google_drive", type: "event", title: "x", start: "2026-12-21T09:00:00Z" })).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 });

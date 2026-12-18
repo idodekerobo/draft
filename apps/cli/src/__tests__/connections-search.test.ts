@@ -70,6 +70,27 @@ describe("draft connections search", () => {
     expect(toolBodies("connections.read")).toEqual([{ provider: "google_calendar", eventId: "e1", calendarId: "me@example.com" }]);
   });
 
+  it("creates, edits, answers and deletes Calendar events through the tools", async () => {
+    backend.state.toolOutputs["connections.create"] = () => ({ provider: "google_calendar", event: { id: "e9", calendarId: "me@example.com", title: "Lunch" }, note: "No email was sent" });
+    const created = await run(["create", "--provider", "google-calendar", "--type", "event", "--title", "Lunch", "--start", "2026-12-21T12:00:00-05:00", "--end", "2026-12-21T13:00:00-05:00", "--attendees", "ada@example.com, bo@example.com", "--meet"]);
+    expect(created.exitCode).toBe(0);
+    expect(created.stdout).toContain("Created Lunch");
+    expect(toolBodies("connections.create")).toEqual([{ provider: "google_calendar", type: "event", title: "Lunch", start: "2026-12-21T12:00:00-05:00", end: "2026-12-21T13:00:00-05:00", attendees: ["ada@example.com", "bo@example.com"], meet: true }]);
+
+    backend.state.toolOutputs["connections.edit"] = () => ({ provider: "google_calendar", event: { id: "e9", calendarId: "me@example.com", title: "Lunch" } });
+    const answered = await run(["edit", "--provider", "google-calendar", "--event-id", "e9", "--response", "accepted", "--scope", "series"]);
+    expect(answered.stdout).toContain("Answered accepted");
+    expect(toolBodies("connections.edit")).toEqual([{ provider: "google_calendar", eventId: "e9", scope: "series", response: "accepted" }]);
+    expect((await run(["edit", "--provider", "google-calendar", "--event-id", "e9", "--scope", "never"])).exitCode).toBe(2);
+    expect((await run(["edit", "--provider", "google-calendar", "--title", "x"])).exitCode).toBe(2);
+
+    backend.state.toolOutputs["connections.delete"] = () => ({ provider: "google_calendar", deleted: true, declined: true });
+    const deleted = await run(["delete", "--provider", "google-calendar", "--event-id", "e9", "--calendar-id", "me@example.com", "--email-guests"]);
+    expect(deleted.stdout).toContain("Declined the event");
+    expect(toolBodies("connections.delete")).toEqual([{ provider: "google_calendar", eventId: "e9", calendarId: "me@example.com", emailGuests: true }]);
+    expect((await run(["delete", "--provider", "google-drive", "--event-id", "x"])).exitCode).toBe(2);
+  });
+
   it("lists recent Fireflies meetings without a query and forwards meeting flags", async () => {
     backend.state.toolOutputs["connections.search"] = () => ({ provider: "fireflies", content: null, results: [{ id: "ff-1", title: "Standup", snippet: "", date: "2026-11-20" }], nextCursor: null });
     const listed = await run(["search", "--provider", "fireflies", "--limit", "5"]);

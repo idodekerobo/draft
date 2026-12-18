@@ -20,8 +20,9 @@ Commands:
   read --provider <provider> ...         Read from a connected provider: Slack channel messages, a Gmail message, a Calendar event, a Drive file
   search --provider <provider> ...       Search a connected provider (see list for which can)
   post --provider <provider> ...         Post a message (slack), or comment on a Drive file
-  create --provider google-drive ...     Create a Doc or Sheet in a synced Drive folder
-  edit --provider google-drive ...       Change a Doc or Sheet in a synced Drive folder
+  create --provider <provider> ...       Create a Drive Doc or Sheet, or a Calendar event
+  edit --provider <provider> ...         Change a Drive Doc or Sheet, or a Calendar event (or answer an invitation)
+  delete --provider google-calendar ...  Delete a Calendar event
 
 Every command takes the provider as a flag, never as a bare word.
 Run \`draft connections <command> --help\` for details.

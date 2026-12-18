@@ -3,7 +3,7 @@ import type { ToolCaller } from "draft-core/tools";
 import type { ToolEvent, ToolHandlerResult } from "../tool-registry";
 
 /** The verbs a provider may answer through the connections.* tools, beyond connecting and disconnecting it. */
-export type ConnectionVerb = "read" | "post" | "search" | "join" | "leave" | "create" | "edit";
+export type ConnectionVerb = "read" | "post" | "search" | "join" | "leave" | "create" | "edit" | "delete";
 
 export interface ProviderAction {
   verb: ConnectionVerb;
@@ -74,15 +74,55 @@ export interface PostInput {
 }
 
 export interface CreateInput {
-  type: "doc" | "sheet";
+  type: "doc" | "sheet" | "event";
   title: string;
-  folderId: string;
+  /** Google Drive: the synced folder to create the file in. */
+  folderId?: string;
   content?: string;
   values?: string[][];
+  /** Google Calendar event fields. */
+  calendarId?: string;
+  start?: string;
+  end?: string;
+  timeZone?: string;
+  allDay?: boolean;
+  attendees?: string[];
+  location?: string;
+  description?: string;
+  meet?: boolean;
+  recurrence?: string[];
+  emailGuests?: boolean;
+}
+
+/** Google Calendar: which events a change to a repeating event reaches. */
+export type EventScopeInput = "this" | "series" | "following";
+
+export interface DeleteInput {
+  eventId: string;
+  calendarId?: string;
+  scope?: EventScopeInput;
+  emailGuests?: boolean;
 }
 
 export interface EditInput {
-  fileId: string;
+  /** Google Drive: the file to change. */
+  fileId?: string;
+  /** Google Calendar: the event to change, and the fields below. */
+  eventId?: string;
+  calendarId?: string;
+  scope?: EventScopeInput;
+  title?: string;
+  start?: string;
+  end?: string;
+  timeZone?: string;
+  allDay?: boolean;
+  location?: string;
+  description?: string;
+  addAttendees?: string[];
+  removeAttendees?: string[];
+  meet?: boolean;
+  response?: "accepted" | "declined" | "tentative";
+  emailGuests?: boolean;
   oldText?: string;
   newText?: string;
   appendText?: string;
@@ -126,6 +166,7 @@ export interface ConnectionAdapter {
   post?(context: AdapterContext, input: PostInput): Promise<ToolHandlerResult>;
   create?(context: AdapterContext, input: CreateInput): Promise<ToolHandlerResult>;
   edit?(context: AdapterContext, input: EditInput): Promise<ToolHandlerResult>;
+  delete?(context: AdapterContext, input: DeleteInput): Promise<ToolHandlerResult>;
   /** Answers `{ provider, results: [{ id, title, snippet, date, ... }], nextCursor }`, with nextCursor null on the last page. */
   search?(context: AdapterContext, input: SearchInput): Promise<ToolHandlerResult>;
   join?(context: AdapterContext, input: ScopeInput): Promise<ToolHandlerResult>;
