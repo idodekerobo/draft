@@ -76,6 +76,19 @@ test("a failed send has no Retry, and a broken connection links to Connections",
   expect(nav.onOpenConnections).toHaveBeenCalled();
 });
 
+test.each([
+  ["fireflies", "Fireflies stopped working", "Reconnect it so new meetings keep coming in."],
+  ["granola", "Granola stopped working", "Reconnect it so new meetings keep coming in."],
+  ["slack", "Slack stopped working", "Reconnect it so new messages keep coming in."],
+  ["gmail", "Gmail stopped working", "Reconnect it so new emails can be read."],
+  ["google_drive", "Google Drive stopped working", "Reconnect it so new files keep syncing."],
+  ["linear", "Linear stopped working", "Reconnect it to keep it working."],
+])("a broken %s connection names the service and says why to reconnect", async (provider, title, detail) => {
+  renderHome({ count: 1, rows: [{ kind: "connection_attention", id: "c1", provider, status: "degraded", createdAt: "2026-11-23T10:00:00Z" }] });
+  await screen.findByText(title);
+  expect(screen.getByText(detail)).toBeTruthy();
+});
+
 test("hiding the panel is remembered on this device", async () => {
   renderHome({ count: 1, rows: [todo(1)] });
   await screen.findByText("Task 1");

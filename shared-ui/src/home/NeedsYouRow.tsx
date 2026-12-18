@@ -14,11 +14,24 @@ export interface RowHandlers {
   onOpenConnections: () => void;
 }
 
+/** Display name and why to reconnect, per connection provider. An unknown provider gets a generic line. */
+const CONNECTION_COPY: Record<string, { name: string; detail: string }> = {
+  fireflies: { name: "Fireflies", detail: "Reconnect it so new meetings keep coming in." },
+  granola: { name: "Granola", detail: "Reconnect it so new meetings keep coming in." },
+  slack: { name: "Slack", detail: "Reconnect it so new messages keep coming in." },
+  gmail: { name: "Gmail", detail: "Reconnect it so new emails can be read." },
+  google_drive: { name: "Google Drive", detail: "Reconnect it so new files keep syncing." },
+};
+
 function label(row: Row): { tag: string; text: string; detail?: string } {
   switch (row.kind) {
     case "approval": return { tag: "Approval", text: `${row.title ?? "A session"} is waiting for ${row.openCount === 1 ? "an approval" : `${row.openCount} approvals`}` };
     case "input_request": return { tag: "Question", text: row.question };
-    case "connection_attention": return { tag: "Reconnect", text: `${row.provider.charAt(0).toUpperCase()}${row.provider.slice(1)} stopped working`, detail: "Reconnect it so new meetings keep coming in." };
+    case "connection_attention": {
+      const known = CONNECTION_COPY[row.provider];
+      const name = known?.name ?? `${row.provider.charAt(0).toUpperCase()}${row.provider.slice(1)}`;
+      return { tag: "Reconnect", text: `${name} stopped working`, detail: known?.detail ?? "Reconnect it to keep it working." };
+    }
     case "failed_delivery": return { tag: "Failed send", text: `${row.channel === "email" ? "Email" : row.channel} to someone failed: ${row.subject}` };
     case "notification": {
       const { notification } = row;
