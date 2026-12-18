@@ -122,7 +122,7 @@ describe("a cloud run token", () => {
     const res = await call(mint());
     expect(res.status).toBe(200);
     expect(seen).toEqual([
-      { kind: "cloud_host", runId: RUN, sessionId: SESSION, workspaceId: WS, ownerUserId: OWNER, hostId: `cloud:${SESSION}` },
+      { kind: "cloud_host", runId: RUN, sessionId: SESSION, workspaceId: WS, ownerUserId: OWNER, hostId: `cloud:${SESSION}`, runActive: true },
     ]);
     expect(loginChecks).toBe(0);
   });

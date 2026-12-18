@@ -51,6 +51,7 @@ export function runCli(args: string[], opts: RunCliOptions): Promise<CaptureResu
       DRAFT_APP_URL: opts.apiUrl,
       DRAFT_SUPABASE_URL: opts.supabaseUrl ?? opts.apiUrl,
       DRAFT_SUPABASE_PUBLISHABLE_KEY: "test-anon-key",
+      DRAFT_NO_BROWSER: "1",
       ...opts.env,
     },
   });

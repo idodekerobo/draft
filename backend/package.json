@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "bun run src/server.ts",
     "start": "bun run src/server.ts",
-    "test": "bun test",
+    "test": "bun test --isolate",
     "build:runner": "bun build --target=node --outfile=src/sandbox/image/runner.mjs src/sandbox/runner.ts",
     "build:host": "bun build --target=bun --outfile=src/sandbox/image/host.mjs src/sandbox/host.ts",
     "build:computer": "bun build --target=bun --outfile=src/sandbox/image/computer.mjs src/sandbox/computer.ts",

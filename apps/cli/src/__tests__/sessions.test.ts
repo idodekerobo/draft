@@ -350,51 +350,64 @@ describe("draft sessions status", () => {
 });
 
 describe("draft sessions list", () => {
-  test("human mode prints one line per session", async () => {
-    backend.state.sessionsListResponse = () => Response.json({
-      sessions: [{
-        id: "s1", provider: "claude-code-session", verified: true, display: "Ada", project: "flooently", cwd: "/repo",
-        started_at: "2026-01-01T00:00:00Z", ended_at: null, status: "unknown", summary_status: "pending", has_summary: false,
-      }],
-    });
+  const appSession = {
+    id: "s1", harness: "claude", model: null, title: "Fix the build", status: "live", started_at: "2026-01-01T00:00:00Z",
+    ended_at: null, last_event_at: null, folder_name: null, mine: true, condition: { key: "working", label: "Working" },
+  };
+
+  test("human mode prints one line per session and the cursor for more", async () => {
+    backend.state.toolOutputs["sessions.list"] = () => ({ sessions: [appSession], next_cursor: "c2" });
     const result = await runCli(["sessions", "list"], { home, apiUrl: backend.url });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("s1");
-    expect(result.stdout).toContain("Ada");
+    expect(result.stdout).toContain("s1  2026-01-01T00:00:00Z  claude  Working  Fix the build");
+    expect(result.stdout).toContain("More sessions: --cursor c2");
   });
 
-  test("JSON mode returns the sessions array verbatim", async () => {
-    backend.state.sessionsListResponse = () => Response.json({ sessions: [] });
+  test("JSON mode returns the tool's answer", async () => {
+    backend.state.toolOutputs["sessions.list"] = () => ({ sessions: [], next_cursor: null });
     const result = await runCli(["sessions", "list", "--json"], { home, apiUrl: backend.url });
-    expect(JSON.parse(result.stdout)).toEqual({ schema_version: 1, sessions: [] });
+    expect(JSON.parse(result.stdout)).toEqual({ schema_version: 1, sessions: [], next_cursor: null });
   });
 
   test("no sessions found reports plainly in human mode", async () => {
-    backend.state.sessionsListResponse = () => Response.json({ sessions: [] });
+    backend.state.toolOutputs["sessions.list"] = () => ({ sessions: [], next_cursor: null });
     const result = await runCli(["sessions", "list"], { home, apiUrl: backend.url });
     expect(result.stdout).toBe("No sessions found.");
+  });
+
+  test("passes the filters to the tool", async () => {
+    let seen: unknown;
+    backend.state.toolOutputs["sessions.list"] = (input) => {
+      seen = input;
+      return { sessions: [], next_cursor: null };
+    };
+    await runCli(["sessions", "list", "--provider", "claude", "--since", "2026-01-01", "--limit", "5"], { home, apiUrl: backend.url });
+    expect(seen).toMatchObject({ provider: "claude", since: "2026-01-01", limit: 5 });
   });
 });
 
 describe("draft sessions read", () => {
-  test("--summary default prints the summary text", async () => {
-    backend.state.sessionReadResponse = () => Response.json({ summary: "# Summary text" });
+  test("prints the session line and each event", async () => {
+    backend.state.toolOutputs["sessions.read"] = () => ({
+      session: { harness: "claude", status: "live", started_at: "2026-01-01T00:00:00Z", title: "Fix the build" },
+      events: [{ seq: 1, created_at: "2026-01-01T00:00:01Z", kind: "message", payload: { text: "hi" } }],
+      next_after_seq: 1,
+    });
     const result = await runCli(["sessions", "read", "s1"], { home, apiUrl: backend.url });
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe("# Summary text");
+    expect(result.stdout).toContain("claude");
+    expect(result.stdout).toContain('1  2026-01-01T00:00:01Z  message  {"text":"hi"}');
+    expect(result.stdout).toContain("More events: --after-seq 1");
   });
 
-  test("--transcript prints each message", async () => {
-    backend.state.sessionReadResponse = () => Response.json({
-      messages: [{ seq: 0, role: "user", content: "hi", created_at: "x" }, { seq: 1, role: "assistant", content: "hello", created_at: "x" }],
-    });
-    const result = await runCli(["sessions", "read", "s1", "--transcript"], { home, apiUrl: backend.url });
-    expect(result.stdout).toBe("[user] hi\n[assistant] hello");
-  });
-
-  test("--summary and --transcript are mutually exclusive", async () => {
-    const result = await runCli(["sessions", "read", "s1", "--summary", "--transcript"], { home, apiUrl: backend.url });
-    expect(result.exitCode).toBe(2);
+  test("passes the paging flags to the tool", async () => {
+    let seen: unknown;
+    backend.state.toolOutputs["sessions.read"] = (input) => {
+      seen = input;
+      return { session: {}, events: [], next_after_seq: null };
+    };
+    await runCli(["sessions", "read", "s1", "--after-seq", "4", "--limit", "10"], { home, apiUrl: backend.url });
+    expect(seen).toMatchObject({ session_id: "s1", after_seq: 4, limit: 10 });
   });
 
   test("missing session id is invalid usage", async () => {
@@ -402,80 +415,16 @@ describe("draft sessions read", () => {
     expect(result.exitCode).toBe(2);
   });
 
-  test("--grep/--context/--max-bytes with --summary is invalid usage", async () => {
-    const result = await runCli(["sessions", "read", "s1", "--summary", "--grep", "x"], { home, apiUrl: backend.url });
+  test("an unknown flag is invalid usage", async () => {
+    const result = await runCli(["sessions", "read", "s1", "--transcript"], { home, apiUrl: backend.url });
     expect(result.exitCode).toBe(2);
-  });
-
-  test("--context without --grep is invalid usage", async () => {
-    const result = await runCli(["sessions", "read", "s1", "--transcript", "--context", "2"], { home, apiUrl: backend.url });
-    expect(result.exitCode).toBe(2);
-  });
-
-  test("--transcript --grep passes grep/context/maxBytes through to the backend and prints truncation notice", async () => {
-    let requestedUrl: URL | null = null;
-    backend.state.sessionReadResponse = (_workspaceId, _sessionId, url) => {
-      requestedUrl = url;
-      return Response.json({
-        messages: [{ seq: 1, role: "user", content: "error found", created_at: "x" }],
-        windows: [{ start_seq: 0, end_seq: 2 }],
-        truncated_bytes: 42,
-      });
-    };
-    const result = await runCli(
-      ["sessions", "read", "s1", "--transcript", "--grep", "error", "--context", "1", "--max-bytes", "500"],
-      { home, apiUrl: backend.url },
-    );
-    expect(result.exitCode).toBe(0);
-    expect(requestedUrl?.searchParams.get("grep")).toBe("error");
-    expect(requestedUrl?.searchParams.get("context")).toBe("1");
-    expect(requestedUrl?.searchParams.get("maxBytes")).toBe("500");
-    expect(result.stdout).toContain("[user] error found");
-    expect(result.stdout).toContain("truncated 42 bytes");
   });
 });
 
 describe("draft sessions search", () => {
-  test("human mode prints matches with snippets", async () => {
-    backend.state.sessionsSearchResponse = () => Response.json({
-      sessions: [{ session_id: "item-1", agent_session_id: "s1", provider: "claude-code-session", verified: true, display: "Ada", occurred_at: "2026-01-01T00:00:00Z", snippet: "...database migration..." }],
-    });
+  test("points to sources search, because captured sessions are source evidence", async () => {
     const result = await runCli(["sessions", "search", "migration"], { home, apiUrl: backend.url });
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain("item-1");
-    expect(result.stdout).toContain("database migration");
-  });
-
-  test("JSON mode returns the sessions array verbatim", async () => {
-    backend.state.sessionsSearchResponse = () => Response.json({ sessions: [] });
-    const result = await runCli(["sessions", "search", "migration", "--json"], { home, apiUrl: backend.url });
-    expect(JSON.parse(result.stdout)).toEqual({ schema_version: 1, sessions: [] });
-  });
-
-  test("no matches reports plainly in human mode", async () => {
-    backend.state.sessionsSearchResponse = () => Response.json({ sessions: [] });
-    const result = await runCli(["sessions", "search", "migration"], { home, apiUrl: backend.url });
-    expect(result.stdout).toBe("No matching sessions found.");
-  });
-
-  test("missing pattern is invalid usage", async () => {
-    const result = await runCli(["sessions", "search"], { home, apiUrl: backend.url });
     expect(result.exitCode).toBe(2);
-  });
-
-  test("passes --provider/--user/--since through as query params", async () => {
-    let requestedUrl: URL | null = null;
-    backend.state.sessionsSearchResponse = (_workspaceId, url) => {
-      requestedUrl = url;
-      return Response.json({ sessions: [] });
-    };
-    await runCli(
-      ["sessions", "search", "migration", "--provider", "claude-code-session", "--user", "ada@example.com", "--since", "2026-01-01"],
-      { home, apiUrl: backend.url },
-    );
-    expect(requestedUrl?.searchParams.get("q")).toBe("migration");
-    expect(requestedUrl?.searchParams.get("provider")).toBe("claude-code-session");
-    expect(requestedUrl?.searchParams.get("user")).toBe("ada@example.com");
-    expect(requestedUrl?.searchParams.get("since")).toBe("2026-01-01");
+    expect(result.stderr).toContain("draft sources search <query> --type coding_session");
   });
 });

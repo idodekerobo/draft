@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { Readable } from "stream";
 import { join } from "path";
 import {
@@ -10,7 +10,7 @@ import {
   type CredentialTerminalOps,
   type TtyReadSession,
 } from "../integrations/credentials.ts";
-import { PosixBrowserLauncher } from "../integrations/browser.ts";
+import { browserLauncher, PosixBrowserLauncher } from "../integrations/browser.ts";
 
 const encoder = new TextEncoder();
 
@@ -471,6 +471,18 @@ describe("default browser launcher", () => {
     });
     await expect(fileLauncher.launchBrowser("file:///tmp/handoff.html")).resolves.toEqual({ opened: true });
     expect(fileCalls[0]).toEqual(["/usr/bin/open", "file:///tmp/handoff.html"]);
+  });
+
+  it("never spawns the real browser while DRAFT_NO_BROWSER is set", async () => {
+    const spawn = spyOn(Bun, "spawn");
+    process.env.DRAFT_NO_BROWSER = "1";
+    try {
+      await expect(browserLauncher.launchBrowser("https://slack.com/oauth/v2/authorize")).resolves.toEqual({ opened: false });
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.DRAFT_NO_BROWSER;
+      spawn.mockRestore();
+    }
   });
 
   it("returns false for nonzero exits and spawn failures", async () => {
