@@ -34,7 +34,7 @@ describe("routines.run", () => {
       status: "ok",
       output: { sessionId: null, queued: true, message: "Queued. It runs when the current run ends." },
     });
-    expect(runNow).toHaveBeenCalledWith(WS, TASK, USER);
+    expect(runNow).toHaveBeenCalledWith(WS, TASK, USER, { attribution: { via: "mcp" } });
   });
 
   it("answers with the session id, for routines.runs, and the outcome", async () => {

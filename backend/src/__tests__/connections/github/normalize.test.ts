@@ -15,30 +15,39 @@ interface FakeState {
   insertEventCalls: Record<string, unknown>[];
 }
 
-// normalize.ts's own idempotency lookup and upsertSourceItem's internal
-// prior-active-revision lookup both chain select().eq().eq().eq() on
-// source_items and differ only in their terminal call (maybeSingle vs.
-// neq), so the fake exposes both terminals rather than guessing call order.
+// normalize.ts's idempotency lookup chains select().eq().eq().eq().maybeSingle()
+// on source_items. The write goes through the upsert_source_item RPC, and
+// upsertSourceItem then reads the row back by id.
 function createFakeClientForUpsert(existingItem: { external_version: string } | null = null) {
   const state: FakeState = { existingItem, upsertCalls: [], insertEventCalls: [] };
+  const rows = new Map<string, Record<string, unknown>>();
+
+  async function rpc(name: string, args: Record<string, unknown>) {
+    if (name === "append_workspace_event") {
+      state.insertEventCalls.push(args);
+      return { data: null, error: null };
+    }
+    if (name !== "upsert_source_item") throw new Error(`Unexpected rpc in fake client: ${name}`);
+    const payload = {
+      external_id: args.p_external_id,
+      external_version: args.p_external_version,
+      content_markdown: args.p_content_markdown,
+    };
+    state.upsertCalls.push(payload);
+    const id = `item-${state.upsertCalls.length}`;
+    rows.set(id, { id, ...payload });
+    return { data: { item_id: id, changed: true, superseded_item_ids: [] }, error: null };
+  }
 
   function from(table: string) {
     if (table === "source_items") {
-      const terminal = {
-        maybeSingle: async () => ({ data: state.existingItem, error: null }),
-        neq: async () => ({ data: [], error: null }),
-      };
       return {
-        select: () => ({ eq: () => ({ eq: () => ({ eq: () => terminal }) }) }),
-        upsert: (payload: Record<string, unknown>) => {
-          state.upsertCalls.push(payload);
-          return {
-            select: () => ({
-              single: async () => ({ data: { id: `item-${state.upsertCalls.length}`, ...payload }, error: null }),
-            }),
-          };
-        },
-        update: () => ({ in: async () => ({ error: null }) }),
+        select: () => ({
+          eq: (_column: string, value: string) => ({
+            single: async () => ({ data: rows.get(value) ?? null, error: null }),
+            eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.existingItem, error: null }) }) }),
+          }),
+        }),
       };
     }
     if (table === "workspace_events") {
@@ -59,7 +68,7 @@ function createFakeClientForUpsert(existingItem: { external_version: string } | 
     throw new Error(`Unexpected table in fake client: ${table}`);
   }
 
-  return { client: { from } as unknown as SupabaseClient, state };
+  return { client: { from, rpc } as unknown as SupabaseClient, state };
 }
 
 function basePrPayload(overrides: Partial<GithubPullRequestWebhookPayload> = {}): GithubPullRequestWebhookPayload {
