@@ -55,7 +55,7 @@ describe("connections.post", () => {
     const result = await invoke(caller, "connections.post", { provider: "slack", channel: "#GENERAL", text: "Standup is at 10." });
     expect(result).toMatchObject({ status: "ok", output: { provider: "slack", channel: { id: "C1", name: "general" } } });
     expect(audits[0]?.resultSummary).toBe("Posted in #general");
-    expect(audits[0]?.arguments).toEqual({ provider: "slack", channel: "#GENERAL" });
+    expect(audits[0]?.arguments).toEqual({ provider: "slack", channel: "#GENERAL", textBytes: 17 });
     expect(posted[0]).toEqual(["xoxb-test", "C1", "🤖 Draft agent · running a routine for Uzo\nStandup is at 10.", expect.any(Function)]);
   });
 

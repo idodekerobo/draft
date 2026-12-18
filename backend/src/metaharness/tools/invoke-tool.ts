@@ -46,6 +46,7 @@ export interface InvokeToolDeps {
 }
 
 const MAX_AUDITED_ARGUMENT_BYTES = 10_000;
+const SENSITIVE_ARGUMENT_KEY = /(?:password|secret|token|credential|authorization|api.?key|auth_json|prompt|content|message|body|text|title|instructions)/i;
 
 function auditable(value: unknown): Record<string, unknown> {
   const record = typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : { value };
@@ -53,7 +54,7 @@ function auditable(value: unknown): Record<string, unknown> {
     if (depth > 8) return { truncated: true };
     if (Array.isArray(value)) return value.map((item) => redact(item, depth + 1));
     if (value !== null && typeof value === "object") return Object.fromEntries(
-      Object.entries(value).filter(([key]) => !/(?:password|secret|token|credential|authorization|api.?key|auth_json|prompt|content|message|body|text|title|instructions)/i.test(key))
+      Object.entries(value).filter(([key]) => /Bytes$/.test(key) || !SENSITIVE_ARGUMENT_KEY.test(key))
         .map(([key, item]) => [key, redact(item, depth + 1)]),
     );
     return value;
