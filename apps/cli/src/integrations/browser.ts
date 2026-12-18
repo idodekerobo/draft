@@ -10,6 +10,8 @@ export interface BrowserLauncherDeps {
 const defaultBrowserDeps: BrowserLauncherDeps = {
   platform: process.platform,
   spawn: async (argv) => {
+    // Tests set this so a run never opens a tab on the developer's machine. Nonzero means "not opened".
+    if (process.env.DRAFT_NO_BROWSER === "1") return 1;
     const child = Bun.spawn({
       cmd: argv,
       stdin: "ignore",
