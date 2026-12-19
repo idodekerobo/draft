@@ -8,7 +8,7 @@ create table people (
   status             text not null default 'pending' check (status in ('pending', 'active', 'rejected')),
   affiliation        text not null default 'member' check (affiliation in ('member', 'external')),
   -- Channels used when a notify call names none. The code checks the values, so a new channel needs no migration.
-  notify_channels    text[] not null default '{slack}',
+  notify_channels    text[] not null default '{email}',
   created_by         text not null check (created_by in ('connection', 'agent', 'user')),
   -- Who added the person. A human actor sets created_by_user_id. An agent actor sets created_by_run_id
   -- (the actor) and on_behalf_of_user_id (the user whose permissions it used). Never both, so a row
