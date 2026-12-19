@@ -43,7 +43,6 @@ function setup(options: { sourceItemIds?: string[]; sources?: Array<Record<strin
   }, {
     rpcs: {
       finalize_synthesis_run: (args) => { const row = db.tables.agent_runs!.find((entry) => entry.id === args.p_run_id)!; Object.assign(row, { status: "succeeded", outcome: args.p_outcome, summary: args.p_summary, needs_input_json: args.p_needs_input_json }); return { data: { status: "succeeded" } }; },
-      context_documents_last_changed: () => ({ data: [{ path: "company/about.md", version_id: VERSION, version_number: 1, created_at: "2026-10-06T00:00:00.000Z", creation_reason: "agent_write", agent_run_id: "99999999-9999-4999-8999-999999999999", summary: "s" }] }),
     },
     uuidTables: ["agent_runs"],
   });
@@ -118,7 +117,7 @@ describe("what a step run is given", () => {
     expect(prompt).toContain("Be brief.");
     expect(prompt).toContain(`- ${id}`);
     expect(prompt).toContain("- company/about.md");
-    expect(prompt).toContain("last changed: 2026-10-06");
+    expect(prompt).not.toContain("last changed");
     expect(prompt).not.toContain("context.edit");
   });
 

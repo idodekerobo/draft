@@ -47,11 +47,6 @@ interface ContextLogRow {
   words_after: number;
 }
 
-/** When a document last changed, and which version did it. */
-export interface DocumentLastChange extends DocumentChange {
-  path: string;
-}
-
 /** How many of the newest versions the history functions read. Older changes are out of reach by design. */
 export const CONTEXT_HISTORY_SCAN = 300;
 
@@ -148,15 +143,4 @@ export async function searchContextLog(client: SupabaseClient, workspaceId: stri
   const numbers = new Map(((versions ?? []) as Array<{ id: string; version_number: number | string }>).map((version) => [version.id, Number(version.version_number)]));
   const entries = await logEntries(client, rows);
   return rows.map((row, index) => ({ ...entries[index]!, path: row.path, versionId: row.context_version_id, versionNumber: numbers.get(row.context_version_id) ?? 0, at: row.created_at }));
-}
-
-/**
- * The last change of every document of the latest version, by path. A document with no entry did not change in the
- * versions that were read.
- */
-export async function documentsLastChanged(client: SupabaseClient, workspaceId: string): Promise<Map<string, DocumentLastChange>> {
-  const { data, error } = await client.rpc("context_documents_last_changed", { p_workspace_id: workspaceId, p_scan: CONTEXT_HISTORY_SCAN });
-  if (error) throw new Error(error.message);
-  const rows = (data ?? []) as Array<HistoryRow & { path: string }>;
-  return new Map(rows.map((row) => [row.path, { path: row.path, ...toChange({ ...row, summary: row.summary ?? "" }) }]));
 }

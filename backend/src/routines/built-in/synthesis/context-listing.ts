@@ -1,5 +1,3 @@
-import type { DocumentLastChange } from "../../../services/context-history";
-
 /** A context file as the prompt lists it. */
 export interface ListedContextFile {
   logicalPath: string;
@@ -40,35 +38,16 @@ export function capMemoryFiles<T extends { logicalPath: string }>(files: Readonl
   return { listed, omitted };
 }
 
-const dateOf = (iso: string): string => iso.slice(0, 10);
-
-/** How old a document's last change is, as the prompt says it. */
-function ageOf(iso: string, now: Date): string {
-  const days = Math.floor((now.getTime() - Date.parse(iso)) / DAY_MS);
-  if (!Number.isFinite(days) || days < 0) return "today";
-  if (days === 0) return "today";
-  return days === 1 ? "1 day ago" : `${days} days ago`;
-}
-
-/** The part of a file's entry that says when it last changed and who changed it. */
-export function lastChangedLine(change: DocumentLastChange | undefined, scanned: number, now: Date): string {
-  if (!change) return `last changed: more than ${scanned} versions ago, so it may be stale`;
-  const by = change.agentRunId ? `by run ${change.agentRunId}` : `(${change.creationReason})`;
-  return `last changed: ${dateOf(change.createdAt)}, ${ageOf(change.createdAt, now)}, ${by}`;
-}
-
 /**
  * The list of context files for a prompt. Each entry gives one path to read from, the hash to pass as `baseSha`,
- * and when the document last changed. Old memory day and week files are left out, with a note.
+ * Old memory day and week files are left out, with a note.
  */
 export function renderContextListing(
   files: ReadonlyArray<ListedContextFile>,
-  lastChanged: ReadonlyMap<string, DocumentLastChange>,
-  scanned: number,
   now: Date,
 ): string {
   const { listed, omitted } = capMemoryFiles(files, now);
-  const lines = listed.map((file) => `- ${file.logicalPath}\n  read from: ${file.readPath}\n  sha256: ${file.sha256}\n  ${lastChangedLine(lastChanged.get(file.logicalPath), scanned, now)}`);
+  const lines = listed.map((file) => `- ${file.logicalPath}\n  read from: ${file.readPath}\n  sha256: ${file.sha256}`);
   if (omitted > 0) lines.push(`(${omitted} older memory day and week files are not listed. Read one with context.read and its path.)`);
   return lines.join("\n") || "(no existing context)";
 }

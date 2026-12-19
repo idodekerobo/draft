@@ -5,7 +5,6 @@ import { SYNTHESIS_PERMISSIONS, type AnyDraftToolPermission } from "draft-core/t
 import { currentDocumentPaths } from "../../workflow/context-documents";
 import { stepFiles } from "../../workflow/step-files";
 import type { StepOutputs, WorkflowKind } from "../../workflow/types";
-import { CONTEXT_HISTORY_SCAN, documentsLastChanged } from "../../../services/context-history";
 import type { AgentRunRow } from "../../../types/tables";
 import { failSynthesisRun } from "./handle-run-failure";
 import { loadValidatedRunBundle, PILOT_RUN_BUNDLE_LIMITS } from "./load-run-bundle";
@@ -71,7 +70,6 @@ export async function lastSucceededSynthesisStart(client: SupabaseClient, worksp
 async function prepareStepRun(ctx: Parameters<WorkflowKind["prepareRun"]>[0]): Promise<{ bundle: Awaited<ReturnType<typeof loadValidatedRunBundle>>; prompt: string }> {
   const { client, parent, step, run, outputs } = ctx;
   const bundle = await loadValidatedRunBundle({ runId: run.id, runKinds: ["step"], extraFiles: stepFiles(outputs), client, limits: PILOT_RUN_BUNDLE_LIMITS });
-  const lastChanged = await documentsLastChanged(client, parent.workspace_id);
   const extras = extrasOf(parent);
   const prompt = renderStepPrompt(
     {
@@ -84,7 +82,7 @@ async function prepareStepRun(ctx: Parameters<WorkflowKind["prepareRun"]>[0]): P
       sourceItemIds: extras.sourceItemIds ?? [],
       dimensions: extras.dimensions,
     },
-    { bundle, lastChanged, scanned: CONTEXT_HISTORY_SCAN, now: new Date() },
+    { bundle, now: new Date() },
   );
   return { bundle, prompt };
 }
