@@ -254,7 +254,7 @@ function printSessionsHelp(): void {
     ["read <id> [--after-seq <n>] [--limit <n>] [--json]", "Read a Draft app session and its events"],
     ["start \"<task>\" [--name <n>] [--harness claude] [--repo <url> --branch <b>] [--json]", "Start a Claude cloud session for you"],
     ["send <session> \"<text>\" [--steer] [--watch] [--json]", "Message a session you started, your lead or a teammate"],
-    ["inspect <session> [--reply-offset <n>] [--json]", "Check a session: running or idle, last reply (paged), children, teammates"],
+    ["inspect <session> [--reply-seq <n>] [--reply-offset <n>] [--reply-limit <n>] [--json]", "Check a session: running or idle, last reply (paged), children, teammates"],
     ["interrupt <session> [--children] [--json]", "Stop a session's current work"],
     ["watch <session> [--json]", "Be told when a reply is done (Draft sessions only)"],
     ["answer <session> \"<answer>\" [--question <id>] [--decline] [--json]", "Answer a question a session asked a person"],
