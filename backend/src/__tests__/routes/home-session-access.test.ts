@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { parseUserId, parseWorkspaceId } from "draft-core/run-spec";
-import { personCaller } from "draft-core/tools";
+import { personCaller, runCaller } from "draft-core/tools";
+import { buildRoutineRunSpec } from "../../routines/run-spec";
 import { fakeClient, fakeDb, type FakeDb } from "../routines/fake-client";
 
 const WS = "11111111-1111-4111-8111-111111111111";
@@ -89,6 +90,14 @@ describe("another person's Home session", () => {
     const ownerRead = (await run("sessions.read", OWNER, { session_id: HOME })) as unknown as { status: string; output: { session: Record<string, unknown> } };
     expect(ownerRead.status).toBe("ok");
     expect(ownerRead.output.session).not.toHaveProperty("is_home");
+  });
+
+  it("enforces Home privacy for routine reads", async () => {
+    const tools = sessionsTools.createSessionTools(fakeClient(db));
+    const spec = buildRoutineRunSpec({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", workspaceId: WS, scheduledTaskId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ownerUserId: MATE, occurrenceAt: "2026-11-26T00:00:00Z", contextVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", routine: { title: "test", prompt: "test", harness: "claude", model: null } });
+    const read = tools.find((tool) => tool.name === "sessions.read")!;
+    expect(read.allowedOrigins).toContain("routine");
+    expect(await read.run(runCaller(spec), { session_id: HOME } as never)).toMatchObject({ status: "refused", code: "session_not_found" });
   });
 });
 

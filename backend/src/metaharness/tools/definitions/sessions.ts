@@ -41,8 +41,15 @@ const AUDIT_TEXT_CHARS = 200;
 
 /** The caller as session control sees it: always an agent acting for its owner, whatever surface it came through. */
 function controlCaller(caller: ToolCaller, tool: string): ControlCaller {
-  const user = requireUser(caller, tool);
+  const user = sessionUser(caller, tool);
   return { actor: "agent", workspaceId: user.workspaceId, userId: user.userId, requestingRun: requestingRunOf(caller), sessionId: caller.sessionId ?? null };
+}
+
+function sessionUser(caller: ToolCaller, tool: string) {
+  if (caller.origin.kind === "run" && caller.origin.run.kind === "routine" && caller.origin.run.onBehalfOf) {
+    return { workspaceId: caller.workspaceId, userId: caller.origin.run.onBehalfOf };
+  }
+  return requireUser(caller, tool);
 }
 
 async function controlled(run: () => Promise<unknown>, summary?: string): Promise<ToolHandlerResult> {
@@ -66,7 +73,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   const list = defineTool({
     name: "sessions.list",
     mcp: true,
-    allowedOrigins: ["person"],
+    allowedOrigins: ["person", "routine"],
     description: "List interactive conversations created in the Draft app, newest first. Filter by harness/provider (for example codex) and date; pass next_cursor as cursor to continue. Captured coding sessions are source items; use sources.list with type coding_session for those.",
     input: z.object({
       provider: z.string().optional().describe("Harness id, such as claude or codex."),
@@ -77,7 +84,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     }),
     auditArguments: ({ cursor, ...input }) => ({ ...input, cursor: cursor ? "[redacted]" : undefined }),
     handler: async ({ input, caller }) => {
-      const user = requireUser(caller, "sessions.list");
+      const user = sessionUser(caller, "sessions.list");
       const since = normalizeDate(input.since);
       const until = normalizeDate(input.until);
       if (since === false || until === false || (since && until && since >= until)) {
@@ -122,7 +129,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   const read = defineTool({
     name: "sessions.read",
     mcp: true,
-    allowedOrigins: ["person"],
+    allowedOrigins: ["person", "routine"],
     description: "Read a Draft app conversation and a page of its events. Pass next_after_seq as after_seq to continue. For captured coding session transcripts, use sources.read with representation transcript.",
     input: z.object({
       session_id: z.string().uuid(),
@@ -130,7 +137,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
       limit: z.number().int().min(1).max(READ_MAX_LIMIT).optional(),
     }),
     handler: async ({ input, caller }) => {
-      const user = requireUser(caller, "sessions.read");
+      const user = sessionUser(caller, "sessions.read");
       const { data: session, error: sessionError } = await client.from("sessions")
         .select("id, harness, model, title, status, started_at, ended_at, end_reason, last_event_at, folder_name, git_remote, harness_version, is_home, owner_user_id, execution_target, waking, open_approval_count, last_seq")
         .eq("id", input.session_id)
@@ -166,7 +173,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   const start = defineTool({
     name: "sessions.start", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
-    allowedOrigins: ["person"],
+    allowedOrigins: ["person", "routine"],
     description: "Start a Claude cloud session to do a task for your owner. Give the full task; the new session sees nothing else. Give it a short name (unique among the sessions you start) so you and its teammates can address it. It works alone and reports back to you. To have sessions work together, give them the same team: each is told who its teammates are and what they are doing, and can message them with sessions.send. Leave team out for unrelated tasks. If you are a Draft session, you are told automatically when its reply is done, and when it stops for a person's approval or answer (give a question's answer with sessions.answer once the person has told you what to say), so you do not need sessions.watch. Returns its name, id and url. The session is visible to your team.",
     input: z.object({
       task: z.string().min(1).max(10_000).describe("The full task. The new session sees nothing else."),
@@ -190,7 +197,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   const send = defineTool({
     name: "sessions.send", eventExempt: "Session activity has its own record in session_events, so it adds no workspace event",
     mcp: true,
-    allowedOrigins: ["person"],
+    allowedOrigins: ["person", "routine"],
     description: "Send a message to one of your owner's sessions: one you started, your lead, or a teammate. Give its name or session id. The recipient sees who it is from. It is delivered after the current reply unless steer is true; sleeping cloud sessions wake up. Set watch: true to be told when its reply to this message is done (Draft sessions only). Send only what you need and do not message back and forth in a loop.",
     input: z.object({
       session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
@@ -208,7 +215,7 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
   const inspect = defineTool({
     name: "sessions.inspect",
     mcp: true,
-    allowedOrigins: ["person"],
+    allowedOrigins: ["person", "routine"],
     description: "Check a session by name or id: running or idle, open approvals, its last reply, the sessions it started (children), its teammates (siblings) and what each is doing, url and last_reply_url. Give a person last_reply_url to show them the answer. A long reply comes in pages of ${REPLY_PAGE_CHARS} characters: while last_reply_next_offset is not null, call again with it as reply_offset to read on. When a result says its reply was cut, pass the reply_seq it names to read that exact reply.",
     input: z.object({
       session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),

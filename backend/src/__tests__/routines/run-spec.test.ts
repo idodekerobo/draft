@@ -47,6 +47,7 @@ describe("routine permissions", () => {
   const ROUTINE_TOOLS: AnyDraftToolPermission[] = [
     { tool: "routines.create", limits: { maxPerRun: 5 } }, { tool: "routines.update" }, { tool: "routines.delete" },
     { tool: "routines.list" }, { tool: "routines.run" }, { tool: "routines.runs" },
+    { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
   ];
 
   it("gives a plain routine context and the routine tools, and a canNotify routine people.find and a capped notify to members", () => {
@@ -54,7 +55,6 @@ describe("routine permissions", () => {
     expect(routinePermissions({ canNotify: true })).toEqual([
       ...ROUTINE_PERMISSIONS,
       ...ROUTINE_TOOLS,
-      { tool: "people.find" },
       { tool: "people.notify", limits: { recipients: "members", maxPerRun: 15 } },
       { tool: "people.notification_status" },
     ]);
