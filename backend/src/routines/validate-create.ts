@@ -22,7 +22,7 @@ export function validateCreate(body: unknown): CreateValidation {
 
   // A new routine that names no built-in tools gets every one its harness offers.
   const builtInTools = routine.builtInTools ?? defaultRoutineBuiltInTools(harness);
-  const checked = validateAgentRoutineConfig({ ...routine, builtInTools, harness, ...triggerFields(when) });
+  const checked = validateAgentRoutineConfig({ ...routine, canNotify: routine.canNotify ?? true, builtInTools, harness, ...triggerFields(when) });
   if (!checked.ok) return { ok: false, field: checked.field };
   if (!stepPermissionsFit(checked.config, { driveMayDefaultOn: true })) return { ok: false, field: "steps" };
   return { ok: true, config: checked.config, when, ...(enabled !== undefined ? { enabled } : {}) };

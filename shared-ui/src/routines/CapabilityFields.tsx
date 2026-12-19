@@ -65,7 +65,7 @@ export const capabilitiesValid = (value: CapabilityValue) => channelsValid(value
 /** One line per thing the routine may touch, in plain words. Reading context is always first. */
 export function accessLines(value: CapabilityValue): string[] {
   const lines = ["Reads your team’s context and shared sources"];
-  if (value.canNotify) lines.push("Messages teammates on Slack");
+  if (value.canNotify) lines.push("Messages teammates");
   if (value.canReadGmail) lines.push("Searches and reads your Gmail");
   if (value.canEditDrive) lines.push("Edits Drive files in synced folders");
   if (value.canUseCalendar) lines.push("Reads your calendar and changes events, without emailing guests");
@@ -187,7 +187,7 @@ function GithubRepoPicker({ value, onChange, disabled }: { value: NonNullable<Ca
 /** What a new routine may do: everything its connections offer, except GitHub, which needs repos picked first. */
 export function defaultCapabilities(connectedProviders?: ReadonlyArray<string>, harness = "claude", google: { gmail?: boolean; drive?: boolean; calendar?: boolean } = {}): CapabilityValue {
   const slack = !!connectedProviders?.includes("slack");
-  return { canNotify: slack, canReadGmail: google.gmail === true, canEditDrive: google.drive === true, canUseCalendar: google.calendar === true, postChannels: slack ? "joined" : null, github: null, builtInTools: defaultRoutineBuiltInTools(harness) };
+  return { canNotify: true, canReadGmail: google.gmail === true, canEditDrive: google.drive === true, canUseCalendar: google.calendar === true, postChannels: slack ? "joined" : null, github: null, builtInTools: defaultRoutineBuiltInTools(harness) };
 }
 
 /** A checkbox that can show a mixed state, which HTML sets only from script. */
@@ -271,7 +271,7 @@ export function AbilityFields({ value, onChange, disabled, fieldError, connected
 }) {
   const panelId = useId();
   const [open, setOpen] = useState(false);
-  const connected = (provider: string) => !connectedProviders || connectedProviders.includes(provider) || (provider === "slack" ? !!value.postChannels || value.canNotify : !!value.github);
+  const connected = (provider: string) => !connectedProviders || connectedProviders.includes(provider) || (provider === "slack" ? !!value.postChannels : !!value.github);
   // A saved routine that already reads Gmail keeps its checkbox, so a person can turn it off.
   const driveReady = driveConnected !== false || value.canEditDrive;
   const calendarReady = calendarConnected !== false || value.canUseCalendar;
@@ -328,6 +328,12 @@ export function AbilityFields({ value, onChange, disabled, fieldError, connected
           <BuiltInToolsField harness={harness} value={value.builtInTools} disabled={disabled} onChange={(builtInTools) => onChange({ ...value, builtInTools })} />
         </div>
 
+        <div className="ui-routines__provider-group" role="group" aria-label="Messaging">
+          <label className="ui-routines__check">
+            <input type="checkbox" checked={value.canNotify} disabled={disabled} onChange={(event) => onChange({ ...value, canNotify: event.target.checked })} />
+            Message teammates
+          </label>
+        </div>
         <div className="ui-routines__provider-group" role="group" aria-label="Slack">
           <p className="ui-routines__provider-name">Slack</p>
           {connected("slack") ? (
@@ -354,10 +360,6 @@ export function AbilityFields({ value, onChange, disabled, fieldError, connected
                   <p className="ui-routines__secondary">You can also name a channel in the instructions.</p>
                 </fieldset>
               )}
-              <label className="ui-routines__check">
-                <input type="checkbox" checked={value.canNotify} disabled={disabled} onChange={(event) => onChange({ ...value, canNotify: event.target.checked })} />
-                Message teammates on Slack
-              </label>
             </>
           ) : missing("Slack")}
         </div>

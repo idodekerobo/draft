@@ -182,7 +182,7 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
     harness,
     ...(model !== undefined ? { model } : {}),
     reasoningEffort,
-    canNotify: input.canNotify ?? from?.canNotify,
+    canNotify: input.canNotify ?? (run ? (from?.canNotify ?? false) : true),
     canReadGmail: input.canReadGmail ?? from?.canReadGmail,
     canEditDrive: input.canEditDrive ?? from?.canEditDrive,
     canUseCalendar: input.canUseCalendar ?? from?.canUseCalendar,
@@ -286,7 +286,7 @@ export function createRoutineTools(client: SupabaseClient) {
             })),
             access: {
               postChannels: "\"joined\" for any channel Draft's bot is in, or a list of channel names; null (update only) turns posting off",
-              canNotify: "true lets it message teammates on Slack",
+              canNotify: "true lets it message teammates through their notification channels",
               canReadGmail: "true lets it search and read the owner's own Gmail; refused with gmail_not_connected until the owner connects Google",
               canEditDrive: "true lets it create, edit and comment on files in synced Drive folders, as the owner. Left out, it is on when a person creates the routine and the owner has Google Drive connected, and off when an agent run creates it.",
               canUseCalendar: "true lets it list, search and read the owner's own Google Calendar, and create, edit and delete events, as the owner. It never emails guests, and cannot use scope following on an event with guests. Left out, it is on when a person creates the routine and the owner has Calendar connected, and off when an agent run creates it.",

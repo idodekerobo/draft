@@ -80,7 +80,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
         model: agent.model,
         reasoningEffort: agent.effort,
         when: onSchedule ? { schedule: scheduleInput(schedule) } : { schedule: null, events },
-        ...(capabilities.canNotify ? { canNotify: true } : {}),
+        canNotify: capabilities.canNotify,
         canReadGmail: capabilities.canReadGmail,
         canEditDrive: capabilities.canEditDrive,
         canUseCalendar: capabilities.canUseCalendar,

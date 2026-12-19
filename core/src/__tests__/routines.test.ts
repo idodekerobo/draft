@@ -84,8 +84,8 @@ describe("routineProvidersForWhen", () => {
     expect(routineProvidersForWhen({ events: ["linear.issue_created", "github.push"] }, {})).toEqual(["github", "linear"]);
   });
 
-  it("adds Slack when the routine can notify", () => {
-    expect(routineProvidersForWhen({ events: ["fireflies.meeting_summarized"] }, { canNotify: true })).toEqual(["fireflies", "slack"]);
+  it("does not require Slack when the routine can notify", () => {
+    expect(routineProvidersForWhen({ events: ["fireflies.meeting_summarized"] }, { canNotify: true })).toEqual(["fireflies"]);
   });
 
   it("needs no connection for a delay, a time or a plain schedule", () => {

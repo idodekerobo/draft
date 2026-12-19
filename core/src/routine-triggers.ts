@@ -24,7 +24,7 @@ export function describeRoutineTriggers(events: ReadonlyArray<string>): string {
 /** The connections a routine's triggers and access depend on, for example ["github", "slack"]. */
 export function routineProviders(config: { events?: ReadonlyArray<string>; postChannels?: unknown; canNotify?: boolean; github?: unknown }): string[] {
   const providers = new Set(ROUTINE_TRIGGERS.filter((trigger) => config.events?.includes(trigger.event)).map((trigger) => trigger.provider as string));
-  if (config.postChannels || config.canNotify) providers.add("slack");
+  if (config.postChannels) providers.add("slack");
   if (config.github) providers.add("github");
   return [...providers].sort();
 }

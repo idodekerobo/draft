@@ -685,11 +685,11 @@ describe("when a routine runs", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Edit access" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Connect GitHub" }));
     expect(onReconnect).toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByLabelText("Message teammates on Slack"));
+    fireEvent.click(within(dialog).getByLabelText("Message teammates"));
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create routine" })));
     await waitFor(() => expect(createRoutine).toHaveBeenCalledTimes(1));
     expect(createRoutine.mock.calls[0]![0]).toMatchObject({ postChannels: "joined" });
-    expect(createRoutine.mock.calls[0]![0]).not.toHaveProperty("canNotify");
+    expect(createRoutine.mock.calls[0]![0]).toHaveProperty("canNotify", false);
   });
 });
 

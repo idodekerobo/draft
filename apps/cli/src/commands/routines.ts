@@ -24,7 +24,7 @@ const WAIT_INTERVAL_MS = 5_000;
 const WAIT_TIMEOUT_MS = 30 * 60_000;
 
 const CREATE_VALUES = ["title", "prompt", "prompt-file", "harness", "model", "preset", "time", "weekday", "timezone", "in", "at", "on", "post-channels", "github", "github-access", "steps", "steps-file"];
-const CREATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-schedule", "disabled"];
+const CREATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-notify", "no-schedule", "disabled"];
 const UPDATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-notify", "no-post", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
 const LIST_SWITCHES = ["once", "upcoming", "fired", "mine"];
 
@@ -566,6 +566,7 @@ async function runCreate(args: string[]): Promise<number> {
   if (flags.switches.has("read-gmail")) body.canReadGmail = true;
   if (flags.switches.has("no-read-gmail")) body.canReadGmail = false;
   if (flags.switches.has("notify")) body.canNotify = true;
+  if (flags.switches.has("no-notify")) body.canNotify = false;
   if (flags.values["post-channels"] !== undefined) body.postChannels = postChannelsValue(flags.values["post-channels"]);
   if (flags.values.github !== undefined) body.github = githubValue(flags);
   if (flags.switches.has("disabled")) body.enabled = false;
@@ -865,7 +866,8 @@ const SHARED_FLAGS = `  --title <text>           Name of the routine. Up to 120 
   --use-calendar / --no-use-calendar  Let it read your calendars and create, change and delete events.
                            It never emails guests. Default on when your Google Calendar is connected.
   --read-gmail / --no-read-gmail  Let it search and read your Gmail. Default on when your Gmail is connected.
-  --notify                 Let the agent message teammates on Slack.
+  --notify                 Let the agent message teammates (default).
+  --no-notify              Do not let the agent message teammates.
   --post-channels <list>   joined (any channel Draft is in), or channel names such as #general,#eng.
   --github <repos>         owner/repo, or a comma list, the agent can use.
   --github-access <access> read (default) or write. write lets it open pull requests.
