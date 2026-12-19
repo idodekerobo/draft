@@ -23,6 +23,15 @@ async function activeGithubConnection(client: SupabaseClient, workspaceId: strin
   return data as GithubConnection;
 }
 
+/** True when the workspace has an active GitHub connection. A failed lookup counts as false, so it never blocks a launch. */
+export async function hasActiveGithubConnection(client: SupabaseClient, workspaceId: string): Promise<boolean> {
+  try {
+    return (await activeGithubConnection(client, workspaceId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export async function listWorkspaceGithubRepos(client: SupabaseClient, workspaceId: string): Promise<string[]> {
   const connection = await activeGithubConnection(client, workspaceId);
   if (!connection) return [];

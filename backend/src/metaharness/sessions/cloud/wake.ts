@@ -13,6 +13,7 @@ import { SANDBOX_UNAVAILABLE, isTransientProviderFailure } from "./provider-fail
 import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, hostSeedFor, snapshotStoreOf, type CloudSessionDeps, type StoredSeed } from "./launch";
 import { parseGitHubRemote } from "./parse-start";
 import { failUndeliveredInputs } from "./undelivered-inputs";
+import { hasActiveGithubConnection } from "../../tools/definitions/github";
 import type { SeedSpec } from "../../../sandbox/host/config";
 
 /**
@@ -229,7 +230,7 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
 
   let machine: SandboxRef;
   try {
-    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, network }, deps);
+    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network }, deps);
     machine = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { existing: volume } });
   } catch (cause) {
     return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });

@@ -14,6 +14,7 @@ import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, host
 import type { CloudSeed, CloudStartInput } from "./parse-start";
 import { loadRoutineRunSource, type RoutineRunSource } from "./routine-seed";
 import { discardSnapshot } from "./snapshot-seed";
+import { hasActiveGithubConnection } from "../../tools/definitions/github";
 import type { SeedSpec } from "../../../sandbox/host/config";
 
 /** The volume that holds the workspace and HOME, so a sleeping session keeps its files. */
@@ -231,7 +232,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
 
     let created: SandboxRef;
     try {
-      const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, network: input.network }, deps);
+      const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network: input.network }, deps);
       created = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { sizeGb: CLOUD_VOLUME_GB } });
     } catch (cause) {
       return abandon({ status: 502, response: START_FAILED, code: "sandbox_create_failed", operation: "execution", message: "Creating the sandbox of a cloud session failed", cause });

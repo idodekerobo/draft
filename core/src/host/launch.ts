@@ -1,6 +1,6 @@
 import type { SessionMcpConnection } from "./drivers/harness-driver";
 import { GUI_PATH } from "../exec";
-import { DRAFT_SESSION_PROMPT } from "./session-prompt";
+import { draftSessionPrompt } from "./session-prompt";
 
 export const TMUX_SOCKET = "draft";
 const PANE_COLUMNS = 200;
@@ -11,7 +11,7 @@ export const tmuxPath = () => `${process.env.HOME}/.draft/bin/tmux`;
 export const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
 export function buildClaudeCommand(claudeBin: string, nativeSessionId: string, model: string | null, settingsPath: string | null = null, resume = false, effort: string | null = null, permissionMode?: string, mcp?: SessionMcpConnection): string {
-  const args = [resume ? "--resume" : "--session-id", nativeSessionId, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(settingsPath ? ["--settings", settingsPath] : []), ...(permissionMode ? ["--permission-mode", permissionMode] : []), "--append-system-prompt", DRAFT_SESSION_PROMPT];
+  const args = [resume ? "--resume" : "--session-id", nativeSessionId, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : []), ...(settingsPath ? ["--settings", settingsPath] : []), ...(permissionMode ? ["--permission-mode", permissionMode] : []), "--append-system-prompt", draftSessionPrompt()];
   if (mcp) args.push("--mcp-config", JSON.stringify({ mcpServers: { [mcp.serverName]: {
     type: "http", url: mcp.url, headers: { Authorization: `Bearer ${"${" + mcp.tokenEnvVar + "}"}` },
   } } }));

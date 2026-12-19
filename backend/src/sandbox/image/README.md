@@ -66,6 +66,7 @@ Set by the backend for a host machine. `DRAFT_MODE=host` selects this mode.
 - `DRAFT_SEED`: JSON. Either `{"kind":"repo","gitRemote":"...","branch":"..."}`
   or `{"kind":"snapshot","url":"https://..."}`. The git or snapshot host is
   allowed through the egress policy.
+- `DRAFT_GITHUB_ACCESS`: `1` when the workspace has GitHub connected. The agent's system prompt then says how git and gh get their access.
 - `DRAFT_NETWORK`: `restricted` (the default) or `open`.
 - `DRAFT_EGRESS_HOSTS`: extra hosts for `restricted`, comma or space separated.
 - The harness login: `CLAUDE_CODE_OAUTH_TOKEN` or `CODEX_AUTH_JSON`.
@@ -95,6 +96,8 @@ config sends github.com credentials to `git-credential-draft`, which calls it.
 It asks the backend's `github.credential` tool with `DRAFT_MCP_TOKEN` (or
 `DRAFT_RUN_TOKEN` in a routine). The host's seed clone uses the same path, so a
 private seed repo clones.
+The helper tries up to three times, 3 s and then 8 s apart, when Draft cannot be reached or
+answers 5xx or 429. It writes each retry to stderr so the agent sees it. A refusal is not retried.
 
 ## What the host branch does
 

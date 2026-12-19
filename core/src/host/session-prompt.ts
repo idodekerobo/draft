@@ -4,3 +4,17 @@ export const DRAFT_SESSION_PROMPT = `You are running in a Draft session. The Dra
 - If a read fails with a temporary error, retry it up to 3 times.
 - If a write fails, check whether it went through before you retry.
 - If Draft says to sign in, stop and ask the user to sign in.`;
+
+
+/** Set by the backend in a cloud session whose workspace has GitHub connected. */
+const GITHUB_ACCESS_PROMPT = `GitHub access in this sandbox:
+- \`git\` and \`gh\` are already signed in. On each call, Draft gives them a new token that lasts about an hour. The token acts as Draft's GitHub app and reaches only the repositories the app is installed on. It is not a personal login.
+- Do not run \`gh auth login\`. It cannot work here. Do not use \`gh auth status\` to test access. Run the real command, for example \`git push\`, and read its error.
+- If a command says GitHub credentials are unavailable, read the reason. When it says Draft could not be reached, the command retries two times by itself. Run the command again once before you report a failure.
+- The GitHub connection in \`connections_list\` shows what Draft reads in. It does not show whether you can push.
+- Commits need an author. If \`git commit\` says the author is unknown, ask the person which name and email to use.`;
+
+/** The prompt for a Draft session. A cloud session with GitHub connected also learns how its GitHub access works. */
+export function draftSessionPrompt(env: Record<string, string | undefined> = process.env): string {
+  return env.DRAFT_GITHUB_ACCESS === "1" ? `${DRAFT_SESSION_PROMPT}\n\n${GITHUB_ACCESS_PROMPT}` : DRAFT_SESSION_PROMPT;
+}

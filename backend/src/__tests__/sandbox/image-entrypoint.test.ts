@@ -187,8 +187,10 @@ describe("draft-github-token", () => {
       stub,
       `const { appendFileSync } = require("node:fs");
 globalThis.fetch = async (url, init) => {
-  if (process.env.STUB_NETWORK_ERROR) throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect timed out for secret-host"), { code: process.env.STUB_NETWORK_ERROR }) });
+  const calls = require("node:fs").existsSync(process.env.STUB_RECORD) ? require("node:fs").readFileSync(process.env.STUB_RECORD, "utf8").trim().split("\\n").length : 0;
   appendFileSync(process.env.STUB_RECORD, JSON.stringify({ url: String(url), method: init.method, authorization: init.headers.Authorization }) + "\\n");
+  if (process.env.STUB_STATUS && calls < Number(process.env.STUB_FAIL_TRIES ?? 99)) return new Response("{}", { status: Number(process.env.STUB_STATUS) });
+  if (process.env.STUB_NETWORK_ERROR && calls < Number(process.env.STUB_FAIL_TRIES ?? 99)) throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect timed out for secret-host"), { code: process.env.STUB_NETWORK_ERROR }) });
   if (process.env.STUB_REFUSE) return new Response(JSON.stringify({ status: "refused", code: process.env.STUB_REFUSE, message: "server message" }), { status: 403, headers: { "content-type": "application/json" } });
   return new Response(JSON.stringify({ output: { token: "ghs_STUBTOKEN", expiresAt: new Date(Date.now() + 3600000).toISOString() } }), { status: 200, headers: { "content-type": "application/json" } });
 };
@@ -202,7 +204,7 @@ globalThis.fetch = async (url, init) => {
   /** Runs the helper with only the given variables, plus the stub. Returns what it printed and what it asked the backend. */
   function runHelper(env: Record<string, string>) {
     const result = Bun.spawnSync(["sh", join(IMAGE, "draft-github-token")], {
-      env: { PATH: process.env.PATH ?? "", NODE_OPTIONS: `--require ${stub}`, STUB_RECORD: record, ...env },
+      env: { PATH: process.env.PATH ?? "", DRAFT_GITHUB_TOKEN_RETRY_WAIT_MS: "1", NODE_OPTIONS: `--require ${stub}`, STUB_RECORD: record, ...env },
     });
     const requests = existsSync(record)
       ? readFileSync(record, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, string>)
@@ -242,12 +244,35 @@ globalThis.fetch = async (url, init) => {
     expect(other.stderr).toContain("server message");
   });
 
-  it("names why Draft could not be reached, without the URL or the token", () => {
+  it("tries three times, tells the agent about each retry, and names why it gave up, without the URL or the token", () => {
     const run = runHelper({ DRAFT_API_BASE_URL: "https://api.draft.test", DRAFT_RUN_ID: RUN, DRAFT_MCP_TOKEN: "mcp-secret-value", STUB_NETWORK_ERROR: "UND_ERR_CONNECT_TIMEOUT" });
     expect(run.exitCode).toBe(1);
-    expect(run.stderr).toContain("Draft could not be reached (UND_ERR_CONNECT_TIMEOUT).");
+    expect(run.requests).toHaveLength(3);
+    expect(run.stderr).toContain("Retrying in 0.001s (retry 1 of 2)");
+    expect(run.stderr).toContain("(retry 2 of 2)");
+    expect(run.stderr).toContain("Draft could not be reached (UND_ERR_CONNECT_TIMEOUT), after 3 tries.");
     expect(run.stderr).not.toContain("mcp-secret-value");
     expect(run.stderr).not.toContain("secret-host");
+  });
+
+  it("succeeds when a retry works", () => {
+    const run = runHelper({ DRAFT_API_BASE_URL: "https://api.draft.test", DRAFT_RUN_ID: RUN, DRAFT_MCP_TOKEN: "mcp-secret-value", STUB_NETWORK_ERROR: "ECONNRESET", STUB_FAIL_TRIES: "1" });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toBe("ghs_STUBTOKEN");
+    expect(run.requests).toHaveLength(2);
+    expect(run.stderr).toContain("(retry 1 of 2)");
+  });
+
+  it("retries a 503", () => {
+    const flaky = runHelper({ DRAFT_API_BASE_URL: "https://api.draft.test", DRAFT_RUN_ID: RUN, DRAFT_MCP_TOKEN: "mcp-secret-value", STUB_STATUS: "503", STUB_FAIL_TRIES: "1" });
+    expect(flaky.exitCode).toBe(0);
+    expect(flaky.stderr).toContain("Draft answered 503. Retrying");
+  });
+
+  it("does not retry a refusal", () => {
+    const refused = runHelper({ DRAFT_API_BASE_URL: "https://api.draft.test", DRAFT_RUN_ID: RUN, DRAFT_MCP_TOKEN: "mcp-secret-value", STUB_REFUSE: "github_not_connected" });
+    expect(refused.requests).toHaveLength(1);
+    expect(refused.stderr).not.toContain("Retrying");
   });
 
   it("fails without asking the backend when the run id could change the path", () => {

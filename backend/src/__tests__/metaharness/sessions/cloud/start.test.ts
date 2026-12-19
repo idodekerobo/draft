@@ -223,6 +223,19 @@ describe("startCloudSession", () => {
     expect(toolset.nativeTools.map((tool) => tool.tool)).toEqual(expect.arrayContaining(["Read", "Glob"]));
   });
 
+  it("does not tell the host that GitHub is connected when the workspace has no connection", async () => {
+    const fly = fakeProvider();
+    await startCloudSession(input, deps({ provider: fly.provider }));
+    expect(fly.created[0]!.env.DRAFT_GITHUB_ACCESS).toBeUndefined();
+  });
+
+  it("tells the host that GitHub is connected when the workspace has an active connection", async () => {
+    db.tables.connections = [{ workspace_id: WS, provider: "github", status: "active", connection_key: "12345" }];
+    const fly = fakeProvider();
+    await startCloudSession(input, deps({ provider: fly.provider }));
+    expect(fly.created[0]!.env.DRAFT_GITHUB_ACCESS).toBe("1");
+  });
+
   it("passes the environment the host reads, and a run token that the run's claims verify", async () => {
     const fly = fakeProvider();
     await startCloudSession(input, deps({ provider: fly.provider }));

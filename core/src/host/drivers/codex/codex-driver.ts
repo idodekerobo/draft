@@ -1,5 +1,5 @@
 import { codexSessionMcpConfig } from "../../session-mcp";
-import { DRAFT_SESSION_PROMPT } from "../../session-prompt";
+import { draftSessionPrompt } from "../../session-prompt";
 import { materializeAttachments } from "../../attachments";
 import { codexAttachmentInput } from "./attachment-input";
 import { liveTextTopic, LIVE_TEXT_EVENT, type LiveTextChunk } from "../../../live-sessions";
@@ -142,8 +142,9 @@ async function sessionMcpConfig(rpc: RpcClient, mcp: SessionMcpConnection, sessi
 async function developerInstructionsParam(rpc: RpcClient, folderPath: string): Promise<{ developerInstructions?: string }> {
   try {
     const effective = await rpc.request<{ config: { developer_instructions?: string | null } }>("config/read", { includeLayers: false, ...(folderPath ? { cwd: folderPath } : {}) });
+    const prompt = draftSessionPrompt();
     const own = effective.config.developer_instructions?.trim();
-    return { developerInstructions: own ? `${own}\n\n${DRAFT_SESSION_PROMPT}` : DRAFT_SESSION_PROMPT };
+    return { developerInstructions: own ? `${own}\n\n${prompt}` : prompt };
   } catch {
     return {};
   }

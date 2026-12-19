@@ -20,16 +20,27 @@ node -e '
     if (!/^[0-9a-f-]{36}$/i.test(runId)) fail("the run id is not valid.");
     const endpoint = new URL(`/runs/${encodeURIComponent(runId)}/tools/github.credential`, callback.origin);
     if (endpoint.protocol !== "https:" || endpoint.host !== callback.host) fail("the Draft address is not valid.");
+    // A try fails when Draft cannot be reached or answers 5xx or 429. Anything else is an answer, and a retry would not change it.
+    // The wait between tries can be set for tests only.
+    const WAITS = process.env.DRAFT_GITHUB_TOKEN_RETRY_WAIT_MS ? [Number(process.env.DRAFT_GITHUB_TOKEN_RETRY_WAIT_MS), Number(process.env.DRAFT_GITHUB_TOKEN_RETRY_WAIT_MS)] : [3000, 8000];
     let response;
-    try {
-      response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
-    } catch (error) {
-      // Only the error code is shown: it says why the call failed and never holds the token or the URL.
-      const cause = error && error.cause ? error.cause : error;
-      const why = cause && (cause.code || cause.name);
-      fail(`Draft could not be reached${typeof why === "string" && /^[A-Za-z0-9_]+$/.test(why) ? ` (${why})` : ""}.`);
-    }
     let body = null;
+    for (let attempt = 0; ; attempt++) {
+      let why = null;
+      try {
+        response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(8000) });
+        if (response.status >= 500 || response.status === 429) why = `Draft answered ${response.status}`;
+      } catch (error) {
+        // Only the error code is shown: it says why the call failed and never holds the token or the URL.
+        const cause = error && error.cause ? error.cause : error;
+        const code = cause && (cause.code || cause.name);
+        why = `Draft could not be reached${typeof code === "string" && /^[A-Za-z0-9_]+$/.test(code) ? ` (${code})` : ""}`;
+      }
+      if (why === null) break;
+      if (attempt >= WAITS.length) fail(`${why}, after ${attempt + 1} tries.`);
+      process.stderr.write(`GitHub credentials: ${why}. Retrying in ${WAITS[attempt] / 1000}s (retry ${attempt + 1} of ${WAITS.length}).\n`);
+      await new Promise((resolve) => setTimeout(resolve, WAITS[attempt]));
+    }
     try { body = await response.json(); } catch {}
     if (body && body.status === "refused") fail(REASONS[body.code] || (typeof body.message === "string" ? body.message : "Draft refused the request."));
     if (!response.ok) fail(`Draft answered ${response.status}.`);

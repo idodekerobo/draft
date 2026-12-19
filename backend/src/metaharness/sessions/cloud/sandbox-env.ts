@@ -29,6 +29,8 @@ export interface CloudSandboxEnvInput {
   /** The deployment's callback URL. Only its origin is the API base. */
   callbackUrl: string;
   supabaseUrl: string;
+  /** True when the workspace has GitHub connected, so the agent is told how git and gh get their access. */
+  githubConnected?: boolean;
 }
 
 /** The environment of a cloud session's sandbox. It holds the run's secrets, so callers must never log it. */
@@ -48,5 +50,6 @@ export function cloudSandboxEnv(input: CloudSandboxEnvInput): Record<string, str
     DRAFT_SEED: JSON.stringify(input.seed),
     DRAFT_NETWORK: input.network,
     DRAFT_EGRESS_HOSTS: hosts.join(","),
+    ...(input.githubConnected ? { DRAFT_GITHUB_ACCESS: "1" } : {}),
   };
 }
