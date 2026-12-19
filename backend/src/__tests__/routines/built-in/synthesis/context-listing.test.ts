@@ -1,13 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { capMemoryFiles, lastChangedLine, renderContextListing } from "../../../../routines/built-in/synthesis/context-listing";
-import type { DocumentLastChange } from "../../../../services/context-history";
+import { capMemoryFiles, renderContextListing } from "../../../../routines/built-in/synthesis/context-listing";
 
 const now = new Date("2026-11-25T12:00:00.000Z");
 const file = (logicalPath: string) => ({ logicalPath, readPath: `input/context/${logicalPath}`, sha256: "a".repeat(64) });
-
-const change = (path: string, createdAt: string, agentRunId: string | null = null, creationReason = "agent_write"): DocumentLastChange => ({
-  path, versionId: "v", versionNumber: 4, createdAt, creationReason, agentRunId, summary: "s",
-});
 
 describe("capMemoryFiles", () => {
   const files = [
@@ -44,35 +39,19 @@ describe("capMemoryFiles", () => {
   });
 });
 
-describe("lastChangedLine", () => {
-  it("gives the date, the age and the run that changed it", () => {
-    expect(lastChangedLine(change("a.md", "2026-10-06T08:00:00.000Z", "run-9"), 300, now)).toBe("last changed: 2026-10-06, 50 days ago, by run run-9");
-  });
-
-  it("names the reason when no run made the change", () => {
-    expect(lastChangedLine(change("a.md", "2026-11-25T01:00:00.000Z", null, "manual_edit"), 300, now)).toBe("last changed: 2026-11-25, today, (manual_edit)");
-    expect(lastChangedLine(change("a.md", "2026-11-24T01:00:00.000Z"), 300, now)).toContain("1 day ago");
-  });
-
-  it("says a document is older than the versions read when it has no change", () => {
-    expect(lastChangedLine(undefined, 300, now)).toBe("last changed: more than 300 versions ago, so it may be stale");
-  });
-});
-
 describe("renderContextListing", () => {
-  it("lists each file with its read path, hash and last change, and notes the omitted memory files", () => {
+  it("lists each file with its read path and hash, and notes the omitted memory files", () => {
     const text = renderContextListing(
       [file("company/about.md"), file("memory/days/2026-09-01.md")],
-      new Map([["company/about.md", change("company/about.md", "2026-11-20T00:00:00.000Z", "run-1")]]),
-      300,
       now,
     );
-    expect(text).toContain("- company/about.md\n  read from: input/context/company/about.md\n  sha256: " + "a".repeat(64) + "\n  last changed: 2026-11-20, 5 days ago, by run run-1");
+    expect(text).toContain("- company/about.md\n  read from: input/context/company/about.md\n  sha256: " + "a".repeat(64));
+    expect(text).not.toContain("last changed");
     expect(text).not.toContain("memory/days/2026-09-01.md\n");
     expect(text).toContain("(1 older memory day and week files are not listed. Read one with context.read and its path.)");
   });
 
   it("says there is no context when there are no files", () => {
-    expect(renderContextListing([], new Map(), 300, now)).toBe("(no existing context)");
+    expect(renderContextListing([], now)).toBe("(no existing context)");
   });
 });

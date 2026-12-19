@@ -21,11 +21,6 @@ const history = async (workspaceId: string, path: string, limit = 10, scan = 300
   return rows.map((row) => Number(row.version_number));
 };
 
-const lastChanged = async (workspaceId: string, scan = 300): Promise<Record<string, number>> => {
-  const rows = await db()<Array<{ path: string; version_number: string }>>`select path, version_number from context_documents_last_changed(${workspaceId}, ${scan})`;
-  return Object.fromEntries(rows.map((row) => [row.path, Number(row.version_number)]));
-};
-
 describeWithDatabase("context document history", () => {
   test("lists only the versions that changed the document, newest first, including its creation", async () => {
     const { workspaceId } = await createWorkspace();
@@ -69,20 +64,5 @@ describeWithDatabase("context document history", () => {
     await addVersion(second, 2, { "a.md": "other2" });
     expect(await history(first, "a.md")).toEqual([1]);
     expect(await history(second, "a.md")).toEqual([2, 1]);
-  });
-
-  test("gives the last change of each document that is in the latest version", async () => {
-    const { workspaceId } = await createWorkspace();
-    await addVersion(workspaceId, 1, { "a.md": "one", "gone.md": "x" });
-    await addVersion(workspaceId, 2, { "a.md": "one", "b.md": "bee" });
-    await addVersion(workspaceId, 3, { "a.md": "two", "b.md": "bee" });
-    expect(await lastChanged(workspaceId)).toEqual({ "a.md": 3, "b.md": 2 });
-  });
-
-  test("leaves out a document that did not change inside the window", async () => {
-    const { workspaceId } = await createWorkspace();
-    await addVersion(workspaceId, 1, { "a.md": "one", "b.md": "bee" });
-    for (let n = 2; n <= 5; n += 1) await addVersion(workspaceId, n, { "a.md": "one", "b.md": `bee ${n}` });
-    expect(await lastChanged(workspaceId, 2)).toEqual({ "b.md": 5 });
   });
 });

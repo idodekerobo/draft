@@ -1,6 +1,5 @@
 import type { AnyDraftToolPermission } from "draft-core/tools";
-import type { DocumentLastChange } from "../../../../services/context-history";
-import { lastChangedLine, renderContextListing, type ListedContextFile } from "../context-listing";
+import { renderContextListing, type ListedContextFile } from "../context-listing";
 import type { ValidatedRunBundle } from "../../../../metaharness/context/context-version-files";
 import { environmentBlock } from "../../../workflow/environment-block";
 import type { DimensionHint } from "../types";
@@ -12,9 +11,6 @@ const MAX_LISTED_SOURCES = 200;
 
 export interface RenderContext {
   bundle: ValidatedRunBundle;
-  lastChanged: ReadonlyMap<string, DocumentLastChange>;
-  /** How many of the newest versions `lastChanged` was read from. */
-  scanned: number;
   now: Date;
 }
 
@@ -60,7 +56,7 @@ export function renderStepPrompt(details: StepRunDetails, ctx: RenderContext): s
   const until = ctx.now.toISOString();
   const task = fillPrompt(details.prompt, { since: details.since ?? "the earliest record", until, document: details.documentPath });
   const files = contextFilesOf(ctx.bundle);
-  const listing = renderContextListing(files, ctx.lastChanged, ctx.scanned, ctx.now);
+  const listing = renderContextListing(files, ctx.now);
   const head = `${environmentBlock(details.permissions, { today, since: details.since, inputsFrom: details.inputsFrom })}\n\n${task}`;
 
   if (details.key === "gather") {
@@ -75,7 +71,7 @@ export function renderStepPrompt(details: StepRunDetails, ctx: RenderContext): s
   if (details.key === "reconcile") {
     const file = files.find((entry) => entry.logicalPath === details.documentPath);
     const about = file
-      ? `- ${file.logicalPath}\n  read from: ${file.readPath}\n  sha256: ${file.sha256}\n  ${lastChangedLine(ctx.lastChanged.get(file.logicalPath), ctx.scanned, ctx.now)}`
+      ? `- ${file.logicalPath}\n  read from: ${file.readPath}\n  sha256: ${file.sha256}`
       : `- ${details.documentPath}\n  (this document is not in the bundle)`;
     return `${head}\n\n## The document to check\n${about}\n\n## Other context (read-only)\n${listing}\n${stepFilesLine(ctx.bundle)}\n${rosterLine(ctx.bundle)}\n`;
   }
