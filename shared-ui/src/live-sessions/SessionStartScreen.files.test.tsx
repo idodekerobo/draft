@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "../test-render";
 import { clearDraft, NEW_SESSION_DRAFT_KEY } from "./drafts";
+import { clearAttachmentDraftsForTests } from "./useAttachments";
 import { SessionStartScreen, clearSessionStartValues, type StartRequest, type StartResult } from "./SessionStartScreen";
 
 const toastMessage = mock((_text: string, _options?: unknown) => {});
 mock.module("../toast", () => ({ toast: { message: toastMessage } }));
 
-afterEach(() => { cleanup(); clearSessionStartValues(); clearDraft(NEW_SESSION_DRAFT_KEY); toastMessage.mockClear(); });
+afterEach(() => { cleanup(); clearSessionStartValues(); clearDraft(NEW_SESSION_DRAFT_KEY); clearAttachmentDraftsForTests(); toastMessage.mockClear(); });
 
 type Start = (request: StartRequest, progress?: (step: string) => void, files?: File[]) => Promise<StartResult>;
 
@@ -83,6 +84,23 @@ describe("SessionStartScreen files", () => {
     fireEvent.drop(form, { dataTransfer: { files: [png("b.png")] } });
     expect(screen.getByText("a.png")).toBeTruthy();
     expect(screen.getByText("b.png")).toBeTruthy();
+  });
+
+  it("takes a file dropped on the text box itself", () => {
+    const { box } = setup({ canAttach: true });
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: { types: ["Files"] } });
+    expect(box.dispatchEvent(over)).toBe(false);
+    fireEvent.drop(box, { dataTransfer: { files: [png("dropped.png")] } });
+    expect(screen.getByText("dropped.png")).toBeTruthy();
+  });
+
+  it("keeps the files when the person leaves the screen and comes back", () => {
+    setup({ canAttach: true });
+    fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [png("shot.png")] } });
+    cleanup();
+    setup({ canAttach: true });
+    expect(screen.getByText("shot.png")).toBeTruthy();
   });
 
   it("keeps the first five of too many files and says so once", () => {

@@ -6,7 +6,7 @@ import { MAX_INPUT_CHARS, normalizeInputText, messageLength, validateSessionMess
 import { DEFAULT_HARNESS_ID, HARNESSES, getHarness, harnessModes, interactiveAdapterFor, type HarnessId } from "draft-core/harnesses";
 import { AttachmentTiles } from "./AttachmentTiles";
 import { useAttachInputs } from "./attach-inputs";
-import { useAttachments } from "./useAttachments";
+import { discardHeldAttachments, useAttachments } from "./useAttachments";
 import { ModeMenu } from "./ModeMenu";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction, type Dispatch } from "react";
 import { SectionedPicker } from "../controls/SectionedPicker";
@@ -109,9 +109,10 @@ const startValues = new Map<string, unknown>();
 const accepted = new WeakSet<StartRequest>();
 
 /** Call when a start is shown optimistically. Its message leaves the draft now, and finishing later leaves the draft alone. */
-export function acceptSessionStart(request: StartRequest) {
+export function acceptSessionStart(request: StartRequest, files?: File[]) {
   accepted.add(request);
   if (getDraft(NEW_SESSION_DRAFT_KEY).trim() === request.text) clearDraft(NEW_SESSION_DRAFT_KEY);
+  if (files?.length) discardHeldAttachments(NEW_SESSION_DRAFT_KEY, files);
 }
 
 export function clearSessionStartValues() {
@@ -295,7 +296,7 @@ export function SessionStartScreen({
   const snapshotOn = cloudOn && !cloudOnly && source === "snapshot";
   const cloudHarnesses: readonly HarnessId[] = cloud?.harnesses ?? ["claude"];
   const activeHarness: HarnessId = cloudOn && !cloudHarnesses.includes(harness) ? "claude" : harness;
-  const attachments = useAttachments(null, null);
+  const attachments = useAttachments(null, null, NEW_SESSION_DRAFT_KEY);
   const takesFiles = canAttach && interactiveAdapterFor(activeHarness)?.capabilities.attachments.images === true;
   const attach = useAttachInputs(takesFiles ? attachments : undefined);
   const modes = harnessModes(activeHarness, model);
@@ -439,6 +440,7 @@ export function SessionStartScreen({
     if (!message || starting) return;
     if (takesFiles && attachments.failed) return;
     const files = takesFiles ? attachments.held : [];
+    const sentKeys = takesFiles ? attachments.items.filter((item) => item.status === "held").map((item) => item.key) : [];
     const checked = validateSessionMessage(message, inputLimit);
     if (!checked.ok) { setFailure({ field: "general", message: "The message exceeds Draft’s message limit." }); return; }
     if (cloudOn ? !cloudStartable : !folder) return;
@@ -464,7 +466,8 @@ export function SessionStartScreen({
       if (result.ok) {
         // This screen may be gone by now, and the draft may already be the next session's message.
         if (!accepted.has(request) && getDraft(NEW_SESSION_DRAFT_KEY).trim() === message) clearDraft(NEW_SESSION_DRAFT_KEY);
-        attachments.clear();
+        // Only the files that were sent go: this screen may be gone, and the person may have added files to the next message.
+        sentKeys.forEach(attachments.remove);
         if (request.runtime === "cloud" && request.source === "repo" && request.gitRemote) setRecentRepos(rememberRepo(request.gitRemote));
       } else { setFailure(failureOf(result)); setRetryRequest(result.retryRequest ?? null); }
     } finally {

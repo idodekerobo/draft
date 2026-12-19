@@ -6,7 +6,7 @@ import type { AttachmentInfo } from "draft-core/live-sessions";
 const toastMessage = mock((_text: string, _options?: unknown) => {});
 mock.module("../toast", () => ({ toast: { message: toastMessage } }));
 
-const { ATTACHMENT_LIMIT_NOTICE, useAttachments, clearAttachmentDraftsForTests } = await import("./useAttachments");
+const { ATTACHMENT_LIMIT_NOTICE, useAttachments, clearAttachmentDraftsForTests, discardHeldAttachments } = await import("./useAttachments");
 import type { LiveSessionsApi } from "./types";
 
 afterEach(cleanup);
@@ -241,5 +241,35 @@ describe("useAttachments before a session exists", () => {
     expect(result.current.held.map((f) => f.name)).toEqual(["b.png"]);
     act(() => result.current.clear());
     expect(result.current.held).toEqual([]);
+  });
+
+  it("keeps held files for a named draft when the screen unmounts and mounts again", () => {
+    const first = renderHook(() => useAttachments(null, null, "new-session"));
+    act(() => first.result.current.add([png("a.png")]));
+    first.unmount();
+    const second = renderHook(() => useAttachments(null, null, "new-session"));
+    expect(second.result.current.held.map((f) => f.name)).toEqual(["a.png"]);
+    const other = renderHook(() => useAttachments(null, null, "another"));
+    expect(other.result.current.held).toEqual([]);
+  });
+
+  it("removes a file through a screen that has unmounted without bringing back the others", () => {
+    const first = renderHook(() => useAttachments(null, null, "new-session"));
+    act(() => first.result.current.add([png("a.png"), png("b.png")]));
+    const keyOfA = first.result.current.items[0]!.key;
+    const staleRemove = first.result.current.remove;
+    first.unmount();
+    const second = renderHook(() => useAttachments(null, null, "new-session"));
+    act(() => second.result.current.add([png("c.png")]));
+    act(() => staleRemove(keyOfA));
+    expect(second.result.current.held.map((f) => f.name)).toEqual(["b.png", "c.png"]);
+  });
+
+  it("discards only the held files an accepted start took", () => {
+    const { result } = renderHook(() => useAttachments(null, null, "new-session"));
+    const sent = png("sent.png");
+    act(() => result.current.add([sent, png("next.png")]));
+    act(() => discardHeldAttachments("new-session", [sent]));
+    expect(result.current.held.map((f) => f.name)).toEqual(["next.png"]);
   });
 });

@@ -275,7 +275,7 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
     const id = request.runtime === "cloud" && request.source === "snapshot" ? null : operation.id;
     const result = startMutation.mutateAsync({ id, operation, request, progress, files, startedAt: new Date().toISOString() });
     if (id) {
-      acceptSessionStart(request);
+      acceptSessionStart(request, files);
       setSelectedId(id);
     }
     return result.finally(() => finishStartOperation(startScope, operation, false, window.sessionStorage));

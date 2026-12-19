@@ -11,6 +11,18 @@ const MEGABYTE = 1024 * 1024;
 const attachmentDrafts = new Map<string, AttachmentItem[]>();
 const activeUploads = new Set<string>();
 const attachmentListeners = new Map<string, Set<(items: AttachmentItem[]) => void>>();
+/** Drops held files from a draft once the app has taken them, whether or not the screen that held them is still mounted. */
+export function discardHeldAttachments(draftKey: string, files: readonly File[]) {
+  const saved = attachmentDrafts.get(draftKey);
+  if (!saved) return;
+  const gone = saved.filter((item) => item.status === "held" && files.includes(item.file));
+  if (gone.length === 0) return;
+  gone.forEach((item) => item.previewUrl && URL.revokeObjectURL?.(item.previewUrl));
+  const next = saved.filter((item) => !gone.includes(item));
+  if (next.length) attachmentDrafts.set(draftKey, next);
+  else attachmentDrafts.delete(draftKey);
+  attachmentListeners.get(draftKey)?.forEach((listener) => listener(next));
+}
 export function clearAttachmentDraftsForTests() { attachmentDrafts.clear(); activeUploads.clear(); }
 
 export interface AttachmentItem {
@@ -77,16 +89,17 @@ function makeItem(file: File, hold: boolean): AttachmentItem {
  * The files of the message being written. Each uploads on its own as soon as it is added, one at a time and in order.
  * More than the limit are dropped with a short notice. A file that cannot be attached stays as an error until it is removed.
  * With no session id yet, as on the new-session screen, files are checked and kept for the app to upload once the session exists.
+ * Files are remembered per session id, or per `draftId` before a session exists, so they outlive the view that holds them.
  */
-export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | null, sessionId: string | null): AttachmentsState {
+export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | null, sessionId: string | null, draftId?: string): AttachmentsState {
   const instanceKey = useRef(crypto.randomUUID());
-  const draftKey = sessionId ?? instanceKey.current;
-  const [items, setItems] = useState<AttachmentItem[]>([]);
-  const latest = useRef<AttachmentItem[]>([]);
+  const draftKey = sessionId ?? draftId ?? instanceKey.current;
+  const [items, setItems] = useState<AttachmentItem[]>(() => attachmentDrafts.get(draftKey) ?? []);
   const uploading = useRef<string | null>(null);
+  // The shared list is the truth: another view of the same draft, or one that has unmounted, may have changed it.
+  const current = useCallback(() => attachmentDrafts.get(draftKey) ?? [], [draftKey]);
 
   const commit = useCallback((next: AttachmentItem[]) => {
-    latest.current = next;
     if (next.length) attachmentDrafts.set(draftKey, next);
     else attachmentDrafts.delete(draftKey);
     setItems(next);
@@ -94,15 +107,13 @@ export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | 
   }, [draftKey]);
 
   useEffect(() => {
-    if (!sessionId) return;
     const listeners = attachmentListeners.get(draftKey) ?? new Set();
     attachmentListeners.set(draftKey, listeners);
-    const listener = (next: AttachmentItem[]) => { latest.current = next; setItems(next); };
+    const listener = (next: AttachmentItem[]) => setItems(next);
     listeners.add(listener);
-    const saved = attachmentDrafts.get(draftKey);
-    if (saved) { latest.current = saved; setItems(saved); }
+    setItems(attachmentDrafts.get(draftKey) ?? []);
     return () => { listeners.delete(listener); if (!listeners.size) attachmentListeners.delete(draftKey); };
-  }, [draftKey, sessionId]);
+  }, [draftKey]);
 
   useEffect(() => {
     if (uploading.current || activeUploads.has(draftKey) || sessionId === null || !api?.uploadAttachment) return;
@@ -114,7 +125,7 @@ export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | 
       uploading.current = null;
       activeUploads.delete(draftKey);
       // The person may have removed the file while it uploaded, and then there is nothing to update.
-      commit(latest.current.map((item) => (item.key === next.key ? { ...item, ...patch } : item)));
+      commit(current().map((item) => (item.key === next.key ? { ...item, ...patch } : item)));
     };
     api.uploadAttachment(sessionId, next.file).then(
       (attachment) => settle({ status: "ready", attachment, message: null }),
@@ -123,30 +134,30 @@ export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | 
         settle({ status: "error", message: failureMessage(next.name, code), retryable: RETRYABLE(code) });
       },
     );
-  }, [items, api, sessionId, commit, draftKey]);
+  }, [items, api, sessionId, commit, current, draftKey]);
 
   const add = useCallback((files: Iterable<File>) => {
     const list = [...files];
-    const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - latest.current.length);
+    const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - current().length);
     if (list.length === 0 || (sessionId !== null && !api?.uploadAttachment)) return;
     if (list.length > room) toast.message(ATTACHMENT_LIMIT_NOTICE, { id: LIMIT_TOAST_ID });
-    if (room > 0) commit([...latest.current, ...list.slice(0, room).map((file) => makeItem(file, sessionId === null))]);
-  }, [api, sessionId, commit]);
+    if (room > 0) commit([...current(), ...list.slice(0, room).map((file) => makeItem(file, sessionId === null))]);
+  }, [api, sessionId, commit, current]);
 
   const remove = useCallback((key: string) => {
-    const gone = latest.current.find((item) => item.key === key);
+    const gone = current().find((item) => item.key === key);
     if (gone?.previewUrl) URL.revokeObjectURL?.(gone.previewUrl);
-    commit(latest.current.filter((item) => item.key !== key));
-  }, [commit]);
+    commit(current().filter((item) => item.key !== key));
+  }, [commit, current]);
 
   const retry = useCallback((key: string) => {
-    commit(latest.current.map((item) => (item.key === key && item.status === "error" && item.retryable ? { ...item, status: "uploading", message: null } : item)));
-  }, [commit]);
+    commit(current().map((item) => (item.key === key && item.status === "error" && item.retryable ? { ...item, status: "uploading", message: null } : item)));
+  }, [commit, current]);
 
   const clear = useCallback(() => {
-    latest.current.forEach((item) => item.previewUrl && URL.revokeObjectURL?.(item.previewUrl));
+    current().forEach((item) => item.previewUrl && URL.revokeObjectURL?.(item.previewUrl));
     commit([]);
-  }, [commit]);
+  }, [commit, current]);
 
   const ready = items.flatMap((item) => (item.status === "ready" && item.attachment ? [item.attachment] : []));
   const held = items.filter((item) => item.status === "held").map((item) => item.file);

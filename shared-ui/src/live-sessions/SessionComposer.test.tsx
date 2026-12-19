@@ -197,6 +197,17 @@ describe("SessionComposer files", () => {
     expect(attachments.add).toHaveBeenCalledTimes(2);
   });
 
+  it("takes a file dropped on the text box itself", () => {
+    const attachments = state();
+    withFiles(attachments);
+    const file = new File(["hello"], "notes.txt");
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: { types: ["Files"] } });
+    expect(screen.getByRole("textbox").dispatchEvent(over)).toBe(false);
+    fireEvent.drop(screen.getByRole("textbox"), { dataTransfer: { files: [file] } });
+    expect(attachments.add).toHaveBeenCalledWith([file]);
+  });
+
   it("does not take pasted files when the session cannot", () => {
     const send = mock(async () => {});
     render(<SessionComposer sessionId="s1" inputs={[]} send={send} act={mock(async () => {})} ownerName="Maya" ended={false} />);

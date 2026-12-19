@@ -2,10 +2,11 @@ import { MAX_INPUT_CHARS } from "draft-core/live-sessions";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "../test-render";
+import { clearAttachmentDraftsForTests } from "./useAttachments";
 import { SessionStartScreen, acceptSessionStart, clearSessionStartValues, type StartRequest, type StartResult } from "./SessionStartScreen";
 import { EnvChecklist } from "./EnvChecklist";
 
-afterEach(() => { cleanup(); clearSessionStartValues(); });
+afterEach(() => { cleanup(); clearSessionStartValues(); clearAttachmentDraftsForTests(); });
 
 function setup(recent: string[] = ["/work/marigold", "/work/other"]) {
   const onStart = mock(async (_request: StartRequest) => ({ ok: true }) as { ok: true } | { ok: false; error: string });
