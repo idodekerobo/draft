@@ -179,6 +179,64 @@ describe("inspect", () => {
   });
 });
 
+describe("inspect: a long reply", () => {
+  const text = Array.from({ length: 2_000 }, (_, n) => `w${n}`).join(" ");
+
+  function withReply() {
+    const made = setup();
+    made.db.tables.session_events!.push(
+      { session_id: MINE, seq: 5, kind: "assistant_text", payload: { text } },
+      { session_id: MINE, seq: 9, kind: "assistant_text", payload: { text: "subagent chatter", agent_id: "sub" } },
+    );
+    return made;
+  }
+
+  it("returns one page, and reading on with next_offset rebuilds the whole reply", async () => {
+    const { control } = withReply();
+    let out = "";
+    let offset: number | undefined;
+    let pages = 0;
+    for (;;) {
+      const seen = await control.inspect(agent(), { sessionId: MINE, replyOffset: offset });
+      expect(seen.last_reply_seq).toBe(5);
+      expect(seen.last_reply_total_chars).toBe(text.length);
+      out += seen.last_reply;
+      pages += 1;
+      if (seen.last_reply_next_offset === null) break;
+      offset = seen.last_reply_next_offset;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(out).toBe(text);
+  });
+
+  it("says there is no more when the reply fits in a page", async () => {
+    const { control, db } = setup();
+    db.tables.session_events!.push({ session_id: MINE, seq: 2, kind: "assistant_text", payload: { text: "short" } });
+    const seen = await control.inspect(agent(), { sessionId: MINE });
+    expect(seen).toMatchObject({ last_reply: "short", last_reply_total_chars: 5, last_reply_next_offset: null });
+  });
+
+  it("reads the reply a seq names, and honours the page size", async () => {
+    const { control, db } = withReply();
+    db.tables.session_events!.push({ session_id: MINE, seq: 12, kind: "assistant_text", payload: { text: "a later reply" } });
+    const seen = await control.inspect(agent(), { sessionId: MINE, replySeq: 5, replyLimit: 10 });
+    expect(seen.last_reply).toBe(text.slice(0, 10));
+    expect(seen.last_reply_next_offset).toBe(10);
+    expect((await control.inspect(agent(), { sessionId: MINE })).last_reply).toBe("a later reply");
+  });
+
+  it("does not read a subagent's text as the session's reply", async () => {
+    const { control } = withReply();
+    expect((await control.inspect(agent(), { sessionId: MINE })).last_reply_seq).toBe(5);
+  });
+
+  it("returns nothing past the end of the reply", async () => {
+    const { control } = withReply();
+    const seen = await control.inspect(agent(), { sessionId: MINE, replyOffset: text.length + 50 });
+    expect(seen).toMatchObject({ last_reply: "", last_reply_next_offset: null });
+  });
+});
+
 describe("watch", () => {
   it("is unavailable to a person, a caller with no session, and a session on someone's computer", async () => {
     const { control } = setup();

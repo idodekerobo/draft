@@ -64,7 +64,8 @@ _draft_completion() {
       sessions:read) flags="--after-seq --limit --json" ;;
       sessions:start) flags="--name --team --harness --title --repo --branch --model --network --request-id --json --help" ;;
       sessions:send) flags="--steer --watch --request-id --json --help" ;;
-      sessions:inspect|sessions:watch) flags="--json --help" ;;
+      sessions:inspect) flags="--reply-seq --reply-offset --reply-limit --json --help" ;;
+      sessions:watch) flags="--json --help" ;;
       sessions:answer) flags="--question --decline --json --help" ;;
       sessions:interrupt) flags="--children --request-id --json --help" ;;
       sources:list) flags="--provider --type --since --until --limit --cursor --json" ;;

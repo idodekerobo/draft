@@ -11,12 +11,12 @@ import { parseCloudStart } from "./cloud/parse-start";
 import { recordError } from "../../errors/record-error";
 import { assertCanControl, assertCanRead, assertOwnSession, canReadParent, loadSession, type SessionAccessRow } from "./access";
 import { messageUrl, sessionUrl } from "./links";
-import { ControlRefusal, type ControlCaller, type ControlDeps, type AnswerResult, type InspectResult, type InterruptResult, type SendResult, type StartResult, type WatchResult } from "./types";
+import { ControlRefusal, type ControlCaller, type ControlDeps, type AnswerResult, type InspectInput, type InspectResult, type InterruptResult, type SendResult, type StartResult, type WatchResult } from "./types";
 import { NAME_PATTERN, UUID_PATTERN, peerLabel, peerText, taskSummary, teamBrief, teammateJoined, type TeamMember } from "./team";
 import { deliverWatches, openRequests } from "./watches";
 import { wakeSession } from "./wake";
+import { REPLY_PAGE_CHARS, pageOf } from "./reply";
 
-const LAST_REPLY_BYTES = 2_048;
 const TITLE_CHARS = 80;
 const CHILDREN_LIMIT = 20;
 const KNOWN_ADMISSION_REFUSALS = ["too_deep", "too_many_children", "outside_limits", "name_taken", "request_conflict"];
@@ -83,20 +83,13 @@ export interface WatchInput {
 export interface SessionControl {
   start(caller: ControlCaller, input: StartInput): Promise<StartResult>;
   send(caller: ControlCaller, input: SendInput): Promise<SendResult>;
-  inspect(caller: ControlCaller, input: { sessionId: string }): Promise<InspectResult>;
+  inspect(caller: ControlCaller, input: InspectInput): Promise<InspectResult>;
   interrupt(caller: ControlCaller, input: InterruptInput): Promise<InterruptResult>;
   watch(caller: ControlCaller, input: WatchInput): Promise<WatchResult>;
   answer(caller: ControlCaller, input: AnswerInput): Promise<AnswerResult>;
 }
 
 const oneLine = (text: string, max: number) => text.replace(/\s+/g, " ").trim().slice(0, max);
-
-/** Cuts to a byte budget without splitting a character. */
-function truncateBytes(text: string, max: number): string {
-  const bytes = Buffer.from(text, "utf8");
-  if (bytes.length <= max) return text;
-  return bytes.subarray(0, max).toString("utf8").replace(/�+$/, "");
-}
 
 export function createSessionControl(deps: ControlDeps): SessionControl {
   const { client } = deps;
@@ -333,18 +326,31 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
     return data as { seq: number; payload: { outcome?: "completed" | "interrupted" | "failed" } } | null;
   }
 
-  async function inspect(caller: ControlCaller, input: { sessionId: string }): Promise<InspectResult> {
+  /** The session's own reply: the one at `seq`, or the latest. Text from a subagent it ran is left out, as in the result a watcher is sent. */
+  async function replyRows(sessionId: string, seq: number | undefined): Promise<{ seq: number; payload: { text?: string } } | null> {
+    let query = client.from("session_events").select("seq, payload").eq("session_id", sessionId).eq("kind", "assistant_text");
+    query = seq !== undefined ? query.eq("seq", seq) : query.order("seq", { ascending: false }).limit(20);
+    const { data, error } = await query;
+    if (error) throw error;
+    const rows = (data ?? []) as Array<{ seq: number; payload: { text?: string; agent_id?: string } }>;
+    return rows.find((row) => row.payload.text && !row.payload.agent_id) ?? null;
+  }
+
+  async function inspect(caller: ControlCaller, input: InspectInput): Promise<InspectResult> {
     const session = assertCanRead(caller, await loadSession(client, caller.workspaceId, await resolve(caller, input.sessionId)));
     const settled = await lastSettled(session.id);
     const [reply, running, children, parent, failedInputs] = await Promise.all([
-      client.from("session_events").select("seq, payload").eq("session_id", session.id).eq("kind", "assistant_text").order("seq", { ascending: false }).limit(1).maybeSingle(),
+      replyRows(session.id, input.replySeq),
       client.from("session_inputs").select("id", { count: "exact", head: true }).eq("session_id", session.id).eq("kind", "message").or(`state.eq.delivering,consumed_seq.gt.${settled?.seq ?? 0}`),
       client.from("sessions").select("id, agent_name, title, status").eq("parent_session_id", session.id).is("deleted_at", null).order("started_at", { ascending: false }).limit(CHILDREN_LIMIT),
       session.parent_session_id ? canReadParent(client, caller.workspaceId, caller.userId, session.parent_session_id) : Promise.resolve(null),
       listUndeliveredInputs(client, caller.workspaceId, session.id, caller.userId),
     ]);
-    for (const result of [reply, running, children]) if (result.error) throw result.error;
-    const replyRow = reply.data as { seq: number; payload: { text?: string } } | null;
+    for (const result of [running, children]) if (result.error) throw result.error;
+    const replyRow = reply;
+    const replyText = replyRow?.payload.text ?? null;
+    const replyOffset = Math.min(input.replyOffset ?? 0, replyText?.length ?? 0);
+    const replyPage = replyText ? pageOf(replyText, replyOffset, input.replyLimit ?? REPLY_PAGE_CHARS) : null;
     let siblings: InspectResult["siblings"] = [];
     if (parent && session.team_name) {
       const { data, error } = await client.from("sessions").select("id, agent_name, title, status, task_summary").eq("parent_session_id", parent.id).eq("team_name", session.team_name).is("deleted_at", null).neq("status", "ended").neq("id", session.id).limit(CHILDREN_LIMIT);
@@ -364,7 +370,10 @@ export function createSessionControl(deps: ControlDeps): SessionControl {
       harness: session.harness,
       turn: awake && (running.count ?? 0) > 0 ? "running" : "idle",
       open_approvals: session.open_approval_count,
-      last_reply: replyRow?.payload.text ? truncateBytes(replyRow.payload.text, LAST_REPLY_BYTES) : null,
+      last_reply: replyPage?.text ?? null,
+      last_reply_seq: replyRow?.seq ?? null,
+      last_reply_total_chars: replyText?.length ?? null,
+      last_reply_next_offset: replyPage?.nextOffset ?? null,
       last_turn_outcome: settled?.payload.outcome ?? null,
       children: ((children.data ?? []) as Array<{ id: string; agent_name: string | null; title: string | null; status: string }>).map((row) => ({ session_id: row.id, name: row.agent_name, title: row.title, status: row.status })),
       siblings,

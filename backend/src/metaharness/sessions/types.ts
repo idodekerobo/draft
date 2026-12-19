@@ -76,6 +76,16 @@ export interface SendResult {
   woke: "host" | "cloud_boot" | "home" | "offline" | "ended";
 }
 
+export interface InspectInput {
+  sessionId: string;
+  /** The reply to read, by the seq of its message. Defaults to the session's latest reply. */
+  replySeq?: number;
+  /** Characters of the reply to skip. */
+  replyOffset?: number;
+  /** Most characters of the reply to return. */
+  replyLimit?: number;
+}
+
 export interface InspectResult {
   session_id: string;
   name: string | null;
@@ -88,7 +98,12 @@ export interface InspectResult {
   harness: string;
   turn: "running" | "idle";
   open_approvals: number;
+  /** One page of the reply: the first REPLY_PAGE_CHARS characters unless reply_offset or reply_limit say otherwise. */
   last_reply: string | null;
+  last_reply_seq: number | null;
+  last_reply_total_chars: number | null;
+  /** Where the next page of the reply starts, or null when last_reply reaches the end. Pass it as reply_offset. */
+  last_reply_next_offset: number | null;
   last_turn_outcome: "completed" | "interrupted" | "failed" | null;
   children: Array<{ session_id: string; name: string | null; title: string | null; status: string }>;
   /** Sessions started by the same parent, so a session can see who its teammates are. */

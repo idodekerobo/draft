@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordError } from "../../errors/record-error";
 import { loadSession } from "./access";
 import { sessionUrl } from "./links";
+import { truncationNote } from "./reply";
 import { peerLabel } from "./team";
 import { wakeSession } from "./wake";
 import type { ControlDeps } from "./types";
@@ -65,23 +66,24 @@ async function settledFor(client: SupabaseClient, watch: WatchRow): Promise<Sett
  * someone sends it. The host reports a turn only after every line the turn wrote has reached the server, so the reply is
  * in the transcript when the turn's end is.
  */
-async function lastReply(client: SupabaseClient, sessionId: string, fromSeq: number | null): Promise<string> {
-  if (fromSeq === null) return "";
+async function lastReply(client: SupabaseClient, sessionId: string, fromSeq: number | null): Promise<{ text: string; seq: number | null; total: number }> {
+  if (fromSeq === null) return { text: "", seq: null, total: 0 };
   const { data, error } = await client.from("session_events").select("seq, kind, payload").eq("session_id", sessionId).in("kind", ["assistant_text", "user_message"]).gt("seq", fromSeq).order("seq", { ascending: true }).limit(200);
   if (error) throw error;
   let text = "";
-  for (const row of (data ?? []) as Array<{ kind: string; payload: { text?: string; agent_id?: string } }>) {
+  let seq: number | null = null;
+  for (const row of (data ?? []) as Array<{ seq: number; kind: string; payload: { text?: string; agent_id?: string } }>) {
     if (row.kind === "user_message") break;
-    if (row.kind === "assistant_text" && !row.payload.agent_id && row.payload.text) text = row.payload.text;
+    if (row.kind === "assistant_text" && !row.payload.agent_id && row.payload.text) { text = row.payload.text; seq = row.seq; }
   }
-  return text.slice(0, REPLY_CHARS);
+  return { text: text.slice(0, REPLY_CHARS), seq, total: text.length };
 }
 
 /** What the result says. An outcome that is not known says so, and never reads as a finished reply. */
-function resultBody(status: Settled["status"], reply: string): string {
+function resultBody(status: Settled["status"], reply: string, cut: string): string {
   if (status === "uncertain") return "Draft cannot tell whether this session received your message, because its host restarted. It did not resend it. Open the session to check, and send it again if it is missing.";
-  if (status === "unknown") return `The session stopped before Draft recorded how its reply ended, so it may be unfinished.${reply ? ` Its last message was: ${reply}` : " It had written nothing yet."} Open the session to check.`;
-  return reply || "(no reply)";
+  if (status === "unknown") return `The session stopped before Draft recorded how its reply ended, so it may be unfinished.${reply ? ` Its last message was: ${reply}${cut}` : " It had written nothing yet."} Open the session to check.`;
+  return `${reply || "(no reply)"}${cut}`;
 }
 
 async function cancel(client: SupabaseClient, watchId: string, reason: string): Promise<void> {
@@ -111,13 +113,14 @@ export async function deliverWatches(deps: ControlDeps, workspaceId: string, tar
         await cancel(client, watch.id, "access_lost");
         continue;
       }
-      const reply = await lastReply(client, target.id, done.replyFromSeq);
+      const { text: reply, seq: replySeq, total: replyTotal } = await lastReply(client, target.id, done.replyFromSeq);
+      const cut = replySeq !== null && replyTotal > reply.length ? `\n${truncationNote(reply.length, replyTotal, target.id, replySeq)}` : "";
       const url = sessionUrl(deps.appUrl(), target.id);
       const label = target.agent_name ?? (target.title || "Untitled");
-      const text = `[Result from session "${label}" (id ${target.id}) — ${done.status}] ${resultBody(done.status, reply)}\nOpen: ${url}`;
+      const text = `[Result from session "${label}" (id ${target.id}) — ${done.status}] ${resultBody(done.status, reply, cut)}\nOpen: ${url}`;
       const { data, error } = await client.rpc("deliver_watch_result", {
         p_watch_id: watch.id,
-        p_result: { status: done.status, reply, url, childSessionId: target.id },
+        p_result: { status: done.status, reply, url, childSessionId: target.id, ...(cut ? { replyChars: replyTotal, replySeq } : {}) },
         p_text: text,
         p_expect: done.status === "uncertain" || done.status === "unknown" ? done.status : null,
       });

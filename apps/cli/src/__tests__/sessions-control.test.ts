@@ -56,6 +56,12 @@ describe("draft sessions inspect output", () => {
     expect(text).toContain("Not delivered: the session could not wake (a teammate's message)");
   });
 
+  it("says how to read on when the reply was cut", () => {
+    const text = describeControlResult("inspect", { ...output, last_reply: "first page", last_reply_seq: 5, last_reply_next_offset: 8000 });
+    expect(text).toContain("--reply-seq 5 --reply-offset 8000");
+    expect(describeControlResult("inspect", { ...output, last_reply: "all of it", last_reply_next_offset: null })).not.toContain("--reply-offset");
+  });
+
   it("falls back to the raw status from an older backend", () => {
     const { condition: _c, undelivered: _u, ...old } = output;
     expect(describeControlResult("inspect", old)).toContain("ended");

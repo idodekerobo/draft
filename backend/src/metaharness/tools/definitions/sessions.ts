@@ -6,6 +6,7 @@ import { requestingRunOf, type ToolCaller } from "draft-core/tools";
 import { ControlRefusal, type ControlCaller } from "../../sessions/types";
 import type { SessionControl } from "../../sessions/control";
 import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
+import { REPLY_PAGE_CHARS, REPLY_PAGE_MAX_CHARS } from "../../sessions/reply";
 import { requireUser } from "./shared";
 
 const LIST_DEFAULT_LIMIT = 50;
@@ -208,9 +209,14 @@ export function createSessionTools(client: SupabaseClient, control?: SessionCont
     name: "sessions.inspect",
     mcp: true,
     allowedOrigins: ["person"],
-    description: "Check a session by name or id: running or idle, open approvals, its last reply, the sessions it started (children), its teammates (siblings) and what each is doing, url and last_reply_url. Give a person last_reply_url to show them the answer.",
-    input: z.object({ session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you.") }),
-    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).inspect(controlCaller(caller, "sessions.inspect"), { sessionId: input.session_id })),
+    description: "Check a session by name or id: running or idle, open approvals, its last reply, the sessions it started (children), its teammates (siblings) and what each is doing, url and last_reply_url. Give a person last_reply_url to show them the answer. A long reply comes in pages of ${REPLY_PAGE_CHARS} characters: while last_reply_next_offset is not null, call again with it as reply_offset to read on. When a result says its reply was cut, pass the reply_seq it names to read that exact reply.",
+    input: z.object({
+      session_id: z.string().min(1).max(200).describe("A session id, or the name of a session you started or of a teammate (a session started by the same parent). parent or lead is the session that started you."),
+      reply_seq: z.number().int().min(0).optional().describe("The seq of the reply to read, as a cut note gives it. Defaults to the latest reply."),
+      reply_offset: z.number().int().min(0).optional().describe("Characters of the reply to skip. Defaults to 0."),
+      reply_limit: z.number().int().min(1).max(REPLY_PAGE_MAX_CHARS).optional().describe(`Most characters of the reply to return. Defaults to ${REPLY_PAGE_CHARS}.`),
+    }),
+    handler: ({ input, caller }) => controlled(async () => (await sessionControl()).inspect(controlCaller(caller, "sessions.inspect"), { sessionId: input.session_id, replySeq: input.reply_seq, replyOffset: input.reply_offset, replyLimit: input.reply_limit })),
   });
 
   const interrupt = defineTool({

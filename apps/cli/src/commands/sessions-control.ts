@@ -10,7 +10,7 @@ export const SESSIONS_CONTROL_HELP = `${bold("draft sessions")} — start and st
 
 usage: draft sessions start "<task>" [--name <name>] [--team <team>] [--harness claude] [--repo <github-url> --branch <b>] [--title <t>] [--model <m>] [--network open] [--request-id <id>] [--json]
        draft sessions send <session> "<text>" [--steer] [--watch] [--request-id <id>] [--json]
-       draft sessions inspect <session> [--json]
+       draft sessions inspect <session> [--reply-seq <n>] [--reply-offset <n>] [--reply-limit <n>] [--json]
        draft sessions interrupt <session> [--children] [--request-id <id>] [--json]
        draft sessions watch <session> [--json]
        draft sessions answer <session> "<answer>" [--question <request-id>] [--decline] [--json]
@@ -23,6 +23,8 @@ usage: draft sessions start "<task>" [--name <name>] [--team <team>] [--harness 
   send       Message a session you started, your lead or a teammate. It is delivered after the current reply
              unless --steer is set. --watch tells you when its reply is done.
   inspect    Running or idle, open approvals, the last reply, children, teammates and links. Poll this to see when work is done.
+             A long reply comes in pages: --reply-offset reads on from where the last page ended, and --reply-seq picks
+             the reply a cut note names (default: the latest). --reply-limit sets the page size.
   interrupt  Stop a session's current work. --children stops the sessions it started too.
   watch      Be told when a session's reply to its latest message is done.
   answer     Answer a question a session asked a person, when the person has told you what to say. --question names
@@ -40,7 +42,7 @@ type Spec = { value: string[]; flags: string[]; booleans: string[]; positionals:
 const SPECS: Record<string, Spec> = {
   start: { value: ["--name", "--team", "--harness", "--repo", "--branch", "--title", "--model", "--network", "--request-id"], flags: [], booleans: ["--json"], positionals: 1 },
   send: { value: ["--request-id"], flags: [], booleans: ["--steer", "--watch", "--json"], positionals: 2 },
-  inspect: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
+  inspect: { value: ["--reply-seq", "--reply-offset", "--reply-limit"], flags: [], booleans: ["--json"], positionals: 1 },
   interrupt: { value: ["--request-id"], flags: [], booleans: ["--children", "--json"], positionals: 1 },
   watch: { value: [], flags: [], booleans: ["--json"], positionals: 1 },
   answer: { value: ["--question"], flags: [], booleans: ["--decline", "--json"], positionals: 1 },
@@ -84,6 +86,14 @@ export function conditionOf(value: unknown): { label: string; detail: string | n
   return typeof label === "string" ? { label, detail: typeof detail === "string" ? detail : null } : null;
 }
 
+function numberValues(values: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [flag, key] of [["--reply-seq", "reply_seq"], ["--reply-offset", "reply_offset"], ["--reply-limit", "reply_limit"]] as const) {
+    if (values[flag] !== undefined) out[key] = Number(values[flag]);
+  }
+  return out;
+}
+
 export function describeControlResult(sub: string, output: Record<string, unknown>): string {
   const str = (key: string) => (typeof output[key] === "string" ? (output[key] as string) : "");
   switch (sub) {
@@ -109,6 +119,7 @@ export function describeControlResult(sub: string, output: Record<string, unknow
       if (team.length) lines.push("", "Teammates:", ...team.map((mate) => `  ${mate.name ?? "unnamed"} (${mate.status ?? ""})${mate.doing ? `: ${mate.doing}` : ""}`));
       if (typeof output.open_approvals === "number" && output.open_approvals > 0) lines.push(`${output.open_approvals} approval${output.open_approvals === 1 ? "" : "s"} waiting`);
       if (str("last_reply")) lines.push("", str("last_reply"));
+      if (typeof output.last_reply_next_offset === "number") lines.push(dim(`(more: draft sessions inspect <session> --reply-seq ${output.last_reply_seq} --reply-offset ${output.last_reply_next_offset})`));
       lines.push("", str("url"));
       if (str("last_reply_url")) lines.push(str("last_reply_url"));
       return lines.join("\n");
@@ -136,7 +147,7 @@ export async function runSessionsControl(sub: "start" | "send" | "inspect" | "in
     : sub === "interrupt" ? { session_id: first, request_id: requestId, ...(parsed.booleans.has("--children") ? { children: true } : {}) }
     : sub === "watch" ? { session_id: first }
     : sub === "answer" ? { session_id: first, request_id: parsed.values["--question"], ...(parsed.booleans.has("--decline") ? { decline: true } : {}), ...(second !== undefined ? { answer: second } : {}) }
-    : { session_id: first };
+    : { session_id: first, ...numberValues(parsed.values) };
 
   const result = await callPersonTool(`sessions.${sub}`, input);
   if (!result.ok) {

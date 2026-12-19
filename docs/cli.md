@@ -402,7 +402,7 @@ draft sessions read <session-id>
 ~~~bash
 draft sessions start "List the TODOs in this repo and group them by area" --name todos --repo https://github.com/acme/app --branch main
 draft sessions send <session> "Also check the docs folder" [--steer] [--watch]
-draft sessions inspect <session>
+draft sessions inspect <session> [--reply-seq <n>] [--reply-offset <n>] [--reply-limit <n>]
 draft sessions interrupt <session> [--children]
 draft sessions watch <session>
 draft sessions answer <session> "main" [--question <request-id>] [--decline]
@@ -410,7 +410,7 @@ draft sessions answer <session> "main" [--question <request-id>] [--decline]
 
 `start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--harness` (only `claude` today; `codex` and `pi` are refused with an explanation, so commands keep working when more are added), `--name` (a short handle, unique among the sessions you start), `--team`, `--title`, `--model`, `--network open` (default restricted) and `--request-id`. A session works alone and reports back to you. Give sessions the same `--team` to have them work together: each is told who its teammates are and what they are doing, and can message them. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. `<session>` is a session id. Inside a Draft session it can also be a name, or `parent` for the session that started you. You can start, message and stop your own sessions, and message your lead and teammates; messages show who sent them.
 
-A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` and `sessions.watch`. `answer` replies to a question a session asked a person, only when the person has told you what to say. Approving a tool or a plan stays with a person. `watch` and `send --watch` work only inside a Draft session, and a Draft session is told automatically when a session it started finishes a reply or stops for a person's approval or answer.
+A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. A long reply comes in pages: `--reply-offset` reads on from where the last page ended. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` and `sessions.watch`. `answer` replies to a question a session asked a person, only when the person has told you what to say. Approving a tool or a plan stays with a person. `watch` and `send --watch` work only inside a Draft session, and a Draft session is told automatically when a session it started finishes a reply or stops for a person's approval or answer.
 
 ## Sources
 

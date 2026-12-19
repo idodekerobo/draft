@@ -68,6 +68,21 @@ describe("deliverWatches", () => {
     expect(db.tables.session_watches![0]).toMatchObject({ status: "delivered" });
   });
 
+  it("marks a reply it cut, and says how to read the rest", async () => {
+    const long = "x".repeat(4_000) + "TAIL";
+    const { db, deps } = seed({ events: [reply(3, long), turn(4, "completed", [INPUT])] });
+    await deliverWatches(deps, WS, CHILD);
+    const text = (db.tables.session_inputs!.at(-1)!.payload as { text: string }).text;
+    expect(text).not.toContain("TAIL");
+    expect(text).toContain(`[Cut: showing the first 4,000 of 4,004 characters. Read the rest with sessions.inspect (session_id ${CHILD}, reply_seq 3, reply_offset 4000).]`);
+  });
+
+  it("adds no note to a reply that fits", async () => {
+    const { db, deps } = seed({ events: [reply(3, "Found 4 TODOs."), turn(4, "completed", [INPUT])] });
+    await deliverWatches(deps, WS, CHILD);
+    expect((db.tables.session_inputs!.at(-1)!.payload as { text: string }).text).not.toContain("[Cut");
+  });
+
   it("says there was no reply when the turn ended with no assistant text, without holding the result back", async () => {
     const { db, deps } = seed({ events: [turn(2, "completed", [INPUT])] });
     await deliverWatches(deps, WS, CHILD);
