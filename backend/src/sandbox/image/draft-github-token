@@ -23,7 +23,12 @@ node -e '
     let response;
     try {
       response = await fetch(endpoint, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
-    } catch { fail("Draft could not be reached."); }
+    } catch (error) {
+      // Only the error code is shown: it says why the call failed and never holds the token or the URL.
+      const cause = error && error.cause ? error.cause : error;
+      const why = cause && (cause.code || cause.name);
+      fail(`Draft could not be reached${typeof why === "string" && /^[A-Za-z0-9_]+$/.test(why) ? ` (${why})` : ""}.`);
+    }
     let body = null;
     try { body = await response.json(); } catch {}
     if (body && body.status === "refused") fail(REASONS[body.code] || (typeof body.message === "string" ? body.message : "Draft refused the request."));

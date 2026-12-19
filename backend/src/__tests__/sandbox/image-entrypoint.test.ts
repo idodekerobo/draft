@@ -187,6 +187,7 @@ describe("draft-github-token", () => {
       stub,
       `const { appendFileSync } = require("node:fs");
 globalThis.fetch = async (url, init) => {
+  if (process.env.STUB_NETWORK_ERROR) throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect timed out for secret-host"), { code: process.env.STUB_NETWORK_ERROR }) });
   appendFileSync(process.env.STUB_RECORD, JSON.stringify({ url: String(url), method: init.method, authorization: init.headers.Authorization }) + "\\n");
   if (process.env.STUB_REFUSE) return new Response(JSON.stringify({ status: "refused", code: process.env.STUB_REFUSE, message: "server message" }), { status: 403, headers: { "content-type": "application/json" } });
   return new Response(JSON.stringify({ output: { token: "ghs_STUBTOKEN", expiresAt: new Date(Date.now() + 3600000).toISOString() } }), { status: 200, headers: { "content-type": "application/json" } });
@@ -239,6 +240,14 @@ globalThis.fetch = async (url, init) => {
     expect(run.stdout).toBe("");
     const other = runHelper({ DRAFT_API_BASE_URL: "https://api.draft.test", DRAFT_RUN_ID: RUN, DRAFT_MCP_TOKEN: "mcp-secret-value", STUB_REFUSE: "something_new" });
     expect(other.stderr).toContain("server message");
+  });
+
+  it("names why Draft could not be reached, without the URL or the token", () => {
+    const run = runHelper({ DRAFT_API_BASE_URL: "https://api.draft.test", DRAFT_RUN_ID: RUN, DRAFT_MCP_TOKEN: "mcp-secret-value", STUB_NETWORK_ERROR: "UND_ERR_CONNECT_TIMEOUT" });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("Draft could not be reached (UND_ERR_CONNECT_TIMEOUT).");
+    expect(run.stderr).not.toContain("mcp-secret-value");
+    expect(run.stderr).not.toContain("secret-host");
   });
 
   it("fails without asking the backend when the run id could change the path", () => {
