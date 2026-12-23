@@ -14,9 +14,15 @@ import { messageFailure, type MessageResult } from "./result";
 import { isSynthesisRun } from "draft-core/run-spec";
 import { checkQuestionFields, findOpenQuestion, settleQuestion } from "./question";
 
+const MAX_NOTIFICATION_TEXT_CHARS = 10_000;
+
 export const agentMessageSchema = z.object({
   personId: z.string().uuid().describe("The id of one active workspace teammate, from people.find. Never an email address."),
-  text: z.string().min(1).max(2000).optional().describe("The message as plain text. Required unless html is given."),
+  text: z.string().min(1).max(MAX_NOTIFICATION_TEXT_CHARS, {
+    error: ({ input }) => typeof input === "string"
+      ? `The plain-text message is ${input.length} characters long. Shorten it to ${MAX_NOTIFICATION_TEXT_CHARS} characters or fewer and retry.`
+      : undefined,
+  }).optional().describe(`The message as plain text, up to ${MAX_NOTIFICATION_TEXT_CHARS} characters. Required unless html is given.`),
   html: z.string().min(1).max(MAX_EMAIL_HTML_CHARS).optional().describe("Email only. A richer body. Plain text is made from it when text is omitted."),
   subject: z.string().min(1).max(140).optional().describe("Email only. A short, factual topic, without the 'Draft: ' prefix."),
   link: z.string().url().optional().describe("A URL appended to the plain text message on each channel."),
