@@ -21,6 +21,7 @@ import { HomeScreen } from "./components/views/HomeScreen";
 import { ConnectionsView } from "./components/views/ConnectionsView";
 import { RoutinesView } from "./components/views/RoutinesView";
 import { SessionsView } from "./components/views/SessionsView";
+import { RoomsView } from "./components/views/RoomsView";
 import { DesktopOnboarding } from "./components/views/onboarding/DesktopOnboarding";
 import { FolderImportPrompt } from "./components/views/onboarding/FolderImportPrompt";
 import { SupportPanel } from "./components/SupportPanel";
@@ -173,6 +174,7 @@ export function App() {
               {activeView === "connections" && <ConnectionsView />}
               {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
               {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
+              {activeView === "rooms" && <RoomsView />}
               {activeView === "sessions" && <SessionsView initialSelectedId={requestedSessionId} onOpenConnections={() => handleNavigate("connections")} />}
             </>
           )}

@@ -1,4 +1,5 @@
-import { DraftQueryProvider, SessionViewStateProvider, toRoutineError, useWorkspaceDataSignals, type DraftApi } from "draft-shared-ui";
+import type { RoomsOverview } from "draft-core/rooms";
+import { DraftQueryProvider, draftChannels, SessionViewStateProvider, toRoutineError, useWorkspaceDataSignals, type DraftApi } from "draft-shared-ui";
 import { type ReactNode } from "react";
 import { useUserIdentity } from "./identity/UserIdentityContext";
 import { watchSignals } from "./liveSessionsApi";
@@ -35,6 +36,11 @@ const api: DraftApi = {
     return result.outcome;
   },
   getRoutineSlackChannels: () => rpc.request.getRoutineSlackChannels(),
+  getDraftChannels: async () => {
+    const result = await rpc.request.roomsRequest({ method: "GET", path: "" });
+    if (!result.ok) throw new Error(result.error);
+    return draftChannels(result.body as RoomsOverview);
+  },
   getRoutineGithubRepos: () => rpc.request.getRoutineGithubRepos(),
   getRoutineRuns: (id, before) => rpc.request.listRoutineRuns(before ? { id, before } : { id }),
 };

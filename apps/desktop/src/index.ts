@@ -1,4 +1,5 @@
 import { watchMcpWake } from "./main/host/mcp-recovery";
+import { roomsRequest } from "./main/rooms-api";
 import { desktopMcp, restoreDesktopMcp, withDesktopMcp } from "./main/host/mcp-runtime";
 import { folderOptionsFromBody, syncedFoldersFromBody } from "draft-core/integrations/google-drive-folders";
 // desktop/src/index.ts — Draft desktop app: Bun main process
@@ -987,6 +988,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       pollLiveSessionPresence: ({ sessionId, viewerId, viewerName }) => ({ names: presenceHub.poll(sessionId, { id: viewerId, name: viewerName }) }),
 
       listLiveSessions: () => listLiveSessions(),
+      roomsRequest: (params) => roomsRequest(params),
       getSessionStartOptions: () => getSessionStartOptions(),
 
       getLiveSessionView: ({ sessionId, query }) => getLiveSessionView(sessionId, query),
