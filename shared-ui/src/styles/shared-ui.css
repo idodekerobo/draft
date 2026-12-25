@@ -446,7 +446,7 @@ textarea.ui-input {
 .ui-shell__link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .ui-shell__link--active { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .ui-shell__unseen { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent-text); }
-.ui-shell__footer { margin-top: auto; padding: 8px 10px; color: var(--color-text-tertiary); font-size: var(--font-size-small); overflow: hidden; text-overflow: ellipsis; }
+.ui-shell__footer { padding: 8px 10px; color: var(--color-text-tertiary); font-size: var(--font-size-small); overflow: hidden; text-overflow: ellipsis; }
 .ui-shell__main { min-width: 0; }
 .ui-page { max-width: 880px; padding: 32px 40px 64px; }
 .ui-page__title { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
@@ -1639,4 +1639,25 @@ textarea.ui-input {
   .ui-shell__main:has(.ui-rooms) { min-height: 0; padding: 0; display: flex; }
   .ui-rooms { height: 100%; }
   .ui-room__back { display: block; }
+}
+
+/* Rooms in the main sidebar. A phone's top bar has no room for them, so it keeps the Rooms screen's own list. */
+.ui-rooms-nav { flex: 1 1 0; min-height: 96px; margin-top: var(--space-3); overflow-y: auto; }
+.ui-rooms-nav section + section { margin-top: var(--space-3); }
+.ui-rooms-nav__header { display: flex; align-items: center; justify-content: space-between; }
+.ui-rooms-nav__toggle, .ui-rooms-nav__add { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 28px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-secondary); font: 500 var(--font-size-small) var(--font-ui); cursor: pointer; touch-action: manipulation; }
+.ui-rooms-nav__toggle { padding: 0 var(--space-2); }
+.ui-rooms-nav__add { width: 28px; padding: 0; }
+.ui-rooms-nav__toggle:focus-visible, .ui-rooms-nav__add:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.ui-rooms-nav .ui-room-row { min-height: 30px; padding: 4px var(--space-3); }
+.ui-rooms-nav__note { margin: var(--space-2); font-size: var(--font-size-small); }
+@media (hover: hover) and (pointer: fine) { .ui-rooms-nav__toggle:hover, .ui-rooms-nav__add:hover { background: var(--color-bg-hover); color: var(--color-text-primary); } }
+.ui-shell__bottom { margin-top: auto; }
+@media (min-width: 721px) {
+  .ui-shell__nav { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; height: 100dvh; overflow-y: auto; }
+  .ui-shell__narrow-only, .ui-rooms .ui-sessions__column { display: none; }
+}
+@media (max-width: 720px) {
+  .ui-rooms-nav, .ui-rooms__wide-only { display: none; }
+  .ui-shell__bottom { margin-top: 0; }
 }

@@ -7,7 +7,7 @@
 // Server data lives in the query cache; see hooks/ and queries.ts.
 
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
-import { HomeSkeleton } from "draft-shared-ui";
+import { HomeSkeleton, RoomsScreen, RoomsSidebar } from "draft-shared-ui";
 import { rpc } from "./rpc";
 import { useAnalytics } from "./analytics/AnalyticsContext";
 import { useUserIdentity } from "./identity/UserIdentityContext";
@@ -21,7 +21,7 @@ import { HomeScreen } from "./components/views/HomeScreen";
 import { ConnectionsView } from "./components/views/ConnectionsView";
 import { RoutinesView } from "./components/views/RoutinesView";
 import { SessionsView } from "./components/views/SessionsView";
-import { RoomsView } from "./components/views/RoomsView";
+import { DesktopRoomsProvider } from "./components/views/RoomsView";
 import { DesktopOnboarding } from "./components/views/onboarding/DesktopOnboarding";
 import { FolderImportPrompt } from "./components/views/onboarding/FolderImportPrompt";
 import { SupportPanel } from "./components/SupportPanel";
@@ -39,6 +39,7 @@ export function App() {
   const [activityRoutineId, setActivityRoutineId] = useState<string | undefined>();
   const [requestedSessionId, setRequestedSessionId] = useState<string | undefined>();
   const [activeView, setActiveView]     = useState<View>("home");
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const activityVisited = useRef(false);
   if (activeView === "activity") activityVisited.current = true;
   // Latch: set true the instant onboarding's "Let's go" fires, so the main
@@ -59,6 +60,7 @@ export function App() {
   const hasLaunchedRef = useRef(false);
 
   useEffect(() => { workspaceIdRef.current = workspaceId; }, [workspaceId]);
+  useEffect(() => { setSelectedRoomId(null); }, [workspaceId]);
 
   // ── Shared status fetch ────────────────────────────────────────────────────
   async function fetchStatus() {
@@ -120,6 +122,8 @@ export function App() {
     track("view_navigated", { view });
   }, [track]);
 
+  const openRoom = (roomId: string) => { handleNavigate("rooms"); setSelectedRoomId(roomId); };
+
   const openFeedback = useCallback(() => setSupportOpen(true), []);
 
   const settingsOpen = activeView === "settings";
@@ -127,96 +131,100 @@ export function App() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="app">
-      <StatusBar />
+    <DesktopRoomsProvider signedIn={identity.signedIn}>
+      <div className="app">
+        <StatusBar />
 
-      <div className="layout">
-        <Sidebar
-          activeView={activeView}
-          onNavigate={handleNavigate}
-          onOpenFeedback={openFeedback}
+        <div className="layout">
+          <Sidebar
+            activeView={activeView}
+            onNavigate={handleNavigate}
+            onOpenFeedback={openFeedback}
+          >
+            {identityHydrated && !showOnboarding && <RoomsSidebar selectedId={activeView === "rooms" ? selectedRoomId : null} onSelect={openRoom} />}
+          </Sidebar>
+
+          <main className="content">
+            {settingsOpen && !showOnboarding && (
+              <SettingsView onOpenFeedback={openFeedback} />
+            )}
+            {!identityHydrated && <div className="activity"><div className="ui-page"><HomeSkeleton /></div></div>}
+            {showOnboarding && (
+              <DesktopOnboarding
+                files={contextFiles}
+                loading={contextLoading}
+                reloadFiles={reloadContextFiles}
+                onComplete={async (destination) => {
+                  setJustCompletedOnboarding(true);
+                  await reloadContextFiles();
+                  setActiveView(destination === "connections" ? "connections" : "home");
+                }}
+              />
+            )}
+            {identityHydrated && !showOnboarding && (
+              <>
+                {/* Onboarding was finished elsewhere (web) and nothing has been read yet. */}
+                {contextEmpty && workspaceId && identity.onboardingCompletedAt && !justCompletedOnboarding && (
+                  <FolderImportPrompt key={workspaceId} workspaceId={workspaceId} />
+                )}
+                {/* Stays mounted so the selected document and tree state survive tab changes. */}
+                <div className="content__view" hidden={activeView !== "context"}>
+                  <ContextViewer
+                    key={workspaceId ?? "signed-out"}
+                    files={contextFiles}
+                    setFiles={setContextFiles}
+                    reloadFiles={reloadContextFiles}
+                    loading={contextLoading}
+                  />
+                </div>
+                {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
+                {activeView === "connections" && <ConnectionsView />}
+                {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
+                {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
+                {activeView === "rooms" && <RoomsScreen key={workspaceId} selectedId={selectedRoomId} onSelect={setSelectedRoomId} />}
+                {activeView === "sessions" && <SessionsView initialSelectedId={requestedSessionId} onOpenConnections={() => handleNavigate("connections")} />}
+              </>
+            )}
+          </main>
+        </div>
+        {updates.updateReady && updates.updateVersion && (
+          <div className="update-pill" role="status">
+            <span className="update-pill__text">New update available</span>
+            <button
+              className="update-pill__later"
+              onClick={updates.dismissUpdatePill}
+            >
+              Later
+            </button>
+            <button
+              className="update-pill__cta"
+              onClick={() => void updates.applyUpdate()}
+              disabled={updates.isApplyingUpdate}
+            >
+              {updates.isApplyingUpdate ? "Installing…" : "Install Now"}
+            </button>
+          </div>
+        )}
+        {updates.updateToast && (
+          <div className={`toast toast--${updates.updateToast.type}`} role={updates.updateToast.type === "error" ? "alert" : "status"}>
+            <span>{updates.updateToast.msg}</span>
+            <button className="toast__dismiss" onClick={updates.dismissUpdateToast} aria-label="Dismiss">✕</button>
+          </div>
+        )}
+        {syncToast && (
+          <div className={`toast toast--${syncToast.type}`} role={syncToast.type === "error" ? "alert" : "status"}>
+            <span>{syncToast.msg}</span>
+            <button className="toast__dismiss" onClick={() => setSyncToast(null)} aria-label="Dismiss">✕</button>
+          </div>
+        )}
+        <SupportPanel
+          isOpen={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          messages={crispMessages}
+          sendMessage={crispSend}
+          isReady={crispReady}
         />
-
-        <main className="content">
-          {settingsOpen && !showOnboarding && (
-            <SettingsView onOpenFeedback={openFeedback} />
-          )}
-          {!identityHydrated && <div className="activity"><div className="ui-page"><HomeSkeleton /></div></div>}
-          {showOnboarding && (
-            <DesktopOnboarding
-              files={contextFiles}
-              loading={contextLoading}
-              reloadFiles={reloadContextFiles}
-              onComplete={async (destination) => {
-                setJustCompletedOnboarding(true);
-                await reloadContextFiles();
-                setActiveView(destination === "connections" ? "connections" : "home");
-              }}
-            />
-          )}
-          {identityHydrated && !showOnboarding && (
-            <>
-              {/* Onboarding was finished elsewhere (web) and nothing has been read yet. */}
-              {contextEmpty && workspaceId && identity.onboardingCompletedAt && !justCompletedOnboarding && (
-                <FolderImportPrompt key={workspaceId} workspaceId={workspaceId} />
-              )}
-              {/* Stays mounted so the selected document and tree state survive tab changes. */}
-              <div className="content__view" hidden={activeView !== "context"}>
-                <ContextViewer
-                  key={workspaceId ?? "signed-out"}
-                  files={contextFiles}
-                  setFiles={setContextFiles}
-                  reloadFiles={reloadContextFiles}
-                  loading={contextLoading}
-                />
-              </div>
-              {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
-              {activeView === "connections" && <ConnectionsView />}
-              {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
-              {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
-              {activeView === "rooms" && <RoomsView />}
-              {activeView === "sessions" && <SessionsView initialSelectedId={requestedSessionId} onOpenConnections={() => handleNavigate("connections")} />}
-            </>
-          )}
-        </main>
       </div>
-      {updates.updateReady && updates.updateVersion && (
-        <div className="update-pill" role="status">
-          <span className="update-pill__text">New update available</span>
-          <button
-            className="update-pill__later"
-            onClick={updates.dismissUpdatePill}
-          >
-            Later
-          </button>
-          <button
-            className="update-pill__cta"
-            onClick={() => void updates.applyUpdate()}
-            disabled={updates.isApplyingUpdate}
-          >
-            {updates.isApplyingUpdate ? "Installing…" : "Install Now"}
-          </button>
-        </div>
-      )}
-      {updates.updateToast && (
-        <div className={`toast toast--${updates.updateToast.type}`} role={updates.updateToast.type === "error" ? "alert" : "status"}>
-          <span>{updates.updateToast.msg}</span>
-          <button className="toast__dismiss" onClick={updates.dismissUpdateToast} aria-label="Dismiss">✕</button>
-        </div>
-      )}
-      {syncToast && (
-        <div className={`toast toast--${syncToast.type}`} role={syncToast.type === "error" ? "alert" : "status"}>
-          <span>{syncToast.msg}</span>
-          <button className="toast__dismiss" onClick={() => setSyncToast(null)} aria-label="Dismiss">✕</button>
-        </div>
-      )}
-      <SupportPanel
-        isOpen={supportOpen}
-        onClose={() => setSupportOpen(false)}
-        messages={crispMessages}
-        sendMessage={crispSend}
-        isReady={crispReady}
-      />
-    </div>
+    </DesktopRoomsProvider>
   );
 }

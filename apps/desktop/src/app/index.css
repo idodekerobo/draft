@@ -2891,7 +2891,8 @@ button {
 .app { position: fixed; inset: 0; height: 100%; }
 .sidebar { padding: 20px 12px 16px; }
 .sidebar__brand { padding: 0 10px; margin-bottom: 32px; }
-.sidebar__nav { list-style: none; padding: 0; }
+.sidebar__nav { list-style: none; flex: 0 0 auto; padding: 0; }
+.sidebar__nav--bottom { margin-top: auto; }
 .sidebar__item { height: auto; padding: 9px 12px; border: 0; border-radius: var(--radius-md); transition: none; }
 .sidebar__item--active { background: var(--color-selected-bg); color: var(--color-selected-text); }
 .sidebar__footer { padding: 8px 10px 0; }

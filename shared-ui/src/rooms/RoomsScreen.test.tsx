@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { ROOM_EVENTS, type Room, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
 import { render } from "../test-render";
+import { RoomsProvider } from "./RoomsProvider";
 import { RoomsScreen } from "./RoomsScreen";
+import { RoomsSidebar } from "./RoomsSidebar";
 import type { RoomsApi } from "./types";
 
 const ME = "u-me";
@@ -32,7 +34,7 @@ function setup(over: Partial<RoomsApi> = {}, selectedId: string | null = "genera
     ...over,
   };
   const onSelect = mock((_id: string | null) => {});
-  render(<RoomsScreen api={api} workspaceId="w1" viewerId={ME} selectedId={selectedId} onSelect={onSelect} />);
+  render(<RoomsProvider api={api} workspaceId="w1" viewerId={ME}><RoomsScreen selectedId={selectedId} onSelect={onSelect} /></RoomsProvider>);
   return { api, onSelect };
 }
 const type = (text: string, label = /^Message/) => {
@@ -181,4 +183,37 @@ it("offers Retry when the rooms do not load", async () => {
   fail = false;
   fireEvent.click(retry);
   expect(await screen.findByText("# general")).toBeTruthy();
+});
+
+describe("sidebar", () => {
+  const rooms = [room({ id: "quiet", name: "quiet", messages: [] }), room({ id: "busy", name: "busy", unread: 2, messages: [] })];
+  const mount = () => {
+    const onSelect = mock((_id: string) => {});
+    const api = { list: async () => ({ rooms, people }), watch: () => () => {} } as unknown as RoomsApi;
+    render(<RoomsProvider api={api} workspaceId="w1" viewerId={ME}><RoomsSidebar selectedId={null} onSelect={onSelect} /></RoomsProvider>);
+    return onSelect;
+  };
+
+  it("opens a room in one click", async () => {
+    const onSelect = mount();
+    fireEvent.click(await screen.findByText("# quiet"));
+    expect(onSelect).toHaveBeenCalledWith("quiet");
+  });
+
+  it("keeps unread rooms in view when a section is closed, and remembers it", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Channels" }));
+    expect(screen.queryByText("# quiet")).toBeNull();
+    expect(screen.getByText("# busy")).toBeTruthy();
+    cleanup();
+    mount();
+    expect(await screen.findByText("# busy")).toBeTruthy();
+    expect(screen.queryByText("# quiet")).toBeNull();
+  });
+
+  it("starts the new chat dialog on the section's kind", async () => {
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
+    expect(screen.getByRole("button", { name: "People" }).getAttribute("aria-pressed")).toBe("true");
+  });
 });
