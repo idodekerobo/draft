@@ -12,6 +12,7 @@ export default function ActivityPage() {
       <ActivityPanel
         key={workspaceId}
         workspaceId={workspaceId}
+        onBack={() => router.push("/home")}
         onFixInConnections={() => router.push("/connections")}
         onOpenRoutine={(id) => router.push(`/routines?routine=${encodeURIComponent(id)}`)}
         onOpenRun={(sessionId) => router.push(`/routines/runs/${sessionId}`)}

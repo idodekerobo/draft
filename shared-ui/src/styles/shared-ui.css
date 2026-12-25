@@ -446,7 +446,13 @@ textarea.ui-input {
 .ui-shell__link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .ui-shell__link--active { background: var(--color-bg-hover); color: var(--color-text-primary); }
 .ui-shell__unseen { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent-text); }
-.ui-shell__footer { padding: 8px 10px; color: var(--color-text-tertiary); font-size: var(--font-size-small); overflow: hidden; text-overflow: ellipsis; }
+.ui-shell__footer { display: flex; align-items: center; gap: var(--space-2); margin-top: auto; padding: 8px 2px 0 10px; border-top: 1px solid var(--color-border); color: var(--color-text-tertiary); font-size: var(--font-size-small); }
+.ui-shell__email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-shell__settings { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius-md); color: var(--color-text-secondary); }
+.ui-shell__settings[aria-current="page"] { background: var(--color-selected-bg); color: var(--color-selected-text); }
+.ui-shell__settings:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.ui-home__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ui-home__activity { flex: none; min-height: 32px; }
 .ui-shell__main { min-width: 0; }
 .ui-page { max-width: 880px; padding: 32px 40px 64px; }
 .ui-page__title { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
@@ -1652,12 +1658,10 @@ textarea.ui-input {
 .ui-rooms-nav .ui-room-row { min-height: 30px; padding: 4px var(--space-3); }
 .ui-rooms-nav__note { margin: var(--space-2); font-size: var(--font-size-small); }
 @media (hover: hover) and (pointer: fine) { .ui-rooms-nav__toggle:hover, .ui-rooms-nav__add:hover { background: var(--color-bg-hover); color: var(--color-text-primary); } }
-.ui-shell__bottom { margin-top: auto; }
 @media (min-width: 721px) {
   .ui-shell__nav { position: sticky; top: 0; align-self: start; box-sizing: border-box; height: 100vh; height: 100dvh; overflow-y: auto; }
   .ui-shell__narrow-only, .ui-rooms .ui-sessions__column { display: none; }
 }
 @media (max-width: 720px) {
   .ui-rooms-nav, .ui-rooms__wide-only { display: none; }
-  .ui-shell__bottom { margin-top: 0; }
 }

@@ -177,9 +177,9 @@ export function App() {
                     loading={contextLoading}
                   />
                 </div>
-                {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} />}
+                {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} onOpenActivity={() => handleNavigate("activity")} />}
                 {activeView === "connections" && <ConnectionsView />}
-                {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
+                {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onBack={() => handleNavigate("home")} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
                 {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
                 {activeView === "rooms" && <RoomsScreen key={workspaceId} selectedId={selectedRoomId} onSelect={setSelectedRoomId} />}
                 {activeView === "sessions" && <SessionsView initialSelectedId={requestedSessionId} onOpenConnections={() => handleNavigate("connections")} />}

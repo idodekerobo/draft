@@ -19,7 +19,7 @@ const { HomeScreen } = await import("./HomeScreen");
 
 test("opening a session from Home passes that session's id to the Sessions tab", () => {
   const onOpenSession = mock((_id: string) => {});
-  renderToStaticMarkup(<HomeScreen onOpenSession={onOpenSession} onOpenConnections={() => {}} onOpenRoutines={() => {}} />);
+  renderToStaticMarkup(<HomeScreen onOpenSession={onOpenSession} onOpenConnections={() => {}} onOpenRoutines={() => {}} onOpenActivity={() => {}} />);
   homeProps!.onOpenSession("session-7");
   expect(onOpenSession).toHaveBeenCalledWith("session-7");
 });

@@ -15,7 +15,7 @@ const todo = (n: number): NeedsYouRow => ({
 
 function renderHome(needsYou: NeedsYou, api: Partial<DraftApi> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const nav = { onOpenSession: mock(() => {}), onOpenRun: mock(() => {}), onOpenConnections: mock(() => {}), onOpenRoutines: mock(() => {}) };
+  const nav = { onOpenSession: mock(() => {}), onOpenRun: mock(() => {}), onOpenConnections: mock(() => {}), onOpenRoutines: mock(() => {}), onOpenActivity: mock(() => {}) };
   render(
     <QueryClientProvider client={client}>
       <DraftApiProvider api={{ getNeedsYou: async () => needsYou, ...api } as DraftApi}>
@@ -107,7 +107,7 @@ test("an email link marks its row and keeps it visible past the cap", async () =
   render(
     <QueryClientProvider client={client}>
       <DraftApiProvider api={{ getNeedsYou: async () => ({ count: 5, rows: [1, 2, 3, 4, 5].map(todo) }) } as unknown as DraftApi}>
-        <HomeView workspaceId="ws-1" onOpenSession={() => {}} onOpenRun={() => {}} onOpenConnections={() => {}} onOpenRoutines={() => {}} highlightId="n5" />
+        <HomeView workspaceId="ws-1" onOpenSession={() => {}} onOpenRun={() => {}} onOpenConnections={() => {}} onOpenRoutines={() => {}} onOpenActivity={() => {}} highlightId="n5" />
       </DraftApiProvider>
     </QueryClientProvider>,
   );
@@ -159,6 +159,8 @@ test("a Get started checklist shows progress and links to the next step", async 
   expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Make a routine" }));
   expect(nav.onOpenRoutines).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+  expect(nav.onOpenActivity).toHaveBeenCalled();
 });
 
 const setUpFacts = { routine: true, meetingSource: true, knowledge: true, complete: true };
@@ -187,7 +189,7 @@ test("the finished line is gone on the next visit, with no flash from the cache"
   const home = () => render(
     <QueryClientProvider client={client}>
       <DraftApiProvider api={api}>
-        <HomeView workspaceId="ws-1" onOpenSession={() => {}} onOpenRun={() => {}} onOpenConnections={() => {}} onOpenRoutines={() => {}} />
+        <HomeView workspaceId="ws-1" onOpenSession={() => {}} onOpenRun={() => {}} onOpenConnections={() => {}} onOpenRoutines={() => {}} onOpenActivity={() => {}} />
       </DraftApiProvider>
     </QueryClientProvider>,
   );

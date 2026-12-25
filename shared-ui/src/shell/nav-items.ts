@@ -12,11 +12,10 @@ const MAIN_NAV: MainNavItem[] = [
   { id: "routines", label: "Routines" },
   { id: "context", label: "Context" },
   { id: "connections", label: "Connections" },
-  { id: "activity", label: "Activity" },
   { id: "settings", label: "Settings" },
 ];
 
-/** The root sidebar entries in display order, for web and desktop. */
+/** The root entries in display order, for web and desktop. Activity opens from Home, so it is not one. */
 export function mainNavItems(): MainNavItem[] {
   return MAIN_NAV;
 }

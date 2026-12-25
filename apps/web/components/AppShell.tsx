@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo } from "react";
-import { Brand, RoomsProvider, RoomsSidebar, mainNavItems, useQuery } from "draft-shared-ui";
+import { Brand, RoomsProvider, RoomsSidebar, SettingsIcon, mainNavItems, useQuery } from "draft-shared-ui";
 import { roomsApi } from "@/lib/rooms-api";
 import { apiFetch } from "@/lib/api";
 import { contextQueryOptions } from "@/lib/queries";
@@ -33,9 +33,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push(`/${section}`);
   }
   function navLink(item: (typeof navItems)[number]) {
-    const active = pathname.startsWith(item.href);
+    const active = pathname.startsWith(item.href) || (item.id === "home" && pathname.startsWith("/activity"));
     return (
-      <li key={item.href} className={item.id === "rooms" ? "ui-shell__narrow-only" : undefined}>
+      <li key={item.href} className={item.id === "rooms" || item.id === "settings" ? "ui-shell__narrow-only" : undefined}>
         <Link className={`ui-shell__link${active ? " ui-shell__link--active" : ""}`} href={item.href} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); openSection(item.id); } }} aria-current={active ? "page" : undefined}>
           {item.label}
           {item.href === "/context" && hasUnseenContext && !active && (
@@ -50,10 +50,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="ui-shell">
         <nav className="ui-shell__nav" aria-label="Main">
           <Link className="ui-wordmark" href="/"><Brand /></Link>
-          <ul>{navItems.filter((item) => item.id !== "settings").map(navLink)}</ul>
+          <ul>{navItems.map(navLink)}</ul>
           <RoomsSidebar selectedId={section === "rooms" ? sectionId ?? null : null} onSelect={(roomId) => router.push(`/rooms/${roomId}`)} />
-          <ul className="ui-shell__bottom">{navItems.filter((item) => item.id === "settings").map(navLink)}</ul>
-          <span className="ui-shell__footer" title={identity.email}>{identity.email}</span>
+          <div className="ui-shell__footer">
+            <span className="ui-shell__email" title={identity.email}>{identity.email}</span>
+            <Link className="ui-shell__settings" href="/settings" aria-label="Settings" title="Settings" aria-current={section === "settings" ? "page" : undefined}><SettingsIcon /></Link>
+          </div>
         </nav>
         <main className="ui-shell__main">{children}</main>
       </div>

@@ -9,6 +9,7 @@ import { NeedsYouPanel, type NeedsYouPanelProps } from "./NeedsYouPanel";
 export interface HomeViewProps extends NeedsYouPanelProps {
   /** Draft's thread. Without it Home shows only what needs the person. */
   thread?: { api: LiveSessionsApi; home: HomeThreadApi };
+  onOpenActivity: () => void;
 }
 
 const ATTENTION_MS = 1_600;
@@ -45,7 +46,7 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
  * Home: what needs the person, and Draft's thread. On a wide screen both show, Needs you above the thread. On a phone a tab
  * list shows one at a time, with a dot on Chat when Draft wrote something while the person was on Needs you.
  */
-export function HomeView({ thread, ...props }: HomeViewProps) {
+export function HomeView({ thread, onOpenActivity, ...props }: HomeViewProps) {
   const [tab, setTab] = useState<Tab>("needs");
   const [homeId, setHomeId] = useState<string | null>(null);
   const [latestSeq, setLatestSeq] = useState<number | null>(null);
@@ -83,7 +84,10 @@ export function HomeView({ thread, ...props }: HomeViewProps) {
 
   return (
     <div ref={root} className="ui-home" data-tab={tab}>
-      <h1 className="ui-page__title">Home</h1>
+      <div className="ui-home__header">
+        <h1 className="ui-page__title">Home</h1>
+        <button type="button" className="ui-link ui-home__activity" onClick={onOpenActivity}>Activity <span aria-hidden="true">→</span></button>
+      </div>
       {thread && (
         <div className="ui-home__tabs" role="tablist" aria-label="Home" onKeyDown={onKey}>
           {TABS.map((item) => (
