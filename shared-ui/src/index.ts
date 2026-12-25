@@ -26,6 +26,7 @@ export * from "./home/types";
 export * from "./query";
 export * from "./routines";
 export * from "./live-sessions";
+export * from "./rooms";
 export * from "./toast";
 
 export * from "./Brand";

@@ -309,7 +309,7 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
 const FILE_EVENT_TYPES = new Set(["file_created", "file_edited", "file_commented"]);
 
 /** What the Activity feed shows unless the caller names other event types. */
-const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone"];
+const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone", "room_message_posted"];
 const HISTORY_LIMIT = 100;
 
 /**

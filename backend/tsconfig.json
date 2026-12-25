@@ -10,5 +10,5 @@
     "types": ["bun-types"]
   },
   "include": ["src/**/*", "scripts/**/*"],
-  "exclude": ["node_modules"]
+  "exclude": ["src/__tests__/db/verify-rooms.ts", "node_modules", "src/sandbox/image/short-template"]
 }

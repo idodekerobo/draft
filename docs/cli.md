@@ -354,6 +354,22 @@ draft notifications answer <id> --text "<answer>"
 
 A question card is something an agent could not settle from the sources or the code (`draft people notify <person> --type question --key <key> --text "<question>"`). `answer` closes the card and a later context update applies your answer. Your answer is final: it replaces an answer an agent settled from sources, and no agent can change it. Only the person the question was sent to can answer it. `done` and `not-mine` do not apply to a question.
 
+## Rooms
+
+Draft's own channels, group chats and direct messages.
+
+```sh
+draft rooms list
+draft rooms read <room id> [--thread <message id>] [--before <seq>] [--limit <n>]
+draft rooms post <room id> --text "Demo is at 3." [--thread <message id>]
+
+# Upload a file, then post it
+draft files create --room <room id> --file ./chart.png
+draft rooms post <room id> --file-id <file id>
+```
+
+A message you post from the CLI is shown as written by your agent. To post a short, pass `--metadata-file` and `--cover` to `draft files create`; see [MCP: Rooms](mcp.md#rooms).
+
 ## Activity
 
 `draft activity list` shows everything the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions. It's the same list as the Activity page, and matches the MCP tool `activity.list`.

@@ -62,6 +62,10 @@ export const DRAFT_TOOLS = [
   { name: "notifications.not_mine", access: "write" },
   { name: "notifications.undo", access: "write" },
   { name: "notifications.answer", access: "write" },
+  { name: "rooms.list", access: "read" },
+  { name: "rooms.read", access: "read" },
+  { name: "rooms.post", access: "write" },
+  { name: "files.create", access: "write" },
 ] as const;
 export type DraftToolName = (typeof DRAFT_TOOLS)[number]["name"];
 export type DraftToolAccess = (typeof DRAFT_TOOLS)[number]["access"];
@@ -132,6 +136,11 @@ export interface DraftToolLimits {
   "notifications.not_mine": Record<string, never>;
   "notifications.undo": Record<string, never>;
   "notifications.answer": Record<string, never>;
+  "rooms.list": Record<string, never>;
+  "rooms.read": Record<string, never>;
+  /** `rooms` is the ids of the Draft channels the run may post to. */
+  "rooms.post": { rooms: ReadonlyArray<string>; maxPerRun?: number };
+  "files.create": { rooms: ReadonlyArray<string>; maxPerRun?: number };
 }
 
 export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {

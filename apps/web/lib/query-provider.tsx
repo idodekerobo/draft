@@ -2,6 +2,7 @@
 
 import {
   DraftQueryProvider,
+  draftChannels,
   slackChannelsFromConnections,
   toRoutineError,
   type ConnectionsListAnswer,
@@ -91,6 +92,7 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
     getRoutineSlackChannels: async () => {
       return slackChannelsFromConnections(await apiFetch<ConnectionsListAnswer>(`/workspaces/${workspaceId}/tools/connections.list`, { method: "POST", body: JSON.stringify({ provider: "slack" }) }));
     },
+    getDraftChannels: async () => draftChannels(await apiFetch(`/workspaces/${workspaceId}/rooms`)),
     getRoutineGithubRepos: async () => (await apiFetch<{ repos: string[] }>(`/workspaces/${workspaceId}/routine-repositories`)).repos,
     getRunDetail: (runId) => apiFetch<RunDetail>(`/workspaces/${workspaceId}/runs/${runId}`),
     getRunTranscript: (runId, cursor) => apiFetch<StepRunTranscript>(`/workspaces/${workspaceId}/runs/${runId}/transcript${cursor === undefined ? "" : `?cursor=${cursor}`}`),

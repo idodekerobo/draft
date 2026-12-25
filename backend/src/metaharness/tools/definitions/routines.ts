@@ -134,6 +134,7 @@ function givenAccess(patch: RoutinePatch, agent: AgentRoutineConfig | undefined)
     ...(patch.canEditDrive !== undefined ? { canEditDrive: agent.canEditDrive } : {}),
     ...(patch.canUseCalendar !== undefined ? { canUseCalendar: agent.canUseCalendar } : {}),
     ...(patch.postChannels !== undefined ? { postChannels: agent.postChannels } : {}),
+    ...(patch.postRooms !== undefined ? { postRooms: agent.postRooms } : {}),
     ...(patch.github !== undefined ? { github: agent.github } : {}),
     ...(patch.builtInTools !== undefined ? { harness: agent.harness, builtInTools: agent.builtInTools } : {}),
   };
@@ -187,6 +188,7 @@ async function createRoutine(client: SupabaseClient, actor: RoutineCaller, input
     canEditDrive: input.canEditDrive ?? from?.canEditDrive,
     canUseCalendar: input.canUseCalendar ?? from?.canUseCalendar,
     postChannels: input.postChannels ?? from?.postChannels,
+    postRooms: input.postRooms ?? from?.postRooms,
     github: input.github ?? from?.github,
     builtInTools: input.builtInTools ?? (inherit ? effectiveBuiltInTools(inherit) : undefined),
   });
@@ -285,7 +287,8 @@ export function createRoutineTools(client: SupabaseClient) {
               builtInTools: routineBuiltInTools(harness.id).map((entry) => ({ tool: entry.tool, label: entry.label })),
             })),
             access: {
-              postChannels: "\"joined\" for any channel Draft's bot is in, or a list of channel names; null (update only) turns posting off",
+              postChannels: "Slack only: \"joined\" for any channel Draft's bot is in, or a list of channel names; null (update only) turns posting off",
+              postRooms: "Draft channels the routine may post to with rooms.post: a list of room ids from rooms.list; null (update only) turns it off",
               canNotify: "true lets it message teammates through their notification channels",
               canReadGmail: "true lets it search and read the owner's own Gmail; refused with gmail_not_connected until the owner connects Google",
               canEditDrive: "true lets it create, edit and comment on files in synced Drive folders, as the owner. Left out, it is on when a person creates the routine and the owner has Google Drive connected, and off when an agent run creates it.",

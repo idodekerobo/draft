@@ -1,0 +1,10 @@
+{
+  "title": "This is a sample short",
+  "kicker": "Sample data",
+  "scenes": [
+    { "kind": "statement", "heading": "Each scene makes one clear point", "body": "Viewers can follow it with the sound off." },
+    { "kind": "list", "heading": "A list shows what changed", "items": ["The first change, in plain words", "A second change", "A third change, with a little more detail in it"] },
+    { "kind": "stat", "value": "3", "label": "scene types to choose from", "body": "Statement, list and stat." },
+    { "kind": "statement", "heading": "The last scene says what comes next" }
+  ]
+}

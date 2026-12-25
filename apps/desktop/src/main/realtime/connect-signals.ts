@@ -101,7 +101,7 @@ export function createSignalSource({ makeClient, getToken, now = Date.now }: Dep
       if (stopped) void leave();
     };
     const entry: Joined = { onEvent, rejoin: () => {
-      if (!topic.startsWith("signals:session:") || stopped) return Promise.resolve();
+      if (!(topic.startsWith("signals:session:") || topic.startsWith("signals:user:")) || stopped) return Promise.resolve();
       return joining ??= open(true).finally(() => { joining = undefined; });
     } };
     joined.add(entry);

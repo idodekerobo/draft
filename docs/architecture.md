@@ -69,6 +69,12 @@ The web app joins topics from the browser. On desktop, the main process holds th
 
 Signals can be lost, so each client fetches again when a channel joins or rejoins, when the browser comes back online and when the tab becomes visible. Polls remain as slow safety nets: 60 seconds for an open session, 5 minutes for lists and workspace data, 10 seconds for the host's input request.
 
+### Rooms
+
+Room messages use one more private topic, `signals:user:<user id>`, which only that person can join. Unlike the signals above, these updates carry the whole message, so an open app shows it with no extra request. The database functions that save a message also send it, in the same transaction, to everyone `room_reader_ids` returns: the whole workspace for a channel, the members for a group chat or direct message. That function is the only access rule for rooms.
+
+Each room counts its changes. If an app receives a change number that is not the next one, it missed something and fetches that room again. Files go straight to private storage on signed links. The code is in `backend/src/rooms/` and `shared-ui/src/rooms/`.
+
 ## Synthesis
 
 The scheduler claims ready work and prepares a bounded run bundle from source evidence and the current context version. It starts a disposable Fly Machine using the Claude Code sandbox image. The runner receives a callback URL and token, executes the bounded task as an unprivileged user, and returns the result. The backend validates the result before committing a new workspace context version.

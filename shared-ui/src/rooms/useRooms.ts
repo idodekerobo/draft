@@ -1,0 +1,163 @@
+"use client";
+
+import { notifyManager, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { ROOM_EVENTS, userTopic, type RoomFile, type RoomMessage, type RoomRead, type RoomsOverview } from "draft-core/rooms";
+import { SIGNAL_EVENTS } from "draft-core/live-sessions";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { toast } from "../toast";
+import { applyMessage, applyReads, applyReply, mergeOverview, mergeRoom, prependOlder, replaceRoom } from "./state";
+import type { OutboxMessage, RoomsApi } from "./types";
+
+export const roomsKey = (workspaceId: string) => ["ws", workspaceId, "rooms"] as const;
+const threadKey = (workspaceId: string, rootId: string) => ["ws", workspaceId, "rooms", "thread", rootId] as const;
+const outboxKey = (workspaceId: string) => ["ws", workspaceId, "rooms", "outbox"] as const;
+
+/** Live updates carry the data. This check only repairs a room if one was lost without a sign. */
+const SAFETY_CHECK_MS = 120_000;
+const READ_DELAY_MS = 600;
+
+export const roomsQueryOptions = (workspaceId: string, list: () => Promise<RoomsOverview>, client?: QueryClient) => ({
+  queryKey: roomsKey(workspaceId),
+  queryFn: async () => {
+    const fresh = await list();
+    return mergeOverview(client?.getQueryData<RoomsOverview>(roomsKey(workspaceId)), fresh);
+  },
+  staleTime: SAFETY_CHECK_MS,
+  refetchInterval: SAFETY_CHECK_MS,
+});
+
+export interface RoomsActions {
+  send(input: { roomId: string; threadRootId: string | null; body: string; files: RoomFile[] }): void;
+  retry(id: string): void;
+  discard(id: string): void;
+  edit(message: RoomMessage, body: string): Promise<boolean>;
+  markRead(read: RoomRead): void;
+  loadOlder(roomId: string, beforeSeq: number): Promise<number>;
+}
+
+/** The person's rooms, kept current by live updates, with everything they can do in them. Mount it once per screen. */
+export function useRooms(api: RoomsApi, workspaceId: string, viewerId: string) {
+  const client = useQueryClient();
+  const query = useQuery(roomsQueryOptions(workspaceId, api.list, client));
+  const outbox = useQuery<OutboxMessage[]>({ queryKey: outboxKey(workspaceId), queryFn: () => [], staleTime: Infinity, gcTime: Infinity, initialData: [] });
+  const refetching = useRef(new Map<string, Promise<void>>());
+
+  const setOverview = useCallback((change: (overview: RoomsOverview) => RoomsOverview) => {
+    client.setQueryData<RoomsOverview>(roomsKey(workspaceId), (held) => (held ? change(held) : held));
+  }, [client, workspaceId]);
+  const setOutbox = useCallback((change: (messages: OutboxMessage[]) => OutboxMessage[]) => {
+    client.setQueryData<OutboxMessage[]>(outboxKey(workspaceId), (held) => change(held ?? []));
+  }, [client, workspaceId]);
+
+  const refetchRoom = useCallback((roomId: string): Promise<void> => {
+    const underway = refetching.current.get(roomId);
+    if (underway) return underway;
+    const fetching = (async () => {
+      try {
+        const fresh = await api.get(roomId);
+        setOverview((held) => mergeRoom(held, fresh));
+        await client.invalidateQueries({ queryKey: ["ws", workspaceId, "rooms", "thread"] });
+      } catch {
+        await client.invalidateQueries({ queryKey: roomsKey(workspaceId), exact: true });
+      } finally {
+        refetching.current.delete(roomId);
+      }
+    })();
+    refetching.current.set(roomId, fetching);
+    return fetching;
+  }, [api, client, setOverview, workspaceId]);
+
+  const receive = useCallback((message: RoomMessage) => {
+    const settle = () => setOutbox((held) => (held.some((entry) => entry.id === message.id) ? held.filter((entry) => entry.id !== message.id) : held));
+    // One repaint for all of it. The copy being sent leaves only as the saved one appears, so a message never blinks out.
+    notifyManager.batch(() => {
+      if (message.threadRootId) client.setQueryData<RoomMessage[]>(threadKey(workspaceId, message.threadRootId), (held) => (held ? applyReply(held, message) : held));
+      const overview = client.getQueryData<RoomsOverview>(roomsKey(workspaceId));
+      const result = overview && applyMessage(overview, message, viewerId);
+      if (result?.kind === "gap") {
+        void refetchRoom(message.roomId).then(settle);
+        return;
+      }
+      if (result?.kind === "applied") client.setQueryData(roomsKey(workspaceId), result.overview);
+      settle();
+    });
+  }, [client, refetchRoom, setOutbox, viewerId, workspaceId]);
+
+  useEffect(() => api.watch(userTopic(viewerId), (event, payload) => {
+    if (event === ROOM_EVENTS.message) receive(payload as RoomMessage);
+    else if (event === ROOM_EVENTS.created) void refetchRoom((payload as { roomId: string }).roomId);
+    else if (event === ROOM_EVENTS.read) setOverview((held) => applyReads(held, (payload as { reads: RoomRead[] }).reads, viewerId));
+    else if (event === SIGNAL_EVENTS.catchUp) void client.invalidateQueries({ queryKey: ["ws", workspaceId, "rooms"], predicate: (entry) => entry.queryKey[3] !== "outbox" });
+  }), [api, client, receive, refetchRoom, setOverview, viewerId, workspaceId]);
+
+  const deliver = useCallback(async (message: OutboxMessage) => {
+    try {
+      receive(await api.send(message.roomId, { id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: message.files.map((file) => file.id) }));
+    } catch {
+      setOutbox((held) => held.map((entry) => (entry.id === message.id ? { ...entry, failed: true } : entry)));
+    }
+  }, [api, receive, setOutbox]);
+
+  // Reads are collected and saved together, so scrolling through rooms does not send a request each time.
+  const reads = useRef(new Map<string, RoomRead>());
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flushReads = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const batch = [...reads.current.values()];
+    reads.current.clear();
+    if (batch.length) void api.markRead(batch).catch(() => {});
+  }, [api]);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === "hidden") flushReads(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => { document.removeEventListener("visibilitychange", onHide); flushReads(); };
+  }, [flushReads]);
+
+  const actions = useMemo<RoomsActions>(() => ({
+    send({ roomId, threadRootId, body, files }) {
+      const message: OutboxMessage = { id: crypto.randomUUID(), roomId, threadRootId, body, files, createdAt: new Date().toISOString(), failed: false };
+      setOutbox((held) => [...held, message]);
+      void deliver(message);
+    },
+    retry(id) {
+      const message = client.getQueryData<OutboxMessage[]>(outboxKey(workspaceId))?.find((entry) => entry.id === id);
+      if (!message) return;
+      setOutbox((held) => held.map((entry) => (entry.id === id ? { ...entry, failed: false } : entry)));
+      void deliver(message);
+    },
+    discard: (id) => setOutbox((held) => held.filter((entry) => entry.id !== id)),
+    async edit(message, body) {
+      const show = (next: string) => {
+        setOverview((held) => replaceRoom(held, message.roomId, (room) => ({ ...room, messages: room.messages.map((entry) => (entry.id === message.id ? { ...entry, body: next } : entry)) })));
+        if (message.threadRootId) client.setQueryData<RoomMessage[]>(threadKey(workspaceId, message.threadRootId), (held) => held?.map((entry) => (entry.id === message.id ? { ...entry, body: next } : entry)));
+      };
+      show(body);
+      try {
+        receive(await api.edit(message.roomId, message.id, body));
+        return true;
+      } catch {
+        show(message.body);
+        toast.error("Could not save your edit. Try again.");
+        return false;
+      }
+    },
+    markRead(read) {
+      const key = read.threadRootId ?? read.roomId;
+      if ((reads.current.get(key)?.seq ?? -1) >= read.seq) return;
+      reads.current.set(key, read);
+      setOverview((held) => applyReads(held, [read], viewerId));
+      timer.current ??= setTimeout(flushReads, READ_DELAY_MS);
+    },
+    async loadOlder(roomId, beforeSeq) {
+      const page = await api.older(roomId, beforeSeq);
+      setOverview((held) => prependOlder(held, roomId, page));
+      return page.length;
+    },
+  }), [api, client, deliver, flushReads, receive, setOutbox, setOverview, viewerId, workspaceId]);
+
+  return { overview: query.data, isPending: query.isPending, isError: query.isError, refetch: query.refetch, outbox: outbox.data, actions, refetchRoom, setOverview };
+}
+
+export const useThread = (api: RoomsApi, workspaceId: string, roomId: string, rootId: string) =>
+  useQuery({ queryKey: threadKey(workspaceId, rootId), queryFn: () => api.replies(roomId, rootId), staleTime: SAFETY_CHECK_MS });

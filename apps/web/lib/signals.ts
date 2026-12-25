@@ -26,6 +26,7 @@ export function createSignalWatcher(getClient: () => Pick<SupabaseClient, "chann
   const reportConnection = () => connectionListeners.forEach((listener) => listener());
 
   function join(topic: string): Entry {
+    const rejoins = topic.startsWith("signals:session:") || topic.startsWith("signals:user:");
     const client = getClient();
     const listeners = new Set<Listener>();
     const tell = (event: string, payload?: unknown) => listeners.forEach((listener) => listener(event, payload));
@@ -62,10 +63,10 @@ export function createSignalWatcher(getClient: () => Pick<SupabaseClient, "chann
       })().finally(() => { rejoining = undefined; });
     };
     const auth = (client as Partial<SupabaseClient>).auth;
-    const subscription = topic.startsWith("signals:session:") ? auth?.onAuthStateChange((event) => {
+    const subscription = rejoins ? auth?.onAuthStateChange((event) => {
       if (event === "TOKEN_REFRESHED") void entry.rejoin().catch(() => {});
     }).data.subscription : undefined;
-    const timer = topic.startsWith("signals:session:") ? setInterval(() => void entry.rejoin().catch(() => {}), REJOIN_MS) : undefined;
+    const timer = rejoins ? setInterval(() => void entry.rejoin().catch(() => {}), REJOIN_MS) : undefined;
     if (timer && typeof timer === "object" && "unref" in timer) (timer as { unref(): void }).unref();
     entry.leave = () => {
       stopped = true;

@@ -22,6 +22,10 @@ Draft has a server, a workspace on that server, and clients that talk to it.
 
 Agents can attach through two supported paths: the remote MCP server for in-session context reads and managing routines, or the CLI for setup, scripts, context/skill reads, and routine management. Project-local hooks remain available for coding-session capture. These connection surfaces are intentionally evolving, but the authenticated workspace and API are the stable source of truth.
 
+## Rooms
+
+Rooms are where a team talks with each other and with its agents: channels for the whole workspace, group chats and direct messages. People and agents can share files there, and agents can post shorts, which are brief vertical video updates that name their sources. See [MCP: Rooms](./mcp.md#rooms).
+
 ## Work that runs later
 
 Routines let an agent do work once at a chosen time, on a repeating schedule, or when something happens in a connected tool. You can create them through the CLI or MCP, and routine runs can schedule follow-ups on your behalf within limits on frequency, nesting and access.

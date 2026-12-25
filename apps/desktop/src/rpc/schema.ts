@@ -1,4 +1,5 @@
 import type { SessionViewQuery, SessionViewResponse } from "draft-core/live-sessions";
+import type { RoomsRequestParams, RoomsRequestResult } from "../main/rooms-api";
 // desktop/src/rpc/schema.ts — typed IPC contract between Bun main process and renderer
 //
 // Import this file in BOTH bun (src/index.ts) and browser (src/mainview/index.ts).
@@ -432,6 +433,9 @@ export type AppRPCType = {
       /** Live sessions of the workspace; `enabled` is false when the workspace has the feature off. */
       getSessionStartOptions: { params: void; response: { userId: string } };
       listLiveSessions: { params: void; response: LiveSession[] };
+
+      /** One request to a path under the workspace's rooms. */
+      roomsRequest: { params: RoomsRequestParams; response: RoomsRequestResult };
 
       /** Events of one live session above `after`. */
       getLiveSessionView: { params: { sessionId: string; query: SessionViewQuery }; response: SessionViewResponse };

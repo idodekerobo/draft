@@ -38,6 +38,36 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERS
   && chmod 0755 /usr/local/bin/bun \
   && test "$(/usr/local/bin/bun --version)" = "${BUN_VERSION}"
 
+# Renders shorts: Remotion, Chrome Headless Shell with its libraries, and the bundled template. The build downloads
+# Chrome and bundles the template once, so a run only renders. Build-only packages are removed afterwards.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fonts-inter \
+    fonts-noto-color-emoji \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libatk1.0-0 \
+    libcairo2 \
+    libcups2 \
+    libdbus-1-3 \
+    libgbm1 \
+    libnss3 \
+    libpango-1.0-0 \
+    libxcomposite1 \
+    libxdamage1 \
+    libxfixes3 \
+    libxkbcommon0 \
+    libxrandr2 \
+  && rm -rf /var/lib/apt/lists/*
+COPY short-template /opt/draft/short
+RUN cd /opt/draft/short \
+  && npm ci --no-audit --no-fund \
+  && node build.mjs \
+  && npm prune --omit=dev --no-audit --no-fund \
+  && npm cache clean --force \
+  && chmod -R a+rX /opt/draft/short \
+  && printf '#!/bin/sh\nexec node /opt/draft/short/render-short.mjs "$@"\n' > /usr/local/bin/render-short \
+  && chmod 0755 /usr/local/bin/render-short
+
 # runner.mjs, host.mjs and computer.mjs are not in git. `bun run build:runner`, `bun run build:host` and `bun run build:computer` (from backend) write them into this folder.
 COPY runner.mjs /opt/draft/runner.mjs
 COPY host.mjs /opt/draft/host.mjs

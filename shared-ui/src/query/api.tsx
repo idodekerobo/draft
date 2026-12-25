@@ -34,6 +34,8 @@ export interface DraftApi {
   /** A page of a step run's transcript. */
   getRunTranscript?(runId: string, cursor?: number): Promise<StepRunTranscript>;
   getRoutineSlackChannels?(): Promise<Array<{ id: string; name: string }>>;
+  /** The workspace's channels in Rooms. */
+  getDraftChannels?(): Promise<Array<{ id: string; name: string }>>;
   getRoutineGithubRepos?(): Promise<string[]>;
 }
 

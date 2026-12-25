@@ -5,9 +5,9 @@ import { defaultRoutineBuiltInTools } from "draft-core/routines";
 import type { RoutineEditability } from "../scheduling/routine-registry";
 import { RoutinePatch, RoutineWhen } from "draft-core/routines";
 
-const AGENT_FIELDS = ["title", "prompt", "harness", "model", "reasoningEffort", "canNotify", "canReadGmail", "canEditDrive", "canUseCalendar", "postChannels", "github", "builtInTools", "steps"] as const;
+const AGENT_FIELDS = ["title", "prompt", "harness", "model", "reasoningEffort", "canNotify", "canReadGmail", "canEditDrive", "canUseCalendar", "postChannels", "postRooms", "github", "builtInTools", "steps"] as const;
 /** Sending null for one of these turns that ability off. */
-const CLEARABLE_FIELDS = new Set<string>(["postChannels", "github", "reasoningEffort", "steps"]);
+const CLEARABLE_FIELDS = new Set<string>(["postChannels", "postRooms", "github", "reasoningEffort", "steps"]);
 const ALLOWED_FIELDS = new Set<string>(["enabled", "when", ...AGENT_FIELDS]);
 
 export interface SchedulePatch {

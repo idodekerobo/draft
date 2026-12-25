@@ -17,6 +17,7 @@ import * as onboarding from "./onboarding";
 import * as onboardingState from "./onboarding-state";
 import * as organizations from "./organizations";
 import * as userTools from "./user-tools";
+import * as rooms from "./rooms";
 import * as runs from "./runs";
 import * as sandboxCallback from "./sandbox-callback";
 import * as sessionProjects from "./session-projects";
@@ -102,6 +103,15 @@ export const routes = {
   "/workspaces/:id/sessions/projects": { GET: withCors(sessionProjects.GET), OPTIONS },
   "/workspaces/:id/sessions/search": { GET: sessionsSearch.GET },
   "/workspaces/:id/sessions/:sessionId": { GET: sessions.READ },
+  "/workspaces/:id/rooms": { GET: withCors(rooms.LIST), POST: withCors(rooms.CREATE), OPTIONS },
+  "/workspaces/:id/rooms/read": { POST: withCors(rooms.READ), OPTIONS },
+  "/workspaces/:id/rooms/file-urls": { POST: withCors(rooms.FILE_URLS), OPTIONS },
+  "/workspaces/:id/rooms/:roomId": { GET: withCors(rooms.GET), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/messages": { GET: withCors(rooms.MESSAGES), POST: withCors(rooms.POST), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/messages/:messageId": { PATCH: withCors(rooms.EDIT), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/messages/:messageId/replies": { GET: withCors(rooms.REPLIES), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/files": { POST: withCors(rooms.FILE_CREATE), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/files/:fileId/complete": { POST: withCors(rooms.FILE_COMPLETE), OPTIONS },
   "/live-session-titles/:sessionId": { GET: withCors(sessionsLiveTitle.TITLE), OPTIONS },
   "/workspaces/:id/live-sessions/cloud-harnesses": { GET: withCors(sessionsLive.CLOUD_HARNESSES), OPTIONS },
   "/workspaces/:id/live-sessions": { GET: withCors(sessionsLive.LIST), POST: withCors(sessionsLive.CREATE), OPTIONS },

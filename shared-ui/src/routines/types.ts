@@ -70,6 +70,7 @@ export interface AgentRoutine {
   /** Whether the viewer owns this routine. Only the owner can connect the Gmail it reads. */
   ownedByViewer?: boolean;
   postChannels?: "joined" | string[] | null;
+  postRooms?: string[] | null;
   github?: { repos: string[]; access: "read" | "write" } | null;
   /** The built-in tools of its harness it may use. */
   builtInTools?: string[];
@@ -142,6 +143,7 @@ export interface AgentRoutineEdit {
   canEditDrive?: boolean;
   canUseCalendar?: boolean;
   postChannels?: "joined" | string[] | null;
+  postRooms?: string[] | null;
   github?: { repos: string[]; access: "read" | "write" } | null;
   builtInTools?: string[];
   /** Null takes the steps away, so the routine runs as one agent again. */
@@ -175,6 +177,7 @@ export interface CreateRoutineInput {
   canEditDrive?: boolean;
   canUseCalendar?: boolean;
   postChannels?: "joined" | string[] | null;
+  postRooms?: string[] | null;
   github?: { repos: string[]; access: "read" | "write" } | null;
   builtInTools?: string[];
   /** Ordered steps. Left out, the routine runs as one agent. */

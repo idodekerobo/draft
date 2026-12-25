@@ -23,19 +23,23 @@ export const ROUTINE_CREATE_MAX_PER_RUN = 5;
  *, Drive writes need canEditDrive and Calendar needs canUseCalendar, each with the owner's own live connection, from `ownerProviders`. Routine tools are checked per call.
  */
 export function routinePermissions(
-  routine: Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "github">,
+  routine: Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "postRooms" | "github">,
   ownerProviders: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<AnyDraftToolPermission> {
   const permissions: AnyDraftToolPermission[] = [
     ...ROUTINE_PERMISSIONS,
     { tool: "routines.create", limits: { maxPerRun: ROUTINE_CREATE_MAX_PER_RUN } },
     { tool: "routines.update" }, { tool: "routines.delete" }, { tool: "routines.list" }, { tool: "routines.run" }, { tool: "routines.runs" },
-    { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
+    { tool: "rooms.list" }, { tool: "rooms.read" }, { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
   ];
   if (routine.canNotify) permissions.push({ tool: "people.notify", limits: { recipients: "members", maxPerRun: ROUTINE_NOTIFY_MAX_PER_RUN } }, { tool: "people.notification_status" });
   if (routine.postChannels) permissions.push(
     { tool: "connections.list", provider: "slack" }, { tool: "connections.read", provider: "slack" },
     { tool: "connections.post", provider: "slack", limits: { channels: routine.postChannels, maxPerRun: 10 } },
+  );
+  if (routine.postRooms) permissions.push(
+    { tool: "rooms.post", limits: { rooms: routine.postRooms, maxPerRun: 10 } },
+    { tool: "files.create", limits: { rooms: routine.postRooms, maxPerRun: 10 } },
   );
   if (routine.github) permissions.push({ tool: "github.credential", limits: routine.github });
   if (routine.canReadGmail && ownerProviders.has("gmail")) permissions.push(

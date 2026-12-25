@@ -23,9 +23,9 @@ const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\
 const WAIT_INTERVAL_MS = 5_000;
 const WAIT_TIMEOUT_MS = 30 * 60_000;
 
-const CREATE_VALUES = ["title", "prompt", "prompt-file", "harness", "model", "preset", "time", "weekday", "timezone", "in", "at", "on", "post-channels", "github", "github-access", "steps", "steps-file"];
+const CREATE_VALUES = ["title", "prompt", "prompt-file", "harness", "model", "preset", "time", "weekday", "timezone", "in", "at", "on", "post-channels", "post-rooms", "github", "github-access", "steps", "steps-file"];
 const CREATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-notify", "no-schedule", "disabled"];
-const UPDATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-notify", "no-post", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
+const UPDATE_SWITCHES = ["edit-drive", "no-edit-drive", "use-calendar", "no-use-calendar", "read-gmail", "no-read-gmail", "notify", "no-notify", "no-post", "no-post-rooms", "no-github", "schedule", "no-schedule", "no-triggers", "enable", "disable", "clear-steps"];
 const LIST_SWITCHES = ["once", "upcoming", "fired", "mine"];
 
 const LIST_USAGE = "usage: draft routines list [<id>] [--once] [--upcoming | --fired] [--mine] [--json]";
@@ -201,6 +201,7 @@ function flagConflict(flags: Flags): string | undefined {
   for (const [a, b] of [["edit-drive", "no-edit-drive"], ["use-calendar", "no-use-calendar"], ["read-gmail", "no-read-gmail"], ["notify", "no-notify"], ["schedule", "no-schedule"], ["enable", "disable"]] as const) {
     if (s.has(a) && s.has(b)) return `give --${a} or --${b}, not both`;
   }
+  if (flags.values["post-rooms"] !== undefined && s.has("no-post-rooms")) return "give --post-rooms or --no-post-rooms, not both";
   if (flags.values["post-channels"] !== undefined && s.has("no-post")) return "give --post-channels or --no-post, not both";
   if (flags.values.github !== undefined && s.has("no-github")) return "give --github or --no-github, not both";
   if (s.has("no-triggers") && flags.events.length) return "give --on or --no-triggers, not both";
@@ -568,6 +569,7 @@ async function runCreate(args: string[]): Promise<number> {
   if (flags.switches.has("notify")) body.canNotify = true;
   if (flags.switches.has("no-notify")) body.canNotify = false;
   if (flags.values["post-channels"] !== undefined) body.postChannels = postChannelsValue(flags.values["post-channels"]);
+  if (flags.values["post-rooms"] !== undefined) body.postRooms = splitList(flags.values["post-rooms"]);
   if (flags.values.github !== undefined) body.github = githubValue(flags);
   if (flags.switches.has("disabled")) body.enabled = false;
   if (steps.steps) body.steps = steps.steps;
@@ -594,6 +596,8 @@ function buildPatch(flags: Flags, promptText: string | undefined, when: Record<s
   if (s.has("no-notify")) patch.canNotify = false;
   if (s.has("no-post")) patch.postChannels = null;
   else if (flags.values["post-channels"] !== undefined) patch.postChannels = postChannelsValue(flags.values["post-channels"]);
+  if (s.has("no-post-rooms")) patch.postRooms = null;
+  else if (flags.values["post-rooms"] !== undefined) patch.postRooms = splitList(flags.values["post-rooms"]);
   if (s.has("no-github")) patch.github = null;
   else if (flags.values.github !== undefined) patch.github = githubValue(flags);
   if (s.has("enable")) patch.enabled = true;
@@ -868,7 +872,8 @@ const SHARED_FLAGS = `  --title <text>           Name of the routine. Up to 120 
   --read-gmail / --no-read-gmail  Let it search and read your Gmail. Default on when your Gmail is connected.
   --notify                 Let the agent message teammates (default).
   --no-notify              Do not let the agent message teammates.
-  --post-channels <list>   joined (any channel Draft is in), or channel names such as #general,#eng.
+  --post-channels <list>   Slack channels it may post in: joined (any channel Draft is in), or channel names such as #general,#eng.
+  --post-rooms <list>      Draft channels it may post in: room ids from draft rooms list.
   --github <repos>         owner/repo, or a comma list, the agent can use.
   --github-access <access> read (default) or write. write lets it open pull requests.
   --steps <json>           Split the routine into ordered steps. A JSON list of steps. See "Steps" below.
@@ -921,6 +926,7 @@ ${SHARED_FLAGS}
   --read-gmail / --no-read-gmail  Turn access to read your Gmail on or off.
   --no-notify              Stop letting the agent message teammates on Slack.
   --no-post                Stop posting in Slack.
+  --no-post-rooms          Stop posting in Draft channels.
   --no-github              Remove GitHub access.
  --no-triggers            Remove every trigger.
   --clear-steps            Remove the steps. The routine runs as one agent again.

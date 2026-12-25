@@ -35,6 +35,21 @@ Sign-in asks for the `read` and `write` OAuth scopes. Your agent works in your t
 | `sources.search` | Full-text search across stored source items (Slack, GitHub, meetings, captured coding sessions). Filter by provider, type and date. |
 | `sources.read` | Read one source item by ID, in the default or another captured representation. `structured` returns the provider's own fields. |
 
+### Rooms
+
+Rooms are Draft's own chats: channels, which everyone in the workspace can read, and group chats and direct messages, which only their members can read. They are not Slack channels.
+
+| Tool | Input | What it does |
+|---|---|---|
+| `rooms.list` | `{}` | The rooms you can read, with unread counts. A routine sees channels and the group chats its owner is in, never direct messages. |
+| `rooms.read` | `{ roomId, threadRootId?, before?, limit? }` | Messages in a room, or the replies in one thread. |
+| `rooms.post` | `{ roomId, text?, threadRootId?, fileIds?, messageId? }` | Post a message, or reply in a thread. The message shows that an agent wrote it, and for whom. Repeat `messageId` to retry without posting twice. |
+| `files.create` | `{ roomId, name, sizeBytes, metadata? }` | Start adding an image, PDF, text file or MP4, up to 50 MB. `PUT` the bytes to `uploadUrl`, then pass `fileId` to `rooms.post`. |
+
+A **short** is a vertical video update. Send it as an `.mp4` with `metadata`: `type: "short"`, `title`, `summary`, `script`, `durationSeconds` and `sources` (source item ids you can read). You also get `coverUploadUrl` for its cover JPEG.
+
+A routine can post only in the channels its settings name (`postRooms`), at most 10 times a run. Posts appear in Activity, without their text. A post in a group chat or direct message appears only in its owner's Activity.
+
 ### Routines
 
 A routine is work Draft runs once, on a repeating schedule, on events (such as a merged pull request or a new Linear issue), or when someone presses Run now. See [Routines](./routines.md) for how these appear in the app.
