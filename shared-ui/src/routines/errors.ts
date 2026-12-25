@@ -17,7 +17,8 @@ const FIELD_MESSAGES: Record<string, string> = {
   canReadGmail: "Choose whether it may read your Gmail.",
   canEditDrive: "Choose whether it may edit Drive files.",
   canUseCalendar: "Choose whether it may use your calendar.",
-  postChannels: "Choose up to 20 channels.",
+  postChannels: "Choose up to 20 Slack channels.",
+  postRooms: "Choose up to 20 Draft channels.",
   github: "Choose repositories Draft can reach.",
 };
 

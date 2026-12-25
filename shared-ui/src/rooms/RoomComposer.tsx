@@ -1,0 +1,89 @@
+"use client";
+
+import { MAX_ROOM_MESSAGE_CHARS, ROOM_FILE_EXTENSIONS, type RoomFile } from "draft-core/rooms";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRoomUploads } from "./RoomFiles";
+import type { RoomsApi } from "./types";
+
+const draftKey = (workspaceId: string, place: string) => `draft.room.${workspaceId}.${place}`;
+function readDraft(key: string): string {
+  try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
+}
+function saveDraft(key: string, text: string) {
+  try { if (text) localStorage.setItem(key, text); else localStorage.removeItem(key); } catch {}
+}
+/** On a touch screen Return adds a line, because there is no Shift key to hold. */
+const isTouch = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+
+/** The message box of a room or a thread. Mount it with a key per place, so each keeps its own draft. */
+export function RoomComposer({ api, workspaceId, roomId, place, label, onSend }: {
+  api: RoomsApi; workspaceId: string; roomId: string;
+  /** The room id, or the thread's root id. The draft is kept under it. */
+  place: string;
+  label: string;
+  onSend: (body: string, files: RoomFile[]) => void;
+}) {
+  const key = draftKey(workspaceId, place);
+  const [text, setText] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const uploads = useRoomUploads(api, roomId);
+
+  useEffect(() => {
+    setText(readDraft(key));
+    if (!isTouch()) box.current?.focus();
+  }, [key]);
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    box.current.style.height = "auto";
+    box.current.style.height = `${Math.min(box.current.scrollHeight, 200)}px`;
+  }, [text]);
+
+  const ready = uploads.items.flatMap((item) => (item.uploaded ? [item.uploaded] : []));
+  const waiting = uploads.items.some((item) => item.status !== "ready");
+  const canSend = !waiting && (text.trim().length > 0 || ready.length > 0);
+
+  function change(next: string) {
+    setText(next);
+    saveDraft(key, next);
+  }
+  function send() {
+    if (!canSend) return;
+    onSend(text.trim(), ready);
+    change("");
+    uploads.clear();
+    box.current?.focus();
+  }
+
+  return (
+    <form className="ui-room-composer" onSubmit={(event) => { event.preventDefault(); send(); }}
+      onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); uploads.add(Array.from(event.dataTransfer.files)); }}>
+      {uploads.items.length > 0 && (
+        <ul className="ui-room-composer__files">
+          {uploads.items.map((item) => (
+            <li key={item.key}>
+              <span>{item.file.name}</span>
+              {item.status === "uploading" && <span className="ui-muted" role="status">Uploading…</span>}
+              {item.status === "failed" && <button type="button" className="ui-link" onClick={() => uploads.retry(item)}>Retry</button>}
+              <button type="button" className="ui-link" aria-label={`Remove ${item.file.name}`} onClick={() => uploads.remove(item.key)}>Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="ui-room-composer__row">
+        <button type="button" className="ui-btn ui-room-composer__add" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()}>+</button>
+        <input ref={picker} type="file" multiple hidden accept={ROOM_FILE_EXTENSIONS.map((extension) => `.${extension}`).join(",")}
+          onChange={(event) => { uploads.add(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
+        <textarea ref={box} rows={1} value={text} maxLength={MAX_ROOM_MESSAGE_CHARS} aria-label={label} placeholder={label}
+          onChange={(event) => change(event.target.value)}
+          onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); uploads.add(Array.from(event.clipboardData.files)); } }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || isTouch()) return;
+            event.preventDefault();
+            send();
+          }} />
+        <button type="submit" className="ui-btn ui-btn--primary" disabled={!canSend}>Send</button>
+      </div>
+    </form>
+  );
+}

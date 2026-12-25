@@ -17,23 +17,26 @@ export interface CapabilityValue {
   canUseCalendar: boolean;
   /** Null when the routine may not post in Slack. */
   postChannels: "joined" | string[] | null;
+  /** Draft channels it may post in, by room id. Null when it may not. */
+  postRooms: string[] | null;
   /** Null when the routine may not touch GitHub. */
   github: { repos: string[]; access: "read" | "write" } | null;
   /** The harness's built-in tools it may use. */
   builtInTools: string[];
 }
 
-export const capabilitiesOf = (agent: Pick<AgentRoutine, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "github" | "builtInTools"> | null): CapabilityValue => ({
+export const capabilitiesOf = (agent: Pick<AgentRoutine, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "postRooms" | "github" | "builtInTools"> | null): CapabilityValue => ({
   canNotify: agent?.canNotify ?? false,
   canReadGmail: agent?.canReadGmail ?? false,
   canEditDrive: agent?.canEditDrive ?? false,
   canUseCalendar: agent?.canUseCalendar ?? false,
   postChannels: agent?.postChannels ?? null,
+  postRooms: agent?.postRooms ?? null,
   github: agent?.github ?? null,
   builtInTools: agent?.builtInTools ?? [],
 });
 
-export const NO_CAPABILITIES: CapabilityValue = { canNotify: false, canReadGmail: false, canEditDrive: false, canUseCalendar: false, postChannels: null, github: null, builtInTools: [] };
+export const NO_CAPABILITIES: CapabilityValue = { canNotify: false, canReadGmail: false, canEditDrive: false, canUseCalendar: false, postChannels: null, postRooms: null, github: null, builtInTools: [] };
 
 const sameTools = (a: string[], b: string[]) => a.length === b.length && a.every((tool) => b.includes(tool));
 
@@ -43,7 +46,7 @@ const sameGithub = (a: CapabilityValue["github"], b: CapabilityValue["github"]) 
 const sameChannels = (a: CapabilityValue["postChannels"], b: CapabilityValue["postChannels"]) =>
   a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((channel) => b.includes(channel)));
 
-/** Only the fields that changed. Null for postChannels or github turns that ability off. */
+/** Only the fields that changed. Null for postChannels, postRooms or github turns that ability off. */
 export function capabilityChanges(original: CapabilityValue, next: CapabilityValue): Partial<CapabilityValue> {
   const changes: Partial<CapabilityValue> = {};
   if (next.canNotify !== original.canNotify) changes.canNotify = next.canNotify;
@@ -51,16 +54,18 @@ export function capabilityChanges(original: CapabilityValue, next: CapabilityVal
   if (next.canEditDrive !== original.canEditDrive) changes.canEditDrive = next.canEditDrive;
   if (next.canUseCalendar !== original.canUseCalendar) changes.canUseCalendar = next.canUseCalendar;
   if (!sameChannels(original.postChannels, next.postChannels)) changes.postChannels = next.postChannels;
+  if (!sameChannels(original.postRooms, next.postRooms)) changes.postRooms = next.postRooms;
   if (!sameGithub(original.github, next.github)) changes.github = next.github;
   if (!sameTools(original.builtInTools, next.builtInTools)) changes.builtInTools = next.builtInTools;
   return changes;
 }
 
 const channelsValid = (value: CapabilityValue) => !(Array.isArray(value.postChannels) && value.postChannels.length === 0);
+const roomsValid = (value: CapabilityValue) => value.postRooms?.length !== 0;
 const githubValid = (value: CapabilityValue) => !(value.github && value.github.repos.length === 0);
 
 /** "Only these channels" or GitHub with nothing picked would allow nothing, so it can't be saved. */
-export const capabilitiesValid = (value: CapabilityValue) => channelsValid(value) && githubValid(value);
+export const capabilitiesValid = (value: CapabilityValue) => channelsValid(value) && roomsValid(value) && githubValid(value);
 
 /** One line per thing the routine may touch, in plain words. Reading context is always first. */
 export function accessLines(value: CapabilityValue): string[] {
@@ -69,8 +74,9 @@ export function accessLines(value: CapabilityValue): string[] {
   if (value.canReadGmail) lines.push("Searches and reads your Gmail");
   if (value.canEditDrive) lines.push("Edits Drive files in synced folders");
   if (value.canUseCalendar) lines.push("Reads your calendar and changes events, without emailing guests");
+  if (value.postRooms?.length) lines.push(`Posts in ${value.postRooms.length === 1 ? "1 Draft channel" : `${value.postRooms.length} Draft channels`}`);
   if (value.postChannels === "joined") lines.push("Posts in any Slack channel Draft is in");
-  else if (value.postChannels?.length) lines.push(`Posts in ${value.postChannels.join(", ")}`);
+  else if (value.postChannels?.length) lines.push(`Posts in Slack: ${value.postChannels.join(", ")}`);
   const toolLabels = Object.values(ROUTINE_BUILT_IN_TOOLS).flat().filter((entry) => value.builtInTools.includes(entry.tool)).map((entry) => entry.label.toLowerCase());
   if (toolLabels.length) lines.push(`Can ${toolLabels.join(", ")}`);
   if (value.github?.repos.length) lines.push(`${value.github.access === "write" ? "Pushes branches and opens pull requests in" : "Reads code in"} ${value.github.repos.join(", ")}`);
@@ -137,6 +143,31 @@ function SlackChannelPicker({ selected, onChange, disabled }: { selected: string
   );
 }
 
+function DraftChannelPicker({ selected, onChange, disabled }: { selected: string[]; onChange: (rooms: string[]) => void; disabled: boolean }) {
+  const api = useDraftApi();
+  const channels = useQuery({ queryKey: ["routine-draft-channels"], queryFn: () => api.getDraftChannels!(), enabled: !!api.getDraftChannels, staleTime: 10_000 });
+  if (channels.isPending) return <SkeletonLines label="Loading channels" />;
+  if (channels.isError) {
+    return (
+      <p className="ui-routines__error" role="alert">
+        Couldn’t load Draft channels. <button type="button" className="ui-routines__text-button" onClick={() => void channels.refetch()}>Try again</button>
+      </p>
+    );
+  }
+  if (channels.data.length === 0) return <p className="ui-routines__secondary">There are no Draft channels yet. Create one in Rooms first.</p>;
+  return (
+    <div className="ui-routines__channel-list">
+      {channels.data.map((channel) => (
+        <label key={channel.id} className="ui-routines__check">
+          <input type="checkbox" checked={selected.includes(channel.id)} disabled={disabled}
+            onChange={(event) => onChange(event.target.checked ? [...selected, channel.id] : selected.filter((id) => id !== channel.id))} />
+          # {channel.name}
+        </label>
+      ))}
+    </div>
+  );
+}
+
 function GithubRepoPicker({ value, onChange, disabled }: { value: NonNullable<CapabilityValue["github"]>; onChange: (value: NonNullable<CapabilityValue["github"]>) => void; disabled: boolean }) {
   const api = useDraftApi();
   const repos = useQuery({
@@ -187,7 +218,7 @@ function GithubRepoPicker({ value, onChange, disabled }: { value: NonNullable<Ca
 /** What a new routine may do: everything its connections offer, except GitHub, which needs repos picked first. */
 export function defaultCapabilities(connectedProviders?: ReadonlyArray<string>, harness = "claude", google: { gmail?: boolean; drive?: boolean; calendar?: boolean } = {}): CapabilityValue {
   const slack = !!connectedProviders?.includes("slack");
-  return { canNotify: true, canReadGmail: google.gmail === true, canEditDrive: google.drive === true, canUseCalendar: google.calendar === true, postChannels: slack ? "joined" : null, github: null, builtInTools: defaultRoutineBuiltInTools(harness) };
+  return { canNotify: true, canReadGmail: google.gmail === true, canEditDrive: google.drive === true, canUseCalendar: google.calendar === true, postChannels: slack ? "joined" : null, postRooms: null, github: null, builtInTools: defaultRoutineBuiltInTools(harness) };
 }
 
 /** A checkbox that can show a mixed state, which HTML sets only from script. */
@@ -301,7 +332,7 @@ export function AbilityFields({ value, onChange, disabled, fieldError, connected
       {/* One row of what is on. The preview beside the form spells it out, so this stays short. */}
       {!open && (
         <ul className="ui-routines__ability-pills" aria-label="What it can do now">
-          <li className="ui-routines__pill">Draft</li>
+          <li className="ui-routines__pill">{value.postRooms?.length ? "Draft · posts in channels" : "Draft"}</li>
           {routineBuiltInTools(harness).length > 0 && (
             <li className={`ui-routines__pill${value.builtInTools.length ? "" : " ui-routines__pill--off"}`}>
               {`Built-in tools · ${value.builtInTools.length} of ${routineBuiltInTools(harness).length}`}
@@ -321,6 +352,12 @@ export function AbilityFields({ value, onChange, disabled, fieldError, connected
         <div className="ui-routines__provider-group" role="group" aria-label="Draft">
           <p className="ui-routines__provider-name">Draft</p>
           <p className="ui-routines__secondary">Always reads your team’s context and shared sources.</p>
+          <label className="ui-routines__check">
+            <input type="checkbox" checked={value.postRooms !== null} disabled={disabled} onChange={(event) => onChange({ ...value, postRooms: event.target.checked ? [] : null })} />
+            Post in Draft channels
+          </label>
+          {value.postRooms && <DraftChannelPicker selected={value.postRooms} disabled={disabled} onChange={(postRooms) => onChange({ ...value, postRooms })} />}
+          {!roomsValid(value) && <p className="ui-routines__error" role="alert">Pick at least one channel.</p>}
         </div>
 
         <div className="ui-routines__provider-group" role="group" aria-label="Built-in tools">

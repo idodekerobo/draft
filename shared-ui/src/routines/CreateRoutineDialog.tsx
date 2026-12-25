@@ -85,6 +85,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
         canEditDrive: capabilities.canEditDrive,
         canUseCalendar: capabilities.canUseCalendar,
         ...(capabilities.postChannels ? { postChannels: capabilities.postChannels } : {}),
+        ...(capabilities.postRooms ? { postRooms: capabilities.postRooms } : {}),
         ...(capabilities.github ? { github: capabilities.github } : {}),
         builtInTools: capabilities.builtInTools,
         ...(steps.length > 0 ? { steps } : {}),
