@@ -34,7 +34,7 @@ _draft_completion() {
   local cur prev commands flags
   cur="\${COMP_WORDS[COMP_CWORD]}"
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
-  commands="add auth context people routines activity workspace home notifications sources sessions skills connections update uninstall completion"
+  commands="add auth context people routines activity workspace home notifications rooms files sources sessions skills connections update uninstall completion"
 
   if [[ "\$cur" == -* ]]; then
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
@@ -46,6 +46,10 @@ _draft_completion() {
       notifications:*) flags="--json --help" ;;
       home:needs-you) flags="--json --help" ;;
       people:notification-status) flags="--notificationId --json --help" ;;
+      rooms:list) flags="--json --help" ;;
+      rooms:read) flags="--thread --before --limit --json --help" ;;
+      rooms:post) flags="--text --thread --file-id --message-id --json --help" ;;
+      files:create) flags="--room --file --metadata-file --cover --json --help" ;;
       auth:login) flags="--force --json" ;;
       connections:connect) flags="--provider --json --wait --no-open --workspace-key --credential-stdin --credential-fd" ;;
       connections:list) flags="--provider --available --query --limit --cursor --json" ;;
@@ -107,6 +111,14 @@ _draft_completion() {
       ;;
     notifications)
       COMPREPLY=( $(compgen -W "list done not-mine undo answer" -- "\$cur") )
+      return 0
+      ;;
+    rooms)
+      COMPREPLY=( $(compgen -W "list read post" -- "\$cur") )
+      return 0
+      ;;
+    files)
+      COMPREPLY=( $(compgen -W "create" -- "\$cur") )
       return 0
       ;;
     home)
@@ -173,6 +185,8 @@ _draft() {
         'auth:Authenticate with the Draft control plane'
         'context:Read workspace context'
         'people:Find, add and message the people in the workspace'
+        'rooms:Read and post in Draft rooms'
+        'files:Upload a file to post in a room'
         'routines:Manage routines'
         'activity:What the workspace agents have run'
         'workspace:Get a workspace invite link'
@@ -202,6 +216,14 @@ _draft() {
           ;;
         context)
           local subcmds=('list:List available context dimensions' 'read:Print one or more context dimensions' 'export:Export the full context as markdown files' 'edit:Correct part of one document' 'history:Why a document changed')
+          _describe 'subcommand' subcmds
+          ;;
+        rooms)
+          local subcmds=('list:List your rooms' 'read:Read the messages of a room' 'post:Post in a room')
+          _describe 'subcommand' subcmds
+          ;;
+        files)
+          local subcmds=('create:Upload a file to post in a room')
           _describe 'subcommand' subcmds
           ;;
         people)
