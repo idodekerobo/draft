@@ -1,6 +1,6 @@
 FROM node:22-bookworm-slim
 
-ARG CLAUDE_CODE_VERSION=2.1.346
+ARG CLAUDE_CODE_VERSION=2.1.358
 ARG CODEX_VERSION=0.177.4
 ARG BUN_VERSION=1.3.13
 # SHA-256 of bun-linux-x64.zip, from the release's SHASUMS256.txt.
