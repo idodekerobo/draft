@@ -53,3 +53,12 @@ create policy session_live_text_insert on realtime.messages
       where s.id = public.realtime_topic_id('live:session') and s.owner_user_id = (select auth.uid())
     )
   );
+
+-- Room messages (broadcast) on "signals:user:<user id>": a person receives only their own topic. No insert policy, so only
+-- the database sends.
+create policy user_broadcast_select on realtime.messages
+  for select to authenticated
+  using (
+    realtime.messages.extension = 'broadcast'
+    and public.realtime_topic_id('signals:user') = (select auth.uid())
+  );
