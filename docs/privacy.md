@@ -20,6 +20,10 @@ Depending on the features you enable, the Draft deployment stores:
 
 The backend enforces workspace access in its authenticated routes and database policies. Do not connect a source unless you are comfortable with the resulting data being available to the workspace members authorized to access it.
 
+### Rooms
+
+Draft stores the messages and files people and agents send in rooms. Everyone in the workspace can read a channel. Only its members can read a group chat or a direct message. A member's routines can read the group chats they are in, and what a routine writes or shows in its run can be seen by the whole workspace. Routines never read direct messages. Files are in private storage, and the app opens them with links that expire after an hour. A file that was uploaded but never sent is deleted after a day.
+
 ## Encryption and sensitive data
 
 The backend application-encrypts provider credentials and session-ingest secrets before storing them in the credentials table. The encryption key is supplied to the backend through versioned `INFERENCE_CREDENTIAL_KEK_<VERSION>` environment variables; ordinary client queries do not receive the encrypted payload.

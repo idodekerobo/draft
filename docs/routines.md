@@ -50,6 +50,10 @@ In Activity:
 
 The Routines editor creates repeating and event routines. To find one-time routines in the CLI, use `draft routines list --once`, `--upcoming` or `--fired`; they are hidden from the default list.
 
+## Post in Draft channels
+
+A routine can post in Draft channels, and only in the ones you choose. Open the routine, choose **Edit access**, turn on **Post in Draft channels** and pick them. From the CLI, use `--post-rooms <room ids>`; `--no-post-rooms` turns it off. A routine cannot post in group chats or direct messages. It can read every channel and the group chats its owner is in, but never direct messages. Everyone who can open the routine's run or its posts can see what it repeats from them. Slack channels are a separate setting.
+
 ## Schedules, events and timezone
 
 Editable repeating routines use a preset: Draft default, hourly, daily, weekdays, or weekly. Daily, weekdays, and weekly presets take a time. Weekly takes a weekday. Every schedule runs in the routine's timezone. MCP also accepts a custom cron expression with its timezone. For a one-time `--at`, the timestamp's offset determines the instant. Slack sync runs on a fixed interval, so it has no cron expression.
