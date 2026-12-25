@@ -56,7 +56,7 @@ describe("the context update routine", () => {
     const d = await dialog();
     const steps = d.getByRole("region", { name: "Steps of a context update" });
     const items = within(steps).getAllByRole("listitem");
-    expect(items.map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent)).toEqual(["Gather uses Haiku 5.5", "Reconcile uses Sonnet 5.5", "Organize uses Sonnet 5.5", "Memory uses Sonnet 5.5"]);
+    expect(items.map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent)).toEqual(["Gather uses Haiku 5.5", "Reconcile uses Sonnet 5.6", "Organize uses Sonnet 5.6", "Memory uses Sonnet 5.6"]);
     expect(within(steps).getByText("Reads the new sources and activity, and lists what changed. Writes nothing.")).toBeTruthy();
     expect(d.getByText("Runs in four steps: gather, reconcile, organize, then memory")).toBeTruthy();
   });
@@ -70,7 +70,7 @@ describe("the context update routine", () => {
     open(synthesis({ model: "opus" }));
     const second = await dialog();
     expect(within(second.getByRole("region", { name: "Steps of a context update" })).getAllByRole("listitem").map((item) => item.querySelector(".ui-synthesis-steps__name")!.textContent))
-      .toEqual(["Gather uses Haiku 5.5", "Reconcile uses Sonnet 5.5", "Organize uses Sonnet 5.5", "Memory uses Sonnet 5.5"]);
+      .toEqual(["Gather uses Haiku 5.5", "Reconcile uses Sonnet 5.6", "Organize uses Sonnet 5.6", "Memory uses Sonnet 5.6"]);
   });
 
   it("saves a change to the guidance, and only that, with no steps in the patch", async () => {
