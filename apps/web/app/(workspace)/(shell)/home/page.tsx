@@ -18,6 +18,7 @@ export default function HomePage() {
         workspaceId={workspaceId}
         highlightId={highlightId}
         thread={thread}
+        onOpenActivity={() => router.push("/activity")}
         onOpenSession={(sessionId) => router.push(`/sessions/${sessionId}`)}
         onOpenRun={(runId) => router.push(`/routines/runs/${runId}`)}
         onOpenConnections={() => router.push("/connections")}

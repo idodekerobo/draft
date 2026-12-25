@@ -31,6 +31,7 @@ export * from "./toast";
 
 export * from "./Brand";
 export * from "./shell/nav-items";
+export { SettingsIcon } from "./shell/SettingsIcon";
 export * from "./settings/InviteLinkRow";
 export * from "./controls/SectionedPicker";
 export * from "./controls/Select";

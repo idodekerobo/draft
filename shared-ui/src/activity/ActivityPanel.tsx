@@ -1,5 +1,6 @@
 "use client";
 
+import { BackButton } from "../controls/BackButton";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query";
 import { DataBoundary } from "../query/DataBoundary";
@@ -182,7 +183,7 @@ function ActivitySkeleton() {
   );
 }
 
-export function ActivityPanel(props: ActivityProps) {
+export function ActivityPanel({ onBack, ...props }: ActivityProps & { onBack?: () => void }) {
   const [mine, setMine] = useState(false);
   const [stepsOf, setStepsOf] = useState<string | null>(null);
   const [filterRestored, setFilterRestored] = useState(false);
@@ -195,6 +196,7 @@ export function ActivityPanel(props: ActivityProps) {
   return (
     <>
       {!stepsOf && <>
+        {onBack && <div className="ui-page__back"><BackButton onClick={onBack} label="Back to Home" /></div>}
         <h1 className="ui-page__title">Activity</h1>
         <p className="ui-page__intro">What your workspace agents have been doing.</p>
         <div className="ui-activity-filter" role="group" aria-label="Show">

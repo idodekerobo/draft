@@ -10,7 +10,7 @@ export function AppShellSkeleton({ path }: { path: string }) {
       <nav className="ui-shell__nav" aria-label="Main">
         <span className="ui-wordmark"><Brand /></span>
         <ul>
-          {mainNavItems().map((item) => <li key={item.id}><span className="ui-shell__link">{item.label}</span></li>)}
+          {mainNavItems().map((item) => <li key={item.id} className={item.id === "rooms" || item.id === "settings" ? "ui-shell__narrow-only" : undefined}><span className="ui-shell__link">{item.label}</span></li>)}
         </ul>
       </nav>
       <main className="ui-shell__main"><PageSkeleton /></main>

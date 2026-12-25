@@ -7,8 +7,8 @@ import type { RoomsApi } from "./types";
 
 const ERRORS: Record<string, string> = { name_taken: "A channel with that name exists already.", name_required: "Give it a name.", member_not_found: "One of those people is no longer in this workspace." };
 
-export function NewChatDialog({ api, people, onClose, onCreated }: { api: RoomsApi; people: RoomPerson[]; onClose: () => void; onCreated: (room: Room) => void }) {
-  const [kind, setKind] = useState<"channel" | "dm">("channel");
+export function NewChatDialog({ api, people, initialKind = "channel", onClose, onCreated }: { initialKind?: "channel" | "dm"; api: RoomsApi; people: RoomPerson[]; onClose: () => void; onCreated: (room: Room) => void }) {
+  const [kind, setKind] = useState(initialKind);
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);

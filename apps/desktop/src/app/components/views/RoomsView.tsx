@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { RoomsScreen, createRoomsApi, useQuery } from "draft-shared-ui";
+import type { ReactNode } from "react";
+import { RoomsProvider, createRoomsApi, useQuery } from "draft-shared-ui";
 import { useWorkspaceKey } from "../../DesktopQueryProvider";
 import { watchSignals } from "../../liveSessionsApi";
 import { rpc } from "../../rpc";
@@ -10,12 +10,13 @@ const roomsApi = createRoomsApi(async <T,>(method: "GET" | "POST" | "PATCH", pat
   return result.body as T;
 }, watchSignals);
 
-export function RoomsView() {
+export function DesktopRoomsProvider({ signedIn, children }: { signedIn: boolean; children: ReactNode }) {
   const workspaceKey = useWorkspaceKey();
-  const viewer = useQuery({ queryKey: ["ws", workspaceKey, "session-start-options"], queryFn: () => rpc.request.getSessionStartOptions() });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  if (viewer.isError && !viewer.data) {
-    return <p className="ui-error ui-room__empty" role="alert">Could not load your rooms. <button type="button" className="ui-link" onClick={() => void viewer.refetch()}>Retry</button></p>;
-  }
-  return <RoomsScreen key={workspaceKey} api={roomsApi} workspaceId={workspaceKey} viewerId={viewer.data?.userId ?? null} selectedId={selectedId} onSelect={setSelectedId} />;
+  const viewer = useQuery({ queryKey: ["ws", workspaceKey, "session-start-options"], queryFn: () => rpc.request.getSessionStartOptions(), enabled: signedIn });
+  return (
+    <RoomsProvider api={roomsApi} workspaceId={workspaceKey} viewerId={signedIn ? viewer.data?.userId ?? null : null}
+      onViewerRetry={viewer.isError && !viewer.data ? () => void viewer.refetch() : undefined}>
+      {children}
+    </RoomsProvider>
+  );
 }

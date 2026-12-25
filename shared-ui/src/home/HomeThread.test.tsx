@@ -139,7 +139,7 @@ const approval = (sessionId: string): NeedsYouRow => ({ kind: "approval", id: se
 function renderHome(initial: NeedsYou, options: { live?: LiveSessionsApi; thread?: HomeThreadApi } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let current = initial;
-  const nav = { onOpenSession: mock(() => {}), onOpenRun: mock(() => {}), onOpenConnections: mock(() => {}), onOpenRoutines: mock(() => {}) };
+  const nav = { onOpenSession: mock(() => {}), onOpenRun: mock(() => {}), onOpenConnections: mock(() => {}), onOpenRoutines: mock(() => {}), onOpenActivity: mock(() => {}) };
   render(
     <QueryClientProvider client={client}>
       <DraftApiProvider api={{ getNeedsYou: async () => current } as DraftApi}>

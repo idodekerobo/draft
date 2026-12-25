@@ -150,7 +150,8 @@ When you add a concept, add it here first.
 
 ## Home and notifications
 
-- **Home**: the first screen after sign-in. It shows what needs a person, what Draft did, and a box to tell the agent what to do.
+- **Home**: the first screen after sign-in. It shows what needs a person, and Draft's thread, where a person tells the agent
+  what to do.
 - **Notification**: something Draft tells a person, in the app, by email or in Slack. Table `notifications`.
   Not an Event, an Approval, or an inbox event (`agent_event_inbox`).
 - **Digest**: a batched email of notifications, on a schedule the person sets.

@@ -35,10 +35,12 @@ export interface RoomsActions {
   loadOlder(roomId: string, beforeSeq: number): Promise<number>;
 }
 
-/** The person's rooms, kept current by live updates, with everything they can do in them. Mount it once per screen. */
-export function useRooms(api: RoomsApi, workspaceId: string, viewerId: string) {
+/** The person's rooms, kept current by live updates, with everything they can do in them. Only RoomsProvider calls it,
+ * so there is one subscription. It waits while `signedInId` is null. */
+export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string | null) {
+  const viewerId = signedInId ?? "";
   const client = useQueryClient();
-  const query = useQuery(roomsQueryOptions(workspaceId, api.list, client));
+  const query = useQuery({ ...roomsQueryOptions(workspaceId, api.list, client), enabled: signedInId !== null });
   const outbox = useQuery<OutboxMessage[]>({ queryKey: outboxKey(workspaceId), queryFn: () => [], staleTime: Infinity, gcTime: Infinity, initialData: [] });
   const refetching = useRef(new Map<string, Promise<void>>());
 
@@ -83,12 +85,12 @@ export function useRooms(api: RoomsApi, workspaceId: string, viewerId: string) {
     });
   }, [client, refetchRoom, setOutbox, viewerId, workspaceId]);
 
-  useEffect(() => api.watch(userTopic(viewerId), (event, payload) => {
+  useEffect(() => signedInId === null ? undefined : api.watch(userTopic(viewerId), (event, payload) => {
     if (event === ROOM_EVENTS.message) receive(payload as RoomMessage);
     else if (event === ROOM_EVENTS.created) void refetchRoom((payload as { roomId: string }).roomId);
     else if (event === ROOM_EVENTS.read) setOverview((held) => applyReads(held, (payload as { reads: RoomRead[] }).reads, viewerId));
     else if (event === SIGNAL_EVENTS.catchUp) void client.invalidateQueries({ queryKey: ["ws", workspaceId, "rooms"], predicate: (entry) => entry.queryKey[3] !== "outbox" });
-  }), [api, client, receive, refetchRoom, setOverview, viewerId, workspaceId]);
+  }), [api, client, receive, refetchRoom, setOverview, signedInId, viewerId, workspaceId]);
 
   const deliver = useCallback(async (message: OutboxMessage) => {
     try {
