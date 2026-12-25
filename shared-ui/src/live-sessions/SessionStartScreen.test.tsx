@@ -153,7 +153,7 @@ describe("SessionStartScreen", () => {
   it("keeps the folder bar and puts one picker next to Start, listing the harnesses and the models of the chosen one", () => {
     setup();
     fireEvent.click(screen.getByRole("button", { name: "Agent and model" }));
-    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent?.replace("✓", ""))).toEqual(["Claude Code", "Codex", "Default", "Opus 5.5", "Sonnet 5.5", "Fable 5.2", "Haiku 5.5", "Default", "Low", "Medium", "High", "Extra high", "Max"]);
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent?.replace("✓", ""))).toEqual(["Claude Code", "Codex", "Default", "Opus 5.6", "Sonnet 5.6", "Fable 5.2", "Haiku 5.5", "Default", "Low", "Medium", "High", "Extra high", "Max"]);
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
@@ -161,7 +161,7 @@ describe("SessionStartScreen", () => {
     const { onStart } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Agent and model" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Codex" }));
-    expect(screen.queryByRole("menuitemradio", { name: "Opus 5.5" })).toBeNull();
+    expect(screen.queryByRole("menuitemradio", { name: "Opus 5.6" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "GPT-6-Luna" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "go" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
@@ -284,7 +284,7 @@ describe("SessionStartScreen", () => {
   it("starts with the chosen model alias", async () => {
     const { onStart } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Agent and model" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Sonnet 5.5" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Sonnet 5.6" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "go" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(onStart).toHaveBeenCalledWith({ harness: "claude", folderPath: "/work/marigold", text: "go", model: "sonnet", effort: null }));
@@ -293,7 +293,7 @@ describe("SessionStartScreen", () => {
   it("offers older Claude models under More models and starts with the selected version", async () => {
     const { onStart } = setup();
     fireEvent.click(screen.getByRole("button", { name: "Agent and model" }));
-    expect(screen.getByRole("menuitemradio", { name: "Opus 5.5" })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: "Opus 5.6" })).toBeTruthy();
     expect(screen.queryByRole("menuitemradio", { name: "Opus 4.6" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More models" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Opus 4.6" }));
@@ -417,7 +417,7 @@ describe("SessionStartScreen in Draft Cloud", () => {
     expect(codex.textContent).toContain("Coming soon");
     expect(codex.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(codex);
-    expect(screen.getByRole("menuitemradio", { name: "Opus 5.5" })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: "Opus 5.6" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Agent and model" }).textContent).toContain("Claude Code");
   });
 

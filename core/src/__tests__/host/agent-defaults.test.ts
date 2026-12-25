@@ -13,7 +13,7 @@ describe("claudeDefaultsFrom", () => {
   });
 
   it("falls back to the top-level effort, then to the alias label", () => {
-    expect(claudeDefaultsFrom({ model: "opus", effortLevel: "high" })).toEqual({ model: "opus", modelLabel: "Opus 5.5", effort: "high" });
+    expect(claudeDefaultsFrom({ model: "opus", effortLevel: "high" })).toEqual({ model: "opus", modelLabel: "Opus 5.6", effort: "high" });
   });
 
   it("gives nothing when no model is saved or the file is not settings", () => {

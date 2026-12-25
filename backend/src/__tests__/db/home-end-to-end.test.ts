@@ -86,7 +86,7 @@ describeWithDatabase("Home, end to end", () => {
 
       await until(async () => (await events(f)).some((e) => e.kind === "assistant_text"), "the reply");
       const rows = await events(f);
-      expect(rows.map((r) => r.kind)).toEqual(["user_message", "assistant_text"]);
+      expect(rows.map((r) => r.kind)).toEqual(["user_message", "assistant_text", "turn_settled"]);
       expect(rows[1].payload).toMatchObject({ text: "Hello, this is Home.", author_label: "Draft agent", adapter_id: "pi-durable-sdk" });
       await until(async () => (await input(id)).state === "consumed", "the input to settle");
       expect((await input(id)).consumed_seq).toBe(1);
@@ -104,7 +104,7 @@ describeWithDatabase("Home, end to end", () => {
       await addInput(f, "message", { text: "what needs me?" });
       await host.deliver(f.sessionId);
       await until(async () => (await events(f)).some((e) => e.kind === "assistant_text"), "the answer");
-      expect((await events(f)).map((r) => r.kind)).toEqual(["user_message", "tool_use", "tool_result", "assistant_text"]);
+      expect((await events(f)).map((r) => r.kind)).toEqual(["user_message", "tool_use", "tool_result", "assistant_text", "turn_settled"]);
       expect(ownerCalls).toEqual(["needs_you"]);
       await host.stop();
     }));
@@ -123,7 +123,7 @@ describeWithDatabase("Home, end to end", () => {
       const decision = await addInput(f, "permission_decision", { requestId: "ask-1", decision: "allow", answers: { "Send it now?": "yes" } });
       await host.deliver(f.sessionId);
       await until(async () => (await events(f)).some((e) => e.kind === "assistant_text"), "the resumed reply");
-      expect((await events(f)).map((r) => r.kind)).toEqual(["user_message", "permission_request", "permission_resolved", "assistant_text"]);
+      expect((await events(f)).map((r) => r.kind)).toEqual(["user_message", "permission_request", "permission_resolved", "assistant_text", "turn_settled"]);
       expect((await events(f)).find((r) => r.kind === "permission_resolved")!.payload).toMatchObject({ requestId: "ask-1", reason: "decided", decision: "allow" });
       await until(async () => (await input(decision)).state === "consumed", "the decision to settle");
       expect((await pool().query(`select open_approval_count::int as n from sessions where id = $1`, [f.sessionId])).rows[0].n).toBe(0);
