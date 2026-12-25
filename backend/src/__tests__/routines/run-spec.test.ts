@@ -47,8 +47,16 @@ describe("routine permissions", () => {
   const ROUTINE_TOOLS: AnyDraftToolPermission[] = [
     { tool: "routines.create", limits: { maxPerRun: 5 } }, { tool: "routines.update" }, { tool: "routines.delete" },
     { tool: "routines.list" }, { tool: "routines.run" }, { tool: "routines.runs" },
-    { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
+    { tool: "rooms.list" }, { tool: "rooms.read" }, { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
   ];
+
+  it("lets a routine post and add files only in the Draft channels it names", () => {
+    const rooms = ["99999999-9999-4999-8999-999999999999"];
+    const permissions = routinePermissions({ postRooms: rooms });
+    expect(permissions).toContainEqual({ tool: "rooms.post", limits: { rooms, maxPerRun: 10 } });
+    expect(permissions).toContainEqual({ tool: "files.create", limits: { rooms, maxPerRun: 10 } });
+    expect(routinePermissions({}).some((permission) => permission.tool === "rooms.post" || permission.tool === "files.create")).toBe(false);
+  });
 
   it("gives a plain routine context and the routine tools, and a canNotify routine people.find and a capped notify to members", () => {
     expect(routinePermissions({})).toEqual([...ROUTINE_PERMISSIONS, ...ROUTINE_TOOLS]);

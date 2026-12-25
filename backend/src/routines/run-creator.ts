@@ -16,7 +16,7 @@ export interface ParentRoutine {
 }
 
 /** The access a routine holds. A run may give a routine no more than it holds itself. */
-export type RoutineAccess = Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "github"> & Partial<Pick<AgentRoutineConfig, "harness" | "builtInTools" | "toolset">>;
+export type RoutineAccess = Pick<AgentRoutineConfig, "canNotify" | "canReadGmail" | "canEditDrive" | "canUseCalendar" | "postChannels" | "postRooms" | "github"> & Partial<Pick<AgentRoutineConfig, "harness" | "builtInTools" | "toolset">>;
 
 async function runTaskId(client: SupabaseClient, runId: string, workspaceId: string): Promise<string | null> {
   const { data, error } = await client.from("agent_runs").select("scheduled_task_id").eq("id", runId).eq("workspace_id", workspaceId).maybeSingle();
@@ -90,6 +90,7 @@ export function widerAccess(parent: RoutineAccess | null, child: RoutineAccess):
     const wider = allowed === undefined || (allowed !== "joined" && (child.postChannels === "joined" || !isSubset(child.postChannels, allowed, channelKey)));
     if (wider) return "postChannels";
   }
+  if (child.postRooms !== undefined && !isSubset(child.postRooms, parent?.postRooms ?? [], (room) => room.toLowerCase())) return "postRooms";
   // A run's own routine bounds the built-in tools it can give. A run with no routine, such as a cloud session, acts for its owner.
   if (child.builtInTools && parent?.harness && child.harness === parent.harness && !isSubset(child.builtInTools, effectiveBuiltInTools({ harness: parent.harness, builtInTools: parent.builtInTools, toolset: parent.toolset }), (value) => value)) {
     return "builtInTools";
