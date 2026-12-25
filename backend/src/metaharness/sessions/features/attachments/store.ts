@@ -37,8 +37,8 @@ export async function readFirstBytes(response: Response, limit: number): Promise
   return out.subarray(0, filled);
 }
 
-export function storageAttachmentStore(client: SupabaseClient, fetchImpl: typeof fetch = fetch): AttachmentStore {
-  const bucket = () => client.storage.from(ATTACHMENT_BUCKET);
+export function storageAttachmentStore(client: SupabaseClient, fetchImpl: typeof fetch = fetch, bucketName: string = ATTACHMENT_BUCKET): AttachmentStore {
+  const bucket = () => client.storage.from(bucketName);
   return {
     async createUploadUrl(key) {
       const { data, error } = await bucket().createSignedUploadUrl(key, { upsert: true });

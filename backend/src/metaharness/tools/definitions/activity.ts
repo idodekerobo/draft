@@ -10,7 +10,7 @@ const EVENT_TYPES = [
   "notification_done", "notification_not_mine", "notification_undone", "run_result", "notification_sent", "question_asked", "question_settled",
   "question_answered", "routine_created", "routine_updated", "routine_deleted", "person_created", "person_approved", "person_rejected",
   "person_updated", "skill_added", "skill_updated", "skill_deleted", "connection_requested", "connection_channels_joined", "connection_channels_left",
-  "connection_disconnected", "connection_message_posted", "file_created", "file_edited", "file_commented",
+  "connection_disconnected", "connection_message_posted", "file_created", "file_edited", "file_commented", "room_message_posted",
 ] as const satisfies ReadonlyArray<WorkspaceEventType>;
 
 export function createActivityTools(client: SupabaseClient) {

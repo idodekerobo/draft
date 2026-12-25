@@ -7,6 +7,7 @@ import { dispatchScheduledTask } from "./dispatch";
 import { computeNextDueAt } from "./next-due-at";
 import type { SandboxDeploymentConfig } from "../metaharness/sandbox";
 import type { ScheduledTaskRow } from "../types/tables";
+import { sweepUnsentRoomFiles } from "../rooms/files";
 import { recordError } from "../errors/record-error";
 import { sweepStaleSynthesisRuns } from "../routines/built-in/synthesis/reconcile-stale-runs";
 import { retryFailedSynthesisRuns } from "../routines/built-in/synthesis/retry-failed-runs";
@@ -36,6 +37,8 @@ const TIMER_CLAIM_LIMIT = 100;
 const WATCH_SWEEP_INTERVAL_MS = 60_000;
 let lastWatchSweep = 0;
 let lastHostedCapture = 0;
+const ROOM_FILE_SWEEP_INTERVAL_MS = 60 * 60_000;
+let lastRoomFileSweep = 0;
 // If a 5-minute lease expires after a crash, the system task runs again.
 const TIMER_LEASE_SECONDS = 5 * 60;
 
@@ -149,6 +152,14 @@ export async function runSchedulingTick(options: RunSchedulingTickOptions): Prom
     }
   } catch (captureError) {
     await recordTickStepError(options.client, "Hosted session capture failed", captureError);
+  }
+  try {
+    if (now.getTime() - lastRoomFileSweep >= ROOM_FILE_SWEEP_INTERVAL_MS) {
+      lastRoomFileSweep = now.getTime();
+      await sweepUnsentRoomFiles(options.client, now.getTime());
+    }
+  } catch (sweepError) {
+    await recordTickStepError(options.client, "Unsent room file sweep failed", sweepError);
   }
   try {
     await failStaleRoutineSessions(options.client, now);

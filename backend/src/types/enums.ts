@@ -143,7 +143,8 @@ export type WorkspaceEventType =
   | "connection_message_posted"
   | "file_created"
   | "file_edited"
-  | "file_commented";
+  | "file_commented"
+  | "room_message_posted";
 
 export type WorkspaceEventVisibility = "shared" | "private";
 
