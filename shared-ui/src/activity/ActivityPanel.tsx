@@ -196,7 +196,7 @@ export function ActivityPanel({ onBack, ...props }: ActivityProps & { onBack?: (
   return (
     <>
       {!stepsOf && <>
-        {onBack && <BackButton onClick={onBack} label="Back to Home" />}
+        {onBack && <div className="ui-page__back"><BackButton onClick={onBack} label="Back to Home" /></div>}
         <h1 className="ui-page__title">Activity</h1>
         <p className="ui-page__intro">What your workspace agents have been doing.</p>
         <div className="ui-activity-filter" role="group" aria-label="Show">
