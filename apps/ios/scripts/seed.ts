@@ -1,0 +1,136 @@
+// Makes a throwaway team on staging to try the iPhone app with: two people, rooms, a long history, context and to-dos.
+// Make: bun --env-file=.env.staging run apps/ios/scripts/seed.ts
+// Delete: bun --env-file=.env.staging run apps/ios/scripts/seed.ts --delete
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { serviceClient as db } from "../../../backend/src/db/client";
+import { saveCredential } from "../../../backend/src/credentials/harness-credential";
+import { claudeCredentialRules } from "../../../core/src/harnesses/claude/credential";
+import { canonicalDocumentsHash } from "../../../backend/src/metaharness/context/context-version-files";
+
+const root = new URL("../../../", import.meta.url).pathname;
+const file = `${root}apps/ios/build/test-team.json`;
+const urlIn = (name: string) => readFileSync(`${root}${name}`, "utf8").match(/^SUPABASE_URL=["']?([^"'\s]+)/m)?.[1];
+if (process.env.SUPABASE_URL !== urlIn(".env.staging")) throw new Error("This script runs on staging only.");
+
+type Team = { organizationId: string; workspaceId: string; password: string; people: { id: string; name: string; email: string }[]; rooms: Record<string, string> };
+
+async function row(table: string, values: Record<string, unknown>) {
+  const { data, error } = await db.from(table).insert(values).select().single();
+  if (error) throw new Error(`${table}: ${error.message}`);
+  return data;
+}
+
+async function remove() {
+  const team = JSON.parse(readFileSync(file, "utf8")) as Team;
+  const { data } = await db.from("room_files").select("storage_path").eq("workspace_id", team.workspaceId);
+  if (data?.length) await db.storage.from("room-files").remove(data.map((one) => one.storage_path));
+  // People first: an organization that still has people cannot be deleted.
+  for (const person of team.people) {
+    const { error } = await db.auth.admin.deleteUser(person.id);
+    if (error && error.status !== 404) throw error;
+  }
+  const { error } = await db.from("organizations").delete().eq("id", team.organizationId);
+  if (error) throw error;
+  rmSync(file);
+  console.log("Deleted the test team.");
+}
+
+async function make() {
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const password = `${suffix}-Draft1!`;
+  const organization = await row("organizations", { slug: `ios-${suffix}`, name: "Lantern Coffee" });
+  const team = await row("teams", { organization_id: organization.id, slug: `ios-${suffix}`, name: "Lantern Coffee" });
+  const workspace = await row("workspaces", { organization_id: organization.id, team_id: team.id, slug: `ios-${suffix}`, name: "Lantern Coffee" });
+  const saved: Team = { organizationId: organization.id, workspaceId: workspace.id, password, people: [], rooms: {} };
+  mkdirSync(`${root}apps/ios/build`, { recursive: true });
+  // Written at each step, so a run that stops halfway can still be deleted.
+  const keep = () => writeFileSync(file, JSON.stringify(saved, null, 2), { mode: 0o600 });
+  keep();
+
+  for (const [name, role] of [["Ada Obi", "owner"], ["Sam Reyes", "member"], ["Mina Park", "member"]] as const) {
+    const email = `ios-${name.split(" ")[0]!.toLowerCase()}-${suffix}@example.test`;
+    const made = await db.auth.admin.createUser({ email, email_confirm: true, password });
+    if (made.error) throw made.error;
+    saved.people.push({ id: made.data.user.id, name, email });
+    keep();
+    const { error } = await db.from("users").update({ organization_id: organization.id, primary_team_id: team.id, organization_role: role, status: "active", display_name: name, onboarding_completed_at: new Date().toISOString(), created_at: new Date(Date.now() - 90 * 86_400_000).toISOString() }).eq("id", made.data.user.id);
+    if (error) throw error;
+  }
+  const [ada, sam, mina] = saved.people as [Team["people"][0], Team["people"][0], Team["people"][0]];
+
+  const contents = {
+    "company/index.md": "# Company\n\nLantern Coffee roasts in small batches and sells to **cafés** and at home.\n\n## What matters now\n\n- Open the second roastery\n- Keep every order on time\n",
+    "product/index.md": "# Product\n\n| Blend | Roast | Price |\n| --- | --- | --- |\n| Harbor | Medium | $16 |\n| Night Shift | Dark | $17 |\n",
+    "team/index.md": "# Team\n\n- **Ada Obi** runs the company\n- **Sam Reyes** runs the roastery\n- **Mina Park** runs wholesale\n",
+    "priorities/index.md": "# Priorities\n\n1. Sign the lease for the second roastery\n2. Fix late deliveries\n",
+    "memory/weeks/2026-12-21.md": "# Week of Dec 21\n\nThe team signed two new cafés.\n",
+    "memory/days/2026-12-24.md": "# Dec 24\n\nSam moved the roaster service to January.\n",
+  };
+  const documents = Object.fromEntries(Object.entries(contents).map(([path, content]) => [path, { content, sha256: createHash("sha256").update(content).digest("hex") }]));
+  const version = await row("workspace_context_versions", { workspace_id: workspace.id, version_number: 1, documents_json: documents, content_hash: canonicalDocumentsHash(documents as never), creation_reason: "seed", summary: "Test team" });
+  const pointed = await db.from("workspaces").update({ current_context_version_id: version.id }).eq("id", workspace.id);
+  if (pointed.error) throw pointed.error;
+
+  type Line = { by: typeof ada | "agent"; body: string; replyTo?: number; minutesAgo: number };
+  async function room(key: string, values: Record<string, unknown>, members: (typeof ada)[], lines: Line[], unreadForAda = 0) {
+    const made = await row("rooms", { workspace_id: workspace.id, created_by_user_id: ada.id, last_seq: lines.length, last_change_seq: lines.length, updated_at: new Date(Date.now() - (lines.at(-1)?.minutesAgo ?? 0) * 60_000).toISOString(), ...values });
+    saved.rooms[key] = made.id;
+    keep();
+    const ids = lines.map(() => crypto.randomUUID());
+    const messages = lines.map((line, index) => ({
+      id: ids[index], room_id: made.id, workspace_id: workspace.id, seq: index + 1, change_seq: index + 1, author_kind: line.by === "agent" ? "agent" : "person", author_user_id: line.by === "agent" ? ada.id : line.by.id,
+      thread_root_id: line.replyTo === undefined ? null : ids[line.replyTo], body: line.body, created_at: new Date(Date.now() - line.minutesAgo * 60_000).toISOString(),
+    }));
+    // Replies point at earlier rows, so the pages go in order.
+    for (let start = 0; start < messages.length; start += 1000) {
+      const { error } = await db.from("room_messages").insert(messages.slice(start, start + 1000));
+      if (error) throw error;
+    }
+    const { error } = await db.from("room_members").insert(members.map((one) => ({ room_id: made.id, workspace_id: workspace.id, user_id: one.id, seen_through_seq: one === ada ? lines.length - unreadForAda : lines.length })));
+    if (error) throw error;
+  }
+
+  const words = ["Harbor", "beans", "roast", "invoice", "delivery", "café", "tasting", "label", "order", "warehouse", "Friday", "sample", "the new grinder", "green coffee", "schedule"];
+  const pick = (index: number, step: number) => words[(index * 7 + step * 13 + ((index * step) % 5)) % words.length]!;
+  const long: Line[] = Array.from({ length: 5000 }, (_, index) => {
+    const by = [ada, sam, mina][(index * 5 + Math.floor(index / 3)) % 3]!;
+    const minutesAgo = (5000 - index) * 11;
+    if (index % 97 === 0) return { by, minutesAgo, body: `## Notes ${index}\n\n1. Check ${pick(index, 1)}\n2. Call the ${pick(index, 2)}\n\n> We agreed on **${pick(index, 3)}**` };
+    if (index % 61 === 0) return { by, minutesAgo, body: `\`\`\`\norder ${index}\n  ${pick(index, 1)}: ${index % 40}\n\`\`\`` };
+    if (index % 43 === 0) return { by, minutesAgo, body: `The ${pick(index, 1)} is late again. `.repeat(12).trim() };
+    if (index % 23 === 0) return { by, minutesAgo, body: "👍" };
+    return { by, minutesAgo, body: `${index + 1}: ${pick(index, 1)} and ${pick(index, 2)}${index % 4 ? "" : `, then ${pick(index, 3)} before noon if the truck comes on time`}` };
+  });
+
+  await room("general", { kind: "channel", name: "general" }, [ada, sam, mina], [
+    { by: ada, minutesAgo: 1500, body: "Morning all. The lease for the second roastery is ready to sign." },
+    { by: sam, minutesAgo: 1490, body: "Great news. I walked the site yesterday:\n\n- Power is fine\n- The door is **too narrow** for the roaster\n- See https://example.com/floor-plan" },
+    { by: mina, minutesAgo: 1480, body: "Can we take the frame off for a day?", replyTo: 1 },
+    { by: ada, minutesAgo: 1475, body: "Yes, the owner said that is fine.", replyTo: 1 },
+    { by: "agent", minutesAgo: 60, body: "**Weekly summary**\n\n- Two cafés signed\n- Three deliveries were late\n- The roaster service moves to January" },
+    { by: sam, minutesAgo: 20, body: "I'll call the driver about the late ones." },
+    { by: mina, minutesAgo: 12, body: "Thanks Sam!" },
+  ], 2);
+  await room("roastery", { kind: "channel", name: "roastery" }, [ada, sam, mina], long);
+  await room("group", { kind: "dm", name: "Wholesale" }, [ada, sam, mina], [{ by: mina, minutesAgo: 300, body: "Harbor Café wants 40 kg a month." }, { by: ada, minutesAgo: 290, body: "Let's do it." }]);
+  await room("dm", { kind: "dm", dm_key: [ada.id, sam.id].sort().join(":") }, [ada, sam], [{ by: sam, minutesAgo: 45, body: "Do you have a minute for the lease?" }], 1);
+
+  const { data: known } = await db.from("people").select("id").eq("workspace_id", workspace.id).eq("user_id", ada.id).maybeSingle();
+  const person = known ?? await row("people", { workspace_id: workspace.id, user_id: ada.id, display_name: ada.name, status: "active", created_by: "connection" });
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  await row("notifications", { workspace_id: workspace.id, recipient_person_id: person.id, sender_user_id: sam.id, type: "message", subject: "Send the lease to Sam", body_text: "Sam needs it before **Friday**.", needs: "ack", idempotency_key: `ios-${suffix}-1`, content_hash: hash("1") });
+  await row("notifications", { workspace_id: workspace.id, recipient_person_id: person.id, type: "question", key: "roaster.service", subject: "Which week should the roaster service happen?", body_text: "The notes name two different weeks.", needs: "answer", idempotency_key: `ios-${suffix}-2`, content_hash: hash("2") });
+  const lee = await row("people", { workspace_id: workspace.id, display_name: "Lee Tan", status: "pending", created_by: "connection", evidence: { quote: "Lee Tan will join the wholesale team" } });
+
+  await row("notifications", { workspace_id: workspace.id, recipient_person_id: person.id, type: "identity_proposed", subject: "Add Lee Tan?", body_text: "Lee Tan will join the wholesale team.", needs: "choose", ref_type: "person", ref_id: lee.id, idempotency_key: `ios-${suffix}-3`, content_hash: hash("3") });
+
+  // Draft can only answer in Home when the workspace has a Claude login. The staging one is used when there is one.
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) await saveCredential(db, workspace.id, claudeCredentialRules, process.env.CLAUDE_CODE_OAUTH_TOKEN, ada.id);
+
+  console.log(`Made a test team on staging.\n\n  Email:    ${ada.email}\n  Password: ${password}\n\n  Teammate: ${sam.email} (same password)\n\nThe details are in apps/ios/build/test-team.json.`);
+}
+
+if (process.argv.includes("--delete")) await remove();
+else await make();
+process.exit(0);
