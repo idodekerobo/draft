@@ -118,6 +118,9 @@ private struct NeedsYouCard: View {
     @Environment(Toasts.self) private var toasts
     @State private var answer = ""
 
+    private static let answerLimit = 2_000
+    /// Counted as the server counts it.
+    private var answerLength: Int { answer.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count }
     private var isBusy: Bool { needs.busy.contains(row.id) }
     private var isOff: Bool { isBusy || workspace.rooms.isOffline }
 
@@ -128,6 +131,7 @@ private struct NeedsYouCard: View {
             if let detail = row.detail { MarkdownView(detail).font(.subheadline).foregroundStyle(Color(.textSecondary)) }
             if row.actions.contains(.answer) {
                 TextField("Your answer", text: $answer, axis: .vertical).lineLimit(2...6).textFieldStyle(BoxField()).accessibilityIdentifier("answer")
+                if answerLength > Self.answerLimit { Text("\(answerLength - Self.answerLimit) characters too long").font(.footnote).foregroundStyle(Color(.bad)) }
             }
             if !row.actions.isEmpty {
                 HStack(spacing: 10) {
@@ -146,9 +150,9 @@ private struct NeedsYouCard: View {
         let id = row.notification?.id ?? row.id
         switch action {
         case .answer: Button(isBusy ? "Saving…" : "Send answer") {
-            let text = String(answer.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2_000))
+            let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
             needs.act(row, toasts: toasts, done: "Answer sent") { try await api.answer(notification: id, text: text) }
-        }.disabled(isOff || answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }.disabled(isOff || answerLength == 0 || answerLength > Self.answerLimit)
         case .done: Button(isBusy ? "Saving…" : "Done") { needs.act(row, toasts: toasts, undo: { try await api.notification(id, "undo") }, done: "Marked done") { try await api.notification(id, "done") } }.disabled(isOff)
         case .notMine: Button("Not mine") { needs.act(row, toasts: toasts, undo: { try await api.notification(id, "undo") }, done: "Marked as not yours") { try await api.notification(id, "not_mine") } }.disabled(isOff)
         case .approvePerson(let person): Button(isBusy ? "Saving…" : "Approve") { needs.act(row, toasts: toasts, done: "Approved") { try await api.decide(person: person, approve: true) } }.disabled(isOff)

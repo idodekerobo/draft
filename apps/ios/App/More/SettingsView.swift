@@ -39,7 +39,7 @@ struct SettingsView: View {
             }.listRowBackground(Color(.raised))
             Section("Your data") {
                 ExportButton { Text("Export context") }
-                Toggle("Share usage data", isOn: Binding(get: { analytics ?? workspace.identity.analyticsConsent ?? false }, set: save)).disabled(isSavingAnalytics)
+                Toggle("Share usage data", isOn: Binding(get: { analytics ?? account.sharesUsage }, set: save)).disabled(isSavingAnalytics)
             }.listRowBackground(Color(.raised))
             Section("Appearance") {
                 Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
@@ -68,10 +68,13 @@ struct SettingsView: View {
     }
 
     private func save(_ isOn: Bool) {
-        let old = analytics
         analytics = isOn
         isSavingAnalytics = true
-        Task { defer { isSavingAnalytics = false }; do { try await workspace.api.save(analytics: isOn); await account.verify() } catch { analytics = old; toasts.show("Could not save your privacy choice. Try again.", isError: true) } }
+        Task {
+            do { try await account.share(usage: isOn) } catch { toasts.show("Could not save your privacy choice. Try again.", isError: true) }
+            analytics = nil
+            isSavingAnalytics = false
+        }
     }
 
     private func makeInvite() {

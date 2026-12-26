@@ -60,7 +60,6 @@ public final class RoomsEngine {
         guard let saved = try? store.load() else { return }
         for person in saved.people { state.people[person.id] = person }
         for room in saved.rooms { state.rooms[room.id] = .init(room) }
-        // A saved copy may have missed anything while the app was closed, so a thread is fetched again when it opens.
         state.threads = saved.threads.mapValues { var thread = $0; thread.isStale = true; return thread }
         outbox = saved.outbox
         drafts = saved.drafts
@@ -359,9 +358,18 @@ public final class RoomsEngine {
     @ObservationIgnored private var openThreads: Set<String> = []
     public func openThread(rootId: String, roomId: String) async -> Bool {
         openThreads.insert(rootId)
+        // The copy may have missed anything while it was closed, so it only shows until the server answers.
+        if state.threads[rootId] == nil, var saved = await store.thread(rootId), !stopped, state.rooms[roomId] != nil, state.threads[rootId] == nil, openThreads.contains(rootId) {
+            saved.isStale = true
+            state.threads[rootId] = saved
+        }
         return await loadThread(rootId: rootId, roomId: roomId)
     }
-    public func closeThread(rootId: String) { openThreads.remove(rootId) }
+    public func closeThread(rootId: String) {
+        openThreads.remove(rootId)
+        // The database keeps a copy. A waiting reply still needs the thread's first message.
+        if !outbox.contains(where: { $0.threadRootId == rootId }) { state.threads[rootId] = nil }
+    }
 
     @discardableResult
     private func loadThread(rootId: String, roomId: String) async -> Bool {
@@ -371,6 +379,7 @@ public final class RoomsEngine {
             let asked = clock
             guard let seq = root(rootId, in: roomId)?.seq, let replies = try? await api.replies(roomId: roomId, rootId: rootId),
                   let root = try? await api.older(roomId: roomId, before: seq + 1).last, root.id == rootId, !stopped else { return false }
+            guard openThreads.contains(rootId) else { return false }
             if (readAt[roomId] ?? 0) > asked, attempt < 3 { continue }
             if state.rooms[roomId]?.room.lastChangeSeq != held.room.lastChangeSeq, attempt < 3 { continue }
             if state.setReplies(replies, root: root, roomId: roomId, generation: held.generation) {
@@ -434,6 +443,17 @@ public final class RoomsEngine {
         guard !stopped, drafts[place] ?? Draft() != draft else { return }
         drafts[place] = draft.text.isEmpty && draft.files.isEmpty ? nil : draft
         try? store.save(draft: draft, place: place)
+    }
+
+    /// Goes up when a file was added to a draft, so an open chat shows it.
+    public private(set) var attachments = 0
+    /// Adds a file to the draft as it is now. Preparing it can take longer than the person stays in the chat.
+    public func attach(_ file: OutboxFile, to place: String) {
+        guard !stopped else { return deleteFiles([file]) }
+        var draft = draft(place)
+        draft.files.append(file)
+        save(draft: draft, place: place)
+        attachments += 1
     }
 
     // MARK: Sending
@@ -509,7 +529,6 @@ public final class RoomsEngine {
 
     private func deliver(_ given: OutboxMessage) async throws {
         var message = given
-        if let rootId = message.threadRootId, !message.mayHaveArrived { try await checkRoom(in: rootId, for: message) }
         // An old upload can be deleted by the server while the message claims it. The phone still has the bytes, and the
         // server answers with the first message for a known id, whatever files come with it.
         if message.files.contains(where: \.isStale) {
@@ -538,16 +557,15 @@ public final class RoomsEngine {
         }
     }
 
-    /// Someone else may have filled the thread while this reply waited, so an old reply or a long thread asks the server first.
-    private func checkRoom(in rootId: String, for message: OutboxMessage) async throws {
-        func known() -> Int { max(state.threads[rootId]?.replies.count ?? 0, root(rootId, in: message.roomId)?.replyCount ?? 0) }
-        var count = known()
-        if count < RoomLimits.repliesPerThread, count >= 400 || message.createdAt.timeIntervalSinceNow < -60, let root = root(rootId, in: message.roomId) {
-            guard let fresh = try await api.older(roomId: message.roomId, before: root.seq + 1).last, fresh.id == rootId else { throw APIError.unclear(status: 0) }
-            guard !stopped else { throw CancellationError() }
-            count = fresh.replyCount
-        }
-        if count >= RoomLimits.repliesPerThread { throw APIError.refused(code: "thread_full", status: 0, message: nil, field: nil) }
+    /// The server would take reply 501 and then never show it, so each reply asks for the thread's count first.
+    /// Returns the reply when an earlier try turns out to have worked.
+    private func checkRoom(in rootId: String, for message: OutboxMessage) async throws -> RoomMessage? {
+        guard let root = root(rootId, in: message.roomId) else { return nil }
+        guard let fresh = try await api.older(roomId: message.roomId, before: root.seq + 1).last, fresh.id == rootId else { throw APIError.unclear(status: 0) }
+        guard fresh.replyCount >= RoomLimits.repliesPerThread else { return nil }
+        let isUnsure = outbox.first { $0.id == message.id }?.mayHaveArrived == true
+        if isUnsure, let found = try await api.replies(roomId: message.roomId, rootId: rootId).first(where: { $0.id == message.id }) { return found }
+        throw APIError.refused(code: isUnsure ? "thread_full_unsure" : "thread_full", status: 0, message: nil, field: nil)
     }
 
     private static func readyIds(_ message: OutboxMessage) -> [String]? {
@@ -556,9 +574,12 @@ public final class RoomsEngine {
     }
 
     private func post(_ message: OutboxMessage, fileIds: [String]) async throws {
+        var arrived: RoomMessage?
+        if let rootId = message.threadRootId { arrived = try await checkRoom(in: rootId, for: message) }
+        guard !stopped else { throw CancellationError() }
         try change(message.id) { $0.mayHaveArrived = true }
         do {
-            let saved = try await api.send(roomId: message.roomId, SendMessageInput(id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: fileIds))
+            let saved = if let arrived { arrived } else { try await api.send(roomId: message.roomId, SendMessageInput(id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: fileIds)) }
             guard !stopped else { throw CancellationError() }
             receive(saved)
             // The room had a gap, so the message waits for the repair. The server has it, so it must not be sent again.
@@ -727,6 +748,7 @@ public final class RoomsEngine {
         case "room_not_found": "This chat isn't available any more."
         case "room_archived": "This chat is archived."
         case "thread_not_found": "This thread isn't available any more."
+        case "thread_full_unsure": "This thread is full. The reply may have been sent."
         case "thread_full": "This thread is full. Send it in the chat instead."
         case "message_not_found": "This message can't be edited."
         case "message_empty": "Write something first."

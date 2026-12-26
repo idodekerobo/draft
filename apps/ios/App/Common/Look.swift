@@ -118,10 +118,10 @@ final class Toasts {
         action = undo
         UIAccessibility.post(notification: .announcement, argument: text)
         timer?.cancel()
-        timer = Task { try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6)); if !Task.isCancelled { current = nil } }
+        timer = Task { try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6)); if !Task.isCancelled { hide() } }
     }
     func error(_ error: Error) { if !(error is CancellationError) { show(RoomsEngine.message(for: error), isError: true) } }
-    func hide() { current = nil }
+    func hide() { current = nil; action = nil }
 }
 
 struct ToastView: View {

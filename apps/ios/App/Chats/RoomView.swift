@@ -212,7 +212,7 @@ struct ThreadView: View {
                     Text("This thread is too long to show in full, so you can't reply here.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-too-long")
                 } else if failed, !isComplete {
                     Failed(text: engine.isOffline ? "You need a connection to load this thread." : "Could not load the replies.", retry: load)
-                } else if isComplete, engine.threadIsFull(rootId, in: roomId) {
+                } else if isComplete, editing == nil, engine.threadIsFull(rootId, in: roomId) {
                     Text("This thread is full. Go on in the chat.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-full")
                 } else if isComplete {
                     Composer(roomId: roomId, threadRootId: rootId, prompt: "Reply", editing: $editing) { toEnd += 1 }

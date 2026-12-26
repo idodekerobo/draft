@@ -15,14 +15,14 @@ struct DraftApp: App {
                 .environment(account)
                 .environment(toasts)
                 .overlay(alignment: .top) { ToastView(toasts: toasts) }
-                // iOS keeps a picture of the app for the app switcher. It must not show a private chat.
-                .overlay { if scenePhase != .active, account.workspace != nil { Color(.background).ignoresSafeArea().overlay { RoundedRectangle(cornerRadius: 18).fill(LinearGradient.brand).frame(width: 72, height: 72) } } }
+                .onChange(of: account.workspace == nil) { _, isGone in if isGone { toasts.hide() } }
                 .preferredColorScheme(appearance.scheme)
                 .tint(Color(.accent))
                 .task { await account.launch() }
                 .task { await watchNetwork() }
         }
         .onChange(of: scenePhase) { _, phase in
+            PrivacyCover.show(phase != .active && account.workspace != nil)
             switch phase {
             case .active: Task { await account.enteredForeground() }
             case .background: BackgroundWork.finishSending(account)
@@ -38,6 +38,22 @@ struct DraftApp: App {
             if reachable, wasReachable == false { await account.networkReturned() }
             wasReachable = reachable
         }
+    }
+}
+
+/// iOS keeps a picture of the app for the app switcher. It must not show a private chat, also not one in a sheet or a viewer,
+/// so the cover has a window above all of them.
+@MainActor
+enum PrivacyCover {
+    private static var window: UIWindow?
+    static func show(_ isShown: Bool) {
+        guard isShown else { window?.isHidden = true; window = nil; return }
+        guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let cover = UIWindow(windowScene: scene)
+        cover.windowLevel = .alert + 1
+        cover.rootViewController = UIHostingController(rootView: Color(.background).ignoresSafeArea().overlay { RoundedRectangle(cornerRadius: 18).fill(LinearGradient.brand).frame(width: 72, height: 72) })
+        cover.isHidden = false
+        window = cover
     }
 }
 

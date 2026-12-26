@@ -14,7 +14,8 @@ struct ActivityView: View {
     @State private var first = Loaded<ActivityPage>()
     @State private var more: [ActivityRun] = []
     @State private var cursor: String?
-    @State private var isLoadingMore = false
+    /// The load whose next page is on its way.
+    @State private var loadingMore: Int?
     /// Goes up with each load, so an older page of another list is dropped.
     @State private var loads = 0
     @State private var asksToRun: ActivityRun?
@@ -73,10 +74,10 @@ struct ActivityView: View {
     }
 
     private func loadMore() async {
-        guard let before = cursor, !isLoadingMore else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
         let asked = loads
+        guard let before = cursor, loadingMore != asked else { return }
+        loadingMore = asked
+        defer { if loadingMore == asked { loadingMore = nil } }
         guard let page = try? await workspace.api.activity(before: before, mine: mine), cursor == before, asked == loads else { return }
         let known = Set(((first.value?.runs ?? []) + more).map(\.id))
         more += page.runs.filter { !known.contains($0.id) }

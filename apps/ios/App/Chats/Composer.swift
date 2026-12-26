@@ -40,6 +40,7 @@ struct Composer: View {
         .onDisappear(perform: save)
         .onChange(of: draft) { saveTimer?.cancel(); saveTimer = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { save() } } }
         .onChange(of: scenePhase) { save() }
+        .onChange(of: engine.attachments) { draft.files += engine.draft(place).files.filter { file in !draft.files.contains { $0.id == file.id } } }
         .onChange(of: editing) { _, message in
             guard let message else { return }
             editText = engine.edits[message.id]?.text ?? message.body
@@ -172,13 +173,14 @@ struct Composer: View {
         guard draft.files.count + preparing + count <= RoomLimits.filesPerMessage else { return toasts.show("Send up to 10 files at a time.", isError: true) }
         preparing += count
         let folder = engine.localCopy(OutboxFile(name: "", sizeBytes: 0, mime: nil, localName: "x")).deletingLastPathComponent()
+        let engine = engine, place = place
         Task {
             defer { preparing -= count }
             do {
                 for source in try await sources() {
                     let isOpen = !source.isOurs && source.url.startAccessingSecurityScopedResource()
                     defer { if isOpen { source.url.stopAccessingSecurityScopedResource() }; if source.isOurs { try? FileManager.default.removeItem(at: source.url) } }
-                    do { draft.files.append(try await MediaImport.file(at: source.url, name: source.name, into: folder)); save() }
+                    do { engine.attach(try await MediaImport.file(at: source.url, name: source.name, into: folder), to: place) }
                     catch let problem as MediaImport.Problem { toasts.show(problem.text, isError: true) }
                 }
             } catch let problem as MediaImport.Problem { toasts.show(problem.text, isError: true) }

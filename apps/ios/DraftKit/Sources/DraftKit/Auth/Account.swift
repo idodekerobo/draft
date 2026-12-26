@@ -73,6 +73,8 @@ public final class Account {
     public private(set) var phase = Phase.launching
     public let environment: DraftEnvironment
     public private(set) var isBusy = false
+    /// The person's last known choice about usage data.
+    public private(set) var sharesUsage = false
 
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var client: SupabaseClient
@@ -146,6 +148,7 @@ public final class Account {
                         open(identity, workspaceId)
                         if !isInBackground { workspace?.start() }
                     }
+                    sharesUsage = identity.analyticsConsent ?? false
                     save(Confirmed(identity: identity, workspaceId: workspaceId, at: .now))
                 case .disabled: closeWorkspace(deleting: true); phase = .disabled
                 case .joinUnfinished: closeWorkspace(deleting: true); phase = .joinUnfinished
@@ -165,6 +168,7 @@ public final class Account {
     private func open(_ identity: Identity, _ workspaceId: String) {
         let place = folder.appending(path: "\(identity.id)/\(workspaceId)", directoryHint: .isDirectory)
         guard let store = (try? LocalStore(folder: place)) ?? rebuilt(place) else { return phase = .unreachable }
+        sharesUsage = identity.analyticsConsent ?? false
         phase = .open(OpenWorkspace(identity: identity, id: workspaceId, client: apiClient(), signals: SupabaseSignals(client: client), store: store))
     }
 
@@ -303,6 +307,16 @@ public final class Account {
         (client, gate) = Self.makeClient(environment)
         phase = .signedOut(notice: notice)
         return isCleared
+    }
+
+    public func share(usage isOn: Bool) async throws {
+        guard let workspace else { return }
+        try await workspace.api.save(analytics: isOn)
+        // A question that was already on its way holds the old choice.
+        await verifying?.value
+        guard self.workspace === workspace else { return }
+        sharesUsage = isOn
+        await verify()
     }
 
     // MARK: App life

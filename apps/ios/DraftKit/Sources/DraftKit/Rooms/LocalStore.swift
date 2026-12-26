@@ -67,10 +67,11 @@ public final class LocalStore: @unchecked Sendable {
                 return room
             }
             saved.people = try Row.fetchAll(db, sql: "SELECT id, name FROM person").map { RoomPerson(id: $0["id"], name: $0["name"]) }
-            for row in try Row.fetchAll(db, sql: "SELECT rootId, json FROM thread") {
-                saved.threads[row["rootId"]] = try DraftJSON.decoder.decode(RoomsState.Thread.self, from: row["json"] as Data)
-            }
             saved.outbox = try Data.fetchAll(db, sql: "SELECT json FROM outbox ORDER BY position").map { try DraftJSON.decoder.decode(OutboxMessage.self, from: $0) }
+            // Other threads are read when they open.
+            for rootId in Set(saved.outbox.compactMap(\.threadRootId)) {
+                saved.threads[rootId] = try Data.fetchOne(db, sql: "SELECT json FROM thread WHERE rootId = ?", arguments: [rootId]).map { try DraftJSON.decoder.decode(RoomsState.Thread.self, from: $0) }
+            }
             for row in try Row.fetchAll(db, sql: "SELECT place, json FROM draft") {
                 saved.drafts[row["place"]] = try DraftJSON.decoder.decode(Draft.self, from: row["json"] as Data)
             }
@@ -142,9 +143,14 @@ public final class LocalStore: @unchecked Sendable {
     public func saveLater(thread: RoomsState.Thread, rootId: String) {
         queue.asyncWrite({ db in
             try db.execute(sql: "INSERT OR REPLACE INTO thread (rootId, roomId, json) VALUES (?, ?, ?)", arguments: [rootId, thread.roomId, try DraftJSON.encoder.encode(thread)])
-            // All of them are read when the app opens, so only the last ones used stay.
-            try db.execute(sql: "DELETE FROM thread WHERE rowid NOT IN (SELECT rowid FROM thread ORDER BY rowid DESC LIMIT 20)")
+            // Only the last ones used stay, and those with a reply that is not sent.
+            try db.execute(sql: "DELETE FROM thread WHERE rowid NOT IN (SELECT rowid FROM thread ORDER BY rowid DESC LIMIT 100) AND rootId NOT IN (SELECT ifnull(json_extract(CAST(json AS TEXT), '$.threadRootId'), '') FROM outbox)")
         }, completion: { _, _ in })
+    }
+    public func thread(_ rootId: String) async -> RoomsState.Thread? {
+        try? await queue.read { db in
+            try Data.fetchOne(db, sql: "SELECT json FROM thread WHERE rootId = ?", arguments: [rootId]).map { try DraftJSON.decoder.decode(RoomsState.Thread.self, from: $0) }
+        }
     }
     /// Waits until everything asked for so far is written.
     func finishWriting() { try? queue.write { _ in } }
