@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { ANY_RUN } from "draft-core/tools";
+import { isSynthesisRun } from "draft-core/run-spec";
+import { ANY_RUN, type ToolCaller } from "draft-core/tools";
 import { listSources, readSource, searchSources } from "../../../services/sources";
 import { syncMembers } from "../../../people/sync-members";
 import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
@@ -17,7 +18,18 @@ const withoutPositionPrefix = (value: string) => value.trim().replace(/^\d{4}-(?
 
 const redactCursor = (cursor: string | undefined) => (cursor ? "[redacted]" : undefined);
 
-/** Run callers receive shared sources only; signed-in callers can also see their own private sources. */
+/** Whether the caller is a synthesis run, or one of its steps, that was started for this source. */
+async function startedForSource(client: SupabaseClient, caller: ToolCaller, sourceItemId: string): Promise<boolean> {
+  if (caller.origin.kind !== "run" || !isSynthesisRun(caller.origin.run)) return false;
+  const { run } = caller.origin;
+  const synthesisId = run.kind === "step" && run.trigger.type === "step" ? run.trigger.parentRunId : run.id;
+  const { data, error } = await client.from("agent_runs").select("result_json").eq("id", synthesisId).eq("workspace_id", run.workspaceId).maybeSingle();
+  if (error) throw error;
+  const ids = (data as { result_json: { sourceItemIds?: string[] } | null } | null)?.result_json?.sourceItemIds;
+  return ids?.includes(sourceItemId) ?? false;
+}
+
+/** Run callers receive shared sources only, and synthesis also the group chats it was started for; signed-in callers can also see their own private sources. */
 export function createSourceTools(client: SupabaseClient) {
   const listInput = z.object({
     provider: z.string().optional(),
@@ -86,7 +98,8 @@ export function createSourceTools(client: SupabaseClient) {
     input: readInput,
     auditArguments: (input) => ({ ...input, cursor: redactCursor(input.cursor) }),
     handler: async ({ input, caller }) => {
-      const result = await readSource(client, callerWorkspaceId(caller), caller.origin.kind === "person" ? caller.origin.userId : null, input);
+      const result = await readSource(client, callerWorkspaceId(caller), caller.origin.kind === "person" ? caller.origin.userId : null, input,
+        await startedForSource(client, caller, input.source_item_id));
       return result.ok ? { status: "ok", output: result.value } : sourceRefusal(result.error);
     },
   });

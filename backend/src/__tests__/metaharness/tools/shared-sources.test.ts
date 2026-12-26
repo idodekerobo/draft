@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import type { ToolCaller } from "draft-core/tools";
+import { createSourceTools } from "../../../metaharness/tools/definitions/sources";
 import { readSource } from "../../../services/sources";
 import { fakeClient, fakeDb } from "../../routines/fake-client";
 
@@ -22,5 +24,31 @@ describe("shared source access for runs", () => {
     expect(shared).toMatchObject({ ok: true, value: { content: "Team note body" } });
     const privateItem = await readSource(client, WS, null, { source_item_id: PRIVATE });
     expect(privateItem).toMatchObject({ ok: false, error: { code: "source_not_found" } });
+  });
+});
+
+describe("group chat access for synthesis", () => {
+  const RUN = "55555555-5555-4555-8555-555555555555";
+  const groupChat = { ...source(PRIVATE, "private"), item_type: "message", owner_user_id: null, connections: { provider: "draft" } };
+  const step = (parentKind: string) => ({ origin: { kind: "run", run: { id: "step-1", kind: "step", workspaceId: WS, trigger: { type: "step", parentRunId: RUN, parentKind } } }, workspaceId: WS, onBehalfOf: null }) as unknown as ToolCaller;
+  const person = { origin: { kind: "person", userId: OWNER, via: "mcp" }, workspaceId: WS, onBehalfOf: OWNER } as unknown as ToolCaller;
+  const read = async (caller: ToolCaller, item: Record<string, unknown>, sourceItemIds: string[]) => {
+    const client = fakeClient(fakeDb({ source_items: [item], agent_runs: [{ id: RUN, workspace_id: WS, result_json: { sourceItemIds } }] }));
+    const tool = createSourceTools(client).find((entry) => entry.name === "sources.read")!;
+    return tool.run(caller, { source_item_id: PRIVATE });
+  };
+
+  it("lets a synthesis step read the group chat its run was started for", async () => {
+    expect(await read(step("synthesis"), groupChat, [PRIVATE])).toMatchObject({ status: "ok", output: { content: "Team note body" } });
+  });
+
+  it("refuses a group chat the run was not started for, another kind of run, and a person", async () => {
+    for (const result of [await read(step("synthesis"), groupChat, []), await read(step("routine"), groupChat, [PRIVATE]), await read(person, groupChat, [PRIVATE])]) {
+      expect(result).toMatchObject({ status: "refused" });
+    }
+  });
+
+  it("still refuses a person's private meeting, even when the run was started for it", async () => {
+    expect(await read(step("synthesis"), source(PRIVATE, "private"), [PRIVATE])).toMatchObject({ status: "refused" });
   });
 });

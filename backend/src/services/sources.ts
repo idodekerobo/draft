@@ -441,6 +441,8 @@ export async function readSource(
   workspaceId: string,
   callerUserId: string | null,
   input: SourceReadInput,
+  /** Also open a group chat's item. Only for a synthesis run that was started for that item. */
+  allowGroupChat = false,
 ): Promise<SourceResult<SourceReadResponse>> {
   const representation = input.representation ?? "default";
   if (!SOURCE_REPRESENTATIONS.includes(representation)) return failure("invalid_filter", "Unknown representation.");
@@ -450,7 +452,8 @@ export async function readSource(
   let query = client.from("source_items")
     .select("id, external_version, connection_id, item_type, representation_kind, occurred_at, source_time_start, source_time_end, metadata_json, content_markdown, sanitized_raw_json, captured_session_id, lifecycle_status, visibility, owner_user_id, connections(provider)")
     .eq("workspace_id", workspaceId).eq("id", input.source_item_id);
-  query = callerUserId ? query.or(`visibility.eq.shared,owner_user_id.eq.${callerUserId}`) : query.eq("visibility", "shared");
+  if (callerUserId) query = query.or(`visibility.eq.shared,owner_user_id.eq.${callerUserId}`);
+  else if (!allowGroupChat) query = query.eq("visibility", "shared");
   const { data, error } = await query.maybeSingle();
   if (error) return failure("read_failed", "Source read failed.");
   if (!data) return failure("source_not_found", "Source not found.");
@@ -461,6 +464,7 @@ export async function readSource(
   const connection = item.connections as { provider: string } | { provider: string }[] | null;
   const provider = Array.isArray(connection) ? connection[0]?.provider : connection?.provider;
   if (!provider) return failure("read_failed", "Source provider lookup failed.");
+  if (!callerUserId && item.visibility !== "shared" && provider !== "draft") return failure("source_not_found", "Source not found.");
 
   const row: SearchRow = {
     source_item_id: item.id as string, source_version: item.external_version as string,
