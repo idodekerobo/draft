@@ -31,7 +31,13 @@ class DraftTestCase: XCTestCase {
         // iOS 18 shows the question outside the app.
         let places = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
         for _ in 0..<8 {
-            for place in places where place.buttons["Not Now"].exists { place.buttons["Not Now"].tap(); _ = place.buttons["Not Now"].waitForNonExistence(timeout: 5); settle(app.tabBars.firstMatch); return }
+            for button in places.map({ $0.buttons["Not Now"] }) where button.exists {
+                // A tap while the question is still appearing does nothing, so it can take more than one.
+                for _ in 0..<4 where button.exists { settle(button); if button.exists { button.tap() }; _ = button.waitForNonExistence(timeout: 3) }
+                XCTAssertFalse(button.exists, "the password question is gone")
+                settle(app.tabBars.firstMatch)
+                return
+            }
             Thread.sleep(forTimeInterval: 0.5)
         }
     }
