@@ -13,8 +13,8 @@ create table public.rooms (
   -- The highest seq and change_seq given out in this room. post_room_message and edit_room_message move them under a row lock.
   last_seq            bigint not null default 0,
   last_change_seq     bigint not null default 0,
-  -- How far the company context has read this room.
-  sourced_through_seq bigint not null default 0,
+  -- The change_seq up to which the company context has read this room. Never moves for a one-to-one DM.
+  sourced_through_change_seq bigint not null default 0,
   archived_at         timestamptz,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
