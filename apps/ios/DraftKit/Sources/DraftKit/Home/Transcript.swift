@@ -71,7 +71,9 @@ public enum Transcript {
 
     /// Input tags in the transcript, so a message it already holds is not also shown as waiting.
     static func arrivedInputs(_ events: [SessionEvent]) -> Set<String> {
-        Set(events.lazy.filter { $0.kind == "user_message" }.compactMap { splitAuthor($0.payload["text"]?.string ?? "").input })
+        Set(events.lazy.filter { $0.kind == "user_message" }.compactMap { event in
+            event.payload["input_id"]?.string.map { String($0.prefix(8)) } ?? splitAuthor(event.payload["text"]?.string ?? "").input
+        })
     }
 
     public static func items(_ events: [SessionEvent]) -> [TranscriptItem] {

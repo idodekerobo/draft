@@ -90,7 +90,11 @@ public struct NewRoutine: Encodable, Sendable {
 
 /// The agents and models a routine can use. The same list as `core/src/harnesses`.
 public enum RoutineAgents {
-    public struct Model: Hashable, Sendable { public let alias: String?; public let label: String }
+    public struct Model: Hashable, Sendable {
+        public let alias: String?
+        public let label: String
+        public init(alias: String?, label: String) { self.alias = alias; self.label = label }
+    }
     public struct Agent: Hashable, Identifiable, Sendable { public let id: String; public let label: String; public let models: [Model] }
     public static let all: [Agent] = [
         Agent(id: "claude", label: "Claude Code", models: [
@@ -203,19 +207,42 @@ public struct ContextDocument: Codable, Hashable, Identifiable, Sendable {
     public var content: String
     public var id: String { path }
 
-    /// The first heading, or the file name in plain words.
+    private var parts: [String] { path.split(separator: "/").map(String.init) }
+    private static func words(_ slug: String) -> String { slug.replacingOccurrences(of: "[-_]", with: " ", options: .regularExpression).capitalized }
+
+    /// The folder a document belongs to, in plain words. The same names as on web.
+    public var section: String { Self.words((parts.first ?? path).replacingOccurrences(of: ".md", with: "")) }
+
     public var title: String {
-        if let heading = content.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: true).first(where: { $0.hasPrefix("# ") }) {
-            return heading.dropFirst(2).trimmingCharacters(in: .whitespaces)
-        }
-        let name = (path.split(separator: "/").last.map(String.init) ?? path).replacingOccurrences(of: ".md", with: "").replacingOccurrences(of: "[-_]", with: " ", options: .regularExpression)
-        return name.prefix(1).uppercased() + name.dropFirst()
+        let name = (parts.last ?? path).replacingOccurrences(of: ".md", with: "")
+        if name == "index", parts.count > 1 { return Self.words(parts[parts.count - 2]) }
+        let numbers = name.split(separator: "-").compactMap { Int($0) }
+        guard name.wholeMatch(of: #/\d{4}-\d{2}(-\d{2})?/#) != nil, let date = Calendar(identifier: .gregorian).date(from: DateComponents(year: numbers[0], month: numbers[1], day: numbers.count > 2 ? numbers[2] : 1)) else { return Self.words(name) }
+        if numbers.count == 2 { return date.formatted(.dateTime.month(.wide).year()) }
+        let day = date.formatted(.dateTime.month(.abbreviated).day())
+        return parts.contains("weeks") ? "Week of \(day)" : day
     }
-    public var section: String {
-        let parts = path.split(separator: "/")
-        guard parts.count > 1 else { return "General" }
-        let name = parts[parts.count - 2].replacingOccurrences(of: "-", with: " ")
-        return name.prefix(1).uppercased() + name.dropFirst()
+
+    /// The text without the settings block some documents start with.
+    public var text: String {
+        guard content.hasPrefix("---"), let end = content.dropFirst(3).range(of: "\n---") else { return content }
+        return String(content[end.upperBound...]).trimmingCharacters(in: .newlines)
+    }
+
+    /// Documents in reading order by section, without the ones kept for the agent only.
+    public static func sections(_ documents: [ContextDocument]) -> [(title: String, documents: [ContextDocument])] {
+        let first = ["company", "product", "team", "priorities"], folders = ["months", "weeks", "days"]
+        let shown = documents.filter { $0.path.hasSuffix(".md") && !["log", "accepted", "rejected"].contains($0.parts.first ?? "") }
+        let groups = Dictionary(grouping: shown) { ($0.parts.first ?? "").replacingOccurrences(of: ".md", with: "") }
+        let keys = groups.keys.sorted { (first.firstIndex(of: $0) ?? 99, $0) < (first.firstIndex(of: $1) ?? 99, $1) }
+        return keys.map { key in
+            (words(key), groups[key]!.sorted { a, b in
+                func rank(_ document: ContextDocument) -> Int { document.parts.last == "index.md" && document.parts.count == 2 || document.parts.count == 1 ? -1 : document.parts.count > 2 ? 1 + (folders.firstIndex(of: document.parts[1]) ?? 9) : 0 }
+                if rank(a) != rank(b) { return rank(a) < rank(b) }
+                // Dated notes read from the newest.
+                return rank(a) > 0 ? a.path > b.path : a.path < b.path
+            })
+        }
     }
 }
 

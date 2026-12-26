@@ -37,9 +37,10 @@ public struct SessionEvent: Codable, Equatable, Identifiable, Sendable {
     public var createdAt: Date
     public var authorName: String?
     public var source: JSONValue?
+    public var sourceId: String?
     public var id: Int { seq }
 
-    enum CodingKeys: String, CodingKey { case seq, kind, payload, source, createdAt = "created_at", authorName = "author_name" }
+    enum CodingKeys: String, CodingKey { case seq, kind, payload, source, createdAt = "created_at", authorName = "author_name", sourceId = "source_id" }
 }
 
 public struct SessionInput: Codable, Equatable, Identifiable, Sendable {

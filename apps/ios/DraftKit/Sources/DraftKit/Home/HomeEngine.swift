@@ -46,7 +46,9 @@ public final class HomeEngine {
     @ObservationIgnored private var fetches = 0
     @ObservationIgnored private var acceptedDuring: [String: Int] = [:]
     @ObservationIgnored private var lastSnapshot = 0
-    @ObservationIgnored private var stoppedAt = 0
+    @ObservationIgnored private var stopId: String?
+    /// The snapshot lists at most this many waiting messages.
+    static let inputLimit = 20
     @ObservationIgnored private var stopped = false
 
     private static let savedKey = "home", waitingKey = "home-waiting"
@@ -191,7 +193,7 @@ public final class HomeEngine {
         let arrived = Transcript.arrivedInputs(sorted)
         let serverIds = Set(inputs.map(\.id))
         waiting.removeAll { message in
-            message.isAccepted && (arrived.contains(String(message.id.prefix(8))) || (!serverIds.contains(message.id) && lastSnapshot > acceptedDuring[message.id] ?? 0))
+            message.isAccepted && (arrived.contains(String(message.id.prefix(8))) || (!serverIds.contains(message.id) && inputs.count < Self.inputLimit && lastSnapshot > acceptedDuring[message.id] ?? 0))
         }
         for input in inputs where input.mine != false {
             let failed = ["failed", "uncertain"].contains(input.state)
@@ -207,7 +209,7 @@ public final class HomeEngine {
         let lastPerson = sorted.last { $0.kind == "user_message" && $0.payload["agent_id"]?.string == nil }?.seq ?? 0
         let settled = max(session?.lastTurnSettledSeq ?? 0, sorted.last { $0.kind == "turn_settled" }?.seq ?? 0)
         isWorking = session != nil && requests.isEmpty && (lastPerson > settled || inputs.contains { ["queued", "delivering"].contains($0.state) })
-        if !isWorking || sorted.last(where: { ["session_note", "turn_settled"].contains($0.kind) })?.seq ?? 0 > stoppedAt { isStopping = false }
+        if let stopId, sorted.contains(where: { $0.sourceId == "stop:\(stopId)" }) { isStopping = false; self.stopId = nil }
     }
 
     private func saveWaiting() { if !stopped { try? store.save(waiting, key: Self.waitingKey) } }
@@ -267,16 +269,15 @@ public final class HomeEngine {
         saveWaiting()
     }
 
-    public func stopReply() async throws {
-        guard let id = sessionId else { return }
+    /// Returns whether the stop was confirmed.
+    public func stopReply() async throws -> Bool {
+        guard let id = sessionId, !isStopping else { return true }
         isStopping = true
-        stoppedAt = latestSeq
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            self?.isStopping = false
-        }
-        do { try await api.stop(session: id) } catch { isStopping = false; throw error }
+        do { stopId = try await api.stop(session: id) } catch { isStopping = false; throw error }
         await catchUp()
+        for _ in 0..<40 where isStopping { try? await Task.sleep(for: .milliseconds(500)) }
+        defer { isStopping = false; stopId = nil }
+        return !isStopping
     }
 
     public func pick(model: String) async throws {

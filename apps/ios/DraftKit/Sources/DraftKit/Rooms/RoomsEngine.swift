@@ -63,6 +63,10 @@ public final class RoomsEngine {
         drafts = saved.drafts
         unsavedReads = saved.reads
         if !saved.people.isEmpty { load = .ready }
+        let used = Set((outbox.flatMap(\.files) + drafts.values.flatMap(\.files)).map(\.localName))
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: store.filesFolder.path)) ?? [] where !used.contains(name) {
+            try? FileManager.default.removeItem(at: store.filesFolder.appending(path: name))
+        }
     }
 
     // MARK: Life

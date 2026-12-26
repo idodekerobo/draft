@@ -40,9 +40,10 @@ public final class WorkspaceAPI: Sendable {
         try await client.run("POST", "\(base)/live-sessions/\(session)/inputs/\(input)", body: ["action": action])
     }
     /// Stops the reply that is running. Waiting messages stay, so none is ever pulled back or lost.
-    public func stop(session: String) async throws {
-        try await client.run("POST", "\(base)/live-sessions/\(session)/stop", body: ["keepQueued": true])
+    public func stop(session: String) async throws -> String {
+        (try await client.call("POST", "\(base)/live-sessions/\(session)/stop", body: ["keepQueued": true]) as Stop).stopId
     }
+    private struct Stop: Decodable { let stopId: String }
     public func setModel(session: String, model: String) async throws {
         try await client.run("POST", "\(base)/live-sessions/\(session)/mode", body: ["model": model])
     }

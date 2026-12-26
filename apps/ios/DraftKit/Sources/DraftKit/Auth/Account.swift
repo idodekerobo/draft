@@ -122,8 +122,10 @@ public final class Account {
                 case .noWorkspace: closeWorkspace(deleting: true); phase = .noWorkspace
                 }
             } catch {
-                guard asked == generation, workspace == nil else { return }
-                phase = .unreachable
+                guard asked == generation else { return }
+                // The sign-in is good and Draft has no such person any more.
+                if case .refused(_, 404, _, _)? = error as? APIError { closeWorkspace(deleting: true); return phase = .disabled }
+                if workspace == nil { phase = .unreachable }
             }
         }
         verifying = task
