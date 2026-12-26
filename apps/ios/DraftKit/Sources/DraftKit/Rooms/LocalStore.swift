@@ -1,0 +1,186 @@
+import Foundation
+import GRDB
+
+/// One account's data in one workspace: a small database and a folder of files waiting to be sent.
+public final class LocalStore: @unchecked Sendable {
+    public let folder: URL
+    public var filesFolder: URL { folder.appending(path: "files", directoryHint: .isDirectory) }
+    private let queue: DatabaseQueue
+    /// Raise it when a saved copy can no longer be read. What the person has not sent is always kept.
+    static let copyVersion = 1
+
+    public struct Saved: Sendable {
+        public var rooms: [Room] = []
+        public var people: [RoomPerson] = []
+        public var threads: [String: RoomsState.Thread] = [:]
+        public var outbox: [OutboxMessage] = []
+        public var drafts: [String: Draft] = [:]
+        public var reads: [String: RoomRead] = [:]
+    }
+
+    public init(folder: URL) throws {
+        self.folder = folder
+        try FileManager.default.createDirectory(at: folder.appending(path: "files"), withIntermediateDirectories: true)
+        var hidden = folder
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try hidden.setResourceValues(values)
+        #if os(iOS)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: folder.path)
+        #endif
+        var configuration = Configuration()
+        configuration.prepareDatabase { try $0.execute(sql: "PRAGMA secure_delete = ON") }
+        queue = try DatabaseQueue(path: folder.appending(path: "draft.sqlite").path, configuration: configuration)
+        try queue.write { db in
+            try db.execute(sql: """
+                CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, position INTEGER NOT NULL, json BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS draft (place TEXT PRIMARY KEY, json BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS read (key TEXT PRIMARY KEY, json BLOB NOT NULL);
+                CREATE TABLE IF NOT EXISTS value (key TEXT PRIMARY KEY, json BLOB NOT NULL);
+                """)
+            if try Int.fetchOne(db, sql: "PRAGMA user_version") != Self.copyVersion {
+                try db.execute(sql: """
+                    DROP TABLE IF EXISTS room; DROP TABLE IF EXISTS message; DROP TABLE IF EXISTS thread; DROP TABLE IF EXISTS person;
+                    DELETE FROM value;
+                    CREATE TABLE room (id TEXT PRIMARY KEY, json BLOB NOT NULL);
+                    CREATE TABLE message (id TEXT PRIMARY KEY, roomId TEXT NOT NULL, seq INTEGER NOT NULL, json BLOB NOT NULL);
+                    CREATE INDEX message_room ON message (roomId, seq);
+                    CREATE TABLE thread (rootId TEXT PRIMARY KEY, roomId TEXT NOT NULL, json BLOB NOT NULL);
+                    CREATE TABLE person (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+                    PRAGMA user_version = \(Self.copyVersion);
+                    """)
+            }
+        }
+    }
+
+    public func load() throws -> Saved {
+        try queue.read { db in
+            var saved = Saved()
+            var messages: [String: [RoomMessage]] = [:]
+            for data in try Data.fetchAll(db, sql: "SELECT json FROM message ORDER BY roomId, seq") {
+                let message = try DraftJSON.decoder.decode(RoomMessage.self, from: data)
+                messages[message.roomId, default: []].append(message)
+            }
+            saved.rooms = try Data.fetchAll(db, sql: "SELECT json FROM room").map {
+                var room = try DraftJSON.decoder.decode(Room.self, from: $0)
+                room.messages = messages[room.id] ?? []
+                return room
+            }
+            saved.people = try Row.fetchAll(db, sql: "SELECT id, name FROM person").map { RoomPerson(id: $0["id"], name: $0["name"]) }
+            for row in try Row.fetchAll(db, sql: "SELECT rootId, json FROM thread") {
+                saved.threads[row["rootId"]] = try DraftJSON.decoder.decode(RoomsState.Thread.self, from: row["json"] as Data)
+            }
+            saved.outbox = try Data.fetchAll(db, sql: "SELECT json FROM outbox ORDER BY position").map { try DraftJSON.decoder.decode(OutboxMessage.self, from: $0) }
+            for row in try Row.fetchAll(db, sql: "SELECT place, json FROM draft") {
+                saved.drafts[row["place"]] = try DraftJSON.decoder.decode(Draft.self, from: row["json"] as Data)
+            }
+            for data in try Data.fetchAll(db, sql: "SELECT json FROM read") {
+                let read = try DraftJSON.decoder.decode(RoomRead.self, from: data)
+                saved.reads[read.key] = read
+            }
+            return saved
+        }
+    }
+
+    // MARK: Things only this phone has. These finish before they return.
+
+    /// Saves the message and clears the draft it came from, or does neither.
+    public func enqueue(_ message: OutboxMessage, clearingDraft place: String) throws {
+        try queue.write { db in
+            let position = (try Int.fetchOne(db, sql: "SELECT max(position) FROM outbox") ?? 0) + 1
+            try db.execute(sql: "INSERT INTO outbox (id, position, json) VALUES (?, ?, ?)", arguments: [message.id, position, try DraftJSON.encoder.encode(message)])
+            try db.execute(sql: "DELETE FROM draft WHERE place = ?", arguments: [place])
+        }
+    }
+
+    public func update(_ message: OutboxMessage) throws {
+        let json = try DraftJSON.encoder.encode(message)
+        try queue.write { try $0.execute(sql: "UPDATE outbox SET json = ? WHERE id = ?", arguments: [json, message.id]) }
+    }
+
+    public func removeFromOutbox(_ id: String) throws {
+        try queue.write { try $0.execute(sql: "DELETE FROM outbox WHERE id = ?", arguments: [id]) }
+    }
+
+    public func save(draft: Draft, place: String) throws {
+        try queue.write { db in
+            if draft.text.isEmpty && draft.files.isEmpty { try db.execute(sql: "DELETE FROM draft WHERE place = ?", arguments: [place]) }
+            else { try db.execute(sql: "INSERT OR REPLACE INTO draft (place, json) VALUES (?, ?)", arguments: [place, try DraftJSON.encoder.encode(draft)]) }
+        }
+    }
+
+    public func save(read: RoomRead) throws {
+        let json = try DraftJSON.encoder.encode(read)
+        try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO read (key, json) VALUES (?, ?)", arguments: [read.key, json]) }
+    }
+
+    /// Removes only what the server confirmed. A position that moved on while the request was in flight stays.
+    public func confirm(reads: [RoomRead]) throws {
+        try queue.write { db in
+            for read in reads {
+                guard let data = try Data.fetchOne(db, sql: "SELECT json FROM read WHERE key = ?", arguments: [read.key]) else { continue }
+                if try DraftJSON.decoder.decode(RoomRead.self, from: data).seq <= read.seq { try db.execute(sql: "DELETE FROM read WHERE key = ?", arguments: [read.key]) }
+            }
+        }
+    }
+
+    // MARK: The copy of what the server has
+
+    /// Saves rooms with their newest messages, and in the same step drops outbox rows the server has confirmed.
+    public func save(rooms: [Room], removingFromOutbox confirmed: [String] = []) throws {
+        try queue.write { db in
+            for room in rooms {
+                var head = room
+                head.messages = []
+                try db.execute(sql: "INSERT OR REPLACE INTO room (id, json) VALUES (?, ?)", arguments: [room.id, try DraftJSON.encoder.encode(head)])
+                try db.execute(sql: "DELETE FROM message WHERE roomId = ?", arguments: [room.id])
+                let insert = try db.makeStatement(sql: "INSERT OR REPLACE INTO message (id, roomId, seq, json) VALUES (?, ?, ?, ?)")
+                for message in room.messages.suffix(RoomLimits.pageSize) {
+                    try insert.execute(arguments: [message.id, room.id, message.seq, try DraftJSON.encoder.encode(message)])
+                }
+            }
+            for id in confirmed { try db.execute(sql: "DELETE FROM outbox WHERE id = ?", arguments: [id]) }
+        }
+    }
+
+    public func save(people: [RoomPerson]) throws {
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM person")
+            for person in people { try db.execute(sql: "INSERT OR REPLACE INTO person (id, name) VALUES (?, ?)", arguments: [person.id, person.name]) }
+        }
+    }
+
+    public func save(thread: RoomsState.Thread, rootId: String) throws {
+        let json = try DraftJSON.encoder.encode(thread)
+        try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO thread (rootId, roomId, json) VALUES (?, ?, ?)", arguments: [rootId, thread.roomId, json]) }
+    }
+
+    public func remove(rooms ids: [String]) throws {
+        try queue.write { db in
+            for id in ids {
+                for table in ["message", "thread"] { try db.execute(sql: "DELETE FROM \(table) WHERE roomId = ?", arguments: [id]) }
+                try db.execute(sql: "DELETE FROM room WHERE id = ?", arguments: [id])
+                try db.execute(sql: "DELETE FROM draft WHERE place = ?", arguments: [id])
+            }
+        }
+    }
+
+    /// Any other small value, such as the last loaded page of Draft's thread.
+    public func save(_ value: some Encodable, key: String) throws {
+        let json = try DraftJSON.encoder.encode(value)
+        try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO value (key, json) VALUES (?, ?)", arguments: [key, json]) }
+    }
+
+    public func value<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        let data = try? queue.read { try Data.fetchOne($0, sql: "SELECT json FROM value WHERE key = ?", arguments: [key]) }
+        return data.flatMap { try? DraftJSON.decoder.decode(type, from: $0) }
+    }
+
+    /// Closes the database and deletes the folder with everything in it.
+    public func destroy() throws {
+        try queue.close()
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    public func close() { try? queue.close() }
+}
