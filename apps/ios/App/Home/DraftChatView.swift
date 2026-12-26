@@ -73,18 +73,22 @@ struct DraftChatView: View {
 
     @ViewBuilder private func view(_ row: Row) -> some View {
         switch row {
-        case .item(.person(_, let author, let words, let at)): message(workspace.identity.id, author ?? workspace.identity.name, words, Words.moment(at))
-        case .item(.agent(_, let words, let at)): message("draft", "Draft", words, Words.moment(at), isAgent: true)
+        case .item(.person(_, _, let words, _)): own(words)
+        case .item(.agent(_, let words, _)):
+            MarkdownView(words).frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(Color(.textPrimary)).padding(.horizontal, 16).padding(.vertical, 8)
+                .contextMenuCopy(words, toasts).accessibilityElement(children: .contain).accessibilityLabel("Draft").accessibilityIdentifier("draft-message")
         case .item(.steps(_, let names, let failed)): StepsLine(names: names, failed: failed)
-        case .item(.note(_, let words)), .item(.decided(_, let words)): Text(words).font(.footnote).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 16).padding(.leading, 46).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+        case .item(.note(_, let words)), .item(.decided(_, let words)): Text(words).font(.footnote).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
         case .waiting(let waiting):
-            VStack(alignment: .leading, spacing: 0) {
-                message(workspace.identity.id, workspace.identity.name, waiting.text, waiting.problem ?? (waiting.isAccepted ? "Waiting for Draft" : "Sending…")).opacity(waiting.problem == nil ? 0.65 : 1)
+            VStack(alignment: .trailing, spacing: 0) {
+                own(waiting.text).opacity(waiting.problem == nil ? 0.65 : 1)
+                Text(waiting.problem ?? (waiting.isAccepted ? "Waiting for Draft" : "Sending…")).font(.caption).foregroundStyle(waiting.problem == nil ? Color(.textSecondary) : Color(.bad)).padding(.horizontal, 20)
                 if waiting.problem != nil {
                     HStack(spacing: 20) {
                         Button(waiting.isRetryLost == true ? "Send as new" : "Try again") { Task { await home.retry(waiting.id) } }
                         Button("Delete", role: .destructive) { Task { do { try await home.discard(waiting.id) } catch is HomeEngine.DiscardProblem { toasts.show("Draft already has this message.") } catch { toasts.show("Could not delete it. Try again.", isError: true) } } }
-                    }.font(.subheadline.weight(.semibold)).padding(.leading, 62).frame(minHeight: 36)
+                    }.font(.subheadline.weight(.semibold)).padding(.horizontal, 20).frame(minHeight: 44)
                 }
             }
         case .request(let request): RequestCard(request: request).padding(.horizontal, 16).padding(.vertical, 8)
@@ -94,22 +98,19 @@ struct DraftChatView: View {
                 Text(home.isStopping ? "Stopping…" : "Draft is working…").font(.subheadline).foregroundStyle(Color(.textSecondary))
                 Spacer()
                 Button("Stop", action: stop).font(.subheadline.weight(.semibold)).disabled(home.isStopping).accessibilityIdentifier("stop-draft")
-            }.padding(.horizontal, 16).padding(.leading, 46).frame(minHeight: 44)
+            }.padding(.horizontal, 16).frame(minHeight: 44)
         case .loading: ProgressView().padding(16).frame(maxWidth: .infinity)
         case .suggestions: suggestions.padding(16)
         }
     }
 
-    private func message(_ id: String, _ name: String, _ words: String, _ note: String, isAgent: Bool = false) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Avatar(id: id, name: name, isAgent: isAgent).padding(.top, 3)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) { Text(name).fontWeight(.bold); Text(note).font(.caption).foregroundStyle(Color(.textSecondary)) }
-                MarkdownView(words)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .foregroundStyle(Color(.textPrimary)).padding(.horizontal, 16).padding(.vertical, 8)
-        .contextMenuCopy(words, toasts).accessibilityElement(children: .contain).accessibilityIdentifier(isAgent ? "draft-message" : "own-message")
+    private func own(_ words: String) -> some View {
+        MarkdownView(words)
+            .foregroundStyle(Color(.textPrimary)).padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Color(.surface), in: .rect(cornerRadius: 18))
+            .contextMenuCopy(words, toasts)
+            .padding(.leading, 48).padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .trailing)
+            .accessibilityElement(children: .contain).accessibilityLabel("You").accessibilityIdentifier("own-message")
     }
 
     private var composer: some View {
@@ -170,7 +171,7 @@ struct StepsLine: View {
                     if failed > 0 { Text(failed == 1 ? "1 failed" : "\(failed) failed").foregroundStyle(Color(.bad)) }
                 }
                 if isOpen { ForEach(Array(names.enumerated()), id: \.offset) { Text($0.element).font(.caption.monospaced()) } }
-            }.font(.footnote).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 16).padding(.leading, 46).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+            }.font(.footnote).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }.buttonStyle(.plain)
     }
 }
