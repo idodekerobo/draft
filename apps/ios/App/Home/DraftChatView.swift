@@ -6,6 +6,8 @@ struct DraftChatView: View {
     @Environment(\.workspace) private var workspace
     @Environment(Router.self) private var router
     @Environment(Toasts.self) private var toasts
+    @Environment(FileStore.self) private var files
+    @Environment(\.openURL) private var openURL
     @AppStorage("delegation-notice-seen") private var noticeSeen = false
     @State private var text = ""
     @State private var toEnd = 0
@@ -46,7 +48,7 @@ struct DraftChatView: View {
                 Spacer()
             } else if home.items.isEmpty, home.waiting.isEmpty, home.requests.isEmpty { welcome }
             else {
-                MessageList(rows: rows, toEnd: toEnd, onNearStart: loadOlder, onAtEnd: { isAtEnd = $0 }) { row in view(row).environment(\.workspace, workspace).environment(toasts) }
+                MessageList(rows: rows, toEnd: toEnd, onNearStart: loadOlder, onAtEnd: { isAtEnd = $0 }) { row in view(row).modifier(CellEnvironment(workspace: workspace, files: files, toasts: toasts, openURL: openURL)) }
                     .overlay(alignment: .bottomTrailing) {
                         if !isAtEnd {
                             Button { toEnd += 1 } label: { Image(systemName: "arrow.down").fontWeight(.semibold).frame(width: 40, height: 40).background(Color(.raised), in: .circle).overlay { Circle().strokeBorder(Color(.line)) } }.padding(14).accessibilityLabel("Go to the newest message")

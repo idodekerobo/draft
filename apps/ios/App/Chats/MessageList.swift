@@ -6,7 +6,7 @@ struct MessageList<Row: Identifiable & Equatable, Content: View>: UIViewControll
     let rows: [Row]
     /// Goes to the end when it changes.
     var toEnd = 0
-    /// Brings a row into view when it changes.
+    /// The row to open at, or to bring to the top when it changes.
     var target: Row.ID?
     let onNearStart: () -> Void
     let onAtEnd: (Bool) -> Void
@@ -21,6 +21,7 @@ final class MessageListController<Row: Identifiable & Equatable, Content: View>:
     private var held: [Row.ID: Row] = [:]
     private var order: [Row.ID] = []
     private var isAtEnd = true
+    private var isPlaced = false
     private var collection: UICollectionView!
     private var source: UICollectionViewDiffableDataSource<Int, Row.ID>!
 
@@ -46,7 +47,7 @@ final class MessageListController<Row: Identifiable & Equatable, Content: View>:
         view.addSubview(collection)
         let cell = UICollectionView.CellRegistration<UICollectionViewCell, Row.ID> { [weak self] cell, _, id in
             guard let self, let row = self.held[id] else { return }
-            cell.contentConfiguration = UIHostingConfiguration { self.list.content(row) }.margins(.all, 0)
+            cell.contentConfiguration = UIHostingConfiguration { self.list.content(row).id(id) }.margins(.all, 0)
             cell.contentView.transform = CGAffineTransform(scaleX: 1, y: -1)
         }
         source = .init(collectionView: collection) { $0.dequeueConfiguredReusableCell(using: cell, for: $1, item: $2) }
@@ -60,7 +61,26 @@ final class MessageListController<Row: Identifiable & Equatable, Content: View>:
         guard isViewLoaded else { return }
         apply(next.rows)
         if goesToEnd { scrollToEnd(animated: animated) }
-        else if let target, let index = source.indexPath(for: target) { collection.scrollToItem(at: index, at: .centeredVertically, animated: false) }
+        else if let target { bring(target) }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard !isPlaced, view.bounds.height > 0 else { return }
+        isPlaced = true
+        if let target = list.target { bring(target) }
+        isAtEnd = collection.contentOffset.y < 80
+        DispatchQueue.main.async { [list, isAtEnd] in list.onAtEnd(isAtEnd) }
+    }
+
+    /// Twice, because rows that were never drawn only have a guessed height the first time.
+    private func bring(_ id: Row.ID) {
+        guard let index = source.indexPath(for: id) else { return }
+        for _ in 0..<2 {
+            collection.scrollToItem(at: index, at: .bottom, animated: false)
+            collection.layoutIfNeeded()
+        }
+        if collection.contentOffset.y < endOffset.y { collection.contentOffset = endOffset }
     }
 
     private func apply(_ rows: [Row]) {
@@ -99,7 +119,7 @@ final class MessageListController<Row: Identifiable & Equatable, Content: View>:
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let now = scrollView.contentOffset.y < 80
-        guard now != isAtEnd else { return }
+        guard isPlaced, now != isAtEnd else { return }
         isAtEnd = now
         DispatchQueue.main.async { [list] in list.onAtEnd(now) }
     }

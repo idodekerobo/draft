@@ -10,12 +10,17 @@ struct ConnectionsView: View {
     var body: some View {
         LoadedView(loaded: connections, what: "connections", reload: load) { rows in
             List {
+                Section("Draft's agent") {
+                    NavigationLink { ClaudeHelp() } label: {
+                        HStack { VStack(alignment: .leading, spacing: 2) { Text("Claude Code").fontWeight(.semibold); Text("Runs Draft's chat, routines and context updates").font(.footnote).foregroundStyle(Color(.textSecondary)) }; Spacer(); ConnectionState(state: !workspace.home.hasLoaded ? .pending : workspace.home.canReply ? .connected(nil) : .attention) }
+                    }.accessibilityIdentifier("tool-claude")
+                }.listRowBackground(Color(.raised))
                 section("Yours", ToolCatalog.all.filter(\.isPersonal), rows)
                 section("Your workspace's", ToolCatalog.all.filter { !$0.isPersonal }, rows)
             }.refreshable { await load() }
         }
         .page().navigationTitle("Connections").task { await load() }
-        .sheet(item: $opened) { tool in ConnectionSheet(tool: tool, rows: connections.value ?? [], refresh: load).environment(\.workspace, workspace) }
+        .sheet(item: $opened) { tool in ConnectionSheet(tool: tool, rows: connections.value ?? [], refresh: load).environment(\.openWorkspace, workspace) }
     }
 
     private func section(_ title: String, _ tools: [ToolCatalog.Tool], _ rows: [Connection]) -> some View {
@@ -33,6 +38,21 @@ struct ConnectionsView: View {
         }.listRowBackground(Color(.raised))
     }
     private func load() async { await connections.load { try await workspace.api.connections() } }
+}
+
+/// The login is made in a terminal, so the phone can only say how.
+private struct ClaudeHelp: View {
+    @Environment(\.workspace) private var workspace
+    var body: some View {
+        List {
+            Section { HStack { Text("Status"); Spacer(); ConnectionState(state: workspace.home.canReply ? .connected(nil) : .attention) } }.listRowBackground(Color(.raised))
+            Section("Connect it at a computer") {
+                Text("1. Run `claude setup-token` in a terminal and copy the token.")
+                Text("2. Open Draft for Mac, then Connections, then Claude Code.")
+                Text("3. Paste the token. Everyone in your workspace shares it.")
+            }.listRowBackground(Color(.raised))
+        }.page().navigationTitle("Claude Code").navigationBarTitleDisplayMode(.inline).refreshable { await workspace.home.reload() }
+    }
 }
 
 private struct ConnectionState: View {

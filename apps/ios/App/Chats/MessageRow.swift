@@ -108,6 +108,7 @@ struct ChatRowView: View {
 private struct MessageRow: View {
     let row: ChatRowItem.Message
     let actions: MessageActions
+    @State private var showsAll = false
     private var message: RoomMessage { row.message }
 
     var body: some View {
@@ -123,7 +124,10 @@ private struct MessageRow: View {
                     }
                 }
                 let text = row.edit?.text ?? message.body
-                if !text.isEmpty { MarkdownView(text).opacity(row.edit == nil ? 1 : 0.6) }
+                if text.count > 2_500, !showsAll {
+                    MarkdownView(text).fixedSize(horizontal: false, vertical: true).frame(height: 420, alignment: .top).clipped()
+                    Button("Show more") { showsAll = true }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
+                } else if !text.isEmpty { MarkdownView(text).opacity(row.edit == nil ? 1 : 0.6) }
                 if let edit = row.edit {
                     if let problem = edit.problem { Button("\(problem) Tap to fix it") { actions.retryEdit(message) }.font(.footnote).foregroundStyle(Color(.bad)) }
                     else { Text("Saving…").font(.caption).foregroundStyle(Color(.textSecondary)) }

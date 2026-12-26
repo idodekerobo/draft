@@ -42,6 +42,7 @@ struct NewChatView: View {
                 if kind == .dm {
                     Section("People") {
                         if people.isEmpty { Text("Invite a teammate first. You're the only person here.").foregroundStyle(Color(.textSecondary)) }
+                        if people.count > 6 { TextField("Find a person", text: $search).autocorrectionDisabled().accessibilityIdentifier("find-person") }
                         ForEach(people.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { person in
                             Button { toggle(person.id) } label: {
                                 HStack(spacing: 12) {
@@ -57,7 +58,6 @@ struct NewChatView: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color(.background)).listRowBackground(Color(.raised))
-            .searchable(text: $search, isPresented: .constant(false), prompt: "Find a person")
             .navigationTitle("New chat").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

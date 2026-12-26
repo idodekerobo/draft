@@ -1,13 +1,22 @@
 import DraftKit
 import SwiftUI
 
+/// A list cell does not inherit what its screen has, so it is handed over.
+struct CellEnvironment: ViewModifier {
+    let workspace: OpenWorkspace, files: FileStore, toasts: Toasts, openURL: OpenURLAction
+    func body(content: Content) -> some View { content.environment(\.openWorkspace, workspace).environment(files).environment(toasts).environment(\.openURL, openURL) }
+}
+
 struct RoomView: View {
     let roomId: String
     @Environment(\.workspace) private var workspace
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dismiss) private var dismiss
-    @State private var isAtEnd = true
+    @Environment(FileStore.self) private var files
+    @Environment(Toasts.self) private var toasts
+    @Environment(\.openURL) private var openURL
+    /// Nothing until the list is on screen, so opening a chat does not mark it as read by itself.
+    @State private var isAtEnd: Bool?
     @State private var toEnd = 0
     @State private var target: String?
     @State private var older = Older.idle
@@ -20,6 +29,7 @@ struct RoomView: View {
     private enum Older { case idle, loading, failed }
 
     private var engine: RoomsEngine { workspace.rooms }
+    private var cells: CellEnvironment { CellEnvironment(workspace: workspace, files: files, toasts: toasts, openURL: openURL) }
 
     var body: some View {
         if let room = engine.room(roomId) { chat(room) }
@@ -34,14 +44,14 @@ struct RoomView: View {
             OfflineLine(isOffline: engine.isOffline)
             MessageList(rows: rows(room, title), toEnd: toEnd, target: target, onNearStart: loadOlder, onAtEnd: { isAtEnd = $0; markRead() }) { row in
                 ChatRowView(row: row, actions: actions, retryOlder: { older = .idle; loadOlder() })
-                    .environment(\.workspace, workspace)
+                    .modifier(cells)
             }
             .overlay(alignment: .top) { if !reachesUnread(room) { unreadBar(room) } }
             .overlay(alignment: .bottom) {
-                if !isAtEnd, room.unread > 0 { pill("\(room.unread) new", "arrow.down") { toEnd += 1 } }
+                if isAtEnd == false, room.unread > 0 { pill("\(room.unread) new", "arrow.down") { toEnd += 1 } }
             }
             .overlay(alignment: .bottomTrailing) {
-                if !isAtEnd, room.unread == 0 {
+                if isAtEnd == false, room.unread == 0 {
                     Button { toEnd += 1 } label: { Image(systemName: "arrow.down").fontWeight(.semibold).frame(width: 40, height: 40).background(Color(.raised), in: .circle).overlay { Circle().strokeBorder(Color(.line)) } }
                         .padding(14).accessibilityLabel("Go to the newest message").accessibilityIdentifier("to-end")
                 }
@@ -64,9 +74,9 @@ struct RoomView: View {
         .sheet(item: $menu) { message in
             MessageMenu(message: message, isOwn: message.isOwn(engine.viewerId), reply: { openThread(message) }, edit: { editing = message }).presentationDetents([.height(260)])
         }
-        .sheet(isPresented: $showsMembers) { MembersView(room: room).environment(\.workspace, workspace) }
+        .sheet(isPresented: $showsMembers) { MembersView(room: room).environment(\.openWorkspace, workspace) }
         .onAppear {
-            if !hasOpened { hasOpened = true; if room.unread > 0 { newAfter = room.seenThroughSeq } }
+            if !hasOpened { hasOpened = true; if room.unread > 0 { newAfter = room.seenThroughSeq; if reachesUnread(room) { target = ChatRowItem.new.id } } }
             markRead()
         }
         .onChange(of: room.lastSeq) { markRead() }
@@ -102,7 +112,7 @@ struct RoomView: View {
     }
 
     private func markRead(all: Bool = false) {
-        guard let room = engine.room(roomId), scenePhase == .active, all || (isAtEnd && reachesUnread(room)), room.lastSeq > room.seenThroughSeq else { return }
+        guard let room = engine.room(roomId), scenePhase == .active, all || (isAtEnd == true && reachesUnread(room)), room.lastSeq > room.seenThroughSeq else { return }
         engine.markRead(RoomRead(roomId: roomId, seq: room.lastSeq))
     }
 
@@ -178,12 +188,16 @@ struct ThreadView: View {
     let rootId: String
     @Environment(\.workspace) private var workspace
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(FileStore.self) private var files
+    @Environment(Toasts.self) private var toasts
+    @Environment(\.openURL) private var openURL
     @State private var failed = false
-    @State private var isAtEnd = true
+    @State private var isAtEnd: Bool?
     @State private var toEnd = 0
     @State private var menu: RoomMessage?
     @State private var editing: RoomMessage?
     private var engine: RoomsEngine { workspace.rooms }
+    private var cells: CellEnvironment { CellEnvironment(workspace: workspace, files: files, toasts: toasts, openURL: openURL) }
 
     var body: some View {
         let thread = engine.thread(rootId)
@@ -192,7 +206,7 @@ struct ThreadView: View {
             OfflineLine(isOffline: engine.isOffline)
             if let root = engine.root(rootId, in: roomId), let room = engine.room(roomId) {
                 MessageList(rows: rows(root, thread), toEnd: toEnd, onNearStart: {}, onAtEnd: { isAtEnd = $0; markRead() }) { row in
-                    ChatRowView(row: row, actions: MessageActions(showMenu: { menu = $0 }, retryEdit: { editing = $0 }), retryOlder: {}).environment(\.workspace, workspace)
+                    ChatRowView(row: row, actions: MessageActions(showMenu: { menu = $0 }, retryEdit: { editing = $0 }), retryOlder: {}).modifier(cells)
                 }
                 if engine.threadIsTooLong(rootId) {
                     Text("This thread is too long to show in full, so you can't reply here.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-too-long")
@@ -225,7 +239,7 @@ struct ThreadView: View {
     private func load() async { failed = !(await engine.openThread(rootId: rootId, roomId: roomId)); markRead() }
 
     private func markRead() {
-        guard scenePhase == .active, isAtEnd, engine.threadIsComplete(rootId), let last = engine.thread(rootId)?.replies.last else { return }
+        guard scenePhase == .active, isAtEnd == true, engine.threadIsComplete(rootId), let last = engine.thread(rootId)?.replies.last else { return }
         engine.markRead(RoomRead(roomId: roomId, threadRootId: rootId, seq: last.seq))
     }
 

@@ -64,7 +64,7 @@ struct RoutinesView: View {
         }
         .page().navigationTitle("Routines")
         .toolbar { if routines.value?.canEdit == true { Button { isCreating = true } label: { Image(systemName: "plus") }.accessibilityLabel("New routine").accessibilityIdentifier("new-routine") } }
-        .sheet(isPresented: $isCreating) { RoutineForm(routine: nil) { await load() }.environment(\.workspace, workspace).environment(toasts) }
+        .sheet(isPresented: $isCreating) { RoutineForm(routine: nil) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .task { await load() }
     }
 
@@ -160,7 +160,7 @@ struct RoutineView: View {
         }
         .refreshable { await load() }
         .toolbar { if canEdit, routine.agent != nil, routine.editable == "full", routine.kind != "once" { Button("Edit") { isEditing = true }.accessibilityIdentifier("edit-routine") } }
-        .sheet(isPresented: $isEditing) { RoutineForm(routine: routine) { await load() }.environment(\.workspace, workspace).environment(toasts) }
+        .sheet(isPresented: $isEditing) { RoutineForm(routine: routine) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .confirmationDialog("Delete “\(routine.title)”?", isPresented: $asksToDelete, titleVisibility: .visible) { Button("Delete", role: .destructive, action: delete) } message: { Text("Its past runs go too.") }
         .confirmationDialog("Start another run?", isPresented: $asksToRunAgain, titleVisibility: .visible) { Button("Start another run", action: run) } message: { Text("The first one may still run, so the work can happen twice.") }
     }

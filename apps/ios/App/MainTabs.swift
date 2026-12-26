@@ -26,8 +26,10 @@ final class Router {
 extension EnvironmentValues {
     private struct WorkspaceKey: EnvironmentKey { static let defaultValue: OpenWorkspace? = nil }
     /// Set for everything inside `MainTabs`, which shows only with an open workspace.
-    var workspace: OpenWorkspace {
-        get { self[WorkspaceKey.self]! }
+    var workspace: OpenWorkspace { openWorkspace! }
+    /// SwiftUI reads a value before it sets it, so the one that is set can be empty.
+    var openWorkspace: OpenWorkspace? {
+        get { self[WorkspaceKey.self] }
         set { self[WorkspaceKey.self] = newValue }
     }
 }
@@ -58,7 +60,7 @@ struct MainTabs: View {
                 .badge(rooms.state.unreadCount { $0.kind == .dm })
             Tab("More", systemImage: "ellipsis", value: .more) { stack(.more) { MoreView() } }
         }
-        .environment(\.workspace, workspace)
+        .environment(\.openWorkspace, workspace)
         .environment(router)
         .environment(files)
         .environment(needs)
@@ -67,7 +69,7 @@ struct MainTabs: View {
             return Markdown.isSafe(link) ? .systemAction : .discarded
         })
         .sheet(isPresented: $router.isNewChatOpen) {
-            NewChatView().environment(\.workspace, workspace).environment(router)
+            NewChatView().environment(\.openWorkspace, workspace).environment(router)
         }
         .task { await needs.keepFresh() }
         .onChange(of: Set(rooms.state.rooms.keys)) { old, new in

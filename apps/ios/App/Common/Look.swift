@@ -101,7 +101,7 @@ struct OfflineLine: View {
     var body: some View {
         if isOffline {
             Label("No connection", systemImage: "wifi.slash").font(.footnote.weight(.medium)).foregroundStyle(Color(.textSecondary))
-                .frame(maxWidth: .infinity).padding(.vertical, 6).background(Color(.surface)).accessibilityIdentifier("offline")
+                .frame(maxWidth: .infinity).padding(.vertical, 6).background(Color(.surface), ignoresSafeAreaEdges: []).accessibilityIdentifier("offline")
         }
     }
 }
