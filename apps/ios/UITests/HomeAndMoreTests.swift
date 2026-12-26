@@ -1,0 +1,69 @@
+import XCTest
+
+final class HomeAndMoreTests: DraftTestCase {
+    private let mark = String(UUID().uuidString.prefix(6))
+
+    func testNeedsYou() {
+        signIn()
+        let action = element("needs-Action")
+        wait(action, 15)
+        action.buttons["Done"].tap()
+        wait(element("toast")); shot("40-undo")
+        app.buttons["Undo"].tap()
+        wait(action, 10, "Undo brings the row back")
+        action.buttons["Done"].tap()
+        XCTAssert(action.waitForNonExistence(timeout: 10))
+        element("answer").tap(); element("answer").typeText("The second week")
+        app.buttons["Send answer"].tap()
+        XCTAssert(element("needs-Question").waitForNonExistence(timeout: 10))
+        element("needs-Teammate").buttons["Approve"].tap()
+        XCTAssert(element("needs-Teammate").waitForNonExistence(timeout: 10))
+        shot("41-home-empty")
+    }
+
+    func testChatWithDraft() {
+        signIn()
+        element("home-switch").buttons.element(boundBy: 1).tap()
+        let box = element("home-composer"); wait(box, 20); box.tap()
+        box.typeText("Reply with only the word pineapple\(mark), in capital letters.")
+        element("home-send").tap()
+        wait(app.staticTexts.matching(NSPredicate(format: "label == %@", "PINEAPPLE\(mark)")).firstMatch, 60, "Draft answers")
+        shot("42-draft-answer")
+    }
+
+    func testRoutine() {
+        signIn()
+        open(tab: "More"); element("more-Routines").tap()
+        wait(element("new-routine")); element("new-routine").tap()
+        let title = app.textFields["routine-title"]; wait(title); title.tap(); title.typeText("Test \(mark)")
+        element("routine-prompt").tap(); element("routine-prompt").typeText("Say hello.")
+        shot("43-routine-form")
+        element("save-routine").tap()
+        let row = element("routine-Test \(mark)"); wait(row, 15); row.tap()
+        wait(element("edit-routine")); shot("44-routine")
+        element("edit-routine").tap()
+        wait(title); title.tap(); title.typeText(" two"); element("save-routine").tap()
+        wait(text("Test \(mark) two"), 10)
+        app.swipeUp()
+        app.buttons["Delete routine"].tap()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssert(element("routine-Test \(mark) two").waitForNonExistence(timeout: 10))
+    }
+
+    func testContextDocument() {
+        signIn()
+        open(tab: "More"); element("more-Context").tap()
+        let document = element("document-product/index.md"); wait(document); document.tap()
+        wait(text("Harbor")); shot("45-document")
+    }
+
+    func testSignOut() {
+        signIn()
+        open(tab: "More"); element("more-Settings").tap()
+        app.swipeUp()
+        element("sign-out").tap()
+        wait(app.textFields["sign-in-email"]); shot("46-sign-in")
+        app.terminate(); app.launch()
+        wait(app.textFields["sign-in-email"], 10, "the app stays signed out")
+    }
+}
