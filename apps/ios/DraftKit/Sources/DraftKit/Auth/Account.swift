@@ -14,6 +14,9 @@ public final class OpenWorkspace {
     public let roomsAPI: RoomsAPI
     /// Downloads for this person. Closing the workspace deletes it, and nothing makes it again, so a late download has no place to land.
     public let temporaryFolder: URL
+    /// For exports. Only this sign-in has it, so an export that ends after a sign-out has no place to land.
+    public let exportFolder: URL
+    public private(set) var isClosed = false
     let store: LocalStore
 
     init(identity: Identity, id: String, client: APIClient, signals: SignalSource?, store: LocalStore) {
@@ -21,7 +24,8 @@ public final class OpenWorkspace {
         self.id = id
         self.store = store
         temporaryFolder = FileManager.default.temporaryDirectory.appending(path: "draft-\(identity.id)-\(id)", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: temporaryFolder, withIntermediateDirectories: true)
+        exportFolder = temporaryFolder.appending(path: "exports-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: exportFolder, withIntermediateDirectories: true)
         api = WorkspaceAPI(client: client, workspaceId: id)
         roomsAPI = HTTPRoomsAPI(client: client, workspaceId: id)
         rooms = RoomsEngine(viewerId: identity.id, api: roomsAPI, store: store, signals: signals)
@@ -30,7 +34,11 @@ public final class OpenWorkspace {
 
     func start() { rooms.start(); home.start() }
     func pause() { rooms.pause(); home.pause() }
-    func close() { rooms.stop(); home.stop() }
+    func close() {
+        isClosed = true
+        rooms.stop(); home.stop()
+        try? FileManager.default.removeItem(at: exportFolder)
+    }
 }
 
 /// Lets one sign-in write to the Keychain until it ends. A late token refresh of an ended sign-in then changes nothing.
@@ -133,7 +141,7 @@ public final class Account {
                 guard asked == generation else { return }
                 switch identity.access {
                 case .ready(let workspaceId):
-                    if let workspace, workspace.id != workspaceId || workspace.identity.id != identity.id { closeWorkspace(deleting: true) }
+                    if let workspace, workspace.id != workspaceId || workspace.identity.id != identity.id { closeWorkspace(deleting: true); phase = .launching }
                     if workspace == nil {
                         open(identity, workspaceId)
                         if !isInBackground { workspace?.start() }

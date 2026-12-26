@@ -275,6 +275,19 @@ struct RoomsEngineTests {
         #expect(phone.api.sent.isEmpty)
     }
 
+    @Test func aThreadFilledWhileAReplyWaitedTakesNoMore() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let root = try server.post("r", by: "sam", "root")
+        for index in 0..<450 { try server.post("r", by: "sam", "\(index)", root: root.id) }
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        #expect(await phone.engine.openThread(rootId: root.id, roomId: "r"))
+        for index in 450..<500 { try server.post("r", by: "sam", "\(index)", root: root.id) }
+        phone.engine.send(roomId: "r", threadRootId: root.id, body: "one too many", files: [])
+        try await until("refused") { phone.engine.outbox.first?.isFailed == true }
+        #expect(phone.api.sent.isEmpty)
+    }
+
     @Test func readsAreKeptUntilTheServerHasThem() async throws {
         let server = FakeServer(); server.addRoom("r")
         for index in 0..<5 { try server.post("r", by: "sam", "m\(index)") }

@@ -142,6 +142,8 @@ public final class LocalStore: @unchecked Sendable {
     public func saveLater(thread: RoomsState.Thread, rootId: String) {
         queue.asyncWrite({ db in
             try db.execute(sql: "INSERT OR REPLACE INTO thread (rootId, roomId, json) VALUES (?, ?, ?)", arguments: [rootId, thread.roomId, try DraftJSON.encoder.encode(thread)])
+            // All of them are read when the app opens, so only the last ones used stay.
+            try db.execute(sql: "DELETE FROM thread WHERE rowid NOT IN (SELECT rowid FROM thread ORDER BY rowid DESC LIMIT 20)")
         }, completion: { _, _ in })
     }
     /// Waits until everything asked for so far is written.

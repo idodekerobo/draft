@@ -509,9 +509,7 @@ public final class RoomsEngine {
 
     private func deliver(_ given: OutboxMessage) async throws {
         var message = given
-        if let rootId = message.threadRootId, !message.mayHaveArrived, threadIsFull(rootId, in: message.roomId) {
-            throw APIError.refused(code: "thread_full", status: 0, message: nil, field: nil)
-        }
+        if let rootId = message.threadRootId, !message.mayHaveArrived { try await checkRoom(in: rootId, for: message) }
         // An old upload can be deleted by the server while the message claims it. The phone still has the bytes, and the
         // server answers with the first message for a known id, whatever files come with it.
         if message.files.contains(where: \.isStale) {
@@ -538,6 +536,18 @@ public final class RoomsEngine {
             for file in message.files { ids.append(try await upload(file.id, of: message.id, roomId: message.roomId)) }
             try await post(message, fileIds: ids)
         }
+    }
+
+    /// Someone else may have filled the thread while this reply waited, so an old reply or a long thread asks the server first.
+    private func checkRoom(in rootId: String, for message: OutboxMessage) async throws {
+        func known() -> Int { max(state.threads[rootId]?.replies.count ?? 0, root(rootId, in: message.roomId)?.replyCount ?? 0) }
+        var count = known()
+        if count < RoomLimits.repliesPerThread, count >= 400 || message.createdAt.timeIntervalSinceNow < -60, let root = root(rootId, in: message.roomId) {
+            guard let fresh = try await api.older(roomId: message.roomId, before: root.seq + 1).last, fresh.id == rootId else { throw APIError.unclear(status: 0) }
+            guard !stopped else { throw CancellationError() }
+            count = fresh.replyCount
+        }
+        if count >= RoomLimits.repliesPerThread { throw APIError.refused(code: "thread_full", status: 0, message: nil, field: nil) }
     }
 
     private static func readyIds(_ message: OutboxMessage) -> [String]? {
@@ -660,6 +670,8 @@ public final class RoomsEngine {
         return true
     }
 
+    /// An edit on its way may still win, so going back to the old words is an edit too.
+    public func isSaving(edit id: String) -> Bool { editing[id] != nil }
     public func forgetEdit(_ id: String) { edits[id] = nil }
 
     // MARK: Read positions

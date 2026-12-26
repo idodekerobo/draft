@@ -122,6 +122,7 @@ private struct PlayerView: UIViewControllerRepresentable {
 
 private struct FileRow: View {
     let file: RoomFile, roomId: String
+    @Environment(\.workspace) private var workspace
     @Environment(FileStore.self) private var store
     @Environment(Toasts.self) private var toasts
     @State private var preview: URL?
@@ -132,7 +133,7 @@ private struct FileRow: View {
             isLoading = true
             Task {
                 defer { isLoading = false }
-                do { preview = try await store.file(file, roomId: roomId) } catch { toasts.show("Could not load \(file.name).", isError: true) }
+                do { preview = try await store.file(file, roomId: roomId) } catch { if !workspace.isClosed { toasts.show("Could not load \(file.name).", isError: true) } }
             }
         } label: { FileLabel(name: file.name, size: file.sizeBytes, isLoading: isLoading) }
         .buttonStyle(.plain).disabled(isLoading).accessibilityIdentifier("file").quickLookPreview($preview)

@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var provider = Loaded<ModelProvider>()
     @State private var invite = Loaded<URL?>()
     @State private var analytics: Bool?
+    @State private var isSavingAnalytics = false
     @State private var isMakingInvite = false
     @State private var asksToSignOut = false
     @State private var isSigningOut = false
@@ -38,7 +39,7 @@ struct SettingsView: View {
             }.listRowBackground(Color(.raised))
             Section("Your data") {
                 ExportButton { Text("Export context") }
-                Toggle("Share usage data", isOn: Binding(get: { analytics ?? workspace.identity.analyticsConsent ?? false }, set: save))
+                Toggle("Share usage data", isOn: Binding(get: { analytics ?? workspace.identity.analyticsConsent ?? false }, set: save)).disabled(isSavingAnalytics)
             }.listRowBackground(Color(.raised))
             Section("Appearance") {
                 Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
@@ -69,7 +70,8 @@ struct SettingsView: View {
     private func save(_ isOn: Bool) {
         let old = analytics
         analytics = isOn
-        Task { do { try await workspace.api.save(analytics: isOn); await account.verify() } catch { analytics = old; toasts.show("Could not save your privacy choice. Try again.", isError: true) } }
+        isSavingAnalytics = true
+        Task { defer { isSavingAnalytics = false }; do { try await workspace.api.save(analytics: isOn); await account.verify() } catch { analytics = old; toasts.show("Could not save your privacy choice. Try again.", isError: true) } }
     }
 
     private func makeInvite() {

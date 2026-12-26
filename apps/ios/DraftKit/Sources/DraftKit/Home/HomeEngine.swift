@@ -54,6 +54,8 @@ public final class HomeEngine {
     /// One more fetch is waited for, because the server reads the text and the waiting messages one after the other.
     @ObservationIgnored private var acceptedDuring: [String: Int] = [:]
     @ObservationIgnored private var lastSnapshot = 0
+    /// A fetch asked for before a delete can still list the message. A message sent again has a new id, so these never return.
+    @ObservationIgnored private var dismissed: Set<String> = []
     @ObservationIgnored private var stopId: String?
     /// The snapshot lists at most this many waiting messages.
     static let inputLimit = 20
@@ -208,7 +210,7 @@ public final class HomeEngine {
             if arrived.contains(String(message.id.prefix(8))) { return message.isRetryLost != true }
             return message.isAccepted && message.isRetryLost != true && !serverIds.contains(message.id) && inputs.count < Self.inputLimit && lastSnapshot > (acceptedDuring[message.id] ?? 0) + 1
         }
-        for input in inputs where input.mine != false {
+        for input in inputs where input.mine != false && !dismissed.contains(input.id) {
             // The server tries an uncertain one again by itself.
             let problem = input.state == "failed" ? "Not sent" : nil
             if let index = waiting.firstIndex(where: { $0.id == input.id }) {
@@ -305,6 +307,7 @@ public final class HomeEngine {
             // A refusal means that it is not waiting on the server any more.
             do { try await api.act(session: session, input: id, action: "dismiss") } catch let error as APIError { guard case .refused = error else { throw error } }
         }
+        dismissed.insert(id)
         inputs.removeAll { $0.id == id }
         waiting.removeAll { $0.id == id }
         saveWaiting()

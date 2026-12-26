@@ -121,7 +121,7 @@ struct Composer: View {
         if let message = editing {
             let words = editText.trimmingCharacters(in: .whitespacesAndNewlines)
             stopEditing(forget: false)
-            if words != message.body { Task { await engine.edit(message, body: words) } } else { engine.forgetEdit(message.id) }
+            if words != message.body || engine.isSaving(edit: message.id) { Task { await engine.edit(message, body: words) } } else { engine.forgetEdit(message.id) }
             return
         }
         saveTimer?.cancel()
