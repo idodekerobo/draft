@@ -3,7 +3,7 @@
 # Runs the app's tests in a simulator as the team that scripts/seed.ts made. The local backend must run.
 set -eu
 cd "$(dirname -- "$0")/.."
-TEAM=build/test-team.json
+TEAM=${DRAFT_TEST_TEAM:-build/test-team.json}
 [ -f "$TEAM" ] || { echo "test: make a team first: bun --env-file=.env.staging run apps/ios/scripts/seed.ts" >&2; exit 1; }
 field() { /usr/bin/plutil -extract "$1" raw -o - "$TEAM"; }
 export TEST_RUNNER_DRAFT_TEST_EMAIL=$(field people.0.email) TEST_RUNNER_DRAFT_TEST_TEAMMATE=$(field people.1.email) TEST_RUNNER_DRAFT_TEST_PASSWORD=$(field password)
