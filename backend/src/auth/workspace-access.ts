@@ -23,9 +23,9 @@ export async function assertWorkspaceAccess(
   const [userResult, workspaceResult] = await Promise.all([
     serviceClient
       .from("users")
-      .select("id, organization_id, primary_team_id")
+      .select("id, organization_id, primary_team_id, status")
       .eq("id", callerId)
-      .maybeSingle<Pick<UserRow, "id" | "organization_id" | "primary_team_id">>(),
+      .maybeSingle<Pick<UserRow, "id" | "organization_id" | "primary_team_id" | "status">>(),
     serviceClient
       .from("workspaces")
       .select("organization_id, team_id, access_mode")
@@ -50,6 +50,7 @@ export async function assertWorkspaceAccess(
   if (!workspace) return Response.json({ error: "not_found" }, { status: 404 });
 
   if (
+    user.status === "disabled" ||
     workspace.organization_id !== user.organization_id ||
     workspace.team_id !== user.primary_team_id ||
     workspace.access_mode !== "team_default"

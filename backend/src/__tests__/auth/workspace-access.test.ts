@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 interface FakeClientOptions {
-  user?: { id: string; organization_id: string | null; primary_team_id: string | null } | null;
+  user?: { id: string; organization_id: string | null; primary_team_id: string | null; status?: string } | null;
   workspace?: { organization_id: string; team_id: string; access_mode: string } | null;
   userError?: { message: string } | null;
   workspaceError?: { message: string } | null;
@@ -95,6 +95,11 @@ describe("assertWorkspaceAccess", () => {
   it("allows a matching team_default workspace", async () => {
     options = validOptions();
     expect(await assertWorkspaceAccess(ids.workspace, ids.caller)).toBeNull();
+  });
+
+  it("denies a disabled person who is still on the team", async () => {
+    options = validOptions({ user: { id: ids.caller, organization_id: ids.organization, primary_team_id: ids.team, status: "disabled" } });
+    expect((await assertWorkspaceAccess(ids.workspace, ids.caller))?.status).toBe(403);
   });
 
   it("denies a workspace from another organization", async () => {
