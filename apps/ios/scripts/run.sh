@@ -37,7 +37,8 @@ for d in json.load(open(sys.argv[1]))["result"]["devices"]:
 PY
 )
     [ -n "$DEVICE" ] || fail "no iPhone found. Connect it with a cable, unlock it, tap Trust, and turn on Settings, Privacy & Security, Developer Mode."
-    build -destination "platform=iOS,id=$DEVICE" -allowProvisioningUpdates
+    build -destination "platform=iOS,id=$DEVICE" -allowProvisioningUpdates ||
+      fail "the build failed. If it says errSecInternalComponent, macOS did not let it use your signing key: run this in your own Terminal and pick Always Allow, or run 'security unlock-keychain' first."
     xcrun devicectl device install app --device "$DEVICE" build/Build/Products/Debug-iphoneos/Draft.app >/dev/null
     xcrun devicectl device process launch --device "$DEVICE" "$ID" >/dev/null || fail "installed, but the phone is locked. Open the app by hand."
     ;;
