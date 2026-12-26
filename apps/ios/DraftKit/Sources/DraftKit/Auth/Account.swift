@@ -80,6 +80,20 @@ public final class Account {
             (client, gate) = Self.makeClient(environment)
             try? FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
         }
+        // The app was closed during a sign-out, so it is finished before anything opens.
+        if FileManager.default.fileExists(atPath: leaving.path) {
+            gate.close()
+            (client, gate) = Self.makeClient(environment)
+            deleteEverything()
+        }
+    }
+
+    private var leaving: URL { folder.appending(path: "signing-out") }
+    private func deleteEverything() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.lastPathComponent != leaving.lastPathComponent { try? FileManager.default.removeItem(at: file) }
+        Self.clearTemporaryFiles()
+        try? FileManager.default.removeItem(at: leaving)
     }
 
     private static func makeClient(_ environment: DraftEnvironment) -> (SupabaseClient, SignInGate) {
@@ -247,7 +261,9 @@ public final class Account {
     /// Ends this sign-in on this phone, also with no connection, and deletes what the app saved.
     public func signOut() async {
         let old = client
+        try? Data().write(to: leaving)
         end(deleting: true, notice: nil)
+        deleteEverything()
         try? await old.auth.signOut(scope: .local)
     }
 

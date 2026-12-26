@@ -135,6 +135,19 @@ struct RoomsEngineTests {
         try await until("good") { server.messages["r"]!.map(\.body) == ["good"] }
     }
 
+    @Test func anOldUploadIsMadeAgainBeforeItIsSent() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        var old = try withFile(phone)
+        old.phase = .created(fileId: "old")
+        old.placedAt = Date().addingTimeInterval(-21 * 3600)
+        phone.engine.send(roomId: "r", threadRootId: nil, body: "pic", files: [old])
+        try await until("sent") { !phone.engine.hasUnsent }
+        #expect(phone.engine.room("r")?.messages.first?.files.first?.id != "old")
+        #expect(server.uploads["old"] == nil)
+    }
+
     func withFile(_ phone: Phone) throws -> OutboxFile {
         let file = OutboxFile(name: "a.jpg", sizeBytes: 3, mime: "image/jpeg", localName: "\(UUID().uuidString).jpg")
         try Data("abc".utf8).write(to: phone.engine.localCopy(file))

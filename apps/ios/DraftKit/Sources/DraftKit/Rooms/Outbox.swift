@@ -17,6 +17,9 @@ public struct OutboxFile: Codable, Hashable, Identifiable, Sendable {
     public var width: Int?
     public var height: Int?
     public var phase: Phase = .local
+    /// When the server made a place for it. The server deletes an unsent upload after a day.
+    public var placedAt: Date?
+    var isStale: Bool { phase != .local && Date().timeIntervalSince(placedAt ?? .distantPast) > 20 * 3600 }
 
     public init(id: String = UUID().uuidString.lowercased(), name: String, sizeBytes: Int, mime: String?, localName: String, width: Int? = nil, height: Int? = nil) {
         self.id = id; self.name = name; self.sizeBytes = sizeBytes; self.mime = mime; self.localName = localName; self.width = width; self.height = height

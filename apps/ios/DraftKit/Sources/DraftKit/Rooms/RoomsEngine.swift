@@ -491,7 +491,14 @@ public final class RoomsEngine {
         try store.update(outbox[index])
     }
 
-    private func deliver(_ message: OutboxMessage) async throws {
+    private func deliver(_ given: OutboxMessage) async throws {
+        var message = given
+        // An old upload can be deleted by the server while the message claims it. The phone still has the bytes, and the
+        // server answers with the first message for a known id, whatever files come with it.
+        if message.files.contains(where: \.isStale) {
+            try change(message.id) { message in for index in message.files.indices where message.files[index].isStale { message.files[index].phase = .local } }
+            message = outbox.first { $0.id == given.id } ?? message
+        }
         // After a lost answer the server may hold this message with these files, so it is asked first with the same content.
         if message.mayHaveArrived, let ids = Self.readyIds(message) {
             do { return try await post(message, fileIds: ids) }
@@ -538,7 +545,7 @@ public final class RoomsEngine {
         guard let file = outbox.first(where: { $0.id == messageId })?.files.first(where: { $0.id == fileId }) else { throw CancellationError() }
         func set(_ phase: OutboxFile.Phase) throws {
             try change(messageId) { message in
-                if let index = message.files.firstIndex(where: { $0.id == fileId }) { message.files[index].phase = phase }
+                if let index = message.files.firstIndex(where: { $0.id == fileId }) { message.files[index].phase = phase; if case .created = phase { message.files[index].placedAt = .now } }
             }
         }
         switch file.phase {

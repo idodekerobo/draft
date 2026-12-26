@@ -44,6 +44,7 @@ public final class HomeEngine {
     @ObservationIgnored private var sending = false
     /// Numbers the fetches. A message taken by the server and absent from a later fetch is done.
     @ObservationIgnored private var fetches = 0
+    /// One more fetch is waited for, because the server reads the text and the waiting messages one after the other.
     @ObservationIgnored private var acceptedDuring: [String: Int] = [:]
     @ObservationIgnored private var lastSnapshot = 0
     @ObservationIgnored private var stopId: String?
@@ -193,7 +194,7 @@ public final class HomeEngine {
         let arrived = Transcript.arrivedInputs(sorted)
         let serverIds = Set(inputs.map(\.id))
         waiting.removeAll { message in
-            message.isAccepted && (arrived.contains(String(message.id.prefix(8))) || (!serverIds.contains(message.id) && inputs.count < Self.inputLimit && lastSnapshot > acceptedDuring[message.id] ?? 0))
+            message.isAccepted && (arrived.contains(String(message.id.prefix(8))) || (!serverIds.contains(message.id) && inputs.count < Self.inputLimit && lastSnapshot > (acceptedDuring[message.id] ?? 0) + 1))
         }
         for input in inputs where input.mine != false {
             let failed = ["failed", "uncertain"].contains(input.state)
