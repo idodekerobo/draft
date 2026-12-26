@@ -65,6 +65,7 @@ struct NewChatView: View {
                     if isBusy { ProgressView() } else { Button("Create", action: create).disabled(!canCreate).accessibilityIdentifier("create-chat") }
                 }
             }
+            .onAppear { if router.tab == .chats { kind = .channel } }
             .onChange(of: kind) { problem = nil; matches = nil }
             .interactiveDismissDisabled(isBusy)
         }

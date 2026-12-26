@@ -58,7 +58,7 @@ class DraftTestCase: XCTestCase {
     func wait(_ element: XCUIElement, _ seconds: TimeInterval = 10, _ what: String? = nil) { XCTAssert(element.waitForExistence(timeout: seconds), what ?? "\(element) shows") }
 
     func open(tab: String) { app.tabBars.buttons[tab].tap() }
-    func openRoom(_ name: String) { open(tab: "Chats"); let row = element("chat-\(name)"); wait(row); row.tap(); wait(element("composer")) }
+    func openRoom(_ name: String) { open(tab: "Channels"); let row = element("chat-\(name)"); wait(row); row.tap(); wait(element("composer")) }
     func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
 
     /// Writes in #general as the teammate.

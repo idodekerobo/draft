@@ -1,6 +1,6 @@
 # Draft for iPhone
 
-A native SwiftUI app: Home, Chats, DMs and More (routines, context, activity, connections, settings). iOS 18 or later, Xcode 26.
+A native SwiftUI app: Home, Channels, DMs and More (routines, context, activity, connections, settings). iOS 18 or later, Xcode 26.
 
 ## Run it
 From the repository root:

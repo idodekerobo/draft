@@ -35,7 +35,7 @@ final class ChatTests: DraftTestCase {
         signIn()
         open(tab: "Home")
         for index in 1...3 { try teammate(says: "Unread \(index) \(mark)") }
-        open(tab: "Chats")
+        open(tab: "Channels")
         sleep(2)
         shot("23-unread-list")
         openRoom("general")
@@ -59,7 +59,7 @@ final class ChatTests: DraftTestCase {
 
     func testNewGroupAndPicture() {
         signIn()
-        open(tab: "Chats")
+        open(tab: "DMs")
         element("new-chat").tap()
         element("person-Sam Reyes").tap(); element("person-Mina Park").tap()
         let name = app.textFields["chat-name"]; wait(name); name.tap(); name.typeText("Group \(mark)")

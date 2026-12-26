@@ -1,32 +1,30 @@
 import DraftKit
 import SwiftUI
 
-/// Every chat in sections, like Slack's first tab.
-struct ChatsView: View {
+/// The workspace's channels, by name.
+struct ChannelsView: View {
     @Environment(\.workspace) private var workspace
     @Environment(Router.self) private var router
     @State private var search = ""
-    @AppStorage("channels-open") private var channelsOpen = true
-    @AppStorage("dms-open") private var directOpen = true
-
     private var engine: RoomsEngine { workspace.rooms }
-    private func matches(_ room: Room) -> Bool { search.isEmpty || engine.title(of: room).localizedCaseInsensitiveContains(search) }
 
     var body: some View {
-        let rooms = engine.rooms.filter(matches)
-        let channels = rooms.filter { $0.kind == .channel }.sorted { ($0.name ?? "").localizedStandardCompare($1.name ?? "") == .orderedAscending }
-        let direct = rooms.filter { $0.kind == .dm }
+        let channels = engine.rooms.filter { $0.kind == .channel && (search.isEmpty || engine.title(of: $0).localizedCaseInsensitiveContains(search)) }
+            .sorted { ($0.name ?? "").localizedStandardCompare($1.name ?? "") == .orderedAscending }
         Group {
             switch engine.load {
             case .loading: ScrollView { Skeleton() }
             case .failed: Failed(text: "Could not load your chats.") { await engine.refresh() }
             case .ready:
                 List {
-                    if rooms.isEmpty {
-                        Text(search.isEmpty ? "No chats yet. Start one with the pencil." : "No chat matches “\(search)”.").foregroundStyle(Color(.textSecondary)).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                    if channels.isEmpty {
+                        Text(search.isEmpty ? "No channels yet. Start one with the pencil." : "No channel matches “\(search)”.").foregroundStyle(Color(.textSecondary)).listRowBackground(Color.clear).listRowSeparator(.hidden)
                     }
-                    if !channels.isEmpty { section("Channels", $channelsOpen, channels) }
-                    if !direct.isEmpty { section("Direct messages", $directOpen, direct) }
+                    ForEach(channels) { room in
+                        Button { router.open(.room(room.id)) } label: { ChannelRow(room: room) }
+                            .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                            .accessibilityIdentifier("chat-\(engine.title(of: room))")
+                    }
                 }
                 .listStyle(.plain).environment(\.defaultMinListRowHeight, 44)
                 .refreshable { await engine.refresh() }
@@ -37,32 +35,13 @@ struct ChatsView: View {
         .safeAreaInset(edge: .top, spacing: 0) { OfflineLine(isOffline: engine.isOffline) }
         .overlay(alignment: .bottomTrailing) { NewChatButton() }
         .background(Color(.background))
-        .navigationTitle("Chats")
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a chat")
+        .navigationTitle("Channels")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a channel")
         .autocorrectionDisabled()
-    }
-
-    private func section(_ title: String, _ isOpen: Binding<Bool>, _ rooms: [Room]) -> some View {
-        Section {
-            // A closed section still shows what is unread, as in Slack.
-            ForEach(rooms.filter { isOpen.wrappedValue || $0.unread > 0 || !search.isEmpty }) { room in
-                Button { router.open(.room(room.id)) } label: { ChatRow(room: room) }
-                    .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-                    .accessibilityIdentifier("chat-\(engine.title(of: room))")
-            }
-        } header: {
-            Button { withAnimation(.snappy) { isOpen.wrappedValue.toggle() } } label: {
-                HStack {
-                    Text(title).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).rotationEffect(.degrees(isOpen.wrappedValue ? 0 : -90))
-                }.foregroundStyle(Color(.textSecondary)).frame(minHeight: 36).contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityValue(isOpen.wrappedValue ? "Open" : "Closed")
-        }
     }
 }
 
-private struct ChatRow: View {
+private struct ChannelRow: View {
     let room: Room
     @Environment(\.workspace) private var workspace
     var body: some View {
@@ -112,14 +91,16 @@ struct NewChatButton: View {
 struct DirectMessagesView: View {
     @Environment(\.workspace) private var workspace
     @Environment(Router.self) private var router
+    @State private var search = ""
     private var engine: RoomsEngine { workspace.rooms }
 
     var body: some View {
-        let rooms = engine.rooms.filter { $0.kind == .dm }
+        let rooms = engine.rooms.filter { $0.kind == .dm && (search.isEmpty || engine.title(of: $0).localizedCaseInsensitiveContains(search)) }
         Group {
             switch engine.load {
             case .loading: ScrollView { Skeleton() }
             case .failed: Failed(text: "Could not load your chats.") { await engine.refresh() }
+            case .ready where rooms.isEmpty && !search.isEmpty: ContentUnavailableView.search(text: search)
             case .ready where rooms.isEmpty:
                 ContentUnavailableView("No direct messages yet", systemImage: "bubble.left.and.bubble.right", description: Text("Start a chat with one person or a group."))
             case .ready:
@@ -136,6 +117,8 @@ struct DirectMessagesView: View {
         .overlay(alignment: .bottomTrailing) { NewChatButton() }
         .background(Color(.background))
         .navigationTitle("DMs")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a chat")
+        .autocorrectionDisabled()
     }
 
     private func row(_ room: Room) -> some View {

@@ -56,7 +56,7 @@ struct MainTabs: View {
         TabView(selection: $router.tab) {
             Tab("Home", systemImage: "house", value: .home) { stack(.home) { HomeView() } }
                 .badge(needs.rows.count)
-            Tab("Chats", systemImage: "number", value: .chats) { stack(.chats) { ChatsView() } }
+            Tab("Channels", systemImage: "number", value: .chats) { stack(.chats) { ChannelsView() } }
                 .badge(rooms.state.unreadCount { $0.kind == .channel })
             Tab("DMs", systemImage: "bubble.left.and.bubble.right", value: .dms) { stack(.dms) { DirectMessagesView() } }
                 .badge(rooms.state.unreadCount { $0.kind == .dm })
@@ -85,12 +85,6 @@ struct MainTabs: View {
     private func stack(_ tab: Router.Tab, @ViewBuilder root: () -> some View) -> some View {
         NavigationStack(path: Binding(get: { router.paths[tab] ?? [] }, set: { router.paths[tab] = $0 })) {
             root()
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { router.open(.settings) } label: { Avatar(id: workspace.identity.id, name: workspace.identity.name, size: 30) }
-                            .accessibilityLabel("Settings").accessibilityIdentifier("open-settings")
-                    }
-                }
                 .navigationDestination(for: Route.self) { route in
                     Group {
                         switch route {

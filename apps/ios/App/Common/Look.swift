@@ -45,8 +45,8 @@ struct Avatar: View {
         RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
             .fill(isAgent ? AnyShapeStyle(LinearGradient.brand) : AnyShapeStyle(Color(hue: Self.hues[id.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xffff } % Self.hues.count], saturation: 0.5, brightness: 0.55)))
             .overlay {
-                if isAgent { Image(systemName: "sparkles").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(Color(red: 0.16, green: 0.145, blue: 0.13)) }
-                else { Text(initials).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white) }
+                // Draft's mark is the plain gradient, as in the app icon.
+                if !isAgent { Text(initials).font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white) }
             }
             .frame(width: size, height: size).accessibilityHidden(true)
     }

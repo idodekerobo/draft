@@ -8,7 +8,7 @@ final class TourTests: DraftTestCase {
         element("home-switch").buttons.element(boundBy: 1).tap()
         wait(element("home-composer"), 20)
         shot("02-home-chat")
-        open(tab: "Chats")
+        open(tab: "Channels")
         wait(element("chat-roastery"))
         shot("03-chats")
         openRoom("general")
