@@ -1,0 +1,299 @@
+import Foundation
+
+// MARK: Routines
+
+public struct Routine: Codable, Identifiable, Equatable, Sendable {
+    public struct Run: Codable, Equatable, Identifiable, Sendable {
+        /// The id of the run's session, which holds its transcript.
+        public var id: String
+        public var status: String
+        public var startedAt: Date
+        public var endedAt: Date?
+        public var result: String?
+        public var skipReason: String?
+    }
+    public struct LastRun: Codable, Equatable, Sendable { public var status: String; public var outcome: String?; public var completedAt: Date? }
+    public struct Agent: Codable, Equatable, Sendable {
+        public var prompt: String
+        public var harness: String
+        public var model: String?
+        public var reasoningEffort: String?
+        public var createdByName: String?
+        public var lastRun: Run?
+        public var canNotify: Bool?
+        public var canReadGmail: Bool?
+        public var canEditDrive: Bool?
+        public var canUseCalendar: Bool?
+        public var postChannels: JSONValue?
+        public var postRooms: [String]?
+        public var github: JSONValue?
+        public var builtInTools: [String]?
+        public var events: [String]?
+        public var steps: [JSONValue]?
+    }
+    public struct BuiltIn: Codable, Equatable, Sendable { public var prompt: String; public var harness: String; public var model: String? }
+    public var id: String
+    public var taskType: String
+    public var title: String
+    public var routineDescription: String
+    public var scheduleDescription: String
+    public var preset: String
+    public var time: String?
+    public var weekday: String?
+    public var timezone: String
+    public var enabled: Bool
+    public var editable: String
+    public var needsReconnect: Bool
+    public var nextRunAt: Date?
+    public var lastRun: LastRun?
+    public var builtIn: BuiltIn?
+    public var agent: Agent?
+    /// once, recurring or event.
+    public var kind: String
+    public var runAt: Date?
+    public var firedAt: Date?
+    public var visibility: String
+    public var canEdit: Bool?
+    public var cron: String?
+}
+
+public struct RoutinesResponse: Codable, Sendable { public var routines: [Routine]; public var canEdit: Bool; public var agents: [String: String]? }
+
+public struct RoutineSchedule: Codable, Equatable, Sendable {
+    public var preset: String
+    public var time: String?
+    public var weekday: String?
+    public var timezone: String?
+    public init(preset: String, time: String? = nil, weekday: String? = nil, timezone: String? = nil) {
+        self.preset = preset; self.time = time; self.weekday = weekday; self.timezone = timezone
+    }
+}
+
+public struct NewRoutine: Encodable, Sendable {
+    public struct When: Encodable, Sendable { public var schedule: RoutineSchedule }
+    public var title: String
+    public var prompt: String
+    public var harness: String
+    public var model: String?
+    public var when: When
+    // The server grants what the owner has connected when these are left out. The phone cannot show those choices, so it asks for none.
+    public let canNotify = false
+    public let canReadGmail = false
+    public let canEditDrive = false
+    public let canUseCalendar = false
+    public let builtInTools: [String] = []
+
+    public init(title: String, prompt: String, harness: String, model: String?, schedule: RoutineSchedule) {
+        self.title = title; self.prompt = prompt; self.harness = harness; self.model = model; when = When(schedule: schedule)
+    }
+}
+
+/// The agents and models a routine can use. The same list as `core/src/harnesses`.
+public enum RoutineAgents {
+    public struct Model: Hashable, Sendable { public let alias: String?; public let label: String }
+    public struct Agent: Hashable, Identifiable, Sendable { public let id: String; public let label: String; public let models: [Model] }
+    public static let all: [Agent] = [
+        Agent(id: "claude", label: "Claude Code", models: [
+            Model(alias: nil, label: "Default"), Model(alias: "opus", label: "Opus 5.6"), Model(alias: "sonnet", label: "Sonnet 5.6"),
+            Model(alias: "fable", label: "Fable 5.2"), Model(alias: "haiku", label: "Haiku 5.5"),
+        ]),
+        Agent(id: "codex", label: "Codex", models: [
+            Model(alias: nil, label: "Default"), Model(alias: "gpt-6.3-astra", label: "GPT-6.3-Astra"), Model(alias: "gpt-6.2-sol", label: "GPT-6.2-Sol"),
+            Model(alias: "gpt-6.2-astra", label: "GPT-6.2-Astra"), Model(alias: "gpt-6.1-terra", label: "GPT-6.1 Terra"), Model(alias: "gpt-6-luna", label: "GPT-6-Luna"),
+        ]),
+    ]
+    /// What the agent can do in every routine, whatever is ticked.
+    public static func alwaysOn(_ harness: String) -> String { harness == "codex" ? "run shell commands and edit files" : "read files" }
+    public static func label(harness: String, model: String?) -> String {
+        guard let agent = all.first(where: { $0.id == harness }) else { return harness }
+        guard let model else { return agent.label }
+        return "\(agent.label), \(agent.models.first { $0.alias == model }?.label ?? model)"
+    }
+}
+
+// MARK: Activity
+
+public struct ActivityRun: Codable, Identifiable, Equatable, Sendable {
+    public var id: String
+    public var kind: String?
+    public var sessionId: String?
+    public var routineId: String?
+    public var routineTitle: String?
+    public var routineKind: String?
+    public var status: String
+    public var outcome: String?
+    public var triggerType: String?
+    public var resultSummary: String?
+    public var startedAt: Date?
+    public var completedAt: Date?
+    public var createdAt: Date
+    public var stepCount: Int?
+
+    public enum State: Sendable { case running, succeeded, failed }
+    public var state: State {
+        if ["queued", "preparing", "running", "validating", "committing"].contains(status) { return .running }
+        return status == "succeeded" ? .succeeded : .failed
+    }
+
+    public var headline: String {
+        switch kind {
+        case "routine": return routineTitle ?? "Routine"
+        case "summarization": return "Summarization"
+        case "interactive": return "Interactive session"
+        default:
+            guard let trigger = triggerType, let first = trigger.first else { return "Context update" }
+            return "\(first.uppercased())\(trigger.dropFirst().replacingOccurrences(of: "_", with: " ")) context update"
+        }
+    }
+
+    public var resultText: String {
+        if let resultSummary, !resultSummary.isEmpty { return resultSummary }
+        switch outcome {
+        case "changed": return "Context updated"
+        case "no_change": return "No changes"
+        case "failure": return "Failed"
+        case "stale": return "Stale"
+        default: return state == .running ? "In progress" : state == .failed ? "Failed" : "Completed"
+        }
+    }
+}
+
+public struct UpcomingRoutine: Codable, Identifiable, Equatable, Sendable { public var id: String; public var title: String; public var runAt: Date }
+
+public struct ActivityPage: Codable, Sendable {
+    public var runs: [ActivityRun]
+    public var nextCursor: String?
+    public var upcoming: [UpcomingRoutine]?
+}
+
+public struct RunDetail: Codable, Equatable, Sendable {
+    public struct StepRun: Codable, Identifiable, Equatable, Sendable {
+        public var id: String
+        public var status: String
+        public var attempt: Int
+        public var label: String
+        public var summary: String?
+        public var failureCode: String?
+        public var startedAt: Date?
+        public var completedAt: Date?
+        public var documentsChanged: [String]
+        public var hasTranscript: Bool
+    }
+    public struct Step: Codable, Identifiable, Equatable, Sendable { public var key: String; public var status: String; public var runs: [StepRun]; public var id: String { key } }
+    public var id: String
+    public var kind: String
+    public var status: String
+    public var outcome: String?
+    public var summary: String?
+    public var routineTitle: String?
+    public var startedAt: Date?
+    public var completedAt: Date?
+    public var failureCode: String?
+    public var failedStep: String?
+    public var documentsChanged: [String]
+    public var steps: [Step]
+}
+
+public struct RunTranscript: Codable, Sendable { public var events: [SessionEvent]; public var nextCursor: Int?; public var unreadable: Bool }
+
+// MARK: Context
+
+public struct ContextDocument: Codable, Hashable, Identifiable, Sendable {
+    public var path: String
+    public var content: String
+    public var id: String { path }
+
+    /// The first heading, or the file name in plain words.
+    public var title: String {
+        if let heading = content.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: true).first(where: { $0.hasPrefix("# ") }) {
+            return heading.dropFirst(2).trimmingCharacters(in: .whitespaces)
+        }
+        let name = (path.split(separator: "/").last.map(String.init) ?? path).replacingOccurrences(of: ".md", with: "").replacingOccurrences(of: "[-_]", with: " ", options: .regularExpression)
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+    public var section: String {
+        let parts = path.split(separator: "/")
+        guard parts.count > 1 else { return "General" }
+        let name = parts[parts.count - 2].replacingOccurrences(of: "-", with: " ")
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+}
+
+public struct ContextSnapshot: Codable, Sendable { public var versionNumber: Int; public var createdAt: Date; public var documents: [ContextDocument] }
+
+// MARK: Connections
+
+public struct Connection: Codable, Equatable, Sendable {
+    public var provider: String
+    public var status: String?
+    public var displayName: String?
+    public var isMine: Bool?
+    public var accountKind: String?
+    enum CodingKeys: String, CodingKey { case provider, status, displayName = "display_name", isMine = "is_mine", accountKind = "account_kind" }
+}
+
+public struct ToolCatalog {
+    public enum Setup: Equatable, Sendable { case github, google, key, web }
+    public struct Tool: Identifiable, Hashable, Sendable {
+        public let id: String
+        public let name: String
+        public let about: String
+        public let setup: Setup
+        public let isPersonal: Bool
+        public let isSource: Bool
+    }
+    public static let all: [Tool] = [
+        Tool(id: "gmail", name: "Gmail", about: "Your agent can search it. Nothing stored.", setup: .google, isPersonal: true, isSource: true),
+        Tool(id: "google_calendar", name: "Google Calendar", about: "Your agent can read and change your events. Nothing stored.", setup: .google, isPersonal: true, isSource: true),
+        Tool(id: "google_drive", name: "Google Drive", about: "Syncs the folders you choose into company context", setup: .google, isPersonal: true, isSource: true),
+        Tool(id: "slack", name: "Slack", about: "Reads the channels you choose", setup: .web, isPersonal: false, isSource: true),
+        Tool(id: "github", name: "GitHub", about: "Reads pull requests and commits", setup: .github, isPersonal: false, isSource: true),
+        Tool(id: "linear", name: "Linear", about: "Reads issues and projects", setup: .key, isPersonal: false, isSource: true),
+        Tool(id: "fireflies", name: "Fireflies", about: "Meeting notes from your Fireflies account", setup: .web, isPersonal: true, isSource: true),
+        Tool(id: "granola", name: "Granola", about: "Meeting notes from your Granola account", setup: .key, isPersonal: true, isSource: true),
+    ]
+    public static func name(of provider: String) -> String { all.first { $0.id == provider }?.name ?? provider.prefix(1).uppercased() + provider.dropFirst() }
+
+    public enum State: Equatable, Sendable { case connected(String?), pending, attention, off }
+
+    /// A personal tool shows only the person's own connection. A workspace key counts as connected and is named as one.
+    public static func state(of tool: Tool, in rows: [Connection]) -> State {
+        let live = rows.filter { $0.provider == tool.id && $0.status != "revoked" && $0.status != "disconnected" }
+        var row = live.first
+        if tool.isPersonal {
+            row = live.first { $0.isMine != false && $0.accountKind != "workspace" }
+            if row == nil, live.contains(where: { $0.accountKind == "workspace" && ["connected", "active"].contains($0.status) }) { return .connected("Workspace key") }
+        }
+        switch row?.status {
+        case "connected", "active": return .connected(row?.displayName)
+        case "pending": return .pending
+        case "degraded", "error": return .attention
+        default: return .off
+        }
+    }
+}
+
+public struct ConnectStart: Codable, Sendable {
+    public var code: String
+    public var link: URL
+    enum CodingKeys: String, CodingKey { case code, installUrl, authUrl }
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        code = try box.decode(String.self, forKey: .code)
+        link = try box.decodeIfPresent(URL.self, forKey: .installUrl) ?? box.decode(URL.self, forKey: .authUrl)
+    }
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(code, forKey: .code); try box.encode(link, forKey: .installUrl)
+    }
+}
+public struct ConnectPoll: Codable, Sendable { public var status: String; public var errorCode: String?; public var errorMessage: String? }
+
+// MARK: Settings
+
+public struct ModelProvider: Codable, Equatable, Sendable {
+    public var provider: String
+    public var canEdit: Bool
+    public var providers: [JSONValue]
+    enum CodingKeys: String, CodingKey { case provider, providers, canEdit = "can_edit" }
+}
