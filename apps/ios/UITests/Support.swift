@@ -49,7 +49,7 @@ class DraftTestCase: XCTestCase {
         request.httpBody = try JSONSerialization.data(withJSONObject: ["id": UUID().uuidString.lowercased(), "body": text, "threadRootId": root as Any? ?? NSNull(), "fileIds": []])
         let done = expectation(description: "the teammate's message is sent")
         URLSession.shared.dataTask(with: request) { _, response, _ in
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 201)
             done.fulfill()
         }.resume()
         wait(for: [done], timeout: 15)

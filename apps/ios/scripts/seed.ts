@@ -125,8 +125,12 @@ async function make() {
 
   await row("notifications", { workspace_id: workspace.id, recipient_person_id: person.id, type: "identity_proposed", subject: "Add Lee Tan?", body_text: "Lee Tan will join the wholesale team.", needs: "choose", ref_type: "person", ref_id: lee.id, idempotency_key: `ios-${suffix}-3`, content_hash: hash("3") });
 
-  // Draft can only answer in Home when the workspace has a Claude login. The staging one is used when there is one.
-  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) await saveCredential(db, workspace.id, claudeCredentialRules, process.env.CLAUDE_CODE_OAUTH_TOKEN, ada.id);
+  // Draft can only answer in Home and run routines when the workspace has a Claude login. The staging one is used when there is one.
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+    const login = await saveCredential(db, workspace.id, claudeCredentialRules, process.env.CLAUDE_CODE_OAUTH_TOKEN, ada.id);
+    const { error } = await db.from("workspaces").update({ inference_credential_id: login }).eq("id", workspace.id);
+    if (error) throw error;
+  }
 
   console.log(`Made a test team on staging.\n\n  Email:    ${ada.email}\n  Password: ${password}\n\n  Teammate: ${sam.email} (same password)\n\nThe details are in apps/ios/build/test-team.json.`);
 }

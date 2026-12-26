@@ -7,7 +7,7 @@ TEAM=build/test-team.json
 [ -f "$TEAM" ] || { echo "test: make a team first: bun --env-file=.env.staging run apps/ios/scripts/seed.ts" >&2; exit 1; }
 field() { /usr/bin/plutil -extract "$1" raw -o - "$TEAM"; }
 export TEST_RUNNER_DRAFT_TEST_EMAIL=$(field people.0.email) TEST_RUNNER_DRAFT_TEST_TEAMMATE=$(field people.1.email) TEST_RUNNER_DRAFT_TEST_PASSWORD=$(field password)
-export TEST_RUNNER_DRAFT_SHOTS=${DRAFT_SHOTS:-}
+export TEST_RUNNER_DRAFT_SHOTS=${DRAFT_SHOTS:-} TEST_RUNNER_DRAFT_LONG=${DRAFT_LONG:-}
 # A sign-in of the teammate, so a test can write as somebody else.
 setting() { sed -n "s/^$1 = //p" Config/Generated.xcconfig | sed 's#/$()/#//#'; }
 export TEST_RUNNER_DRAFT_API=$(setting DRAFT_API_URL) TEST_RUNNER_DRAFT_WORKSPACE=$(field workspaceId) TEST_RUNNER_DRAFT_GENERAL=$(field rooms.general)

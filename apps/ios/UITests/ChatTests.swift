@@ -80,15 +80,22 @@ final class ChatTests: DraftTestCase {
         element("picture").tap(); wait(element("close-picture")); sleep(1); shot("29-viewer"); element("close-picture").tap()
     }
 
-    func testScrollThroughFiveThousand() {
+    /// The whole history takes six minutes to swipe through, so it runs only with DRAFT_LONG=1.
+    func testScrollThroughHistory() {
+        let isLong = Self.settings["DRAFT_LONG"] == "1"
         signIn()
         openRoom("roastery")
         let list = app.collectionViews["messages"]
         let start = text("This is the start of # roastery")
+        /// The number at the start of a message that is on screen.
+        func position() -> Int { app.staticTexts.allElementsBoundByIndex.lazy.compactMap { Int($0.label.prefix { $0.isNumber }) }.first { $0 > 0 } ?? 5_000 }
         let began = Date()
-        for _ in 0..<260 where !start.exists { for _ in 0..<4 { list.swipeDown(velocity: 6_000) } }
-        XCTAssert(start.exists, "the first message is reached")
-        print("scrolled 5,000 messages in \(Int(Date().timeIntervalSince(began))) s")
+        for _ in 0..<260 {
+            if isLong ? start.exists : position() < 4_500 { break }
+            for _ in 0..<4 { list.swipeDown(velocity: 6_000) }
+        }
+        XCTAssert(isLong ? start.exists : position() < 4_500, "older messages keep loading")
+        print("scrolled back in \(Int(Date().timeIntervalSince(began))) s")
         shot("30-start-of-room")
         element("to-end").tap()
         wait(text("5000: "), 5)
