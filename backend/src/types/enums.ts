@@ -51,7 +51,9 @@ export type ConnectionProvider =
   | "claude_session"
   | "codex_session"
   | "manual_upload"
-  | "mcp";
+  | "mcp"
+  /** Internal: owns the source items made from rooms. */
+  | "draft";
 
 export type ConnectionStatus =
   | "pending"

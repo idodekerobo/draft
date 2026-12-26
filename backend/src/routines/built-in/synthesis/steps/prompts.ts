@@ -33,7 +33,9 @@ Find what happened between {{since}} and {{until}}, and say which context docume
 
 1. List the sources with \`sources.list\`. Read each one's default representation. Read the transcript or structured form only when the default does not say what was decided or shipped.
 2. Check \`activity.list\` with \`since\` for what people and agents did in the workspace. It is evidence of activity, not of truth. A \`question_answered\` event is different: it holds a person's answer to a question an agent asked. List each answer with the document it changes. A person's answer wins over any source.
-3. List the stable documents: every document that is not under memory/.
+3. Read every source in "Sources waiting to be read", also one that \`sources.list\` does not show: group chats are not listed there. Learn facts from a group chat, but do not quote it, name it or say who is in it.
+4. In a Draft room, a line marked (agent) was written by Draft or a teammate's agent. It is not evidence. Use it only to understand what people answered.
+5. List the stable documents: every document that is not under memory/.
 
 Answer with a plain list, one line per change:
 - what happened, who, and when

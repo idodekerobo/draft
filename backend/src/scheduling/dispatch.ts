@@ -4,6 +4,7 @@ import { OccurrenceAlreadyDispatchedError } from "../routines/built-in/synthesis
 import { materializeSlackBatches } from "../connections/slack/materialize-batches";
 import { runSlackBackfillDispatch } from "../connections/slack/backfill";
 import { syncDriveConnection } from "../connections/google-drive/sync";
+import { materializeRoomSourcesSafely } from "../rooms/source-items";
 import { getPendingSynthesisSourceItemIds } from "../routines/built-in/synthesis/get-pending-source-items";
 import { launchSynthesisRun } from "../routines/built-in/synthesis/orchestrate-run";
 import { retryPlan } from "../routines/built-in/synthesis/handle-run-failure";
@@ -22,6 +23,7 @@ export interface DispatchDependencies {
   materializeSlackBatches: typeof materializeSlackBatches;
   runSlackBackfillDispatch: typeof runSlackBackfillDispatch;
   syncDriveConnection: typeof syncDriveConnection;
+  materializeRoomSources: typeof materializeRoomSourcesSafely;
   launchSynthesisRun: typeof launchSynthesisRun;
   getPendingSynthesisSourceItemIds: typeof getPendingSynthesisSourceItemIds;
   getLatestSynthesisRun: typeof getLatestSynthesisRun;
@@ -36,6 +38,7 @@ const defaultDependencies: DispatchDependencies = {
   materializeSlackBatches,
   runSlackBackfillDispatch,
   syncDriveConnection,
+  materializeRoomSources: materializeRoomSourcesSafely,
   launchSynthesisRun,
   getPendingSynthesisSourceItemIds,
   getLatestSynthesisRun,
@@ -105,6 +108,7 @@ async function dispatchSynthesizeWorkspace(
     if (nextRetryAt && nextRetryAt > new Date()) return;
   }
 
+  await deps.materializeRoomSources(client, task.workspace_id);
   const sourceItemIds = await deps.getPendingSynthesisSourceItemIds(task.workspace_id, client);
   // A run costs money, so it starts only when something is new: a source, or activity by people or other agents.
   if (sourceItemIds.length === 0) {

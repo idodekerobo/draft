@@ -70,6 +70,7 @@ function neverCalledDeps(): DispatchDependencies {
     materializeSlackBatches: mock(shouldNotBeCalled) as unknown as DispatchDependencies["materializeSlackBatches"],
     runSlackBackfillDispatch: mock(shouldNotBeCalled) as unknown as DispatchDependencies["runSlackBackfillDispatch"],
     syncDriveConnection: mock(shouldNotBeCalled) as unknown as DispatchDependencies["syncDriveConnection"],
+    materializeRoomSources: mock(async () => undefined) as unknown as DispatchDependencies["materializeRoomSources"],
     launchSynthesisRun: mock(shouldNotBeCalled) as unknown as DispatchDependencies["launchSynthesisRun"],
     getPendingSynthesisSourceItemIds: mock(shouldNotBeCalled) as unknown as DispatchDependencies["getPendingSynthesisSourceItemIds"],
     getLatestSynthesisRun: mock(async () => null) as unknown as DispatchDependencies["getLatestSynthesisRun"],

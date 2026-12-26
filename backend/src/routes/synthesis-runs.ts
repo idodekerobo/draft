@@ -7,6 +7,7 @@ import { launchSynthesisRun } from "../routines/built-in/synthesis/orchestrate-r
 import { RunNotAllowedError } from "../routines/built-in/synthesis/check-run-allowed";
 import { WorkspaceRunAlreadyActiveError } from "../routines/built-in/synthesis/prepare-run";
 import type { DimensionHint } from "../routines/built-in/synthesis/types";
+import { materializeRoomSourcesSafely } from "../rooms/source-items";
 import { recordRouteError } from "../errors/route-error";
 import { listActivity, parseCursor } from "../activity/service";
 
@@ -72,6 +73,7 @@ export const POST = withAuth<SynthesisRunsRequest>(async (req, caller) => {
     body = parsed;
   }
 
+  await materializeRoomSourcesSafely(serviceClient, req.params.id);
   const sourceItemIds = await getPendingSynthesisSourceItemIds(req.params.id, serviceClient, {
     reprocess: body.reprocess ?? false,
   });
