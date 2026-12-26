@@ -44,7 +44,7 @@ struct SettingsView: View {
                 Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
             }.listRowBackground(Color(.raised))
             Section {
-                Button(isSigningOut ? "Signing out…" : "Sign out", role: .destructive) { if workspace.rooms.hasUnsent { asksToSignOut = true } else { signOut() } }.disabled(isSigningOut).accessibilityIdentifier("sign-out")
+                Button(isSigningOut ? "Signing out…" : "Sign out", role: .destructive) { if workspace.rooms.hasUnsent || workspace.home.hasUnsent { asksToSignOut = true } else { signOut() } }.disabled(isSigningOut).accessibilityIdentifier("sign-out")
             } footer: {
                 let info = Bundle.main.infoDictionary
                 Text("Draft \(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))\(account.environment.name == "production" ? "" : ", \(account.environment.name)")")

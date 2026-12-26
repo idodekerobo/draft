@@ -29,7 +29,8 @@ public struct SecureStorage: AuthLocalStorage {
     public func remove(key: String) throws { SecItemDelete(query(key) as CFDictionary) }
 
     /// Removes everything saved for this environment, also when the server cannot be reached.
-    public func clear() {
-        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+    @discardableResult public func clear() -> Bool {
+        let status = SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }

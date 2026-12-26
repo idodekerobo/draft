@@ -3,7 +3,7 @@ import ImageIO
 import Observation
 import UIKit
 
-/// Links and downloads of files in chats. Downloads live in the temporary folder, which sign-out empties.
+/// Links and downloads of files in chats. Downloads live in the workspace's temporary folder, which sign-out deletes.
 @MainActor
 @Observable final class FileStore {
     private let api: RoomsAPI
@@ -15,7 +15,9 @@ import UIKit
     /// Links last an hour. A little less, so one never ends while a picture loads.
     private static let linkLife: TimeInterval = 50 * 60
 
-    init(api: RoomsAPI) { self.api = api; pictures.totalCostLimit = 120 * 1024 * 1024 }
+    private let root: URL
+
+    init(api: RoomsAPI, folder: URL) { self.api = api; root = folder; pictures.totalCostLimit = 120 * 1024 * 1024 }
 
     /// Asks for every link needed in the same moment with one call.
     func link(_ id: String, fresh: Bool = false) async throws -> RoomFileURLs {
@@ -48,11 +50,9 @@ import UIKit
         }
     }
 
-    private static var root: URL { FileManager.default.temporaryDirectory.appending(path: "files", directoryHint: .isDirectory) }
-
     /// The file on this phone, downloaded when needed. It keeps its own name, because that shows in a preview and when shared.
     func file(_ file: RoomFile, roomId: String) async throws -> URL {
-        let place = Self.root.appending(path: "\(roomId)/\(file.id)/\(safe(file.name))")
+        let place = root.appending(path: "\(roomId)/\(file.id)/\(safe(file.name))")
         return try await download(place, key: file.id) { fresh in try await self.link(file.id, fresh: fresh).url }
     }
 
@@ -63,9 +63,11 @@ import UIKit
         if let running = downloads[key] { return try await running.value }
         let task = Task {
             for fresh in [false, true] {
-                let (temporary, answer) = try await URLSession.shared.download(from: try await link(fresh))
+                let (temporary, answer) = try await URLSession.draft.download(from: try await link(fresh))
+                defer { try? FileManager.default.removeItem(at: temporary) }
                 guard (answer as? HTTPURLResponse)?.statusCode == 200 else { continue }
                 try Task.checkCancellation()
+                guard FileManager.default.fileExists(atPath: root.path) else { throw CancellationError() }
                 try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? FileManager.default.removeItem(at: place)
                 try FileManager.default.moveItem(at: temporary, to: place)
@@ -84,7 +86,7 @@ import UIKit
         if let held = pictures.object(forKey: key as NSString) { return held }
         let place: URL
         if cover {
-            place = try await download(Self.root.appending(path: "\(roomId)/\(file.id)/cover.jpg"), key: key) { fresh in
+            place = try await download(root.appending(path: "\(roomId)/\(file.id)/cover.jpg"), key: key) { fresh in
                 guard let url = try await self.link(file.id, fresh: fresh).coverUrl else { throw APIError.unreadable }
                 return url
             }
@@ -108,6 +110,6 @@ import UIKit
         downloads.values.forEach { $0.cancel() }
         links = [:]
         pictures.removeAllObjects()
-        for id in ids { try? FileManager.default.removeItem(at: Self.root.appending(path: id)) }
+        for id in ids { try? FileManager.default.removeItem(at: root.appending(path: id)) }
     }
 }

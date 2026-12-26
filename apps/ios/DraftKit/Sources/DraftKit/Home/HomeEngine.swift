@@ -12,6 +12,10 @@ public final class HomeEngine {
         public var problem: String?
         /// The server has it, so it is not sent again.
         public var isAccepted = false
+        /// The server hides a message before it sends it again, so after a lost answer only this copy is left.
+        public var isRetryLost: Bool?
+        /// The Home thread it was first sent to. The same id must never go to another one.
+        public var sessionId: String?
     }
     struct Saved: Codable { var sessionId: String; var events: [SessionEvent] }
 
@@ -29,6 +33,9 @@ public final class HomeEngine {
     public private(set) var sessionId: String?
     /// The newest event. Home compares it with what the person has seen.
     public private(set) var latestSeq = 0
+    private struct Seen: Codable, Equatable { var sessionId: String; var seq: Int }
+    private var seen: Seen?
+    public var hasNews: Bool { hasLoaded && latestSeq > (seen?.sessionId == sessionId ? seen?.seq ?? 0 : 0) }
 
     @ObservationIgnored private let api: WorkspaceAPI
     @ObservationIgnored private let store: LocalStore
@@ -52,7 +59,8 @@ public final class HomeEngine {
     static let inputLimit = 20
     @ObservationIgnored private var stopped = false
 
-    private static let savedKey = "home", waitingKey = "home-waiting"
+    private static let savedKey = "home", waitingKey = "home-waiting", seenKey = "home-seen"
+    private static let retryLost = "Retry not confirmed. It may have been sent."
     static let safetyCheck: Duration = .seconds(60)
 
     public init(api: WorkspaceAPI, store: LocalStore, signals: SignalSource?) {
@@ -60,6 +68,8 @@ public final class HomeEngine {
         self.store = store
         self.signals = signals
         waiting = store.value([Waiting].self, key: Self.waitingKey) ?? []
+        seen = store.value(Seen.self, key: Self.seenKey)
+        for index in waiting.indices where waiting[index].isRetryLost == true { waiting[index].problem = Self.retryLost }
         if let saved = store.value(Saved.self, key: Self.savedKey) {
             sessionId = saved.sessionId
             saved.events.forEach { events[$0.seq] = $0 }
@@ -194,15 +204,18 @@ public final class HomeEngine {
         let arrived = Transcript.arrivedInputs(sorted)
         let serverIds = Set(inputs.map(\.id))
         waiting.removeAll { message in
-            message.isAccepted && (arrived.contains(String(message.id.prefix(8))) || (!serverIds.contains(message.id) && inputs.count < Self.inputLimit && lastSnapshot > (acceptedDuring[message.id] ?? 0) + 1))
+            // Draft's thread shows it, so it arrived, also when the answer to sending it was lost.
+            if arrived.contains(String(message.id.prefix(8))) { return message.isRetryLost != true }
+            return message.isAccepted && message.isRetryLost != true && !serverIds.contains(message.id) && inputs.count < Self.inputLimit && lastSnapshot > (acceptedDuring[message.id] ?? 0) + 1
         }
         for input in inputs where input.mine != false {
-            let failed = ["failed", "uncertain"].contains(input.state)
-            let problem = input.state == "failed" ? "Not sent" : input.state == "uncertain" ? "Draft may not have received this" : nil
+            // The server tries an uncertain one again by itself.
+            let problem = input.state == "failed" ? "Not sent" : nil
             if let index = waiting.firstIndex(where: { $0.id == input.id }) {
                 waiting[index].isAccepted = true
                 waiting[index].problem = problem
-            } else if !arrived.contains(String(input.id.prefix(8))), failed || ["queued", "delivering"].contains(input.state) {
+                waiting[index].isRetryLost = nil
+            } else if !arrived.contains(String(input.id.prefix(8))), ["failed", "uncertain", "queued", "delivering"].contains(input.state) {
                 waiting.append(Waiting(id: input.id, text: input.text, problem: problem, isAccepted: true))
             }
         }
@@ -214,6 +227,13 @@ public final class HomeEngine {
     }
 
     private func saveWaiting() { if !stopped { try? store.save(waiting, key: Self.waitingKey) } }
+
+    /// The person looks at the newest message.
+    public func markSeen() {
+        guard !stopped, hasNews, let sessionId else { return }
+        seen = Seen(sessionId: sessionId, seq: latestSeq)
+        try? store.save(seen, key: Self.seenKey)
+    }
 
     // MARK: Acting
 
@@ -232,6 +252,11 @@ public final class HomeEngine {
         Task { [self] in
             defer { sending = false }
             while !stopped, let next = waiting.first(where: { !$0.isAccepted && $0.problem == nil }) {
+                if let first = next.sessionId, first != id {
+                    set(next.id) { $0.isRetryLost = true; $0.problem = Self.retryLost }
+                    continue
+                }
+                set(next.id) { $0.sessionId = id }
                 do {
                     try await api.send(session: id, text: next.text, inputId: next.id)
                     acceptedDuring[next.id] = fetches
@@ -255,16 +280,31 @@ public final class HomeEngine {
 
     public func retry(_ id: String) async {
         guard let message = waiting.first(where: { $0.id == id }), let session = sessionId else { return }
+        if message.isRetryLost == true {
+            // The person chose to send it again, so it is a new message.
+            waiting.removeAll { $0.id == id }
+            return send(message.text)
+        }
         set(id) { $0.problem = nil }
         if message.isAccepted {
-            do { try await api.act(session: session, input: id, action: "resend") } catch { set(id) { $0.problem = "Not sent" } }
+            set(id) { $0.isRetryLost = true }
+            do {
+                try await api.act(session: session, input: id, action: "resend")
+                set(id) { $0.isRetryLost = nil }
+            } catch { set(id) { $0.problem = Self.retryLost } }
             await catchUp()
         } else { deliver() }
     }
 
-    public func discard(_ id: String) async {
+    public var hasUnsent: Bool { waiting.contains { !$0.isAccepted || $0.isRetryLost == true } }
+
+    /// Throws when the server could not be asked, and keeps the message then.
+    public func discard(_ id: String) async throws {
         guard let message = waiting.first(where: { $0.id == id }), let session = sessionId else { return }
-        if message.isAccepted { try? await api.act(session: session, input: id, action: "dismiss") }
+        if message.isAccepted {
+            // A refusal means that it is not waiting on the server any more.
+            do { try await api.act(session: session, input: id, action: "dismiss") } catch let error as APIError { guard case .refused = error else { throw error } }
+        }
         inputs.removeAll { $0.id == id }
         waiting.removeAll { $0.id == id }
         saveWaiting()

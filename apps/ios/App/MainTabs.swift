@@ -44,7 +44,7 @@ struct MainTabs: View {
 
     init(workspace: OpenWorkspace) {
         self.workspace = workspace
-        _files = State(initialValue: FileStore(api: workspace.roomsAPI))
+        _files = State(initialValue: FileStore(api: workspace.roomsAPI, folder: workspace.temporaryFolder))
         _needs = State(initialValue: NeedsYouModel(api: workspace.api))
     }
 

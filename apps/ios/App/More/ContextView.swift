@@ -47,7 +47,7 @@ struct ExportButton<Label: View>: View {
             isBusy = true
             Task {
                 defer { isBusy = false }
-                do { file = SharedFile(url: try await workspace.api.exportContext()) }
+                do { file = SharedFile(url: try await workspace.api.exportContext(into: workspace.temporaryFolder)) }
                 catch let error as APIError where error.code == "no_context_yet" { toasts.show("There is no context to export yet.") }
                 catch { toasts.show("Could not export your context. Try again.", isError: true) }
             }

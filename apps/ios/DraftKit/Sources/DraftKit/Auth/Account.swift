@@ -12,12 +12,16 @@ public final class OpenWorkspace {
     public let rooms: RoomsEngine
     public let home: HomeEngine
     public let roomsAPI: RoomsAPI
+    /// Downloads for this person. Closing the workspace deletes it, and nothing makes it again, so a late download has no place to land.
+    public let temporaryFolder: URL
     let store: LocalStore
 
     init(identity: Identity, id: String, client: APIClient, signals: SignalSource?, store: LocalStore) {
         self.identity = identity
         self.id = id
         self.store = store
+        temporaryFolder = FileManager.default.temporaryDirectory.appending(path: "draft-\(identity.id)-\(id)", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: temporaryFolder, withIntermediateDirectories: true)
         api = WorkspaceAPI(client: client, workspaceId: id)
         roomsAPI = HTTPRoomsAPI(client: client, workspaceId: id)
         rooms = RoomsEngine(viewerId: identity.id, api: roomsAPI, store: store, signals: signals)
@@ -39,7 +43,7 @@ final class SignInGate: AuthLocalStorage, @unchecked Sendable {
     func store(key: String, value: Data) throws { try lock.withLock { if !isClosed { try storage.store(key: key, value: value) } } }
     func retrieve(key: String) throws -> Data? { try lock.withLock { isClosed ? nil : try storage.retrieve(key: key) } }
     func remove(key: String) throws { try lock.withLock { if !isClosed { try storage.remove(key: key) } } }
-    func close() { lock.withLock { isClosed = true; storage.clear() } }
+    @discardableResult func close() -> Bool { lock.withLock { isClosed = true; return storage.clear() } }
 }
 
 /// Who is signed in on this phone, and what may open for them.
@@ -82,24 +86,25 @@ public final class Account {
         }
         // The app was closed during a sign-out, so it is finished before anything opens.
         if FileManager.default.fileExists(atPath: leaving.path) {
-            gate.close()
+            let isCleared = gate.close()
             (client, gate) = Self.makeClient(environment)
-            deleteEverything()
+            deleteEverything(finished: isCleared)
         }
     }
 
     private var leaving: URL { folder.appending(path: "signing-out") }
-    private func deleteEverything() {
+    /// The mark stays when the Keychain could not be cleared, so the next launch tries again.
+    private func deleteEverything(finished: Bool) {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.lastPathComponent != leaving.lastPathComponent { try? FileManager.default.removeItem(at: file) }
         Self.clearTemporaryFiles()
-        try? FileManager.default.removeItem(at: leaving)
+        if finished { try? FileManager.default.removeItem(at: leaving) }
     }
 
     private static func makeClient(_ environment: DraftEnvironment) -> (SupabaseClient, SignInGate) {
         let gate = SignInGate(SecureStorage(service: "draft.\(environment.name)"))
         let client = SupabaseClient(supabaseURL: environment.supabaseURL, supabaseKey: environment.supabaseKey, options: .init(
-            auth: .init(storage: gate, redirectToURL: environment.signInCallback, flowType: .pkce, emitLocalSessionAsInitialSession: true)))
+            auth: .init(storage: gate, redirectToURL: environment.signInCallback, flowType: .pkce, emitLocalSessionAsInitialSession: true), global: .init(session: .draft)))
         return (client, gate)
     }
 
@@ -129,7 +134,10 @@ public final class Account {
                 switch identity.access {
                 case .ready(let workspaceId):
                     if let workspace, workspace.id != workspaceId || workspace.identity.id != identity.id { closeWorkspace(deleting: true) }
-                    if workspace == nil { open(identity, workspaceId) }
+                    if workspace == nil {
+                        open(identity, workspaceId)
+                        if !isInBackground { workspace?.start() }
+                    }
                     save(Confirmed(identity: identity, workspaceId: workspaceId, at: .now))
                 case .disabled: closeWorkspace(deleting: true); phase = .disabled
                 case .joinUnfinished: closeWorkspace(deleting: true); phase = .joinUnfinished
@@ -166,6 +174,7 @@ public final class Account {
         workspace.close()
         if deleting {
             try? workspace.store.destroy()
+            try? FileManager.default.removeItem(at: workspace.temporaryFolder)
             try? FileManager.default.removeItem(at: folder.appending(path: workspace.identity.id))
             forgetConfirmed()
             Self.clearTemporaryFiles()
@@ -196,7 +205,7 @@ public final class Account {
 
     private func apiClient() -> APIClient {
         let client = client, asked = generation
-        return APIClient(baseURL: environment.apiURL, transport: URLSession.shared, token: { refresh in
+        return APIClient(baseURL: environment.apiURL, transport: URLSession.draft, token: { refresh in
             do {
                 return try await (refresh ? client.auth.refreshSession() : client.auth.session).accessToken
             } catch let error as URLError { throw error.code == .cancelled ? CancellationError() : APIError.offline }
@@ -260,35 +269,46 @@ public final class Account {
 
     /// Ends this sign-in on this phone, also with no connection, and deletes what the app saved.
     public func signOut() async {
-        let old = client
+        let old = client, token = old.auth.currentSession?.accessToken
         try? Data().write(to: leaving)
-        end(deleting: true, notice: nil)
-        deleteEverything()
+        let isCleared = end(deleting: true, notice: nil)
+        deleteEverything(finished: isCleared)
         try? await old.auth.signOut(scope: .local)
+        // The Keychain is already empty, so the library has no token left to tell the server with.
+        guard let token else { return }
+        var request = URLRequest(url: environment.supabaseURL.appending(path: "auth/v1/logout").appending(queryItems: [URLQueryItem(name: "scope", value: "local")]), timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue(environment.supabaseKey, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        _ = try? await URLSession.draft.data(for: request)
     }
 
     /// The server no longer accepts this sign-in. Unsent messages stay for the same person.
     private func expire() { end(deleting: false, notice: "Sign in again to continue.") }
 
-    private func end(deleting: Bool, notice: String?) {
+    @discardableResult private func end(deleting: Bool, notice: String?) -> Bool {
         generation += 1
         verifying?.cancel()
         verifying = nil
         closeWorkspace(deleting: deleting)
-        gate.close()
+        let isCleared = gate.close()
         (client, gate) = Self.makeClient(environment)
         phase = .signedOut(notice: notice)
+        return isCleared
     }
 
     // MARK: App life
 
+    @ObservationIgnored private var isInBackground = false
+
     public func enteredForeground() async {
+        isInBackground = false
         guard workspace != nil else { return }
         await verify()
         workspace?.start()
     }
 
-    public func enteredBackground() { workspace?.pause() }
+    public func enteredBackground() { isInBackground = true; workspace?.pause() }
 
     public func networkReturned() async {
         if case .unreachable = phase { return await launch() }

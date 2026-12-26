@@ -64,7 +64,7 @@ struct RoutinesView: View {
         }
         .page().navigationTitle("Routines")
         .toolbar { if routines.value?.canEdit == true { Button { isCreating = true } label: { Image(systemName: "plus") }.accessibilityLabel("New routine").accessibilityIdentifier("new-routine") } }
-        .sheet(isPresented: $isCreating) { RoutineForm(routine: nil) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
+        .sheet(isPresented: $isCreating) { RoutineForm(routine: nil, agents: routines.value?.agents) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .task { await load() }
     }
 
@@ -206,6 +206,7 @@ struct RoutineView: View {
 
 struct RoutineForm: View {
     let routine: Routine?
+    var agents: [String: String]?
     let onSaved: () async -> Void
     @Environment(\.workspace) private var workspace
     @Environment(\.dismiss) private var dismiss
@@ -225,9 +226,10 @@ struct RoutineForm: View {
     private static let presets = [("hourly", "Every hour"), ("daily", "Every day"), ("weekdays", "Weekdays"), ("weekly", "Every week")]
     private static let weekdays = [("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"), ("fri", "Friday"), ("sat", "Saturday"), ("sun", "Sunday")]
 
-    init(routine: Routine?, onSaved: @escaping () async -> Void) {
+    init(routine: Routine?, agents: [String: String]? = nil, onSaved: @escaping () async -> Void) {
         self.routine = routine
         self.onSaved = onSaved
+        self.agents = agents
         _title = State(initialValue: routine?.title ?? "")
         _prompt = State(initialValue: routine?.agent?.prompt ?? "")
         _harness = State(initialValue: routine?.agent?.harness ?? "claude")
@@ -268,6 +270,7 @@ struct RoutineForm: View {
                 Section {
                     if routine == nil { Picker("Agent", selection: $harness) { ForEach(RoutineAgents.all) { Text($0.label).tag($0.id) } } }
                     else { LabeledContent("Agent", value: RoutineAgents.all.first { $0.id == harness }?.label ?? harness) }
+                    if let status = agents?[harness], status != "connected" { Text(harness == "codex" ? "Connect Codex for routines on a computer first." : "Connect Claude Code for routines on a computer first.").font(.subheadline).foregroundStyle(Color(.bad)) }
                     if modelIsFixed { LabeledContent("Model", value: models.first { $0.alias == model }?.label ?? "Default") }
                     else { Picker("Model", selection: $model) { ForEach(models, id: \.self) { Text($0.label).tag($0.alias) } } }
                 } footer: {

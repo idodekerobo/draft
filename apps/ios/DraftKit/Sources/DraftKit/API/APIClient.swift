@@ -24,6 +24,15 @@ public enum APIError: Error, Equatable, Sendable {
 public protocol HTTPTransport: Sendable {
     func data(for request: URLRequest) async throws -> (Data, URLResponse)
 }
+extension URLSession {
+    /// Keeps nothing on disk. The normal session saves answers and pictures outside the account's folder, where sign-out would miss them.
+    public static let draft: URLSession = {
+        let settings = URLSessionConfiguration.ephemeral
+        settings.urlCache = nil
+        settings.httpCookieStorage = nil
+        return URLSession(configuration: settings)
+    }()
+}
 extension URLSession: HTTPTransport {
     public func data(for request: URLRequest) async throws -> (Data, URLResponse) { try await data(for: request, delegate: nil) }
 }
@@ -71,7 +80,12 @@ public final class APIClient: Sendable {
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         } catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch is CancellationError { throw CancellationError() }
-        catch { throw APIError.offline }
+        catch {
+            // A write whose connection broke halfway may have been taken.
+            let neverLeft: Set<URLError.Code> = [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .secureConnectionFailed]
+            if request.httpMethod != "GET", let code = (error as? URLError)?.code, !neverLeft.contains(code) { throw APIError.unclear(status: 0) }
+            throw APIError.offline
+        }
     }
 
     private func send(_ method: String, _ path: String, query: [String: String] = [:], body: Data?) async throws -> Data {

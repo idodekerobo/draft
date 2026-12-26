@@ -17,7 +17,7 @@ struct DraftChatView: View {
     private static let suggestions = ["What needs me right now?", "What happened on my team this week?", "Help me follow up on my latest meeting"]
 
     private enum Row: Identifiable, Equatable {
-        case item(TranscriptItem), waiting(HomeEngine.Waiting), request(AgentRequest), working, loading
+        case item(TranscriptItem), waiting(HomeEngine.Waiting), request(AgentRequest), working, loading, suggestions
         var id: String {
             switch self {
             case .item(let item): "item-\(item.id)"
@@ -25,6 +25,7 @@ struct DraftChatView: View {
             case .request(let request): "request-\(request.id)"
             case .working: "working"
             case .loading: "loading"
+            case .suggestions: "suggestions"
             }
         }
     }
@@ -34,6 +35,7 @@ struct DraftChatView: View {
     private var rows: [Row] {
         var rows: [Row] = []
         if home.isWorking { rows.append(.working) }
+        if home.waiting.isEmpty, home.requests.isEmpty, !home.hasOlder, !home.items.contains(where: { if case .person = $0 { true } else { false } }) { rows.append(.suggestions) }
         rows += home.requests.reversed().map(Row.request)
         rows += home.waiting.reversed().map(Row.waiting)
         rows += home.items.reversed().map(Row.item)
@@ -46,8 +48,7 @@ struct DraftChatView: View {
             if !home.hasLoaded {
                 if home.failed { Failed(text: "Could not load your chat with Draft.") { await home.reload() } } else { Skeleton(rows: 4) }
                 Spacer()
-            } else if home.items.isEmpty, home.waiting.isEmpty, home.requests.isEmpty { welcome }
-            else {
+            } else {
                 MessageList(rows: rows, toEnd: toEnd, onNearStart: loadOlder, onAtEnd: { isAtEnd = $0 }) { row in view(row).modifier(CellEnvironment(workspace: workspace, files: files, toasts: toasts, openURL: openURL)) }
                     .overlay(alignment: .bottomTrailing) {
                         if !isAtEnd {
@@ -62,15 +63,12 @@ struct DraftChatView: View {
         .onChange(of: text) { workspace.rooms.save(draft: Draft(text: text), place: "home") }
     }
 
-    private var welcome: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Ask Draft anything about your work").font(.title2.bold()).padding(.top, 48).padding(.bottom, 8)
-                ForEach(Self.suggestions, id: \.self) { words in
-                    Button { send(words) } label: { Text(words).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(SecondaryButton()).disabled(!home.canReply)
-                }
-            }.padding(16)
-        }.scrollDismissesKeyboard(.interactively)
+    private var suggestions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Self.suggestions, id: \.self) { words in
+                Button { send(words) } label: { Text(words).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(SecondaryButton()).disabled(!home.canReply)
+            }
+        }
     }
 
     @ViewBuilder private func view(_ row: Row) -> some View {
@@ -84,8 +82,8 @@ struct DraftChatView: View {
                 message(workspace.identity.id, workspace.identity.name, waiting.text, waiting.problem ?? (waiting.isAccepted ? "Waiting for Draft" : "Sending…")).opacity(waiting.problem == nil ? 0.65 : 1)
                 if waiting.problem != nil {
                     HStack(spacing: 20) {
-                        Button("Try again") { Task { await home.retry(waiting.id) } }
-                        Button("Delete", role: .destructive) { Task { await home.discard(waiting.id) } }
+                        Button(waiting.isRetryLost == true ? "Send as new" : "Try again") { Task { await home.retry(waiting.id) } }
+                        Button("Delete", role: .destructive) { Task { do { try await home.discard(waiting.id) } catch { toasts.show("Could not delete it. Try again.", isError: true) } } }
                     }.font(.subheadline.weight(.semibold)).padding(.leading, 62).frame(minHeight: 36)
                 }
             }
@@ -98,6 +96,7 @@ struct DraftChatView: View {
                 Button("Stop", action: stop).font(.subheadline.weight(.semibold)).disabled(home.isStopping).accessibilityIdentifier("stop-draft")
             }.padding(.horizontal, 16).padding(.leading, 46).frame(minHeight: 44)
         case .loading: ProgressView().padding(16).frame(maxWidth: .infinity)
+        case .suggestions: suggestions.padding(16)
         }
     }
 

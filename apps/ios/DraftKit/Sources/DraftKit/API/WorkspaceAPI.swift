@@ -108,15 +108,16 @@ public final class WorkspaceAPI: Sendable {
     }
 
     private struct Export: Decodable { let url: URL }
-    /// Downloads the export into a new folder. The link opens the whole export for anyone, so it never leaves this function.
-    public func exportContext() async throws -> URL {
+    /// Downloads the export into a new folder in the given one, which must still exist when the download ends. The link opens the whole export for anyone, so it never leaves this function.
+    public func exportContext(into parent: URL) async throws -> URL {
         let made: Export = try await tool("context.export")
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let (temporary, answer) = try await session.download(from: made.url)
+        defer { try? FileManager.default.removeItem(at: temporary) }
         guard (answer as? HTTPURLResponse)?.statusCode == 200 else { throw APIError.unclear(status: 0) }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "export-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let folder = parent.appending(path: "export-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let file = folder.appending(path: "draft-context.zip")
         try FileManager.default.moveItem(at: temporary, to: file)
         return file

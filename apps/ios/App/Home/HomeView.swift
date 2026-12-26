@@ -6,22 +6,21 @@ struct HomeView: View {
     @Environment(\.workspace) private var workspace
     @Environment(Router.self) private var router
     @Environment(NeedsYouModel.self) private var needs
-    @AppStorage("home-seen") private var seenSeq = 0
 
     var body: some View {
         @Bindable var router = router
         VStack(spacing: 0) {
             Picker("Home", selection: $router.showsDraftChat) {
                 Text(needs.rows.isEmpty ? "Needs you" : "Needs you (\(needs.rows.count))").tag(false)
-                Text(!router.showsDraftChat && workspace.home.latestSeq > seenSeq && workspace.home.hasLoaded ? "Chat •" : "Chat").tag(true)
+                Text(!router.showsDraftChat && workspace.home.hasNews ? "Chat •" : "Chat").tag(true)
             }
             .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8).accessibilityIdentifier("home-switch")
             OfflineLine(isOffline: workspace.rooms.isOffline)
             if router.showsDraftChat { DraftChatView() } else { NeedsYouView() }
         }
         .background(Color(.background)).navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
-        .onChange(of: workspace.home.latestSeq, initial: true) { _, seq in if router.showsDraftChat { seenSeq = seq } }
-        .onChange(of: router.showsDraftChat) { if router.showsDraftChat { seenSeq = workspace.home.latestSeq } }
+        .onChange(of: workspace.home.latestSeq, initial: true) { if router.showsDraftChat { workspace.home.markSeen() } }
+        .onChange(of: router.showsDraftChat) { if router.showsDraftChat { workspace.home.markSeen() } }
     }
 }
 

@@ -62,6 +62,54 @@ struct HomeTests {
         #expect(inputs.count == 2 && Set(inputs).count == 1)
     }
 
+    @Test func aMessageDraftAlreadyHasIsNotOfferedAgain() async throws {
+        var input = ""
+        let transport = ScriptedTransport { method, path, body in
+            if path.hasSuffix("/home/session") { return (200, #"{"ok":true,"can_reply":true,"session":{"id":"s","model":null}}"#) }
+            if path.hasSuffix("/home/models") { return (200, #"{"models":[]}"#) }
+            if method == "POST", path.hasSuffix("/inputs") { input = body!["clientInputId"]!.string!; return (502, "") }
+            let events = input.isEmpty ? "" : #"{"seq":1,"kind":"user_message","payload":{"text":"[Ada via Draft #\#(input.prefix(8))] hi"},"created_at":"2026-01-01T00:00:00Z"}"#
+            return (200, #"{"page":{"events":[\#(events)],"dependencies":[],"before":null,"hasOlder":false,"hasNewer":false,"through":1,"readThrough":0},"snapshot":{"session":{"id":"s","status":"live","last_seq":1,"revision":1},"inputs":[],"approvals":[]}}"#)
+        }
+        let engine = HomeEngine(api: api(transport), store: try LocalStore(folder: scratchFolder()), signals: nil)
+        await engine.reload()
+        engine.send("hi")
+        try await until("problem") { engine.waiting.first?.problem != nil }
+        #expect(engine.hasUnsent)
+        await engine.reload()
+        #expect(engine.waiting.isEmpty)
+        #expect(engine.items.count == 1)
+        #expect(engine.hasNews)
+        engine.markSeen()
+        #expect(!engine.hasNews)
+    }
+
+    @Test func aLostRetryKeepsTheWordsUntilThePersonDecides() async throws {
+        var listed = #"[{"id":"i1","text":"hi","state":"failed","mine":true,"created_at":"2026-01-01T00:00:00Z"}]"#
+        var sent: [String] = []
+        let transport = ScriptedTransport { method, path, body in
+            if path.hasSuffix("/home/session") { return (200, #"{"ok":true,"can_reply":true,"session":{"id":"s","model":null}}"#) }
+            if path.hasSuffix("/home/models") { return (200, #"{"models":[]}"#) }
+            // The server hid the first message, and then failed.
+            if method == "POST", path.hasSuffix("/inputs/i1") { listed = "[]"; return (500, "") }
+            if method == "POST", path.hasSuffix("/inputs") { sent.append(body!["clientInputId"]!.string!); return (200, "{}") }
+            return (200, #"{"page":{"events":[],"dependencies":[],"before":null,"hasOlder":false,"hasNewer":false,"through":0,"readThrough":0},"snapshot":{"session":{"id":"s","status":"live","last_seq":0,"revision":1},"inputs":\#(listed),"approvals":[]}}"#)
+        }
+        let folder = scratchFolder()
+        let engine = HomeEngine(api: api(transport), store: try LocalStore(folder: folder), signals: nil)
+        await engine.reload()
+        #expect(engine.waiting.first?.problem == "Not sent")
+        await engine.retry("i1")
+        for _ in 0..<3 { await engine.reload() }
+        #expect(engine.waiting.first?.isRetryLost == true)
+        let again = HomeEngine(api: api(transport), store: try LocalStore(folder: folder), signals: nil)
+        await again.reload()
+        #expect(again.waiting.first?.text == "hi")
+        await again.retry("i1")
+        try await until("sent as new") { sent.count == 1 }
+        #expect(sent[0] != "i1")
+    }
+
     @Test func needsYouButtonsFollowTheKind() throws {
         func row(_ json: String) throws -> NeedsYouRow { try DraftJSON.decoder.decode(NeedsYouRow.self, from: Data(json.utf8)) }
         func note(_ type: String, _ ref: String = "null", _ id: String = "null") throws -> [NeedsYouRow.Action] {
