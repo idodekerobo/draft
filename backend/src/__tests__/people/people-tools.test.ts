@@ -290,6 +290,16 @@ describe("people.approve and people.reject", () => {
     expect(await call(asUser(ADMIN), "people.approve", { personId: cory.id })).toMatchObject({ status: "refused", code: "already_decided" });
   });
 
+  it("keeps the first of two decisions made at the same moment", async () => {
+    const { call, db } = setup();
+    await call(asRun(), "people.create", { displayName: "Cory Banks", evidence });
+    const cory = db.tables.people!.find((p) => p.display_name === "Cory Banks")!;
+    const answers = await Promise.all([call(asUser(ADMIN), "people.approve", { personId: cory.id }), call(asUser(ADMIN), "people.reject", { personId: cory.id, reason: "a client" })]);
+    expect(answers.filter((answer) => answer.status === "ok")).toHaveLength(1);
+    expect(answers.find((answer) => answer.status !== "ok")).toMatchObject({ status: "refused", code: "already_decided" });
+    expect(cory.status).toBe(answers[0]!.status === "ok" ? "active" : "rejected");
+  });
+
   it("keeps a rejection reason in the evidence", async () => {
     const { call, db } = setup();
     await call(asRun(), "people.create", { displayName: "Cory Banks", evidence });
