@@ -7,7 +7,8 @@ import Observation
 @Observable
 public final class RoomsEngine {
     public enum LoadState: Equatable, Sendable { case loading, ready, failed }
-    public struct EditAttempt: Equatable, Sendable {
+    public struct EditAttempt: Codable, Equatable, Sendable {
+        var id = UUID()
         public var text: String
         /// Set when the edit did not go through. The text stays so the person can try again.
         public var problem: String?
@@ -17,7 +18,9 @@ public final class RoomsEngine {
     public private(set) var load = LoadState.loading
     public private(set) var isOffline = false
     public private(set) var outbox: [OutboxMessage] = []
-    public private(set) var edits: [String: EditAttempt] = [:]
+    /// Saved, because the new words may exist nowhere else until the server confirms them.
+    public private(set) var edits: [String: EditAttempt] = [:] { didSet { if !stopped, edits != oldValue { try? store.save(edits, key: Self.editsKey) } } }
+    private static let editsKey = "edits", editUnconfirmed = "Draft could not confirm your edit."
     /// How much of each file has been sent, by the file's id on this phone.
     public private(set) var uploads: [String: Double] = [:]
     public let viewerId: String
@@ -62,6 +65,7 @@ public final class RoomsEngine {
         outbox = saved.outbox
         drafts = saved.drafts
         unsavedReads = saved.reads
+        edits = (store.value([String: EditAttempt].self, key: Self.editsKey) ?? [:]).mapValues { EditAttempt(text: $0.text, problem: $0.problem ?? Self.editUnconfirmed) }
         if !saved.people.isEmpty { load = .ready }
         let used = Set((outbox.flatMap(\.files) + drafts.values.flatMap(\.files)).map(\.localName))
         for name in (try? FileManager.default.contentsOfDirectory(atPath: store.filesFolder.path)) ?? [] where !used.contains(name) {
@@ -137,6 +141,10 @@ public final class RoomsEngine {
     public func threadIsTooLong(_ rootId: String) -> Bool {
         guard let thread = state.threads[rootId] else { return false }
         return !thread.isStale && !thread.isComplete
+    }
+    /// The server would take one more reply, and then never show it to anyone who opens the thread.
+    public func threadIsFull(_ rootId: String, in roomId: String) -> Bool {
+        max(state.threads[rootId]?.replies.count ?? 0, root(rootId, in: roomId)?.replyCount ?? 0) >= RoomLimits.repliesPerThread
     }
 
     // MARK: Live updates
@@ -236,7 +244,7 @@ public final class RoomsEngine {
             try? store.save(people: fresh.people)
             for room in fresh.rooms where (removedAt[room.id] ?? 0) < asked {
                 // A read that landed since the question is not in this answer.
-                if (readAt[room.id] ?? 0) > asked { repair(room.id) } else { await take(room) }
+                if (readAt[room.id] ?? 0) > asked { repair(room.id) } else { await take(room, asked: asked) }
             }
             load = .ready
             isOffline = false
@@ -271,7 +279,7 @@ public final class RoomsEngine {
                     guard !stopped, (removedAt[roomId] ?? 0) < asked else { break }
                     if (readAt[roomId] ?? 0) > asked, attempts < 3 { attempts += 1; repairAgain.insert(roomId); continue }
                     if state.rooms[roomId] == nil { clock += 1; addedAt[roomId] = clock }
-                    await take(fresh)
+                    await take(fresh, asked: asked)
                     if waiting[roomId]?.isEmpty == false, attempts < 3 { attempts += 1; repairAgain.insert(roomId) }
                 } catch let error as APIError where error.code == "room_not_found" {
                     drop(roomId)
@@ -283,7 +291,7 @@ public final class RoomsEngine {
         }
     }
 
-    private func drop(_ roomId: String) {
+    func drop(_ roomId: String) {
         guard !stopped else { return }
         clock += 1
         removedAt[roomId] = clock
@@ -293,7 +301,7 @@ public final class RoomsEngine {
     }
 
     /// Puts a fetched room in place, with loaded history fetched again when a change was missed, then applies what waited for it.
-    private func take(_ fresh: Room) async {
+    private func take(_ fresh: Room, asked: Int) async {
         var older: [RoomMessage] = []
         if state.missedChanges(fresh), let first = fresh.messages.first?.seq, let oldest = state.rooms[fresh.id]?.room.messages.first?.seq, oldest < first {
             var before = first
@@ -304,12 +312,14 @@ public final class RoomsEngine {
             }
             // Without the whole stretch the list would have a hole, so older pages load again as the person scrolls.
             if before > oldest { older = [] }
-            guard !stopped else { return }
+            // The person can lose the room while its history loads.
+            guard !stopped, (removedAt[fresh.id] ?? 0) < asked else { return }
         }
+        let before = state.rooms[fresh.id]?.room
         guard state.applySnapshot(fresh, older: older, unsavedReads: unsavedReads) else { return drainWaiting(fresh.id) }
         for message in fresh.messages where outbox.contains(where: { $0.id == message.id }) { forget(message.id, saving: fresh.id) }
         drainWaiting(fresh.id)
-        save([fresh.id])
+        if state.rooms[fresh.id]?.room != before { save([fresh.id]) }
         let stale = state.threads.filter { $0.value.roomId == fresh.id && $0.value.isStale && openThreads.contains($0.key) }
         for rootId in stale.keys { Task { await loadThread(rootId: rootId, roomId: fresh.id) } }
     }
@@ -334,8 +344,11 @@ public final class RoomsEngine {
     public func loadOlder(_ roomId: String) async -> Bool {
         for attempt in 0..<4 {
             guard let held = state.rooms[roomId], !held.reachedStart, let first = held.room.messages.first?.seq else { return true }
+            clock += 1
+            let asked = clock
             guard let page = try? await api.older(roomId: roomId, before: first), !stopped else { return false }
-            // A change that landed during the request may be missing from the page, so it is asked for again.
+            // A change or a read that landed during the request may be missing from the page, so it is asked for again.
+            if (readAt[roomId] ?? 0) > asked, attempt < 3 { continue }
             if state.rooms[roomId]?.room.lastChangeSeq != held.room.lastChangeSeq, attempt < 3 { continue }
             guard state.rooms[roomId]?.room.lastChangeSeq == held.room.lastChangeSeq else { return false }
             if state.prepend(page, to: roomId, before: first, generation: held.generation) { return true }
@@ -354,8 +367,11 @@ public final class RoomsEngine {
     private func loadThread(rootId: String, roomId: String) async -> Bool {
         for attempt in 0..<4 {
             guard let held = state.rooms[roomId] else { return false }
+            clock += 1
+            let asked = clock
             guard let seq = root(rootId, in: roomId)?.seq, let replies = try? await api.replies(roomId: roomId, rootId: rootId),
                   let root = try? await api.older(roomId: roomId, before: seq + 1).last, root.id == rootId, !stopped else { return false }
+            if (readAt[roomId] ?? 0) > asked, attempt < 3 { continue }
             if state.rooms[roomId]?.room.lastChangeSeq != held.room.lastChangeSeq, attempt < 3 { continue }
             if state.setReplies(replies, root: root, roomId: roomId, generation: held.generation) {
                 state.setSummary(root)
@@ -398,7 +414,7 @@ public final class RoomsEngine {
         guard !stopped else { throw CancellationError() }
         clock += 1
         addedAt[room.id] = clock
-        await take(room)
+        await take(room, asked: clock)
         return state.rooms[room.id]?.room ?? room
     }
 
@@ -449,7 +465,7 @@ public final class RoomsEngine {
         pump(message.roomId)
     }
 
-    public var hasUnsent: Bool { !outbox.isEmpty }
+    public var hasUnsent: Bool { !outbox.isEmpty || !edits.isEmpty }
 
     private func resumeSending() { Set(outbox.map(\.roomId)).forEach(pump) }
 
@@ -493,6 +509,9 @@ public final class RoomsEngine {
 
     private func deliver(_ given: OutboxMessage) async throws {
         var message = given
+        if let rootId = message.threadRootId, !message.mayHaveArrived, threadIsFull(rootId, in: message.roomId) {
+            throw APIError.refused(code: "thread_full", status: 0, message: nil, field: nil)
+        }
         // An old upload can be deleted by the server while the message claims it. The phone still has the bytes, and the
         // server answers with the first message for a known id, whatever files come with it.
         if message.files.contains(where: \.isStale) {
@@ -585,40 +604,60 @@ public final class RoomsEngine {
     // MARK: Editing
 
     /// Shows the new text at once. The saved text stays below it until the server answers.
+    /// Edits of one message go one after the other, so the last one written is the last one saved.
     @discardableResult
     public func edit(_ message: RoomMessage, body: String) async -> Bool {
         guard message.isOwn(viewerId), !stopped else { return false }
-        edits[message.id] = EditAttempt(text: body)
+        let attempt = EditAttempt(text: body), before = editing[message.id]
+        edits[message.id] = attempt
+        let task = Task { [self] in
+            _ = await before?.value
+            // A newer edit took its place while it waited.
+            guard !stopped, edits[message.id]?.id == attempt.id else { return true }
+            return await save(attempt, of: message)
+        }
+        editing[message.id] = task
+        defer { if editing[message.id] == task { editing[message.id] = nil } }
+        return await task.value
+    }
+    @ObservationIgnored private var editing: [String: Task<Bool, Never>] = [:]
+
+    private func save(_ attempt: EditAttempt, of message: RoomMessage) async -> Bool {
+        let body = attempt.text
+        func end(_ problem: String?) {
+            guard edits[message.id]?.id == attempt.id else { return }
+            if let problem { edits[message.id]?.problem = problem } else { edits[message.id] = nil }
+        }
         do {
             let saved = try await api.edit(roomId: message.roomId, messageId: message.id, body: body)
             guard !stopped else { return false }
             receive(saved)
             await repairs[message.roomId]?.value
-            edits[message.id] = nil
+            end(nil)
             return true
         } catch let error as APIError {
             guard !stopped else { return false }
-            if case .refused = error { edits[message.id]?.problem = Self.reason(error); return false }
-            edits[message.id]?.problem = error == .offline ? "You are offline. Your edit was not saved." : "Draft could not confirm your edit."
-            if error != .offline || !isOffline { await confirmEdit(message, body) }
+            if case .refused = error { end(Self.reason(error)); return false }
+            end(error == .offline ? "You are offline. Your edit was not saved." : Self.editUnconfirmed)
+            if error != .offline || !isOffline, await holds(message, body) { end(nil) }
             return false
         } catch {
-            edits[message.id] = nil
+            if !stopped { end(Self.editUnconfirmed) }
             return false
         }
     }
 
     /// The answer to an edit was lost. Reads the place that holds the message to see whether it was saved.
-    private func confirmEdit(_ message: RoomMessage, _ body: String) async {
+    private func holds(_ message: RoomMessage, _ body: String) async -> Bool {
         let found: RoomMessage?
         if let rootId = message.threadRootId {
             found = try? await api.replies(roomId: message.roomId, rootId: rootId).first { $0.id == message.id }
         } else {
             found = try? await api.older(roomId: message.roomId, before: message.seq + 1).last { $0.id == message.id }
         }
-        guard !stopped, let found, found.body == body else { return }
-        edits[message.id] = nil
+        guard !stopped, let found, found.body == body else { return false }
         receive(found)
+        return true
     }
 
     public func forgetEdit(_ id: String) { edits[id] = nil }
@@ -662,11 +701,11 @@ public final class RoomsEngine {
 
     private func save(_ roomIds: Set<String>) {
         guard !stopped else { return }
-        try? store.save(rooms: roomIds.compactMap { state.rooms[$0]?.room })
+        store.saveLater(rooms: roomIds.compactMap { state.rooms[$0]?.room })
     }
     private func saveThread(_ rootId: String) {
         guard !stopped, let thread = state.threads[rootId] else { return }
-        try? store.save(thread: thread, rootId: rootId)
+        store.saveLater(thread: thread, rootId: rootId)
     }
 
     // MARK: Words
@@ -676,6 +715,7 @@ public final class RoomsEngine {
         case "room_not_found": "This chat isn't available any more."
         case "room_archived": "This chat is archived."
         case "thread_not_found": "This thread isn't available any more."
+        case "thread_full": "This thread is full. Send it in the chat instead."
         case "message_not_found": "This message can't be edited."
         case "message_empty": "Write something first."
         case "too_many_files": "Send up to 10 files at a time."

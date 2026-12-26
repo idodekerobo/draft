@@ -7,16 +7,20 @@ struct RoomsEngineTests {
     final class Phone {
         let server: FakeServer, api: FakeAPI, folder: URL, person: String
         private(set) var engine: RoomsEngine
+        private var store: LocalStore
         @MainActor init(_ server: FakeServer, _ person: String = "ada") throws {
             self.server = server; self.person = person
             api = FakeAPI(server, person); folder = scratchFolder()
-            engine = RoomsEngine(viewerId: person, api: api, store: try LocalStore(folder: folder), signals: FakeSignals(server: server, person: person), retryDelay: { _ in .milliseconds(3) })
+            store = try LocalStore(folder: folder)
+            engine = RoomsEngine(viewerId: person, api: api, store: store, signals: FakeSignals(server: server, person: person), retryDelay: { _ in .milliseconds(3) })
         }
         /// iOS ends the app without a word, and the person opens it again.
         @MainActor func relaunch() throws {
             engine.pause()
             let old = engine
-            engine = RoomsEngine(viewerId: person, api: api, store: try LocalStore(folder: folder), signals: FakeSignals(server: server, person: person), retryDelay: { _ in .milliseconds(3) })
+            store.finishWriting()
+            store = try LocalStore(folder: folder)
+            engine = RoomsEngine(viewerId: person, api: api, store: store, signals: FakeSignals(server: server, person: person), retryDelay: { _ in .milliseconds(3) })
             _ = old
         }
         @MainActor func bodies(_ room: String) -> [String] { engine.room(room)?.messages.map(\.body) ?? [] }
@@ -210,6 +214,65 @@ struct RoomsEngineTests {
         #expect(await phone.engine.edit(phone.engine.room("r")!.messages[0], body: "offline") == false)
         #expect(phone.bodies("r") == ["after"])
         #expect(phone.engine.edits[mine.id]?.problem != nil)
+        try phone.relaunch()
+        #expect(phone.engine.edits[mine.id]?.text == "offline")
+    }
+
+    @Test func editsOfOneMessageAreSavedInOrder() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let mine = try server.post("r", by: "ada", "before")
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        var isHeld = true
+        phone.api.beforeAnswer = { what in
+            guard what == "edit", isHeld else { return }
+            while isHeld { try? await Task.sleep(for: .milliseconds(2)) }
+            phone.api.offline = true
+        }
+        let message = phone.engine.room("r")!.messages[0]
+        async let first = phone.engine.edit(message, body: "first")
+        try await until("the first is on its way") { server.messages["r"]![0].body == "first" }
+        async let second = phone.engine.edit(message, body: "second")
+        try await until("the second waits") { phone.engine.edits[mine.id]?.text == "second" }
+        isHeld = false
+        _ = await (first, second)
+        #expect(phone.engine.edits[mine.id]?.text == "second")
+        #expect(phone.engine.edits[mine.id]?.problem != nil)
+    }
+
+    @Test func aRoomLostDuringARepairDoesNotComeBack() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        for index in 0..<90 { try server.post("r", by: "sam", "\(index)") }
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        #expect(await phone.engine.loadOlder("r"))
+        try server.post("r", by: "sam", "missed")
+        var removed = false
+        phone.api.beforeAnswer = { what in
+            guard what == "older", !removed else { return }
+            removed = true
+            server.locked { server.rooms["r"] = nil }
+            await phone.engine.drop("r")
+        }
+        phone.engine.repair("r")
+        try await until("removed") { removed }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(phone.engine.room("r") == nil)
+        try phone.relaunch()
+        #expect(phone.engine.room("r") == nil)
+    }
+
+    @Test func aFullThreadTakesNoMoreReplies() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let root = try server.post("r", by: "sam", "root")
+        for index in 0..<500 { try server.post("r", by: "sam", "\(index)", root: root.id) }
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        #expect(await phone.engine.openThread(rootId: root.id, roomId: "r"))
+        #expect(phone.engine.threadIsFull(root.id, in: "r"))
+        phone.engine.send(roomId: "r", threadRootId: root.id, body: "one too many", files: [])
+        try await until("refused") { phone.engine.outbox.first?.isFailed == true }
+        #expect(phone.api.sent.isEmpty)
     }
 
     @Test func readsAreKeptUntilTheServerHasThem() async throws {
@@ -344,7 +407,7 @@ struct RoomsEngineTests {
         server.deaf = []
         phones.forEach { $0.api.loseAnswers = 0 }
         phones.forEach { $0.engine.networkReturned() }
-        try await until("outboxes") { phones.allSatisfy { !$0.engine.hasUnsent } }
+        try await until("outboxes") { phones.allSatisfy { $0.engine.outbox.isEmpty } }
         for phone in phones {
             phone.engine.flushReads()
             try await Task.sleep(for: .milliseconds(30))

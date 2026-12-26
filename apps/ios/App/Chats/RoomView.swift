@@ -93,7 +93,7 @@ struct RoomView: View {
         var rows = ChatRowItem.pending(engine.pending(roomId: roomId, threadRootId: nil), saved: room.messages, engine: engine)
         rows += ChatRowItem.rows(room.messages, engine: engine, newAfter: newAfter)
         if engine.reachedStart(roomId) {
-            rows.append(.start(room.kind == .channel ? "This is the start of # \(title). Everyone in your workspace can read it." : "This is the start of your chat with \(title)."))
+            rows.append(.start(room.kind == .channel ? "This is the start of # \(title). Everyone in your workspace can read it." : room.isGroup ? "This is the start of \(title)." : "This is the start of your chat with \(title)."))
         } else { rows.append(older == .failed ? .failed : .loading) }
         return rows
     }
@@ -212,6 +212,8 @@ struct ThreadView: View {
                     Text("This thread is too long to show in full, so you can't reply here.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-too-long")
                 } else if failed, !isComplete {
                     Failed(text: engine.isOffline ? "You need a connection to load this thread." : "Could not load the replies.", retry: load)
+                } else if isComplete, engine.threadIsFull(rootId, in: roomId) {
+                    Text("This thread is full. Go on in the chat.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-full")
                 } else if isComplete {
                     Composer(roomId: roomId, threadRootId: rootId, prompt: "Reply", editing: $editing) { toEnd += 1 }
                 } else { ProgressView().padding(16).accessibilityLabel("Loading replies") }

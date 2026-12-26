@@ -129,17 +129,34 @@ public final class LocalStore: @unchecked Sendable {
     /// Saves rooms with their newest messages, and in the same step drops outbox rows the server has confirmed.
     public func save(rooms: [Room], removingFromOutbox confirmed: [String] = []) throws {
         try queue.write { db in
-            for room in rooms {
-                var head = room
-                head.messages = []
-                try db.execute(sql: "INSERT OR REPLACE INTO room (id, json) VALUES (?, ?)", arguments: [room.id, try DraftJSON.encoder.encode(head)])
-                try db.execute(sql: "DELETE FROM message WHERE roomId = ?", arguments: [room.id])
-                let insert = try db.makeStatement(sql: "INSERT OR REPLACE INTO message (id, roomId, seq, json) VALUES (?, ?, ?, ?)")
-                for message in room.messages.suffix(RoomLimits.pageSize) {
-                    try insert.execute(arguments: [message.id, room.id, message.seq, try DraftJSON.encoder.encode(message)])
-                }
-            }
+            try Self.write(rooms, db)
             for id in confirmed { try db.execute(sql: "DELETE FROM outbox WHERE id = ?", arguments: [id]) }
+        }
+    }
+
+    /// Writes without making the screen wait. Every write goes through one queue, so the order stays the same.
+    public func saveLater(rooms: [Room]) {
+        guard !rooms.isEmpty else { return }
+        queue.asyncWrite({ try Self.write(rooms, $0) }, completion: { _, _ in })
+    }
+    public func saveLater(thread: RoomsState.Thread, rootId: String) {
+        queue.asyncWrite({ db in
+            try db.execute(sql: "INSERT OR REPLACE INTO thread (rootId, roomId, json) VALUES (?, ?, ?)", arguments: [rootId, thread.roomId, try DraftJSON.encoder.encode(thread)])
+        }, completion: { _, _ in })
+    }
+    /// Waits until everything asked for so far is written.
+    func finishWriting() { try? queue.write { _ in } }
+
+    private static func write(_ rooms: [Room], _ db: Database) throws {
+        for room in rooms {
+            var head = room
+            head.messages = []
+            try db.execute(sql: "INSERT OR REPLACE INTO room (id, json) VALUES (?, ?)", arguments: [room.id, try DraftJSON.encoder.encode(head)])
+            try db.execute(sql: "DELETE FROM message WHERE roomId = ?", arguments: [room.id])
+            let insert = try db.makeStatement(sql: "INSERT OR REPLACE INTO message (id, roomId, seq, json) VALUES (?, ?, ?, ?)")
+            for message in room.messages.suffix(RoomLimits.pageSize) {
+                try insert.execute(arguments: [message.id, room.id, message.seq, try DraftJSON.encoder.encode(message)])
+            }
         }
     }
 
@@ -148,11 +165,6 @@ public final class LocalStore: @unchecked Sendable {
             try db.execute(sql: "DELETE FROM person")
             for person in people { try db.execute(sql: "INSERT OR REPLACE INTO person (id, name) VALUES (?, ?)", arguments: [person.id, person.name]) }
         }
-    }
-
-    public func save(thread: RoomsState.Thread, rootId: String) throws {
-        let json = try DraftJSON.encoder.encode(thread)
-        try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO thread (rootId, roomId, json) VALUES (?, ?, ?)", arguments: [rootId, thread.roomId, json]) }
     }
 
     public func remove(rooms ids: [String]) throws {
