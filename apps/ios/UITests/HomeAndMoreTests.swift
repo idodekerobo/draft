@@ -13,6 +13,8 @@ final class HomeAndMoreTests: DraftTestCase {
         wait(action, 10, "Undo brings the row back")
         action.buttons["Done"].tap()
         XCTAssert(action.waitForNonExistence(timeout: 10))
+        // The cards below slide up.
+        sleep(1)
         element("answer").tap(); element("answer").typeText("The second week")
         app.buttons["Send answer"].tap()
         XCTAssert(element("needs-Question").waitForNonExistence(timeout: 10))
