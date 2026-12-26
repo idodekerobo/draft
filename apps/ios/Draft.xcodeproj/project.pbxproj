@@ -1,0 +1,38 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		D0000000000000000000A001 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (D0000000000000000000A003); path = App; sourceTree = "<group>"; };
+		D0000000000000000000A002 /* UITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		D0000000000000000000A003 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist); target = D0000000000000000000B001; };
+		D0000000000000000000A004 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = App.xcconfig; path = Config/App.xcconfig; sourceTree = "<group>"; };
+		D0000000000000000000A005 /* Draft.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Draft.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0000000000000000000A006 /* DraftUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DraftUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0000000000000000000A007 /* DraftKit in Frameworks */ = {isa = PBXBuildFile; productRef = D0000000000000000000A008; };
+		D0000000000000000000A008 /* DraftKit */ = {isa = XCSwiftPackageProductDependency; package = D0000000000000000000A009; productName = DraftKit; };
+		D0000000000000000000A009 = {isa = XCLocalSwiftPackageReference; relativePath = DraftKit; };
+		D0000000000000000000A010 = {isa = PBXGroup; children = (D0000000000000000000A001, D0000000000000000000A002, D0000000000000000000A004, D0000000000000000000A011); sourceTree = "<group>"; };
+		D0000000000000000000A011 /* Products */ = {isa = PBXGroup; children = (D0000000000000000000A005, D0000000000000000000A006); name = Products; sourceTree = "<group>"; };
+		D0000000000000000000A012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D0000000000000000000A013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D0000000000000000000A007); runOnlyForDeploymentPostprocessing = 0; };
+		D0000000000000000000A014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D0000000000000000000A015 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D0000000000000000000A016 = {isa = PBXTargetDependency; target = D0000000000000000000B001; targetProxy = D0000000000000000000A017; };
+		D0000000000000000000A017 = {isa = PBXContainerItemProxy; containerPortal = D0000000000000000000C001; proxyType = 1; remoteGlobalIDString = D0000000000000000000B001; remoteInfo = Draft; };
+		D0000000000000000000B001 /* Draft */ = {isa = PBXNativeTarget; buildConfigurationList = D0000000000000000000D001; buildPhases = (D0000000000000000000A012, D0000000000000000000A013, D0000000000000000000A014); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (D0000000000000000000A001); name = Draft; packageProductDependencies = (D0000000000000000000A008); productName = Draft; productReference = D0000000000000000000A005; productType = "com.apple.product-type.application"; };
+		D0000000000000000000B002 /* DraftUITests */ = {isa = PBXNativeTarget; buildConfigurationList = D0000000000000000000D002; buildPhases = (D0000000000000000000A015); buildRules = (); dependencies = (D0000000000000000000A016); fileSystemSynchronizedGroups = (D0000000000000000000A002); name = DraftUITests; productName = DraftUITests; productReference = D0000000000000000000A006; productType = "com.apple.product-type.bundle.ui-testing"; };
+		D0000000000000000000C001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2630; TargetAttributes = {D0000000000000000000B002 = {TestTargetID = D0000000000000000000B001; }; }; }; buildConfigurationList = D0000000000000000000D003; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = D0000000000000000000A010; packageReferences = (D0000000000000000000A009); preferredProjectObjectVersion = 77; productRefGroup = D0000000000000000000A011; projectDirPath = ""; projectRoot = ""; targets = (D0000000000000000000B001, D0000000000000000000B002); };
+		D0000000000000000000D001 = {isa = XCConfigurationList; buildConfigurations = (D0000000000000000000E001, D0000000000000000000E002); defaultConfigurationName = Release; };
+		D0000000000000000000D002 = {isa = XCConfigurationList; buildConfigurations = (D0000000000000000000E003, D0000000000000000000E004); defaultConfigurationName = Release; };
+		D0000000000000000000D003 = {isa = XCConfigurationList; buildConfigurations = (D0000000000000000000E005, D0000000000000000000E006); defaultConfigurationName = Release; };
+		D0000000000000000000E001 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = App/Info.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)"; PRODUCT_NAME = Draft; }; };
+		D0000000000000000000E002 = {isa = XCBuildConfiguration; name = Release; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = App/Info.plist; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)"; PRODUCT_NAME = Draft; }; };
+		D0000000000000000000E003 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = us.draftai.draft.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = Draft; }; };
+		D0000000000000000000E004 = {isa = XCBuildConfiguration; name = Release; buildSettings = {GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = us.draftai.draft.uitests; PRODUCT_NAME = "$(TARGET_NAME)"; TEST_TARGET_NAME = Draft; }; };
+		D0000000000000000000E005 = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = D0000000000000000000A004; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; }; };
+		D0000000000000000000E006 = {isa = XCBuildConfiguration; name = Release; baseConfigurationReference = D0000000000000000000A004; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; ENABLE_USER_SCRIPT_SANDBOXING = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; VALIDATE_PRODUCT = YES; }; };
+	};
+	rootObject = D0000000000000000000C001;
+}

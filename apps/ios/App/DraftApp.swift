@@ -1,0 +1,84 @@
+import DraftKit
+import Network
+import SwiftUI
+
+@main
+struct DraftApp: App {
+    @State private var account = Account(environment: .current)
+    @State private var toasts = Toasts()
+    @AppStorage("appearance") private var appearance = Appearance.system
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(account)
+                .environment(toasts)
+                .overlay(alignment: .top) { ToastView(toasts: toasts) }
+                // iOS keeps a picture of the app for the app switcher. It must not show a private chat.
+                .overlay { if scenePhase != .active, account.workspace != nil { Color(.background).ignoresSafeArea().overlay { RoundedRectangle(cornerRadius: 18).fill(LinearGradient.brand).frame(width: 72, height: 72) } } }
+                .preferredColorScheme(appearance.scheme)
+                .tint(Color(.accent))
+                .task { await account.launch() }
+                .task { await watchNetwork() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: Task { await account.enteredForeground() }
+            case .background: BackgroundWork.finishSending(account)
+            default: break
+            }
+        }
+    }
+
+    private func watchNetwork() async {
+        var wasReachable: Bool?
+        for await path in NWPathMonitor() {
+            let reachable = path.status == .satisfied
+            if reachable, wasReachable == false { await account.networkReturned() }
+            wasReachable = reachable
+        }
+    }
+}
+
+/// Gives a message or a file that is being sent the time iOS allows after the person leaves the app.
+@MainActor
+enum BackgroundWork {
+    static func finishSending(_ account: Account) {
+        guard let rooms = account.workspace?.rooms, rooms.outbox.contains(where: { !$0.isFailed }) else { return account.enteredBackground() }
+        var id = UIBackgroundTaskIdentifier.invalid
+        var isDone = false
+        func end() {
+            guard !isDone else { return }
+            isDone = true
+            if UIApplication.shared.applicationState == .background { account.enteredBackground() }
+            UIApplication.shared.endBackgroundTask(id)
+        }
+        id = UIApplication.shared.beginBackgroundTask { end() }
+        Task {
+            while !isDone, UIApplication.shared.applicationState == .background, rooms.outbox.contains(where: { !$0.isFailed }) { try? await Task.sleep(for: .milliseconds(300)) }
+            end()
+        }
+    }
+}
+
+extension DraftEnvironment {
+    static let current: DraftEnvironment = {
+        func text(_ key: String) -> String {
+            guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String, !value.isEmpty else {
+                fatalError("\(key) is missing. Run apps/ios/scripts/configure.sh before you build.")
+            }
+            return value
+        }
+        func url(_ key: String) -> URL { URL(string: text(key))! }
+        return DraftEnvironment(name: text("DraftEnvironment"), apiURL: url("DraftAPIURL"), webURL: url("DraftWebURL"), supabaseURL: url("DraftSupabaseURL"),
+                                supabaseKey: text("DraftSupabaseKey"), callbackScheme: text("DraftCallbackScheme"))
+    }()
+}
+
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var scheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
+}

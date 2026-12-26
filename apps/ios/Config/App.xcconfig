@@ -1,0 +1,7 @@
+// Written by scripts/configure.sh from the environment you pick. It is not in git.
+#include? "Generated.xcconfig"
+
+DEVELOPMENT_TEAM = 89578BNFFJ
+CODE_SIGN_STYLE = Automatic
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
