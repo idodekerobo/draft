@@ -18,34 +18,38 @@ struct Composer: View {
     @State private var draft = Draft()
     @State private var editText = ""
     @State private var picked: [PhotosPickerItem] = []
-    @State private var preparing = 0
     @State private var sheet: Sheet?
     @State private var asksForCamera = false
-    @State private var saveTimer: Task<Void, Never>?
     @FocusState private var isFocused: Bool
     private enum Sheet: String, Identifiable { case camera, photos, files; var id: String { rawValue } }
 
     private var engine: RoomsEngine { workspace.rooms }
     private var place: String { threadRootId ?? roomId }
+    private var preparing: Int { engine.preparing[place] ?? 0 }
     private var text: Binding<String> { editing == nil ? $draft.text : $editText }
-    private var isTooLong: Bool { text.wrappedValue.count > RoomLimits.messageCharacters }
+    /// Counted as the server counts it.
+    private var length: Int { text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count }
+    private var isTooLong: Bool { length > RoomLimits.messageCharacters }
+    private var extraFiles: Int { editing == nil ? draft.files.count - RoomLimits.filesPerMessage : 0 }
     private var canSend: Bool {
-        if isTooLong { return false }
+        if isTooLong || extraFiles > 0 { return false }
         return editing == nil ? !draft.isEmpty && preparing == 0 : !editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !engine.isOffline
     }
 
     var body: some View {
         pickers
-        .onAppear { draft = engine.draft(place) }
-        .onDisappear(perform: save)
-        .onChange(of: draft) { saveTimer?.cancel(); saveTimer = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { save() } } }
-        .onChange(of: scenePhase) { save() }
-        .onChange(of: engine.attachments) { draft.files += engine.draft(place).files.filter { file in !draft.files.contains { $0.id == file.id } } }
-        .onChange(of: editing) { _, message in
-            guard let message else { return }
-            editText = engine.edits[message.id]?.text ?? message.body
-            isFocused = true
-        }
+        .onAppear { draft = engine.draft(place); showEdit() }
+        .onDisappear { engine.saveDrafts() }
+        .onChange(of: draft) { engine.keep(draft: draft, place: place) }
+        .onChange(of: scenePhase) { engine.saveDrafts() }
+        .onChange(of: engine.draftChanges) { draft = engine.draft(place) }
+        .onChange(of: editing) { showEdit() }
+    }
+
+    private func showEdit() {
+        guard let message = editing else { return }
+        editText = engine.edits[message.id]?.text ?? message.body
+        isFocused = true
     }
 
     private var pickers: some View {
@@ -73,7 +77,8 @@ struct Composer: View {
             }
             if editing == nil, !draft.files.isEmpty || preparing > 0 { tiles }
             TextField(prompt, text: text, axis: .vertical).lineLimit(1...8).focused($isFocused).padding(.horizontal, 14).padding(.vertical, 10).accessibilityIdentifier("composer")
-            if isTooLong { Text("\(text.wrappedValue.count - RoomLimits.messageCharacters) characters too long").font(.footnote).foregroundStyle(Color(.bad)).padding(.horizontal, 14) }
+            if isTooLong { Text("\(length - RoomLimits.messageCharacters) characters too long").font(.footnote).foregroundStyle(Color(.bad)).padding(.horizontal, 14) }
+            if extraFiles > 0 { Text("Send up to 10 files at a time. Take out \(extraFiles).").font(.footnote).foregroundStyle(Color(.bad)).padding(.horizontal, 14) }
             HStack(spacing: 4) {
                 if editing == nil {
                     Menu {
@@ -101,7 +106,7 @@ struct Composer: View {
             HStack(spacing: 10) {
                 ForEach(draft.files) { file in
                     LocalFileTile(file: file, side: 72).overlay(alignment: .topTrailing) {
-                        Button { draft.files.removeAll { $0.id == file.id }; engine.deleteFiles([file]); save() } label: {
+                        Button { draft.files.removeAll { $0.id == file.id }; engine.save(draft: draft, place: place); engine.deleteFiles([file]) } label: {
                             Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.65)).font(.title3).frame(width: 36, height: 36, alignment: .topTrailing)
                         }.offset(x: 6, y: -6).accessibilityLabel("Remove \(file.name)")
                     }
@@ -113,8 +118,6 @@ struct Composer: View {
 
     private func shows(_ kind: Sheet) -> Binding<Bool> { Binding(get: { sheet == kind }, set: { if !$0, sheet == kind { sheet = nil } }) }
 
-    private func save() { saveTimer?.cancel(); engine.save(draft: draft, place: place) }
-
     // MARK: Sending
 
     private func submit() {
@@ -125,7 +128,6 @@ struct Composer: View {
             if words != message.body || engine.isSaving(edit: message.id) { Task { await engine.edit(message, body: words) } } else { engine.forgetEdit(message.id) }
             return
         }
-        saveTimer?.cancel()
         let sent = draft
         guard engine.send(roomId: roomId, threadRootId: threadRootId, body: sent.text.trimmingCharacters(in: .whitespacesAndNewlines), files: sent.files) else {
             return toasts.show("Your phone could not save the message. Free some space and try again.", isError: true)
@@ -170,12 +172,12 @@ struct Composer: View {
     }
 
     private func add(count: Int, _ sources: @escaping () async throws -> [(url: URL, name: String, isOurs: Bool)]) {
-        guard draft.files.count + preparing + count <= RoomLimits.filesPerMessage else { return toasts.show("Send up to 10 files at a time.", isError: true) }
-        preparing += count
+        engine.keep(draft: draft, place: place)
+        guard engine.reserve(count, in: place) else { return toasts.show("Send up to 10 files at a time.", isError: true) }
         let folder = engine.localCopy(OutboxFile(name: "", sizeBytes: 0, mime: nil, localName: "x")).deletingLastPathComponent()
         let engine = engine, place = place
         Task {
-            defer { preparing -= count }
+            defer { engine.release(count, in: place) }
             do {
                 for source in try await sources() {
                     let isOpen = !source.isOurs && source.url.startAccessingSecurityScopedResource()

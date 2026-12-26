@@ -208,13 +208,13 @@ struct ThreadView: View {
                 MessageList(rows: rows(root, thread), toEnd: toEnd, onNearStart: {}, onAtEnd: { isAtEnd = $0; markRead() }) { row in
                     ChatRowView(row: row, actions: MessageActions(showMenu: { menu = $0 }, retryEdit: { editing = $0 }), retryOlder: {}).modifier(cells)
                 }
-                if engine.threadIsTooLong(rootId) {
+                if editing == nil, engine.threadIsTooLong(rootId) {
                     Text("This thread is too long to show in full, so you can't reply here.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-too-long")
                 } else if failed, !isComplete {
                     Failed(text: engine.isOffline ? "You need a connection to load this thread." : "Could not load the replies.", retry: load)
                 } else if isComplete, editing == nil, engine.threadIsFull(rootId, in: roomId) {
                     Text("This thread is full. Go on in the chat.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-full")
-                } else if isComplete {
+                } else if isComplete || editing != nil {
                     Composer(roomId: roomId, threadRootId: rootId, prompt: "Reply", editing: $editing) { toEnd += 1 }
                 } else { ProgressView().padding(16).accessibilityLabel("Loading replies") }
                 Color.clear.frame(height: 0).navigationTitle("Thread").toolbar {

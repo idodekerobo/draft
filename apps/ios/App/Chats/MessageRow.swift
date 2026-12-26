@@ -171,6 +171,7 @@ private struct PendingRow: View {
     let message: OutboxMessage
     let progress: Double?
     @Environment(\.workspace) private var workspace
+    @Environment(Toasts.self) private var toasts
     @State private var isAsking = false
 
     var body: some View {
@@ -188,6 +189,10 @@ private struct PendingRow: View {
                     Text(reason).font(.footnote).foregroundStyle(Color(.bad))
                     HStack(spacing: 20) {
                         Button("Try again") { workspace.rooms.retry(message.id) }.accessibilityIdentifier("retry-message")
+                        Button(message.mayHaveArrived ? "Copy to draft" : "Edit") {
+                            guard let place = workspace.rooms.editAgain(message.id) else { return toasts.show("Your phone could not save the draft. Free some space and try again.", isError: true) }
+                            if place != message.threadRootId ?? message.roomId { toasts.show("It is in the chat's message box now.") }
+                        }.accessibilityIdentifier("edit-unsent")
                         Button("Delete", role: .destructive) { isAsking = true }
                     }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
                 }

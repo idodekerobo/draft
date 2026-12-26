@@ -16,7 +16,10 @@ public final class HomeEngine {
         public var isRetryLost: Bool?
         /// The Home thread it was first sent to. The same id must never go to another one.
         public var sessionId: String?
+        /// A send was tried and its answer was lost, so Draft may already have it.
+        public var mayHaveArrived: Bool?
     }
+    public enum DiscardProblem: Error { case alreadyTaken }
     struct Saved: Codable { var sessionId: String; var events: [SessionEvent] }
 
     public private(set) var items: [TranscriptItem] = []
@@ -37,6 +40,8 @@ public final class HomeEngine {
     private var seen: Seen?
     public var hasNews: Bool { hasLoaded && latestSeq > (seen?.sessionId == sessionId ? seen?.seq ?? 0 : 0) }
 
+    /// Off until the server says that this person may still write here, so waiting words never go to a workspace they left.
+    @ObservationIgnored public var maySend = true { didSet { if maySend, !oldValue { deliver() } } }
     @ObservationIgnored private let api: WorkspaceAPI
     @ObservationIgnored private let store: LocalStore
     @ObservationIgnored private let signals: SignalSource?
@@ -62,7 +67,7 @@ public final class HomeEngine {
     @ObservationIgnored private var stopped = false
 
     private static let savedKey = "home", waitingKey = "home-waiting", seenKey = "home-seen"
-    private static let retryLost = "Retry not confirmed. It may have been sent."
+    private static let retryLost = "Retry not confirmed. It may have been sent.", threadEnded = "Not sent. This chat started over."
     static let safetyCheck: Duration = .seconds(60)
 
     public init(api: WorkspaceAPI, store: LocalStore, signals: SignalSource?) {
@@ -71,7 +76,7 @@ public final class HomeEngine {
         self.signals = signals
         waiting = store.value([Waiting].self, key: Self.waitingKey) ?? []
         seen = store.value(Seen.self, key: Self.seenKey)
-        for index in waiting.indices where waiting[index].isRetryLost == true { waiting[index].problem = Self.retryLost }
+        for index in waiting.indices where waiting[index].isRetryLost == true { waiting[index].problem = waiting[index].problem ?? Self.retryLost }
         if let saved = store.value(Saved.self, key: Self.savedKey) {
             sessionId = saved.sessionId
             saved.events.forEach { events[$0.seq] = $0 }
@@ -249,28 +254,50 @@ public final class HomeEngine {
 
     /// Sends what the server does not have yet, oldest first. The id stays the same, so a lost answer cannot send it twice.
     private func deliver() {
-        guard !sending, !stopped, let id = sessionId, waiting.contains(where: { !$0.isAccepted && $0.problem == nil }) else { return }
+        guard !sending, !stopped, maySend, let id = sessionId, waiting.contains(where: { !$0.isAccepted && $0.problem == nil }) else { return }
         sending = true
         Task { [self] in
-            defer { sending = false }
-            while !stopped, let next = waiting.first(where: { !$0.isAccepted && $0.problem == nil }) {
+            defer {
+                sending = false
+                if sessionId != id { deliver() }
+            }
+            while !stopped, maySend, sessionId == id, let next = waiting.first(where: { !$0.isAccepted && $0.problem == nil }) {
                 if let first = next.sessionId, first != id {
-                    set(next.id) { $0.isRetryLost = true; $0.problem = Self.retryLost }
+                    set(next.id) { $0.isRetryLost = true; $0.problem = $0.mayHaveArrived == true ? Self.retryLost : Self.threadEnded }
                     continue
                 }
-                set(next.id) { $0.sessionId = id }
+                let wasUnsure = next.mayHaveArrived == true
+                set(next.id) { $0.sessionId = id; $0.mayHaveArrived = true }
                 do {
                     try await api.send(session: id, text: next.text, inputId: next.id)
                     acceptedDuring[next.id] = fetches
                     set(next.id) { $0.isAccepted = true }
                     isWorking = true
                     Task { await self.catchUp() }
-                } catch let error as APIError where error.isTemporary {
-                    set(next.id) { $0.problem = error == .offline ? "You are offline" : "Not sent" }
                 } catch {
-                    set(next.id) { $0.problem = (error as? APIError)?.code == "queue_full" ? "Draft has too many messages waiting" : "Not sent" }
+                    let error = error as? APIError
+                    set(next.id) {
+                        $0.mayHaveArrived = Self.mayHaveArrived(error, wasUnsure: wasUnsure)
+                        if ["session_ended", "session_not_found"].contains(error?.code) {
+                            // Home has another thread now. The person decides whether the words go there.
+                            $0.isRetryLost = true
+                            $0.problem = $0.mayHaveArrived == true ? Self.retryLost : Self.threadEnded
+                        } else {
+                            $0.problem = error == .offline ? "You are offline" : error?.code == "queue_full" ? "Draft has too many messages waiting" : "Not sent"
+                        }
+                    }
+                    if ["session_ended", "session_not_found"].contains(error?.code) { Task { await self.reload() } }
                 }
             }
+        }
+    }
+
+    private static func mayHaveArrived(_ error: APIError?, wasUnsure: Bool) -> Bool {
+        switch error {
+        // The server looks for the id before it gives these, so an earlier try did not arrive either.
+        case .refused(let code, _, _, _) where ["session_ended", "queue_full", "queue_too_large"].contains(code): false
+        case .refused, .offline, .signedOut: wasUnsure
+        default: true
         }
     }
 
@@ -282,6 +309,8 @@ public final class HomeEngine {
 
     public func retry(_ id: String) async {
         guard let message = waiting.first(where: { $0.id == id }), let session = sessionId else { return }
+        for _ in 0..<50 where !maySend && !stopped { try? await Task.sleep(for: .milliseconds(200)) }
+        guard maySend, !stopped, waiting.contains(where: { $0.id == id }) else { return }
         if message.isRetryLost == true {
             // The person chose to send it again, so it is a new message.
             waiting.removeAll { $0.id == id }
@@ -300,12 +329,22 @@ public final class HomeEngine {
 
     public var hasUnsent: Bool { waiting.contains { !$0.isAccepted || $0.isRetryLost == true } }
 
-    /// Throws when the server could not be asked, and keeps the message then.
+    /// Throws when the server could not be asked or Draft already took the message, and removes nothing then.
     public func discard(_ id: String) async throws {
         guard let message = waiting.first(where: { $0.id == id }), let session = sessionId else { return }
-        if message.isAccepted {
-            // A refusal means that it is not waiting on the server any more.
-            do { try await api.act(session: session, input: id, action: "dismiss") } catch let error as APIError { guard case .refused = error else { throw error } }
+        if message.isAccepted || message.mayHaveArrived == true {
+            var isGone = false
+            // One that waits is cancelled, and one that failed is dismissed.
+            for action in ["cancel", "dismiss"] where !isGone {
+                do { try await api.act(session: message.sessionId ?? session, input: id, action: action); isGone = true }
+                catch let error as APIError where ["input_not_actionable", "session_not_found"].contains(error.code) {}
+            }
+            if !isGone, message.isRetryLost != true {
+                let before = lastSnapshot
+                await catchUp()
+                guard lastSnapshot > before else { throw APIError.offline }
+                if inputs.contains(where: { $0.id == id }) || Transcript.arrivedInputs(Array(events.values)).contains(String(id.prefix(8))) { throw DiscardProblem.alreadyTaken }
+            }
         }
         dismissed.insert(id)
         inputs.removeAll { $0.id == id }

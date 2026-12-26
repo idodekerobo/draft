@@ -59,8 +59,8 @@ struct DraftChatView: View {
             if home.hasLoaded { composer }
         }
         .onAppear { text = workspace.rooms.draft("home").text }
-        .onDisappear { workspace.rooms.save(draft: Draft(text: text), place: "home") }
-        .onChange(of: text) { workspace.rooms.save(draft: Draft(text: text), place: "home") }
+        .onDisappear { workspace.rooms.saveDrafts() }
+        .onChange(of: text) { workspace.rooms.keep(draft: Draft(text: text), place: "home") }
     }
 
     private var suggestions: some View {
@@ -83,7 +83,7 @@ struct DraftChatView: View {
                 if waiting.problem != nil {
                     HStack(spacing: 20) {
                         Button(waiting.isRetryLost == true ? "Send as new" : "Try again") { Task { await home.retry(waiting.id) } }
-                        Button("Delete", role: .destructive) { Task { do { try await home.discard(waiting.id) } catch { toasts.show("Could not delete it. Try again.", isError: true) } } }
+                        Button("Delete", role: .destructive) { Task { do { try await home.discard(waiting.id) } catch is HomeEngine.DiscardProblem { toasts.show("Draft already has this message.") } catch { toasts.show("Could not delete it. Try again.", isError: true) } } }
                     }.font(.subheadline.weight(.semibold)).padding(.leading, 62).frame(minHeight: 36)
                 }
             }

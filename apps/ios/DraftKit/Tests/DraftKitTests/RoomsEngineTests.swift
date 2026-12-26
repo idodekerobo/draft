@@ -288,6 +288,78 @@ struct RoomsEngineTests {
         #expect(phone.api.sent.isEmpty)
     }
 
+    @Test func nothingIsSentUntilTheWorkspaceIsConfirmed() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let phone = try Phone(server)
+        phone.engine.maySend = false
+        #expect(await phone.engine.refresh())
+        phone.engine.send(roomId: "r", threadRootId: nil, body: "wait", files: [])
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(phone.api.sent.isEmpty && phone.engine.outbox.count == 1)
+        phone.engine.maySend = true
+        try await until("sent") { phone.engine.outbox.isEmpty }
+        #expect(phone.bodies("r") == ["wait"])
+    }
+
+    @Test func aRefusedMessageGoesBackAboveTheNewerDraft() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        let file = try withFile(phone)
+        // The bytes are gone, so the server can never get the file.
+        phone.engine.deleteFiles([file])
+        phone.engine.send(roomId: "r", threadRootId: nil, body: "first", files: [file])
+        phone.engine.send(roomId: "r", threadRootId: nil, body: "second", files: [])
+        try await until("refused") { phone.engine.outbox.first?.isFailed == true }
+        phone.engine.keep(draft: Draft(text: "newer"), place: "r")
+        #expect(phone.engine.editAgain(phone.engine.outbox[0].id) == "r")
+        #expect(phone.engine.draft("r").text == "first\nnewer")
+        #expect(phone.engine.draft("r").files.map(\.id) == [file.id])
+        try await until("the one behind it goes") { phone.engine.outbox.isEmpty }
+        #expect(phone.bodies("r") == ["second"])
+        try phone.relaunch()
+        #expect(phone.engine.draft("r").text == "first\nnewer")
+    }
+
+    @Test func filesBeingPreparedCountForTheLimit() throws {
+        let phone = try Phone(FakeServer())
+        #expect(phone.engine.reserve(1, in: "r"))
+        #expect(!phone.engine.reserve(10, in: "r"))
+        #expect(phone.engine.reserve(9, in: "r"))
+        phone.engine.release(10, in: "r")
+        #expect(phone.engine.reserve(10, in: "r"))
+    }
+
+    @Test func aClosedThreadKeepsOnlyWhatAWaitingReplyNeeds() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let root = try server.post("r", by: "sam", "root")
+        for index in 0..<20 { try server.post("r", by: "sam", "\(index)", root: root.id) }
+        let phone = try Phone(server)
+        #expect(await phone.engine.refresh())
+        #expect(await phone.engine.openThread(rootId: root.id, roomId: "r"))
+        phone.engine.maySend = false
+        phone.engine.send(roomId: "r", threadRootId: root.id, body: "mine", files: [])
+        phone.engine.closeThread(rootId: root.id)
+        #expect(phone.engine.thread(root.id)?.replies.isEmpty == true)
+        phone.engine.maySend = true
+        try await until("sent") { phone.engine.outbox.isEmpty }
+        #expect(phone.engine.thread(root.id) == nil)
+        #expect(await phone.engine.openThread(rootId: root.id, roomId: "r"))
+        #expect(phone.engine.thread(root.id)?.replies.count == 21)
+    }
+
+    @Test func anUpdateOfTheSavedCopyKeepsWhatIsNotSent() throws {
+        let folder = scratchFolder(), old = try LocalStore(folder: folder)
+        try old.save(["m": RoomsEngine.EditAttempt(text: "new words")], key: "edits")
+        try old.save([HomeEngine.Waiting(id: "i", text: "hi")], key: "home-waiting")
+        try old.save("copy", key: "home")
+        old.close()
+        let new = try LocalStore(folder: folder, copyVersion: LocalStore.copyVersion + 1)
+        #expect(new.value([String: RoomsEngine.EditAttempt].self, key: "edits")?["m"]?.text == "new words")
+        #expect(new.value([HomeEngine.Waiting].self, key: "home-waiting")?.first?.text == "hi")
+        #expect(new.value(String.self, key: "home") == nil)
+    }
+
     @Test func readsAreKeptUntilTheServerHasThem() async throws {
         let server = FakeServer(); server.addRoom("r")
         for index in 0..<5 { try server.post("r", by: "sam", "m\(index)") }

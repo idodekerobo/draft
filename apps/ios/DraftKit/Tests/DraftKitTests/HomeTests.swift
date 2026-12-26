@@ -110,6 +110,44 @@ struct HomeTests {
         #expect(sent[0] != "i1")
     }
 
+    @Test func deletingAMessageDraftMayHaveCancelsItThere() async throws {
+        var actions: [String] = []
+        let transport = ScriptedTransport { method, path, body in
+            if path.hasSuffix("/home/session") { return (200, #"{"ok":true,"can_reply":true,"session":{"id":"s","model":null}}"#) }
+            if path.hasSuffix("/home/models") { return (200, #"{"models":[]}"#) }
+            if method == "POST", path.hasSuffix("/inputs") { return (502, "") }
+            if method == "POST" { actions.append(body!["action"]!.string!); return actions.count == 1 ? (500, "") : (200, "{}") }
+            return (200, #"{"page":{"events":[],"dependencies":[],"before":null,"hasOlder":false,"hasNewer":false,"through":0,"readThrough":0},"snapshot":{"session":{"id":"s","status":"live","last_seq":0,"revision":1},"inputs":[],"approvals":[]}}"#)
+        }
+        let engine = HomeEngine(api: api(transport), store: try LocalStore(folder: scratchFolder()), signals: nil)
+        await engine.reload()
+        engine.send("hi")
+        try await until("problem") { engine.waiting.first?.problem != nil }
+        await #expect(throws: APIError.self) { try await engine.discard(engine.waiting[0].id) }
+        #expect(engine.waiting.count == 1)
+        try await engine.discard(engine.waiting[0].id)
+        #expect(engine.waiting.isEmpty && actions == ["cancel", "cancel"])
+    }
+
+    @Test func aMessageToAnEndedThreadWaitsForThePerson() async throws {
+        var session = "s1", sent: [String] = []
+        let transport = ScriptedTransport { method, path, body in
+            if path.hasSuffix("/home/session") { return (200, #"{"ok":true,"can_reply":true,"session":{"id":"\#(session)","model":null}}"#) }
+            if path.hasSuffix("/home/models") { return (200, #"{"models":[]}"#) }
+            if method == "POST", path.contains("/s1/") { session = "s2"; return (409, #"{"error":"session_ended"}"#) }
+            if method == "POST" { sent.append(path); return (200, "{}") }
+            return (200, #"{"page":{"events":[],"dependencies":[],"before":null,"hasOlder":false,"hasNewer":false,"through":0,"readThrough":0},"snapshot":{"session":{"id":"\#(session)","status":"live","last_seq":0,"revision":1},"inputs":[],"approvals":[]}}"#)
+        }
+        let engine = HomeEngine(api: api(transport), store: try LocalStore(folder: scratchFolder()), signals: nil)
+        await engine.reload()
+        engine.send("hi")
+        try await until("the new thread") { engine.sessionId == "s2" }
+        #expect(engine.waiting.first?.isRetryLost == true && engine.waiting.first?.mayHaveArrived == false && sent.isEmpty)
+        await engine.retry(engine.waiting[0].id)
+        try await until("sent there") { sent.count == 1 }
+        #expect(sent[0].contains("/s2/"))
+    }
+
     @Test func needsYouButtonsFollowTheKind() throws {
         func row(_ json: String) throws -> NeedsYouRow { try DraftJSON.decoder.decode(NeedsYouRow.self, from: Data(json.utf8)) }
         func note(_ type: String, _ ref: String = "null", _ id: String = "null") throws -> [NeedsYouRow.Action] {

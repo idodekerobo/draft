@@ -14,6 +14,7 @@ struct ActivityView: View {
     @State private var first = Loaded<ActivityPage>()
     @State private var more: [ActivityRun] = []
     @State private var cursor: String?
+    @State private var shown: Bool?
     /// The load whose next page is on its way.
     @State private var loadingMore: Int?
     /// Goes up with each load, so an older page of another list is dropped.
@@ -69,8 +70,11 @@ struct ActivityView: View {
     private func load() async {
         let mine = mine
         loads += 1
+        let asked = loads
+        // The rows and the cursor always belong to the same list.
+        if shown != mine { first = Loaded(); more = []; cursor = nil; shown = mine }
         await first.load { try await workspace.api.activity(mine: mine) }
-        if first.error == nil { more = []; cursor = first.value?.nextCursor }
+        if asked == loads, first.error == nil { more = []; cursor = first.value?.nextCursor }
     }
 
     private func loadMore() async {

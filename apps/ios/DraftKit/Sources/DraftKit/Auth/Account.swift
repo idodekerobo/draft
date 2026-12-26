@@ -30,6 +30,13 @@ public final class OpenWorkspace {
         roomsAPI = HTTPRoomsAPI(client: client, workspaceId: id)
         rooms = RoomsEngine(viewerId: identity.id, api: roomsAPI, store: store, signals: signals)
         home = HomeEngine(api: api, store: store, signals: signals)
+        maySend = false
+    }
+
+    /// Whether the server confirmed since the last start or return that this person may still write here.
+    var maySend: Bool {
+        get { rooms.maySend }
+        set { rooms.maySend = newValue; home.maySend = newValue }
     }
 
     func start() { rooms.start(); home.start() }
@@ -126,9 +133,31 @@ public final class Account {
         if let saved = confirmed(), saved.identity.id.lowercased() == userId, Date().timeIntervalSince(saved.at) < Self.offlineGrace {
             open(saved.identity, saved.workspaceId)
         }
-        await verify()
+        await confirm()
         workspace?.start()
     }
+
+    /// Holds what waits to be sent until the server answers. With no answer it asks again and again.
+    private func confirm() async {
+        if workspace?.maySend == true {
+            // An answer on its way is older than this question.
+            await verifying?.value
+            workspace?.maySend = false
+        }
+        await verify()
+        asking?.cancel()
+        guard workspace?.maySend == false else { return }
+        asking = Task { [weak self] in
+            var pause = 2
+            while true {
+                try? await Task.sleep(for: .seconds(pause))
+                pause = min(60, pause * 2)
+                guard !Task.isCancelled, let self, !isInBackground, workspace?.maySend == false else { return }
+                await verify()
+            }
+        }
+    }
+    @ObservationIgnored private var asking: Task<Void, Never>?
 
     public var workspace: OpenWorkspace? { if case .open(let workspace) = phase { return workspace } else { return nil } }
 
@@ -148,6 +177,7 @@ public final class Account {
                         open(identity, workspaceId)
                         if !isInBackground { workspace?.start() }
                     }
+                    workspace?.maySend = true
                     sharesUsage = identity.analyticsConsent ?? false
                     save(Confirmed(identity: identity, workspaceId: workspaceId, at: .now))
                 case .disabled: closeWorkspace(deleting: true); phase = .disabled
@@ -316,6 +346,7 @@ public final class Account {
         await verifying?.value
         guard self.workspace === workspace else { return }
         sharesUsage = isOn
+        if var saved = confirmed(), saved.identity.id == workspace.identity.id { saved.identity.analyticsConsent = isOn; save(saved) }
         await verify()
     }
 
@@ -326,7 +357,7 @@ public final class Account {
     public func enteredForeground() async {
         isInBackground = false
         guard workspace != nil else { return }
-        await verify()
+        await confirm()
         workspace?.start()
     }
 
@@ -335,7 +366,7 @@ public final class Account {
     public func networkReturned() async {
         if case .unreachable = phase { return await launch() }
         guard workspace != nil else { return }
-        await verify()
+        await confirm()
         workspace?.rooms.networkReturned()
         await workspace?.home.reload()
     }

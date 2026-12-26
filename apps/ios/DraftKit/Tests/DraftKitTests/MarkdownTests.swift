@@ -29,6 +29,14 @@ struct MarkdownTests {
         #expect(text.runs.allSatisfy { $0.imageURL == nil })
     }
 
+    @Test func aHugeTableIsShownAsText() {
+        let wide = (0..<1000).map { "\($0)" }.joined(separator: "|") + "\n" + Array(repeating: "-", count: 1000).joined(separator: "|") + "\na|b\nafter"
+        guard case .code(let text) = Markdown.parse(wide).first else { Issue.record("not text"); return }
+        #expect(text.hasSuffix("a|b"))
+        #expect(Markdown.parse(wide).count == 2)
+        guard case .table = Markdown.parse("a|b\n-|-\n1|2").first else { Issue.record("not a table"); return }
+    }
+
     @Test func aPreviewIsOneCleanLine() {
         #expect(Markdown.preview("\n## Done with **it**\nmore") == "Done with it")
     }

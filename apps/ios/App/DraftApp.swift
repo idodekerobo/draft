@@ -5,7 +5,6 @@ import SwiftUI
 @main
 struct DraftApp: App {
     @State private var account = Account(environment: .current)
-    @State private var toasts = Toasts()
     @AppStorage("appearance") private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
 
@@ -13,9 +12,6 @@ struct DraftApp: App {
         WindowGroup {
             RootView()
                 .environment(account)
-                .environment(toasts)
-                .overlay(alignment: .top) { ToastView(toasts: toasts) }
-                .onChange(of: account.workspace == nil) { _, isGone in if isGone { toasts.hide() } }
                 .preferredColorScheme(appearance.scheme)
                 .tint(Color(.accent))
                 .task { await account.launch() }

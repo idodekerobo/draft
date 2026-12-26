@@ -49,8 +49,17 @@ public enum Markdown {
                 blocks.append(.quote(inline(quoted.joined(separator: "\n"))))
             } else if trimmed.contains("|"), index + 1 < lines.count, isDivider(lines[index + 1]) {
                 flush()
-                let header = cells(line)
+                let first = index
                 index += 2
+                while index < lines.count, lines[index].contains("|") { index += 1 }
+                let columns = line.count { $0 == "|" } + 1
+                // Every cell is a view, so a huge table is shown as the text it was.
+                guard columns <= 50, columns * (index - first) <= 2_000 else {
+                    blocks.append(.code(lines[first..<index].joined(separator: "\n")))
+                    continue
+                }
+                index = first + 2
+                let header = cells(line)
                 var rows: [[AttributedString]] = []
                 while index < lines.count, lines[index].contains("|") {
                     let row = cells(lines[index])

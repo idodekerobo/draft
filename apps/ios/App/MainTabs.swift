@@ -40,6 +40,8 @@ struct MainTabs: View {
     @State private var router = Router()
     @State private var files: FileStore
     @State private var needs: NeedsYouModel
+    /// One for each open workspace, so a late answer has nowhere to show after a sign-out.
+    @State private var toasts = Toasts()
     @Environment(\.openURL) private var openURL
 
     init(workspace: OpenWorkspace) {
@@ -71,6 +73,8 @@ struct MainTabs: View {
         .sheet(isPresented: $router.isNewChatOpen) {
             NewChatView().environment(\.openWorkspace, workspace).environment(router)
         }
+        .environment(toasts)
+        .overlay(alignment: .top) { ToastView(toasts: toasts) }
         .task { await needs.keepFresh() }
         .onChange(of: Set(rooms.state.rooms.keys)) { old, new in
             let gone = old.subtracting(new)

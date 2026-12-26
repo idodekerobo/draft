@@ -18,7 +18,8 @@ public final class LocalStore: @unchecked Sendable {
         public var reads: [String: RoomRead] = [:]
     }
 
-    public init(folder: URL) throws {
+    public convenience init(folder: URL) throws { try self.init(folder: folder, copyVersion: Self.copyVersion) }
+    init(folder: URL, copyVersion: Int) throws {
         self.folder = folder
         try FileManager.default.createDirectory(at: folder.appending(path: "files"), withIntermediateDirectories: true)
         var hidden = folder
@@ -38,16 +39,16 @@ public final class LocalStore: @unchecked Sendable {
                 CREATE TABLE IF NOT EXISTS read (key TEXT PRIMARY KEY, json BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS value (key TEXT PRIMARY KEY, json BLOB NOT NULL);
                 """)
-            if try Int.fetchOne(db, sql: "PRAGMA user_version") != Self.copyVersion {
+            if try Int.fetchOne(db, sql: "PRAGMA user_version") != copyVersion {
                 try db.execute(sql: """
                     DROP TABLE IF EXISTS room; DROP TABLE IF EXISTS message; DROP TABLE IF EXISTS thread; DROP TABLE IF EXISTS person;
-                    DELETE FROM value;
+                    DELETE FROM value WHERE key = 'home';
                     CREATE TABLE room (id TEXT PRIMARY KEY, json BLOB NOT NULL);
                     CREATE TABLE message (id TEXT PRIMARY KEY, roomId TEXT NOT NULL, seq INTEGER NOT NULL, json BLOB NOT NULL);
                     CREATE INDEX message_room ON message (roomId, seq);
                     CREATE TABLE thread (rootId TEXT PRIMARY KEY, roomId TEXT NOT NULL, json BLOB NOT NULL);
                     CREATE TABLE person (id TEXT PRIMARY KEY, name TEXT NOT NULL);
-                    PRAGMA user_version = \(Self.copyVersion);
+                    PRAGMA user_version = \(copyVersion);
                     """)
             }
         }
@@ -103,8 +104,10 @@ public final class LocalStore: @unchecked Sendable {
         try queue.write { try $0.execute(sql: "DELETE FROM outbox WHERE id = ?", arguments: [id]) }
     }
 
-    public func save(draft: Draft, place: String) throws {
+    /// Saves the draft, and in the same step takes the message it came from out of the outbox.
+    public func save(draft: Draft, place: String, removingFromOutbox id: String? = nil) throws {
         try queue.write { db in
+            if let id { try db.execute(sql: "DELETE FROM outbox WHERE id = ?", arguments: [id]) }
             if draft.text.isEmpty && draft.files.isEmpty { try db.execute(sql: "DELETE FROM draft WHERE place = ?", arguments: [place]) }
             else { try db.execute(sql: "INSERT OR REPLACE INTO draft (place, json) VALUES (?, ?)", arguments: [place, try DraftJSON.encoder.encode(draft)]) }
         }

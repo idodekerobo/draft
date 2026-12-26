@@ -24,6 +24,9 @@ public final class RoomsEngine {
     /// How much of each file has been sent, by the file's id on this phone.
     public private(set) var uploads: [String: Double] = [:]
     public let viewerId: String
+    /// Off until the server says that this person may still write here, so waiting words never go to a workspace they left.
+    public var maySend = true { didSet { if maySend, !oldValue { resumeSending(); flushReads() } } }
+    private struct Held: Error {}
 
     @ObservationIgnored private let api: RoomsAPI
     @ObservationIgnored private let store: LocalStore
@@ -60,7 +63,7 @@ public final class RoomsEngine {
         guard let saved = try? store.load() else { return }
         for person in saved.people { state.people[person.id] = person }
         for room in saved.rooms { state.rooms[room.id] = .init(room) }
-        state.threads = saved.threads.mapValues { var thread = $0; thread.isStale = true; return thread }
+        state.threads = saved.threads.mapValues { .init(roomId: $0.roomId, root: $0.root, replies: [], isStale: true) }
         outbox = saved.outbox
         drafts = saved.drafts
         unsavedReads = saved.reads
@@ -92,14 +95,16 @@ public final class RoomsEngine {
 
     /// The app went to the background. iOS closes the socket soon after, so it is closed here first.
     public func pause() {
+        saveDrafts()
         loops.forEach { $0.cancel() }
         loops = []
     }
 
     /// The account is gone from this phone. Nothing that arrives later may write.
     public func stop() {
-        stopped = true
         pause()
+        stopped = true
+        draftTimer?.cancel()
         readTimer?.cancel()
         refreshing?.cancel()
         repairs.values.forEach { $0.cancel() }
@@ -202,6 +207,7 @@ public final class RoomsEngine {
         outbox.removeAll { $0.id == id }
         try? store.save(rooms: state.rooms[roomId].map { [$0.room] } ?? [], removingFromOutbox: [id])
         deleteFiles(message.files)
+        if let rootId = message.threadRootId { shrink(rootId) }
     }
 
     // MARK: Fetching
@@ -359,7 +365,8 @@ public final class RoomsEngine {
     public func openThread(rootId: String, roomId: String) async -> Bool {
         openThreads.insert(rootId)
         // The copy may have missed anything while it was closed, so it only shows until the server answers.
-        if state.threads[rootId] == nil, var saved = await store.thread(rootId), !stopped, state.rooms[roomId] != nil, state.threads[rootId] == nil, openThreads.contains(rootId) {
+        func isMissing() -> Bool { state.threads[rootId].map { $0.isStale && $0.replies.isEmpty } ?? true }
+        if isMissing(), var saved = await store.thread(rootId), !stopped, state.rooms[roomId] != nil, isMissing(), openThreads.contains(rootId) {
             saved.isStale = true
             state.threads[rootId] = saved
         }
@@ -367,8 +374,12 @@ public final class RoomsEngine {
     }
     public func closeThread(rootId: String) {
         openThreads.remove(rootId)
-        // The database keeps a copy. A waiting reply still needs the thread's first message.
-        if !outbox.contains(where: { $0.threadRootId == rootId }) { state.threads[rootId] = nil }
+        shrink(rootId)
+    }
+    /// The database keeps a closed thread. A waiting reply still needs its first message.
+    private func shrink(_ rootId: String) {
+        guard !openThreads.contains(rootId), let thread = state.threads[rootId] else { return }
+        state.threads[rootId] = outbox.contains { $0.threadRootId == rootId } ? .init(roomId: thread.roomId, root: thread.root, replies: [], isStale: true) : nil
     }
 
     @discardableResult
@@ -440,20 +451,46 @@ public final class RoomsEngine {
 
     public func draft(_ place: String) -> Draft { drafts[place] ?? Draft() }
     public func save(draft: Draft, place: String) {
+        keep(draft: draft, place: place)
+        saveDrafts()
+    }
+    /// Takes the draft at once and writes it to disk soon after, so typing stays fast.
+    public func keep(draft: Draft, place: String) {
         guard !stopped, drafts[place] ?? Draft() != draft else { return }
         drafts[place] = draft.text.isEmpty && draft.files.isEmpty ? nil : draft
-        try? store.save(draft: draft, place: place)
+        unsavedDrafts.insert(place)
+        draftTimer = draftTimer ?? Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.draftTimer = nil
+            self?.saveDrafts()
+        }
     }
+    public func saveDrafts() {
+        guard !stopped else { return }
+        for place in unsavedDrafts { try? store.save(draft: draft(place), place: place) }
+        unsavedDrafts = []
+    }
+    @ObservationIgnored private var unsavedDrafts: Set<String> = []
+    @ObservationIgnored private var draftTimer: Task<Void, Never>?
 
-    /// Goes up when a file was added to a draft, so an open chat shows it.
-    public private(set) var attachments = 0
+    /// How many files are being made ready for each draft. They count for the limit, also after the person left the chat.
+    public private(set) var preparing: [String: Int] = [:]
+    public func reserve(_ count: Int, in place: String) -> Bool {
+        guard draft(place).files.count + preparing[place, default: 0] + count <= RoomLimits.filesPerMessage else { return false }
+        preparing[place, default: 0] += count
+        return true
+    }
+    public func release(_ count: Int, in place: String) { preparing[place] = max(0, preparing[place, default: 0] - count) }
+
+    /// Goes up when something other than typing changed a draft, so an open chat shows it.
+    public private(set) var draftChanges = 0
     /// Adds a file to the draft as it is now. Preparing it can take longer than the person stays in the chat.
     public func attach(_ file: OutboxFile, to place: String) {
         guard !stopped else { return deleteFiles([file]) }
         var draft = draft(place)
         draft.files.append(file)
         save(draft: draft, place: place)
-        attachments += 1
+        draftChanges += 1
     }
 
     // MARK: Sending
@@ -482,7 +519,31 @@ public final class RoomsEngine {
         outbox.removeAll { $0.id == id }
         try? store.removeFromOutbox(id)
         deleteFiles(message.files)
+        if let rootId = message.threadRootId { shrink(rootId) }
         pump(message.roomId)
+    }
+
+    /// Puts a message that did not go through back in the draft, above anything written since, so a bad file can be taken out.
+    /// One that may have arrived stays, and its words and files are copied. Returns the draft's place, or nil when it could not be saved.
+    public func editAgain(_ id: String) -> String? {
+        guard !stopped, let message = outbox.first(where: { $0.id == id }), case .failed(let reason) = message.state else { return nil }
+        let isFull = ["thread_full", "thread_full_unsure"].contains { Self.reason(APIError.refused(code: $0, status: 0, message: nil, field: nil)) == reason }
+        let place = isFull ? message.roomId : message.threadRootId ?? message.roomId
+        let files = !message.mayHaveArrived ? message.files : message.files.compactMap { file in
+            let copy = OutboxFile(name: file.name, sizeBytes: file.sizeBytes, mime: file.mime, localName: "\(UUID().uuidString)-\(file.localName.suffix(80))", width: file.width, height: file.height)
+            return (try? FileManager.default.copyItem(at: localCopy(file), to: localCopy(copy))) == nil ? nil : copy
+        }
+        let old = draft(place)
+        let draft = Draft(text: [message.body, old.text].filter { !$0.isEmpty }.joined(separator: "\n"), files: files + old.files)
+        do { try store.save(draft: draft, place: place, removingFromOutbox: message.mayHaveArrived ? nil : id) } catch { return nil }
+        drafts[place] = draft
+        draftChanges += 1
+        if !message.mayHaveArrived {
+            outbox.removeAll { $0.id == id }
+            if let rootId = message.threadRootId { shrink(rootId) }
+            pump(message.roomId)
+        }
+        return place
     }
 
     public var hasUnsent: Bool { !outbox.isEmpty || !edits.isEmpty }
@@ -491,14 +552,19 @@ public final class RoomsEngine {
 
     /// Sends a room's messages one at a time, oldest first. A message that failed holds the ones behind it.
     private func pump(_ roomId: String) {
-        guard !stopped, senders[roomId] == nil, outbox.first(where: { $0.roomId == roomId })?.isFailed == false else { return }
+        guard !stopped, maySend, senders[roomId] == nil, outbox.first(where: { $0.roomId == roomId })?.isFailed == false else { return }
         senders[roomId] = Task { [self] in
-            var failures = 0
-            while !Task.isCancelled, !stopped, let message = outbox.first(where: { $0.roomId == roomId }), !message.isFailed {
+            var failures = 0, again = false
+            while !Task.isCancelled, !stopped, maySend, let message = outbox.first(where: { $0.roomId == roomId }), !message.isFailed {
                 do {
                     try await deliver(message)
                     failures = 0
+                } catch is Held {
+                    again = true
+                    break
                 } catch is CancellationError {
+                    // The person took the message back, and the ones behind it still go.
+                    again = !outbox.contains { $0.id == message.id }
                     break
                 } catch let error as APIError where error.isTemporary {
                     failures += 1
@@ -512,6 +578,7 @@ public final class RoomsEngine {
                 }
             }
             senders[roomId] = nil
+            if again { pump(roomId) }
         }
     }
 
@@ -577,6 +644,7 @@ public final class RoomsEngine {
         var arrived: RoomMessage?
         if let rootId = message.threadRootId { arrived = try await checkRoom(in: rootId, for: message) }
         guard !stopped else { throw CancellationError() }
+        guard maySend else { throw Held() }
         try change(message.id) { $0.mayHaveArrived = true }
         do {
             let saved = if let arrived { arrived } else { try await api.send(roomId: message.roomId, SendMessageInput(id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: fileIds)) }
@@ -659,6 +727,9 @@ public final class RoomsEngine {
             guard edits[message.id]?.id == attempt.id else { return }
             if let problem { edits[message.id]?.problem = problem } else { edits[message.id] = nil }
         }
+        for _ in 0..<50 where !maySend && !stopped { try? await Task.sleep(for: .milliseconds(200)) }
+        guard !stopped else { return false }
+        guard maySend else { end("You are offline. Your edit was not saved."); return false }
         do {
             let saved = try await api.edit(roomId: message.roomId, messageId: message.id, body: body)
             guard !stopped else { return false }
@@ -714,7 +785,7 @@ public final class RoomsEngine {
     @ObservationIgnored private var countAgain: [String: RoomRead] = [:]
 
     public func flushReads() {
-        guard !stopped, !flushing, !unsavedReads.isEmpty else { return }
+        guard !stopped, maySend, !flushing, !unsavedReads.isEmpty else { return }
         flushing = true
         let batch = Array(unsavedReads.values.prefix(100))
         Task { [self] in
@@ -737,7 +808,8 @@ public final class RoomsEngine {
         store.saveLater(rooms: roomIds.compactMap { state.rooms[$0]?.room })
     }
     private func saveThread(_ rootId: String) {
-        guard !stopped, let thread = state.threads[rootId] else { return }
+        // A closed thread holds only its first message, which must not replace the saved copy.
+        guard !stopped, openThreads.contains(rootId), let thread = state.threads[rootId] else { return }
         store.saveLater(thread: thread, rootId: rootId)
     }
 
