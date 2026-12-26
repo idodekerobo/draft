@@ -88,7 +88,7 @@ final class ChatTests: DraftTestCase {
         let list = app.collectionViews["messages"]
         let start = text("This is the start of # roastery")
         /// The number at the start of a message that is on screen.
-        func position() -> Int { app.staticTexts.allElementsBoundByIndex.lazy.compactMap { Int($0.label.prefix { $0.isNumber }) }.first { $0 > 0 } ?? 5_000 }
+        func position() -> Int { app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]+: .*")).allElementsBoundByIndex.lazy.compactMap { Int($0.label.prefix { $0.isNumber }) }.first ?? 5_000 }
         let began = Date()
         for _ in 0..<260 {
             if isLong ? start.exists : position() < 4_500 { break }

@@ -28,8 +28,12 @@ class DraftTestCase: XCTestCase {
     }
 
     private func dismissSavePassword() {
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 4) { notNow.tap() }
+        // iOS 18 shows the question outside the app.
+        let places = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
+        for _ in 0..<8 {
+            for place in places where place.buttons["Not Now"].exists { place.buttons["Not Now"].tap(); return }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
     }
 
     func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
