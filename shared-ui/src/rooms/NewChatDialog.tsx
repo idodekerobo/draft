@@ -37,7 +37,7 @@ export function NewChatDialog({ api, people, initialKind = "channel", onClose, o
             <button key={id} type="button" className={`ui-segmented__option${kind === id ? " ui-segmented__option--selected" : ""}`} aria-pressed={kind === id} onClick={() => { setKind(id); setError(null); }}>{label}</button>
           ))}
         </div>
-        <p className="ui-muted">{kind === "channel" ? "Everyone in your workspace can read a channel." : "Only the people you pick can read this chat."}</p>
+        {kind === "channel" && <p className="ui-muted">Everyone in your workspace can read a channel.</p>}
         {kind === "dm" && (people.length === 0 ? <p className="ui-muted">Invite a teammate first. You're the only person here.</p> : (
           <fieldset className="ui-new-chat__people">
             <legend>People</legend>
