@@ -14,7 +14,7 @@ final class HomeAndMoreTests: DraftTestCase {
         action.buttons["Done"].tap()
         XCTAssert(action.waitForNonExistence(timeout: 10))
         // The cards below slide up.
-        sleep(1)
+        settle(element("answer"))
         element("answer").tap(); element("answer").typeText("The second week")
         app.buttons["Send answer"].tap()
         XCTAssert(element("needs-Question").waitForNonExistence(timeout: 10))

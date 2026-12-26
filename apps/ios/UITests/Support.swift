@@ -31,8 +31,19 @@ class DraftTestCase: XCTestCase {
         // iOS 18 shows the question outside the app.
         let places = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
         for _ in 0..<8 {
-            for place in places where place.buttons["Not Now"].exists { place.buttons["Not Now"].tap(); return }
+            for place in places where place.buttons["Not Now"].exists { place.buttons["Not Now"].tap(); _ = place.buttons["Not Now"].waitForNonExistence(timeout: 5); settle(app.tabBars.firstMatch); return }
             Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    /// Waits until something stopped moving, because a tap goes to where it was.
+    func settle(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            Thread.sleep(forTimeInterval: 0.5)
+            let now = element.exists ? element.frame : .null
+            if !now.isNull, now == last { return }
+            last = now
         }
     }
 
