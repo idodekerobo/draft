@@ -26,7 +26,7 @@ struct SecondaryButton: ButtonStyle {
 
 struct BoxField: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
-        configuration.padding(.horizontal, 14).frame(minHeight: 48).background(Color(.raised), in: .rect(cornerRadius: 10))
+        configuration.padding(.horizontal, 14).padding(.vertical, 11).frame(minHeight: 48).background(Color(.raised), in: .rect(cornerRadius: 10))
             .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(.line)) }
     }
 }
@@ -89,8 +89,10 @@ struct Skeleton: View {
                 }
             }
         }
-        .foregroundStyle(Color(.surface)).padding(16).frame(maxWidth: .infinity, alignment: .leading).opacity(isDim ? 0.5 : 1)
-        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { isDim = true } } }
+        .foregroundStyle(Color(.surface)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        // Only the opacity repeats. With `withAnimation` the page's own layout joins in and never stops moving.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever()) { $0.opacity(isDim ? 0.5 : 1) }
+        .onAppear { isDim = !reduceMotion }
         .accessibilityElement(children: .ignore).accessibilityLabel("Loading")
     }
 }
