@@ -119,6 +119,22 @@ describe("what a step run did", () => {
     expect(transcript?.nextCursor).toBeNull();
   });
 
+  it("hides tool results from everyone when the context update read a group chat", async () => {
+    const messages = [
+      { type: "assistant", uuid: "a", message: { role: "assistant", content: [{ type: "tool_use", id: "c", name: "sources.read", input: { source_item_id: "s1" } }, { type: "text", text: "Read it." }] } },
+      { type: "user", uuid: "b", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "c", content: "raw group chat" }] } },
+    ];
+    const read = async (visibility: string) => JSON.stringify(await getStepRunTranscript(client({
+      agent_runs: [parent({ result_json: { steps, sourceItemIds: ["s1"] } }), child("c1", "capture", { transcript_json: messages })],
+      source_items: [{ id: "s1", workspace_id: WS, visibility }],
+    }), WS, "c1", ME));
+    const hidden = await read("private");
+    expect(hidden).not.toContain("raw group chat");
+    expect(hidden).toContain("read a group chat");
+    expect(hidden).toContain("Read it.");
+    expect(await read("shared")).toContain("raw group chat");
+  });
+
   it("gives nothing for a run with no transcript, and none for a run the viewer may not open", async () => {
     const empty = await getStepRunTranscript(client(withRun({ transcript_json: null })), WS, "c1", ME);
     expect(empty).toEqual({ events: [], nextCursor: null, unreadable: false });
