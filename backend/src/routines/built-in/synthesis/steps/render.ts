@@ -6,8 +6,8 @@ import type { DimensionHint } from "../types";
 import { fillPrompt } from "./prompts";
 
 const CONTEXT_PREFIX = "input/context/";
-/** The gather prompt lists this many source ids. The rest are one `sources.list` away. */
-const MAX_LISTED_SOURCES = 200;
+/** The gather prompt lists this many source ids that `sources.list` shows too, and every id that it hides. */
+export const MAX_LISTED_SOURCES = 200;
 
 export interface RenderContext {
   bundle: ValidatedRunBundle;
@@ -46,6 +46,8 @@ export interface StepRunDetails {
   documentPath?: string;
   /** The sources the run was started for. */
   sourceItemIds: ReadonlyArray<string>;
+  /** Those of them that `sources.list` does not show, such as group chats. */
+  hiddenSourceItemIds?: ReadonlySet<string>;
   /** Hints for a workspace with no documents yet. */
   dimensions?: ReadonlyArray<DimensionHint>;
 }
@@ -60,7 +62,8 @@ export function renderStepPrompt(details: StepRunDetails, ctx: RenderContext): s
   const head = `${environmentBlock(details.permissions, { today, since: details.since, inputsFrom: details.inputsFrom })}\n\n${task}`;
 
   if (details.key === "gather") {
-    const shown = details.sourceItemIds.slice(0, MAX_LISTED_SOURCES);
+    let room = MAX_LISTED_SOURCES;
+    const shown = details.sourceItemIds.filter((id) => details.hiddenSourceItemIds?.has(id) || room-- > 0);
     const more = details.sourceItemIds.length - shown.length;
     const sources = shown.length
       ? `${shown.map((id) => `- ${id}`).join("\n")}${more > 0 ? `\n… and ${more} more. \`sources.list\` shows them all.` : ""}`

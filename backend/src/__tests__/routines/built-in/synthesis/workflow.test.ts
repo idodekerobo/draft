@@ -121,6 +121,15 @@ describe("what a step run is given", () => {
     expect(prompt).not.toContain("context.edit");
   });
 
+  it("always lists a waiting group chat, because `sources.list` does not show it", async () => {
+    const ids = Array.from({ length: 260 }, (_, index) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`);
+    const chat = ids[250]!;
+    const { prompt } = await launched({ sourceItemIds: ids, sources: ids.map((id) => source(id, 10, { visibility: id === chat ? "private" : "shared" })) }, stepOf("gather"), {});
+    expect(prompt).toContain(`- ${chat}`);
+    expect(prompt).not.toContain(`- ${ids[249]}`);
+    expect(prompt).toContain("… and 59 more.");
+  });
+
   it("tells a reconcile run its document and its tools, and gives it gather's answer as a file", async () => {
     const h = setup();
     const outputs = { gather: [{ run: out(h.db, "g1", "gather", "succeeded"), result: text("- About changed") }] };
