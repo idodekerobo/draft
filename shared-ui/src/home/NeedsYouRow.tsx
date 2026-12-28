@@ -76,6 +76,9 @@ export function NeedsYouRow({ row, handlers, highlighted = false, leaving = fals
         </form>
       )}
       <div className="ui-home-row__actions">
+        {isQuestion && row.kind === "notification" && (
+          <button type="button" className="ui-link" disabled={busy} aria-label={`Not mine: ${row.notification.subject}`} onClick={() => handlers.onNotMine(row.notification.id)}>Not mine</button>
+        )}
         {row.kind === "notification" && row.notification.type === "todo_routed" && (
           <>
             <button type="button" className="ui-btn ui-btn--primary" disabled={busy} aria-busy={busy} aria-label={`Done: ${row.notification.subject}`} onClick={() => handlers.onDone(row.notification.id)}>{busy ? "Saving…" : "Done"}</button>
