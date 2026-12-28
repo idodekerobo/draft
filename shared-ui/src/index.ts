@@ -33,6 +33,8 @@ export * from "./Brand";
 export * from "./shell/nav-items";
 export { SettingsIcon } from "./shell/SettingsIcon";
 export * from "./settings/InviteLinkRow";
+export * from "./settings/WebhookRows";
+export * from "./settings/webhooks-api";
 export * from "./controls/SectionedPicker";
 export * from "./controls/Select";
 export * from "./controls/BackButton";
