@@ -4,7 +4,8 @@ import { useSessionViewStates } from "./view-state";
 
 import { useCallback, useContext, useState, type ReactNode } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { patchSessionFields } from "./sessions-list";
+import { isUnread } from "draft-core/live-sessions";
+import { markSeenInLists, patchSessionFields } from "./sessions-list";
 import { Dialog } from "../routines/Dialog";
 import { usePopover } from "./usePopover";
 import { isSandboxSession } from "./place";
@@ -64,7 +65,7 @@ const DELETE_IDLE = "Delete this session? Nobody on your team will be able to se
 const DELETE_CLOUD = "Delete this session? It ends first, and then nobody on your team can see it. Its cloud workspace is removed.";
 
 interface UseSessionMenuOptions {
-  api: Pick<LiveSessionsApi, "deleteSession" | "setPinned">;
+  api: Pick<LiveSessionsApi, "deleteSession" | "setPinned" | "markSeen" | "markUnread">;
   /** The app's own items, such as opening the folder. Delete is added last. */
   items?: (session: LiveSession) => SessionMenuItem[];
   onDeleted?: (sessionId: string) => void;
@@ -85,6 +86,27 @@ export function useSessionMenu({ api, items, onDeleted }: UseSessionMenuOptions)
   const itemsFor = useCallback(
     (session: LiveSession): SessionMenuItem[] => {
       const own = [...(items?.(session) ?? [])];
+      // Only a list row knows what the viewer has seen. Routine runs are never unread.
+      if (api.markUnread && api.markSeen && session.seen_through_seq !== undefined && session.session_type !== "routine") {
+        const unread = isUnread(session);
+        own.push({
+          label: unread ? "Mark as read" : "Mark as unread",
+          onSelect: async () => {
+            // The dot changes at once. A failed call puts the old mark back.
+            const before = session.marked_unread ?? false;
+            const seq = session.last_turn_settled_seq ?? 0;
+            const apply = (marked_unread: boolean) => { if (queryClient) patchSessionFields(queryClient, session.id, { marked_unread }); };
+            apply(!unread);
+            if (unread && queryClient) markSeenInLists(queryClient, session.id, seq);
+            try {
+              await (unread ? api.markSeen!(session.id, seq) : api.markUnread!(session.id));
+              apply(!unread);
+            } catch {
+              apply(before);
+            }
+          },
+        });
+      }
       if (api.setPinned) {
         const pinned = Boolean(session.pinned_at);
         own.push({

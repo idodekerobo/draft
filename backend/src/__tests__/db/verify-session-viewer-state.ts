@@ -64,6 +64,16 @@ try {
  assert.match((await pin(owner.id,workspace.id,home.id,true)).error!.message,/session_not_found/);
  assert.match((await pin(owner.id,other.id,second.id,true)).error!.message,/session_not_found/);
 
+ // A mark leaves the cursor alone, and any later "seen" call clears it.
+ const mark=(u:string,ws:string,sid:string)=>db.rpc('mark_session_unread',{p_user_id:u,p_workspace_id:ws,p_session_id:sid});
+ const flag=async()=>(await db.from('session_viewer_state').select('seen_through_seq,marked_unread').eq('user_id',mate.id).eq('session_id',session.id).single()).data!;
+ assert.ifError((await mark(mate.id,workspace.id,session.id)).error);
+ assert.deepEqual(await flag(),{seen_through_seq:3,marked_unread:true});
+ assert.ifError((await seen(mate.id,workspace.id,session.id,0)).error);
+ assert.deepEqual(await flag(),{seen_through_seq:3,marked_unread:false});
+ assert.match((await mark(owner.id,workspace.id,home.id)).error!.message,/session_not_found/);
+ assert.match((await mark(mate.id,other.id,session.id)).error!.message,/session_not_found/);
+
  await db.from('sessions').update({deleted_at:new Date().toISOString()}).eq('id',session.id);
  assert.match((await seen(mate.id,workspace.id,session.id,3)).error!.message,/session_not_found/);
  console.log('session_viewer_state checks passed');

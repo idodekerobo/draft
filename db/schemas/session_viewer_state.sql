@@ -1,9 +1,10 @@
--- What each person has with each session: how far they have seen it, and whether they pinned it.
+-- What each person has with each session: how far they have seen it, and whether they pinned it or marked it unread.
 -- seen_through_seq is the seq of the latest finished turn (turn_settled) they have seen. A session is unread for a
 -- person when sessions.last_turn_settled_seq is past it. It is null until they open the session: a pin alone makes
 -- a row, and a teammate's session with a null seen_through_seq is never unread. Their own sessions count without a row.
+-- marked_unread is their own reminder: the session is unread whatever the cursor says, until they see it again.
 -- pinned_at is when they pinned it; null means not pinned. Pins are personal, and the earliest pin sorts first.
--- Written only through mark_session_seen and set_session_pinned (db/functions).
+-- Written only through mark_session_seen, mark_session_unread and set_session_pinned (db/functions).
 create table session_viewer_state (
   user_id           uuid not null references users(id) on delete cascade,
   session_id        uuid not null,
@@ -12,6 +13,7 @@ create table session_viewer_state (
   first_opened_at   timestamptz,
   pinned_at         timestamptz,
   updated_at        timestamptz not null default now(),
+  marked_unread     boolean not null default false,
 
   primary key (user_id, session_id),
   foreign key (session_id, workspace_id)

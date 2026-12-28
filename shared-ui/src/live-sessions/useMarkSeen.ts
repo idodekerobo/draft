@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "../query";
-import { markSeenInLists } from "./sessions-list";
+import { markSeenInLists, patchSessionFields } from "./sessions-list";
 import type { LiveSessionsApi } from "./types";
 
 export const MARK_SEEN_DELAY_MS = 500;
@@ -38,8 +38,11 @@ export function useMarkSeen(api: LiveSessionsApi, sessionId: string, state: Mark
     const send = (seq: number) => {
       if (seq <= sent.current) return;
       sent.current = seq;
+      const clearMark = () => patchSessionFields(client, sessionId, { marked_unread: false });
+      clearMark();
       if (seq > 0) markSeenInLists(client, sessionId, seq);
-      api.markSeen!(sessionId, seq).catch(() => {
+      // Cleared again after the save: a list read from before it may have brought the mark back.
+      api.markSeen!(sessionId, seq).then(clearMark, () => {
         // Not stored: the dot comes back at the next fresh list, and the next look tries again.
         if (sent.current === seq) sent.current = -1;
       });

@@ -109,6 +109,7 @@ describe("isUnread", () => {
     expect(isUnread({ mine: false, last_turn_settled_seq: 3, seen_through_seq: null })).toBe(false);
     expect(isUnread({ mine: false, last_turn_settled_seq: 3, seen_through_seq: 0 })).toBe(true);
     expect(isUnread({ mine: false, last_turn_settled_seq: 3, seen_through_seq: 3 })).toBe(false);
+    expect(isUnread({ mine: false, last_turn_settled_seq: 3, seen_through_seq: null, marked_unread: true })).toBe(true);
   });
 });
 

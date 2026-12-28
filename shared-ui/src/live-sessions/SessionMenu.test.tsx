@@ -97,3 +97,26 @@ describe("pinning from the session list", () => {
     await waitFor(() => expect(setPinned).toHaveBeenCalledWith("a", false));
   });
 });
+
+describe("marking a session unread from the session list", () => {
+  const seen = { mine: true, last_turn_settled_seq: 5, seen_through_seq: 5 };
+
+  it("offers Mark as unread on a read session, and calls the api", async () => {
+    const markUnread = mock(async (_id: string) => {});
+    const markSeen = mock(async (_id: string, _seq: number) => {});
+    setup([make("a", seen)], mock(async (_id: string) => {}), { api: { markUnread, markSeen } });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as unread" }));
+    await waitFor(() => expect(markUnread).toHaveBeenCalledWith("a"));
+    expect(markSeen).not.toHaveBeenCalled();
+  });
+
+  it("offers Mark as read on a marked session, and marks it seen through its latest turn", async () => {
+    const markUnread = mock(async (_id: string) => {});
+    const markSeen = mock(async (_id: string, _seq: number) => {});
+    setup([make("a", { ...seen, marked_unread: true })], mock(async (_id: string) => {}), { api: { markUnread, markSeen } });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }));
+    await waitFor(() => expect(markSeen).toHaveBeenCalledWith("a", 5));
+  });
+});

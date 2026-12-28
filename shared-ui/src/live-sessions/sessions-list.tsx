@@ -165,14 +165,14 @@ export function useLiveSessions(api: LiveSessionsApi, workspaceId: string) {
 
 const isSessionsList = (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === "ws" && query.queryKey[2] === "live-sessions";
 
-/** When the viewer pinned a session, from the cached sessions list. The open session's own snapshot does not carry it. */
-export function usePinnedAt(sessionId: string): string | null {
+/** The session's row in the cached sessions list. It holds the viewer's own state (pin, unread), which the open session's snapshot lacks. */
+export function useListRow(sessionId: string): LiveSession | null {
   const client = useContext(QueryClientContext);
   const read = () => {
     if (!client) return null;
     for (const [, data] of client.getQueriesData<SessionsListData>({ predicate: isSessionsList })) {
       const row = data?.sessions.find((s) => s.id === sessionId);
-      if (row) return row.pinned_at ?? null;
+      if (row) return row;
     }
     return null;
   };

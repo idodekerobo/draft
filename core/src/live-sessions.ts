@@ -261,10 +261,11 @@ export function sessionActivityFrom(payload: unknown): SessionActivitySignal | n
 }
 
 /**
- * An unread session: its latest finished turn is past the viewer's seen-through seq. It counts for the viewer's own
+ * An unread session: the viewer marked it, or its latest finished turn is past the viewer's seen-through seq. It counts for the viewer's own
  * sessions, and for others' only once the viewer opened them (a seen-through row exists).
  */
-export function isUnread(session: Pick<LiveSession, "mine" | "last_turn_settled_seq" | "seen_through_seq">): boolean {
+export function isUnread(session: Pick<LiveSession, "mine" | "last_turn_settled_seq" | "seen_through_seq" | "marked_unread">): boolean {
+  if (session.marked_unread) return true;
   const seen = session.seen_through_seq ?? null;
   if (!session.mine && seen === null) return false;
   return (session.last_turn_settled_seq ?? 0) > (seen ?? 0);
@@ -317,6 +318,8 @@ export interface LiveSession {
   last_turn_settled_seq?: number;
   /** The caller's seen-through seq; null when the caller never opened the session. Sessions list only. */
   seen_through_seq?: number | null;
+  /** True when the caller marked the session unread. Seeing it again clears it. Sessions list only. */
+  marked_unread?: boolean;
   /** When the caller pinned the session; null when not pinned. Pins are personal. Sessions list only. */
   pinned_at?: string | null;
   /** Permission requests waiting for an answer. */

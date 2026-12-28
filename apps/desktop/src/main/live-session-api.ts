@@ -219,6 +219,16 @@ export async function markLiveSessionSeen(sessionId: string, seq: number): Promi
   }
 }
 
+/** Marks a session unread for the person. */
+export async function markLiveSessionUnread(sessionId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await hostServices().fetchServer(`${sessionBase(sessionId)}/unread`, { method: "POST", body: "{}" });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof ServerError ? error.code : "session_unread_failed" };
+  }
+}
+
 /** Pins or unpins a session for the person. Returns the pin time, or null after an unpin. */
 export async function setLiveSessionPinned(sessionId: string, pinned: boolean): Promise<{ ok: true; pinnedAt: string | null } | { ok: false; error: string }> {
   try {

@@ -1,6 +1,6 @@
 -- Records that a person has seen a session through a finished-turn seq. The cursor never moves back, and a seq
--- past the session's last finished turn is capped there. Seq 0 records a first open. Only sessions the sessions
--- list shows can be marked. Returns the stored seen_through_seq, or raises session_not_found.
+-- past the session's last finished turn is capped there. Seq 0 records a first open. Any call also clears the
+-- person's marked_unread flag. Only sessions the sessions list shows can be marked. Returns the stored seen_through_seq, or raises session_not_found.
 create or replace function mark_session_seen(p_user_id uuid, p_workspace_id uuid, p_session_id uuid, p_seq bigint)
 returns bigint
 language plpgsql
@@ -22,6 +22,7 @@ begin
   on conflict (user_id, session_id) do update
     set seen_through_seq = greatest(session_viewer_state.seen_through_seq, excluded.seen_through_seq),
         first_opened_at = coalesce(session_viewer_state.first_opened_at, now()),
+        marked_unread = false,
         updated_at = now()
   returning seen_through_seq into v_seen;
   return v_seen;

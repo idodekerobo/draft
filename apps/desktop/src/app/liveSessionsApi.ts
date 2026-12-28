@@ -95,6 +95,10 @@ export const liveSessionsApi: LiveSessionsApi = {
     const result = await rpc.request.markLiveSessionSeen({ sessionId, seq });
     if (!result.ok) throw new Error(result.error);
   },
+  markUnread: async (sessionId) => {
+    const result = await rpc.request.markLiveSessionUnread({ sessionId });
+    if (!result.ok) throw new Error(result.error);
+  },
   setPinned: async (sessionId, pinned) => {
     const result = await rpc.request.setLiveSessionPinned({ sessionId, pinned });
     if (!result.ok) throw new Error(result.error);

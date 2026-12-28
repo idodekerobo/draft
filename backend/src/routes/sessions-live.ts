@@ -42,6 +42,7 @@ type HeartbeatRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId
 type EndRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/end">;
 type DeleteRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId">;
 type SeenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/seen">;
+type UnreadRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/unread">;
 type PinRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/pin">;
 type ReopenRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/reopen">;
 type ResumeCloudRequest = Bun.BunRequest<"/workspaces/:id/live-sessions/:sessionId/resume">;
@@ -82,15 +83,15 @@ async function withOwnerNames(workspaceId: string, sessions: SessionRow[], calle
   };
 }
 
-type ViewerState = { seen_through_seq: number | null; pinned_at: string | null };
+type ViewerState = { seen_through_seq: number | null; pinned_at: string | null; marked_unread: boolean };
 
 async function loadViewerState(userId: string, sessionIds: string[]): Promise<Map<string, ViewerState> | Error> {
   if (sessionIds.length === 0) return new Map();
-  const { data, error } = await serviceClient.from("session_viewer_state").select("session_id, seen_through_seq, pinned_at")
+  const { data, error } = await serviceClient.from("session_viewer_state").select("session_id, seen_through_seq, pinned_at, marked_unread")
     .eq("user_id", userId).in("session_id", sessionIds);
   if (error) return new Error(error.message);
-  return new Map((data ?? []).map((r: { session_id: string; seen_through_seq: number | null; pinned_at: string | null }) =>
-    [r.session_id, { seen_through_seq: r.seen_through_seq === null ? null : Number(r.seen_through_seq), pinned_at: r.pinned_at }]));
+  return new Map((data ?? []).map((r: { session_id: string; seen_through_seq: number | null; pinned_at: string | null; marked_unread: boolean }) =>
+    [r.session_id, { seen_through_seq: r.seen_through_seq === null ? null : Number(r.seen_through_seq), pinned_at: r.pinned_at, marked_unread: r.marked_unread }]));
 }
 
 /** Records that the caller has seen a session through a finished-turn seq (0 marks a first open). */
@@ -105,6 +106,17 @@ export const SEEN = withAuth<SeenRequest>(async (req, caller) => {
 
   const { error } = await serviceClient.rpc("mark_session_seen", { p_user_id: caller.userId, p_workspace_id: workspaceId, p_session_id: sessionId, p_seq: seq });
   if (error) return knownDbError(error.message) ?? errorResponse("session_seen_failed", 500, error, workspaceId, sessionId);
+  return new Response(null, { status: 204 });
+});
+
+/** Marks a session unread for the caller only. Seeing it again clears the mark. */
+export const UNREAD = withAuth<UnreadRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  const denied = await authorize(workspaceId, caller.userId);
+  if (denied) return denied;
+
+  const { error } = await serviceClient.rpc("mark_session_unread", { p_user_id: caller.userId, p_workspace_id: workspaceId, p_session_id: sessionId });
+  if (error) return knownDbError(error.message) ?? errorResponse("session_unread_failed", 500, error, workspaceId, sessionId);
   return new Response(null, { status: 204 });
 });
 
@@ -145,7 +157,7 @@ export const LIST = withAuth<WorkspaceRequest>(async (req, caller) => {
   if (named instanceof Response) return named;
   const state = await loadViewerState(caller.userId, rows.map((s) => s.id));
   if (state instanceof Error) return errorResponse("session_viewer_state_lookup_failed", 500, state, req.params.id);
-  const sessions = named.sessions.map((s) => ({ ...s, seen_through_seq: state.get(s.id)?.seen_through_seq ?? null, pinned_at: state.get(s.id)?.pinned_at ?? null }));
+  const sessions = named.sessions.map((s) => ({ ...s, seen_through_seq: state.get(s.id)?.seen_through_seq ?? null, pinned_at: state.get(s.id)?.pinned_at ?? null, marked_unread: state.get(s.id)?.marked_unread ?? false }));
   return Response.json({ sessions, startOptions: { userId: caller.userId } });
 });
 
