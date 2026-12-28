@@ -37,15 +37,15 @@ enum RoutineWords {
 struct RoutinesView: View {
     @Environment(\.workspace) private var workspace
     @Environment(Toasts.self) private var toasts
-    @State private var routines = Loaded<RoutinesResponse>()
+    @Environment(Pages.self) private var pages
     @State private var isCreating = false
-    @State private var busy: Set<String> = []
+    private var routines: Loaded<RoutinesResponse> { pages.routines }
 
     var body: some View {
         LoadedView(loaded: routines, what: "routines", reload: load) { answer in
             List {
                 if answer.routines.isEmpty { Text("No routines yet.").foregroundStyle(Color(.textSecondary)).listRowBackground(Color.clear) }
-                ForEach(answer.routines) { routine in
+                ForEach(pages.shownRoutines) { routine in
                     HStack {
                         NavigationLink(value: Route.routine(routine.id)) {
                             VStack(alignment: .leading, spacing: 3) {
@@ -56,11 +56,21 @@ struct RoutinesView: View {
                             }
                         }.accessibilityIdentifier("routine-\(routine.title)")
                         if routine.kind != "once" {
-                            Toggle(routine.title, isOn: Binding(get: { routine.enabled }, set: { turn(routine, $0) })).labelsHidden().disabled(!(routine.canEdit ?? answer.canEdit) || busy.contains(routine.id)).tint(Color(.good))
+                            Toggle(routine.title, isOn: Binding(get: { routine.enabled }, set: { turn(routine, $0) })).labelsHidden().disabled(!(routine.canEdit ?? answer.canEdit)).tint(Color(.good))
                         }
                     }.listRowBackground(Color(.raised))
                 }
             }.refreshable { await load() }
+        } skeleton: {
+            SkeletonList("Loading routines") {
+                ForEach(0..<6, id: \.self) { row in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) { Bone(.body, [150, 200, 120][row % 3]); Bone(.subheadline, 130); Bone(.footnote, 100) }
+                        Spacer()
+                        BoneBlock(width: 50, height: 30, radius: 15)
+                    }
+                }
+            }
         }
         .page().navigationTitle("Routines")
         .toolbar { if routines.value?.canEdit == true { Button { isCreating = true; Analytics.track(.routineSetupStarted) } label: { Image(systemName: "plus") }.accessibilityLabel("New routine").accessibilityIdentifier("new-routine") } }
@@ -68,17 +78,15 @@ struct RoutinesView: View {
         .task { await load() }
     }
 
-    private func load() async { await routines.load { try await workspace.api.routines() } }
+    private func load() async { await pages.loadRoutines() }
 
     private func turn(_ routine: Routine, _ isOn: Bool) {
-        busy.insert(routine.id)
         Task {
-            defer { busy.remove(routine.id) }
-            do {
-                let saved = try await workspace.api.update(routine: routine.id, ["enabled": .bool(isOn)])
-                if var answer = routines.value, let index = answer.routines.firstIndex(where: { $0.id == saved.id }) { answer.routines[index] = saved; routines.set(answer) }
-            } catch { toasts.show(RoutineWords.error(error), isError: true) }
-            await load()
+            do { try await pages.turn(routine.id, to: isOn) } catch {
+                toasts.show(RoutineWords.error(error), isError: true)
+                // The answer may be lost and not the save, so the server says where the switch is.
+                await load()
+            }
         }
     }
 }
@@ -90,9 +98,11 @@ struct RoutineView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(Account.self) private var account
     @Environment(Toasts.self) private var toasts
-    @State private var routine = Loaded<(routine: Routine?, canEdit: Bool)>()
-    @State private var runs: [Routine.Run] = []
-    @State private var hasMoreRuns = false
+    @Environment(Pages.self) private var pages
+    /// The saved list can be older than this routine, so only a fresh one can say that it is gone.
+    @State private var isGone = false
+    /// Keeps the page as it was while it closes.
+    @State private var deleted: Routine?
     @State private var isEditing = false
     @State private var asksToDelete = false
     /// The answer to a start was lost. It may be running, so another start needs a clear yes.
@@ -101,13 +111,26 @@ struct RoutineView: View {
     @State private var isStarting = false
 
     var body: some View {
-        LoadedView(loaded: routine, what: "this routine", reload: load) { answer in
-            if let routine = answer.routine { details(routine, canEdit: answer.canEdit) } else { ContentUnavailableView("This routine no longer exists", systemImage: "clock.badge.xmark") }
-        }
+        LoadedView(loaded: pages.routines, what: "this routine", reload: load) { answer in
+            if let routine = pages.shownRoutines.first(where: { $0.id == id }) ?? deleted { details(routine, canEdit: routine.canEdit ?? answer.canEdit) }
+            else if isGone { ContentUnavailableView("This routine no longer exists", systemImage: "clock.badge.xmark") }
+            else if pages.routines.error != nil { ScrollView { Failed(text: "Could not load this routine.", retry: load) } }
+            else { bones }
+        } skeleton: { bones }
         .page().navigationTitle("Routine").navigationBarTitleDisplayMode(.inline).task { await load() }
     }
 
+    private var bones: some View {
+        SkeletonList("Loading this routine") {
+            Section { VStack(alignment: .leading, spacing: 6) { Bone(.title2, 220); Bone(.body, 150); Bone(.subheadline, 130) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) }
+            Section { Bone(.body, 80) }
+            Section("What it does") { VStack(alignment: .leading, spacing: 2) { Bone(); Bone(); Bone(.body, 190) } }
+            Section("Agent") { HStack { Text("Runs on"); Spacer(); Bone(.body, 110) } }
+        }
+    }
+
     private func details(_ routine: Routine, canEdit: Bool) -> some View {
+        let runs = pages.runs(of: id)
         let settings = routine.agent.map { ($0.prompt, $0.harness, $0.model) } ?? routine.builtIn.map { ($0.prompt, $0.harness, $0.model) }
         return List {
             Section {
@@ -115,7 +138,7 @@ struct RoutineView: View {
                     Text(routine.title).font(.title2.bold())
                     Text(routine.scheduleDescription).foregroundStyle(Color(.textSecondary))
                     if let next = routine.nextRunAt, routine.enabled { Text("Next: \(Words.moment(next))").font(.subheadline).foregroundStyle(Color(.textSecondary)) }
-                }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             }
             if canEdit {
                 Section {
@@ -137,8 +160,19 @@ struct RoutineView: View {
             } else if !routine.routineDescription.isEmpty { Section("What it does") { Text(routine.routineDescription) }.listRowBackground(Color(.raised)) }
             if routine.agent != nil {
                 Section("Past runs") {
-                    if runs.isEmpty { Text("No runs yet.").foregroundStyle(Color(.textSecondary)) }
-                    ForEach(runs) { run in
+                    if runs.value?.rows.isEmpty == true { Text("No runs yet.").foregroundStyle(Color(.textSecondary)) }
+                    if runs.value == nil {
+                        if runs.error != nil { Button("Could not load past runs. Try again") { Task { await loadRuns() } } }
+                        else {
+                            Skeleton("Loading past runs") {
+                                HStack(alignment: .top, spacing: 10) {
+                                    BoneBlock(width: 8, height: 8, radius: 4).padding(.top, 7)
+                                    VStack(alignment: .leading, spacing: 2) { Bone(.body, 130); Bone(.subheadline) }
+                                }
+                            }
+                        }
+                    }
+                    ForEach(runs.value?.rows ?? []) { run in
                         Button { openURL(account.environment.webURL.appending(path: "routines/runs/\(run.id)")) } label: {
                             HStack(alignment: .top, spacing: 10) {
                                 StatusDot(color: run.status == "failed" ? Color(.bad) : run.endedAt == nil ? Color(.unread) : Color(.good)).padding(.top, 7)
@@ -151,7 +185,7 @@ struct RoutineView: View {
                             }.foregroundStyle(Color(.textPrimary))
                         }
                     }
-                    if hasMoreRuns { Button("Show older runs") { Task { await moreRuns() } } }
+                    if runs.value?.hasMore == true { Button("Show older runs") { Task { await moreRuns() } } }
                 }.listRowBackground(Color(.raised))
             }
             if canEdit, routine.agent != nil {
@@ -166,21 +200,24 @@ struct RoutineView: View {
     }
 
     private func load() async {
-        await routine.load {
-            let answer = try await workspace.api.routines()
-            let found = answer.routines.first { $0.id == id }
-            return (found, found?.canEdit ?? answer.canEdit)
+        let didLoad = await pages.routines.load { try await workspace.api.routines() }
+        let routine = pages.shownRoutines.first { $0.id == id }
+        if didLoad { isGone = routine == nil }
+        if routine?.agent != nil { await loadRuns() }
+    }
+
+    private func loadRuns() async {
+        await pages.runs(of: id).load {
+            let first = try await workspace.api.runs(routine: id)
+            return .init(rows: first, hasMore: first.count >= 20)
         }
-        guard routine.value?.routine?.agent != nil, let first = try? await workspace.api.runs(routine: id) else { return }
-        runs = first
-        hasMoreRuns = first.count >= 20
     }
 
     private func moreRuns() async {
-        guard let last = runs.last, let more = try? await workspace.api.runs(routine: id, before: last) else { return toasts.show("Could not load older runs.", isError: true) }
-        let known = Set(runs.map(\.id))
-        runs += more.filter { !known.contains($0.id) }
-        hasMoreRuns = more.count >= 20
+        let runs = pages.runs(of: id)
+        guard let last = runs.value?.rows.last, let more = try? await workspace.api.runs(routine: id, before: last), let shown = runs.value?.rows else { return toasts.show("Could not load older runs.", isError: true) }
+        let known = Set(shown.map(\.id))
+        runs.set(.init(rows: shown + more.filter { !known.contains($0.id) }, hasMore: more.count >= 20))
     }
 
     private func run() {
@@ -200,7 +237,7 @@ struct RoutineView: View {
     }
 
     private func delete() {
-        Task { do { try await workspace.api.delete(routine: id); dismiss(); toasts.show("Routine deleted") } catch { toasts.show(RoutineWords.error(error), isError: true) } }
+        Task { do { try await workspace.api.delete(routine: id); deleted = pages.shownRoutines.first { $0.id == id }; pages.forget(routine: id); dismiss(); toasts.show("Routine deleted") } catch { toasts.show(RoutineWords.error(error), isError: true) } }
     }
 }
 

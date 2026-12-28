@@ -4,23 +4,40 @@ import SwiftUI
 
 struct ConnectionsView: View {
     @Environment(\.workspace) private var workspace
-    @State private var connections = Loaded<[Connection]>()
+    @Environment(Pages.self) private var pages
     @State private var opened: ToolCatalog.Tool?
+    private var connections: Loaded<[Connection]> { pages.connections }
 
     var body: some View {
         LoadedView(loaded: connections, what: "connections", reload: load) { rows in
             List {
                 Section("Draft's agent") {
                     NavigationLink { ClaudeHelp() } label: {
-                        HStack { VStack(alignment: .leading, spacing: 2) { Text("Claude Code").fontWeight(.semibold); Text("Runs Draft's chat, routines and context updates").font(.footnote).foregroundStyle(Color(.textSecondary)) }; Spacer(); ConnectionState(state: !workspace.home.hasLoaded ? .pending : workspace.home.canReply ? .connected(nil) : .attention) }
+                        HStack { VStack(alignment: .leading, spacing: 2) { Text("Claude Code").fontWeight(.semibold); Text(Self.aboutClaude).font(.footnote).foregroundStyle(Color(.textSecondary)) }; Spacer(); ConnectionState(state: !workspace.home.hasLoaded ? .pending : workspace.home.canReply ? .connected(nil) : .attention) }
                     }.accessibilityIdentifier("tool-claude")
                 }.listRowBackground(Color(.raised))
                 section("Yours", ToolCatalog.all.filter(\.isPersonal), rows)
                 section("Your workspace's", ToolCatalog.all.filter { !$0.isPersonal }, rows)
             }.refreshable { await load() }
+        } skeleton: {
+            SkeletonList("Loading connections") {
+                bones("Draft's agent", [("Claude Code", Self.aboutClaude)])
+                bones("Yours", ToolCatalog.all.filter(\.isPersonal).map { ($0.name, $0.about) })
+                bones("Your workspace's", ToolCatalog.all.filter { !$0.isPersonal }.map { ($0.name, $0.about) })
+            }
         }
         .page().navigationTitle("Connections").task { await load() }
         .sheet(item: $opened) { tool in ConnectionSheet(tool: tool, rows: connections.value ?? [], refresh: load).environment(\.openWorkspace, workspace) }
+    }
+
+    private static let aboutClaude = "Runs Draft's chat, routines and context updates"
+    /// The tools are always the same, so only their state is a bone.
+    private func bones(_ title: String, _ tools: [(name: String, about: String)]) -> some View {
+        Section(title) {
+            ForEach(tools, id: \.name) { tool in
+                HStack { VStack(alignment: .leading, spacing: 2) { Text(tool.name).fontWeight(.semibold); Text(tool.about).font(.footnote).foregroundStyle(Color(.textSecondary)) }; Spacer(); Bone(.footnote, 60) }
+            }
+        }
     }
 
     private func section(_ title: String, _ tools: [ToolCatalog.Tool], _ rows: [Connection]) -> some View {

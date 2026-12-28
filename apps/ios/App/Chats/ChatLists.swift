@@ -13,7 +13,13 @@ struct ChannelsView: View {
             .sorted { ($0.name ?? "").localizedStandardCompare($1.name ?? "") == .orderedAscending }
         Group {
             switch engine.load {
-            case .loading: ScrollView { Skeleton() }
+            case .loading:
+                Skeleton("Loading channels") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(0..<8, id: \.self) { row in HStack(spacing: 12) { BoneBlock(width: 20, height: 20, radius: 5); Bone(.body, [120, 170, 90, 140][row % 4]) }.frame(minHeight: 44) }
+                        Spacer(minLength: 0)
+                    }.padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading)
+                }
             case .failed: Failed(text: "Could not load your chats.") { await engine.refresh() }
             case .ready:
                 List {
@@ -83,7 +89,7 @@ struct NewChatButton: View {
             Image(systemName: "square.and.pencil").font(.title3.weight(.semibold)).foregroundStyle(Color(.onFill)).frame(width: 56, height: 56)
                 .background(Color(.fill), in: .circle).shadow(color: .black.opacity(0.2), radius: 8, y: 3)
         }
-        .padding(20).accessibilityLabel("New chat").accessibilityIdentifier("new-chat")
+        .buttonStyle(PressButton()).padding(20).accessibilityLabel("New chat").accessibilityIdentifier("new-chat")
     }
 }
 
@@ -98,7 +104,21 @@ struct DirectMessagesView: View {
         let rooms = engine.rooms.filter { $0.kind == .dm && (search.isEmpty || engine.title(of: $0).localizedCaseInsensitiveContains(search)) }
         Group {
             switch engine.load {
-            case .loading: ScrollView { Skeleton() }
+            case .loading:
+                Skeleton("Loading direct messages") {
+                    VStack(spacing: 0) {
+                        ForEach(0..<7, id: \.self) { row in
+                            HStack(alignment: .top, spacing: 12) {
+                                BoneBlock(width: 44, height: 44)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack { Bone(.body, [130, 180, 100][row % 3]); Spacer(); Bone(.footnote, 48) }
+                                    Bone(.subheadline, [220, 160, 240][row % 3])
+                                }
+                            }.padding(.vertical, 12)
+                        }
+                        Spacer(minLength: 0)
+                    }.padding(.horizontal, 16)
+                }
             case .failed: Failed(text: "Could not load your chats.") { await engine.refresh() }
             case .ready where rooms.isEmpty && !search.isEmpty: ContentUnavailableView.search(text: search)
             case .ready where rooms.isEmpty:

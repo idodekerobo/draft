@@ -7,7 +7,13 @@ struct RootView: View {
     var body: some View {
         Group {
             switch account.phase {
-            case .launching: ProgressView().controlSize(.large).accessibilityLabel("Opening Draft")
+            // It lasts only when somebody is signed in, and they land on Home.
+            case .launching:
+                NavigationStack {
+                    Skeleton("Opening Draft") {
+                        VStack(spacing: 24) { BoneBlock(height: 32, radius: 8); CardBones(); Spacer(minLength: 0) }.padding(.horizontal, 16).padding(.top, 8)
+                    }.background(Color(.background)).navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
+                }
             case .signedOut(let notice): SignInView(notice: notice)
             case .open(let workspace): MainTabs(workspace: workspace).id(ObjectIdentifier(workspace))
             case .joinUnfinished:

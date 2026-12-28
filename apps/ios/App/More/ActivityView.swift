@@ -11,33 +11,35 @@ struct ActivityView: View {
     @Environment(Account.self) private var account
     @Environment(Toasts.self) private var toasts
     @AppStorage("activity-mine") private var mine = false
-    @State private var first = Loaded<ActivityPage>()
-    @State private var more: [ActivityRun] = []
-    @State private var cursor: String?
-    @State private var shown: Bool?
-    /// The load whose next page is on its way.
-    @State private var loadingMore: Int?
-    /// Goes up with each load, so an older page of another list is dropped.
-    @State private var loads = 0
+    @Environment(Pages.self) private var pages
     @State private var asksToRun: ActivityRun?
     @State private var unconfirmed: Set<String> = []
     @State private var starting: Set<String> = []
+    private var activity: ActivityList { mine ? pages.myActivity : pages.everyonesActivity }
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("Whose", selection: $mine) { Text("Everyone").tag(false); Text("Mine").tag(true) }.pickerStyle(.segmented).shownInReplay().padding(.horizontal, 16).padding(.vertical, 8)
-            LoadedView(loaded: first, what: "activity", reload: load) { page in
+            LoadedView(loaded: activity.first, what: "activity", reload: load) { page in
                 List {
                     if let upcoming = page.upcoming, !upcoming.isEmpty {
                         Section("Coming up") { ForEach(upcoming) { item in NavigationLink(value: Route.routine(item.id)) { LabeledContent(item.title, value: Words.moment(item.runAt)) } } }.listRowBackground(Color(.raised))
                     }
                     Section(page.upcoming?.isEmpty == false ? "Past" : "") {
-                        let runs = page.runs + more
-                        if runs.isEmpty { Text("No activity yet. Draft will list your workspace runs here.").foregroundStyle(Color(.textSecondary)) }
-                        ForEach(runs) { row($0) }
-                        if cursor != nil { ProgressView().frame(maxWidth: .infinity).id(cursor).onAppear { Task { await loadMore() } } }
+                        if activity.runs.isEmpty { Text("No activity yet. Draft will list your workspace runs here.").foregroundStyle(Color(.textSecondary)) }
+                        ForEach(activity.runs) { row($0) }
+                        if let cursor = activity.cursor { ProgressView().frame(maxWidth: .infinity).id(cursor).onAppear { Task { await activity.loadOlder(workspace.api) } } }
                     }.listRowBackground(Color(.raised))
                 }.refreshable { await load() }
+            } skeleton: {
+                SkeletonList("Loading activity") {
+                    ForEach(0..<6, id: \.self) { row in
+                        HStack(alignment: .top, spacing: 10) {
+                            BoneBlock(width: 8, height: 8, radius: 4).padding(.top, 7)
+                            VStack(alignment: .leading, spacing: 2) { Bone(.body, [170, 220, 140][row % 3]); Bone(.footnote, 120); Bone(.subheadline) }
+                        }.padding(.vertical, 2)
+                    }
+                }
             }
         }
         .page().navigationTitle("Activity").task(id: mine) { await load() }
@@ -67,26 +69,7 @@ struct ActivityView: View {
         }.padding(.vertical, 2).accessibilityElement(children: .contain).accessibilityIdentifier("activity-row")
     }
 
-    private func load() async {
-        let mine = mine
-        loads += 1
-        let asked = loads
-        // The rows and the cursor always belong to the same list.
-        if shown != mine { first = Loaded(); more = []; cursor = nil; shown = mine }
-        await first.load { try await workspace.api.activity(mine: mine) }
-        if asked == loads, first.error == nil { more = []; cursor = first.value?.nextCursor }
-    }
-
-    private func loadMore() async {
-        let asked = loads
-        guard let before = cursor, loadingMore != asked else { return }
-        loadingMore = asked
-        defer { if loadingMore == asked { loadingMore = nil } }
-        guard let page = try? await workspace.api.activity(before: before, mine: mine), cursor == before, asked == loads else { return }
-        let known = Set(((first.value?.runs ?? []) + more).map(\.id))
-        more += page.runs.filter { !known.contains($0.id) }
-        cursor = page.nextCursor
-    }
+    private func load() async { await activity.load(workspace.api) }
 
     private func runAgain(_ run: ActivityRun) {
         guard let routine = run.routineId else { return }
@@ -109,7 +92,8 @@ struct ActivityView: View {
 struct RunView: View {
     let id: String
     @Environment(\.workspace) private var workspace
-    @State private var run = Loaded<RunDetail>()
+    @Environment(Pages.self) private var pages
+    private var run: Loaded<RunDetail> { pages.detail(of: id) }
 
     var body: some View {
         LoadedView(loaded: run, what: "this run", reload: load) { run in
@@ -133,6 +117,21 @@ struct RunView: View {
                     }.listRowBackground(Color(.raised))
                 }
             }.refreshable { await load() }
+        } skeleton: {
+            SkeletonList("Loading this run") {
+                Section {
+                    ForEach(["Status", "Started", "Took"], id: \.self) { name in HStack { Text(name); Spacer(); Bone(.body, 90) } }
+                    VStack(alignment: .leading, spacing: 2) { Bone(); Bone(); Bone(.body, 160) }
+                }
+                Section("Steps") {
+                    ForEach(0..<3, id: \.self) { row in
+                        HStack(alignment: .top, spacing: 10) {
+                            BoneBlock(width: 8, height: 8, radius: 4).padding(.top, 7)
+                            VStack(alignment: .leading, spacing: 2) { Bone(.body, [150, 190, 120][row]); Bone(.footnote, 100) }
+                        }
+                    }
+                }
+            }
         }.page().navigationTitle(run.value?.routineTitle ?? "Run").navigationBarTitleDisplayMode(.inline).task { await load() }
     }
 
@@ -174,6 +173,15 @@ struct TranscriptView: View {
                     if events.isEmpty, !page.unreadable { Text("Nothing was written down for this step.").foregroundStyle(Color(.textSecondary)).padding(16) }
                     if cursor != nil { ProgressView().frame(maxWidth: .infinity).id(cursor).onAppear { Task { await more() } } }
                 }.padding(.vertical, 12)
+            }
+        } skeleton: {
+            Skeleton("Loading this transcript") {
+                VStack(alignment: .leading, spacing: 32) {
+                    ForEach([2, 4, 3], id: \.self) { lines in
+                        VStack(alignment: .leading, spacing: 6) { Bone(.footnote, 50); ForEach(0..<lines, id: \.self) { Bone(.body, $0 == lines - 1 ? 180 : nil) } }
+                    }
+                    Spacer(minLength: 0)
+                }.padding(16).padding(.vertical, 12)
             }
         }.page().navigationTitle(title).navigationBarTitleDisplayMode(.inline).task { await load() }
     }

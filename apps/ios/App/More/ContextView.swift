@@ -3,8 +3,9 @@ import SwiftUI
 
 struct ContextView: View {
     @Environment(\.workspace) private var workspace
-    @State private var context = Loaded<ContextSnapshot?>()
+    @Environment(Pages.self) private var pages
     @State private var search = ""
+    private var context: Loaded<ContextSnapshot?> { pages.context }
 
     var body: some View {
         LoadedView(loaded: context, what: "your context", reload: load) { snapshot in
@@ -18,6 +19,12 @@ struct ContextView: View {
                     else { Text("Updated \(Words.ago(snapshot.createdAt))").font(.footnote).foregroundStyle(Color(.textSecondary)).listRowBackground(Color.clear) }
                 }.searchable(text: $search, prompt: "Search context").refreshable { await load() }
             } else { ContentUnavailableView("Draft is still learning about your team", systemImage: "book.closed", description: Text("Context shows here after the first update.")) }
+        } skeleton: {
+            SkeletonList("Loading your context") {
+                ForEach([3, 4, 2], id: \.self) { count in
+                    Section { ForEach(0..<count, id: \.self) { Bone(.body, [150, 210, 120, 180][$0]) } } header: { Bone(.footnote, 80) }
+                }
+            }
         }
         .page().navigationTitle("Context").toolbar { if context.value??.documents.isEmpty == false { ExportButton { Image(systemName: "square.and.arrow.up") } } }
         .task { await load() }

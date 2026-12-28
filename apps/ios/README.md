@@ -25,6 +25,8 @@ A simulator or phone talks to this Mac by its own name (`<name>.local:8787`). Th
 
 `RoomsEngine` is the only code that talks to the server about chats and writes the saved copy. Screens read it. The rules it follows for order, gaps, reads and retries are in its tests.
 
+`Pages` holds what the screens under More last showed, in memory, so they open at once and refresh behind that. `DESIGN.md` at the repository root has an iPhone section with the design rules.
+
 ## Google sign-in
 The return link of each app must be in the redirect list of its Supabase project (Authentication, URL Configuration): `draftapp-staging://auth-callback` on staging, `draftapp://auth-callback` on production.
 

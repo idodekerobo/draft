@@ -7,13 +7,14 @@ struct SettingsView: View {
     @Environment(Account.self) private var account
     @Environment(Toasts.self) private var toasts
     @AppStorage("appearance") private var appearance = Appearance.system
-    @State private var provider = Loaded<ModelProvider>()
-    @State private var invite = Loaded<URL?>()
+    @Environment(Pages.self) private var pages
     @State private var analytics: Bool?
     @State private var isSavingAnalytics = false
     @State private var isMakingInvite = false
     @State private var asksToSignOut = false
     @State private var isSigningOut = false
+    private var provider: Loaded<ModelProvider> { pages.provider }
+    private var invite: Loaded<URL?> { pages.invite }
 
     var body: some View {
         List {
@@ -30,12 +31,12 @@ struct SettingsView: View {
                         ForEach(value.providers.filter { $0["enabled"]?.bool != false || $0["id"]?.string == value.provider }, id: \.self) { Text($0["label"]?.string ?? "").tag($0["id"]?.string ?? "") }
                     }.disabled(!value.canEdit)
                     if !value.canEdit { Text("Only an admin can change this.").font(.footnote).foregroundStyle(Color(.textSecondary)) }
-                } else if provider.error != nil { Button("Could not load this. Try again") { Task { await loadProvider() } } } else { ProgressView() }
+                } else if provider.error != nil { Button("Could not load this. Try again") { Task { await loadProvider() } } } else { Skeleton("Loading Draft's agent") { HStack { Bone(.body, 70); Spacer(); Bone(.body, 110) } } }
             }.listRowBackground(Color(.raised))
             Section("Team") {
                 if let link = invite.value ?? nil { ShareLink("Share your invite link", item: link).accessibilityIdentifier("share-invite") }
                 else if invite.value != nil { Button(isMakingInvite ? "Making a link…" : "Make an invite link", action: makeInvite).disabled(isMakingInvite) }
-                else if invite.error != nil { Button("Could not load your invite link. Try again") { Task { await loadInvite() } } } else { ProgressView() }
+                else if invite.error != nil { Button("Could not load your invite link. Try again") { Task { await loadInvite() } } } else { Skeleton("Loading your invite link") { Bone(.body, 180) } }
             }.listRowBackground(Color(.raised))
             Section("Your data") {
                 ExportButton { Text("Export context") }

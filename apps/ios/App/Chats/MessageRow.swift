@@ -155,7 +155,7 @@ private struct MessageRow: View {
                 if message.newReplies > 0 { Text("\(message.newReplies) new").fontWeight(.semibold).foregroundStyle(Color(.unread)) }
                 if let at = message.lastReplyAt { Text(Words.moment(at)).foregroundStyle(Color(.textSecondary)) }
             }.font(.footnote).foregroundStyle(Color(.accent)).padding(.vertical, 6).contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityIdentifier("open-replies")
+        }.buttonStyle(PressButton()).accessibilityIdentifier("open-replies")
     }
 }
 

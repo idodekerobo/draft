@@ -5,12 +5,26 @@ extension LinearGradient {
     static let brand = LinearGradient(colors: [Color(red: 1, green: 0.871, blue: 0.349), Color(red: 1, green: 0.569, blue: 0.302)], startPoint: .leading, endPoint: .trailing)
 }
 
+/// What every button Draft draws itself does under a finger: it shrinks a little at once.
+private struct Press: ViewModifier {
+    let isPressed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.scaleEffect(isPressed && !reduceMotion ? 0.98 : 1).animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12), value: isPressed)
+    }
+}
+
+/// For a button whose label draws everything.
+struct PressButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.7 : 1).modifier(Press(isPressed: configuration.isPressed)) }
+}
+
 struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.body.weight(.semibold)).foregroundStyle(Color(.onFill))
             .padding(.horizontal, 18).padding(.vertical, 12).frame(minHeight: 44)
-            .background(Color(.fill), in: .rect(cornerRadius: 10)).opacity(isEnabled ? configuration.isPressed ? 0.8 : 1 : 0.4)
+            .background(Color(.fill), in: .rect(cornerRadius: 10)).opacity(isEnabled ? configuration.isPressed ? 0.8 : 1 : 0.4).modifier(Press(isPressed: configuration.isPressed))
     }
 }
 
@@ -20,7 +34,7 @@ struct SecondaryButton: ButtonStyle {
         configuration.label.font(.body.weight(.medium)).foregroundStyle(Color(.textPrimary))
             .padding(.horizontal, 18).padding(.vertical, 12).frame(minHeight: 44)
             .background(Color(.raised), in: .rect(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(.line)) }.opacity(isEnabled ? configuration.isPressed ? 0.7 : 1 : 0.4)
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(.line)) }.opacity(isEnabled ? configuration.isPressed ? 0.7 : 1 : 0.4).modifier(Press(isPressed: configuration.isPressed))
     }
 }
 
@@ -70,30 +84,6 @@ struct Failed: View {
             Button(isTrying ? "Trying…" : "Try again") { isTrying = true; Task { await retry(); isTrying = false } }.disabled(isTrying).buttonStyle(SecondaryButton())
         }
         .padding(24).frame(maxWidth: .infinity)
-    }
-}
-
-struct Skeleton: View {
-    var rows = 6
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isDim = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            ForEach(0..<rows, id: \.self) { row in
-                HStack(alignment: .top, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 8).frame(width: 36, height: 36)
-                    VStack(alignment: .leading, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 4).frame(width: 110, height: 12)
-                        RoundedRectangle(cornerRadius: 4).frame(width: [230, 160, 200][row % 3], height: 12)
-                    }
-                }
-            }
-        }
-        .foregroundStyle(Color(.surface)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        // Only the opacity repeats. With `withAnimation` the page's own layout joins in and never stops moving.
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever()) { $0.opacity(isDim ? 0.5 : 1) }
-        .onAppear { isDim = !reduceMotion }
-        .accessibilityElement(children: .ignore).accessibilityLabel("Loading")
     }
 }
 

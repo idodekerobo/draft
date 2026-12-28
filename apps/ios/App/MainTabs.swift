@@ -40,6 +40,7 @@ struct MainTabs: View {
     @State private var router = Router()
     @State private var files: FileStore
     @State private var needs: NeedsYouModel
+    @State private var pages: Pages
     /// One for each open workspace, so a late answer has nowhere to show after a sign-out.
     @State private var toasts = Toasts()
     @Environment(\.openURL) private var openURL
@@ -48,6 +49,7 @@ struct MainTabs: View {
         self.workspace = workspace
         _files = State(initialValue: FileStore(api: workspace.roomsAPI, folder: workspace.temporaryFolder))
         _needs = State(initialValue: NeedsYouModel(api: workspace.api))
+        _pages = State(initialValue: Pages(api: workspace.api))
     }
 
     private var rooms: RoomsEngine { workspace.rooms }
@@ -66,6 +68,7 @@ struct MainTabs: View {
         .environment(router)
         .environment(files)
         .environment(needs)
+        .environment(pages)
         .environment(\.openURL, OpenURLAction { link in
             if let roomId = account.environment.roomId(in: link), rooms.room(roomId) != nil { router.open(.room(roomId)); return .handled }
             return Markdown.isSafe(link) ? .systemAction : .discarded

@@ -41,11 +41,11 @@ private struct PictureTile: View {
             Color(.surface).overlay {
                 if let image { Image(uiImage: image).resizable().scaledToFill() }
                 else if failed { Label("Tap to try again", systemImage: "arrow.clockwise").font(.footnote).foregroundStyle(Color(.textSecondary)) }
-                else { ProgressView() }
+                else { BoneBlock(radius: 0) }
             }
             .clipShape(.rect(cornerRadius: 10)).overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(Color(.line)) }.contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityLabel(file.name).accessibilityIdentifier("picture")
+        .buttonStyle(PressButton()).accessibilityLabel(file.name).accessibilityIdentifier("picture")
         .task(id: attempt) {
             failed = false
             do { image = try await store.picture(file, roomId: roomId) } catch is CancellationError {} catch { failed = true }
@@ -136,7 +136,7 @@ private struct FileRow: View {
                 do { preview = try await store.file(file, roomId: roomId) } catch { if !workspace.isClosed { toasts.show("Could not load \(file.name).", isError: true) } }
             }
         } label: { FileLabel(name: file.name, size: file.sizeBytes, isLoading: isLoading) }
-        .buttonStyle(.plain).disabled(isLoading).accessibilityIdentifier("file").quickLookPreview($preview)
+        .buttonStyle(PressButton()).disabled(isLoading).accessibilityIdentifier("file").quickLookPreview($preview)
     }
 }
 
@@ -194,7 +194,7 @@ struct PictureViewer: View {
                     Group {
                         if let url = urls[file.id] { ZoomPicture(url: url) }
                         else if failed.contains(file.id) { Button("Could not load it. Try again") { Task { await load(file) } }.foregroundStyle(.white) }
-                        else { ProgressView().tint(.white) }
+                        else { Skeleton("Loading \(file.name)") { BoneBlock(radius: 0).aspectRatio(4 / 3, contentMode: .fit).environment(\.colorScheme, .dark) } }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).tag(file.id).task { await load(file) }
                 }

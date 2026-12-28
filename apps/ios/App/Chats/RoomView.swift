@@ -135,7 +135,7 @@ struct RoomView: View {
     private func pill(_ text: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(text, systemImage: icon).font(.subheadline.weight(.semibold)).foregroundStyle(Color(.onFill)).padding(.horizontal, 16).frame(height: 40).background(Color(.fill), in: .capsule).shadow(radius: 6, y: 2)
-        }.padding(12)
+        }.buttonStyle(PressButton()).padding(12)
     }
 }
 
@@ -161,7 +161,7 @@ struct MessageMenu: View {
     private func item(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button { dismiss(); action() } label: {
             Label { Text(title) } icon: { Image(systemName: icon).frame(width: 28) }.font(.body).foregroundStyle(Color(.textPrimary)).padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityIdentifier("menu-\(title)")
+        }.buttonStyle(PressButton()).accessibilityIdentifier("menu-\(title)")
     }
 }
 
@@ -216,7 +216,11 @@ struct ThreadView: View {
                     Text("This thread is full. Go on in the chat.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-full")
                 } else if isComplete || editing != nil {
                     Composer(roomId: roomId, threadRootId: rootId, prompt: "Reply", editing: $editing) { toEnd += 1 }
-                } else { ProgressView().padding(16).accessibilityLabel("Loading replies") }
+                } else {
+                    Skeleton("Loading replies") {
+                        VStack(spacing: 14) { MessageBones(count: min(3, max(1, root.replyCount))); BoneBlock(height: 40, radius: 18) }.padding(16)
+                    }
+                }
                 Color.clear.frame(height: 0).navigationTitle("Thread").toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {

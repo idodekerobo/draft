@@ -46,13 +46,24 @@ struct DraftChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if !home.hasLoaded {
-                if home.failed { Failed(text: "Could not load your chat with Draft.") { await home.reload() } } else { Skeleton(rows: 4) }
-                Spacer()
+                if home.failed { Failed(text: "Could not load your chat with Draft.") { await home.reload() } } else {
+                    Skeleton("Loading your chat with Draft") {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Spacer(minLength: 0)
+                            ForEach([200, 140], id: \.self) { width in
+                                BoneBlock(width: width, height: 40, radius: 18).frame(maxWidth: .infinity, alignment: .trailing)
+                                VStack(alignment: .leading, spacing: 2) { Bone(); Bone(); Bone(.body, 180) }
+                            }
+                            BoneBlock(height: 40, radius: 18)
+                        }.padding(16)
+                    }
+                }
+                Spacer(minLength: 0)
             } else {
                 MessageList(rows: rows, toEnd: toEnd, onNearStart: loadOlder, onAtEnd: { isAtEnd = $0 }) { row in view(row).modifier(CellEnvironment(workspace: workspace, files: files, toasts: toasts, openURL: openURL)) }
                     .overlay(alignment: .bottomTrailing) {
                         if !isAtEnd {
-                            Button { toEnd += 1 } label: { Image(systemName: "arrow.down").fontWeight(.semibold).frame(width: 40, height: 40).background(Color(.raised), in: .circle).overlay { Circle().strokeBorder(Color(.line)) } }.padding(14).accessibilityLabel("Go to the newest message")
+                            Button { toEnd += 1 } label: { Image(systemName: "arrow.down").fontWeight(.semibold).frame(width: 40, height: 40).background(Color(.raised), in: .circle).overlay { Circle().strokeBorder(Color(.line)) } }.buttonStyle(PressButton()).foregroundStyle(Color(.accent)).padding(14).accessibilityLabel("Go to the newest message")
                         }
                     }
             }
@@ -172,7 +183,7 @@ struct StepsLine: View {
                 }
                 if isOpen { ForEach(Array(names.enumerated()), id: \.offset) { Text($0.element).font(.caption.monospaced()) } }
             }.font(.footnote).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressButton())
     }
 }
 
@@ -253,7 +264,7 @@ struct RequestCard: View {
                 VStack(alignment: .leading, spacing: 2) { Text(label); if let detail, !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color(.textSecondary)) } }
                 Spacer(minLength: 0)
             }.frame(minHeight: 40).contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityAddTraits(isOn ? .isSelected : [])
+        }.buttonStyle(PressButton()).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func decide(_ allow: Bool) {

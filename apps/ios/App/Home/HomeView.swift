@@ -95,7 +95,7 @@ struct NeedsYouView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                if !needs.hasLoaded { if needs.failed { Failed(text: "Could not load this.", retry: needs.load) } else { Skeleton(rows: 3) } }
+                if !needs.hasLoaded { if needs.failed { Failed(text: "Could not load this.", retry: needs.load) } else { Skeleton("Loading what needs you") { CardBones() } } }
                 else {
                     if needs.isPartial { Failed(text: "Some items didn't load.", retry: needs.load) }
                     if needs.rows.isEmpty, !needs.isPartial {
