@@ -47,6 +47,25 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe("sending", () => {
+  it("shows an image thumbnail before sending and clears it before the server answers", async () => {
+    let answer!: (saved: RoomMessage) => void;
+    const send = mock((_room: string, _sent: { id: string; fileIds: string[] }) =>
+      new Promise<RoomMessage>((resolve) => { answer = resolve; }));
+    setup({ send });
+    const box = await screen.findByLabelText(/^Message/);
+    const form = box.closest("form")!;
+    fireEvent.paste(box, { clipboardData: { files: [new File(["png"], "a.png", { type: "image/png" })] } });
+    const button = within(form).getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(form.querySelector("img")?.getAttribute("src")).toStartWith("blob:");
+    fireEvent.click(button);
+    expect(form.querySelector("img")).toBeNull();
+    expect(within(form).queryByText("a.png")).toBeNull();
+    const sent = send.mock.calls[0]![1];
+    expect(sent.fileIds).toEqual(["f1"]);
+    await act(async () => answer(message(2, { id: sent.id, authorUserId: ME })));
+  });
+
   it("shows your message before the server answers, once", async () => {
     let answer = (_: RoomMessage) => {};
     const { api } = setup({ send: mock(() => new Promise<RoomMessage>((resolve) => { answer = resolve; })) });

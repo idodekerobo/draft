@@ -1,6 +1,8 @@
 "use client";
 
+import { attachmentKindOfName } from "draft-core/live-sessions";
 import { MAX_ROOM_MESSAGE_CHARS, ROOM_FILE_EXTENSIONS, type RoomFile } from "draft-core/rooms";
+import { FileIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRoomUploads } from "./RoomFiles";
 import type { RoomsApi } from "./types";
@@ -14,6 +16,20 @@ function saveDraft(key: string, text: string) {
 }
 /** On a touch screen Return adds a line, because there is no Shift key to hold. */
 const isTouch = () => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+
+function FilePreview({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (attachmentKindOfName(file.name) !== "image" || typeof URL.createObjectURL !== "function") return;
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+
+  return url
+    ? <img className="ui-attach__thumb" src={url} alt="" onError={() => setUrl(null)} />
+    : <span className="ui-attach__icon"><FileIcon size={18} aria-hidden="true" /></span>;
+}
 
 /** The message box of a room or a thread. Mount it with a key per place, so each keeps its own draft. */
 export function RoomComposer({ api, workspaceId, roomId, place, label, onSend }: {
@@ -62,6 +78,7 @@ export function RoomComposer({ api, workspaceId, roomId, place, label, onSend }:
         <ul className="ui-room-composer__files">
           {uploads.items.map((item) => (
             <li key={item.key}>
+              <FilePreview file={item.file} />
               <span>{item.file.name}</span>
               {item.status === "uploading" && <span className="ui-muted" role="status">Uploading…</span>}
               {item.status === "failed" && <button type="button" className="ui-link" onClick={() => uploads.retry(item)}>Retry</button>}

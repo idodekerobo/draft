@@ -1639,7 +1639,7 @@ textarea.ui-input {
 .ui-room-composer__add { width: 34px; padding: 0; justify-content: center; border-color: transparent; background: none; font-size: 18px; }
 .ui-room-composer textarea, .ui-room-edit textarea { flex: 1 1 auto; min-width: 0; padding: 6px 4px; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; line-height: 1.4; resize: none; outline: none; }
 .ui-room-composer__files { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); margin: 0 0 var(--space-2); padding: 0; font-size: var(--font-size-secondary); }
-.ui-room-composer__files li { display: flex; gap: var(--space-2); overflow-wrap: anywhere; }
+.ui-room-composer__files li { display: flex; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
 .ui-room-edit { display: flex; flex-direction: column; gap: var(--space-2); }
 .ui-room-edit textarea { padding: var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); }
 .ui-room-edit textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
