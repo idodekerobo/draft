@@ -1,5 +1,6 @@
 import * as errors from "./errors";
 import * as calWebhook from "../webhooks/cal/route";
+import * as roomsWebhook from "../webhooks/rooms/route";
 import * as firefliesWebhook from "../webhooks/fireflies/route";
 import * as granolaWebhook from "../webhooks/granola/route";
 import * as githubWebhook from "../webhooks/github/route";
@@ -105,6 +106,8 @@ export const routes = {
   "/workspaces/:id/sessions/:sessionId": { GET: sessions.READ },
   "/workspaces/:id/rooms": { GET: withCors(rooms.LIST), POST: withCors(rooms.CREATE), OPTIONS },
   "/workspaces/:id/rooms/read": { POST: withCors(rooms.READ), OPTIONS },
+  "/workspaces/:id/rooms/webhooks": { GET: withCors(rooms.WEBHOOKS), POST: withCors(rooms.WEBHOOK_CREATE), OPTIONS },
+  "/workspaces/:id/rooms/webhooks/:webhookId/revoke": { POST: withCors(rooms.WEBHOOK_REVOKE), OPTIONS },
   "/workspaces/:id/rooms/file-urls": { POST: withCors(rooms.FILE_URLS), OPTIONS },
   "/workspaces/:id/rooms/:roomId": { GET: withCors(rooms.GET), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages": { GET: withCors(rooms.MESSAGES), POST: withCors(rooms.POST), OPTIONS },
@@ -186,4 +189,5 @@ export const routes = {
   "/webhooks/linear/:connectionKey": { POST: linearWebhook.POST },
   "/webhooks/github": { POST: githubWebhook.POST },
   "/webhooks/cal": { POST: calWebhook.POST },
+  "/webhooks/rooms/:webhookId": { POST: roomsWebhook.POST },
 };

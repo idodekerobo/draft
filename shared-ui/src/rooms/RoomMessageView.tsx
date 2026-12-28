@@ -1,6 +1,6 @@
 "use client";
 
-import type { RoomFile, RoomMessage, RoomTopMessage } from "draft-core/rooms";
+import { appNameOf, type RoomFile, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
 import { memo, useState } from "react";
 import { cachedMarkdown } from "../live-sessions/markdown-cache";
 import { Prose } from "../live-sessions/Prose";
@@ -11,9 +11,9 @@ import type { OutboxMessage, RoomsApi } from "./types";
 export type NameOf = (userId: string) => string;
 
 /** An agent's words never look like a person typed them. */
-export function authorLabel(message: Pick<RoomMessage, "authorKind" | "authorUserId" | "agentRunId">, nameOf: NameOf): string {
+export function authorLabel(message: Pick<RoomMessage, "authorKind" | "authorUserId" | "agentRunId" | "metadata">, nameOf: NameOf): string {
   if (message.authorKind === "person") return message.authorUserId ? nameOf(message.authorUserId) : "Former teammate";
-  if (!message.authorUserId) return "Draft";
+  if (!message.authorUserId) return appNameOf(message) ?? "Draft";
   return message.agentRunId ? `Draft, for ${nameOf(message.authorUserId)}` : `${nameOf(message.authorUserId)}'s agent`;
 }
 

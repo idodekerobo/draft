@@ -5,6 +5,7 @@ import { assertWorkspaceAccess } from "../auth/workspace-access";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
 import { RoomFileError, completeRoomFile, createRoomFile, roomFileUrls } from "../rooms/files";
+import { createRoomWebhook, listRoomWebhooks, listWebhookChannels, revokeRoomWebhook } from "../rooms/webhooks";
 import { RoomError, assertRoomReader, createRoom, editMessage, getRoom, listRooms, markRead, postMessage, readMessages, readThread } from "../rooms/service";
 import { readBody } from "./sessions-live-shared";
 
@@ -131,4 +132,23 @@ export const FILE_URLS = roomRoute<"/workspaces/:id/rooms/file-urls">("room_file
   const body = await parse(req, urlsBody);
   if (!body.ok) return body.response;
   return Response.json({ ok: true, urls: await roomFileUrls(serviceClient, { workspaceId, userId, fileIds: body.input.fileIds }) });
+});
+
+export const WEBHOOKS = roomRoute<"/workspaces/:id/rooms/webhooks">("room_webhooks_list_failed", async (_req, workspaceId) => {
+  const [webhooks, channels] = await Promise.all([listRoomWebhooks(serviceClient, workspaceId), listWebhookChannels(serviceClient, workspaceId)]);
+  return Response.json({ ok: true, webhooks, channels });
+});
+
+const webhookBody = z.object({ roomId: uuid, name: z.string().trim().min(1).max(MAX_ROOM_NAME_CHARS) });
+export const WEBHOOK_CREATE = roomRoute<"/workspaces/:id/rooms/webhooks">("room_webhook_create_failed", async (req, workspaceId, userId) => {
+  const body = await parse(req, webhookBody);
+  if (!body.ok) return body.response;
+  const webhook = await createRoomWebhook(serviceClient, { workspaceId, roomId: body.input.roomId, name: body.input.name, createdByUserId: userId });
+  return Response.json({ ok: true, webhook }, { status: 201 });
+});
+
+export const WEBHOOK_REVOKE = roomRoute<"/workspaces/:id/rooms/webhooks/:webhookId/revoke">("room_webhook_revoke_failed", async (req, workspaceId) => {
+  if (!isId(req.params.webhookId)) return refuse("webhook_not_found", 404);
+  await revokeRoomWebhook(serviceClient, req.params.webhookId, workspaceId);
+  return Response.json({ ok: true });
 });
