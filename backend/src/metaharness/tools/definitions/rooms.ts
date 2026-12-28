@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_FILES_PER_ROOM_MESSAGE, MAX_ROOM_MESSAGE_CHARS, roomTitle, type Room } from "draft-core/rooms";
+import { MAX_FILES_PER_ROOM_MESSAGE, MAX_ROOM_MESSAGE_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
 import { ANY_RUN, callerRun, findToolPermission, type DraftToolLimits, type ToolCaller } from "draft-core/tools";
 import { z } from "zod";
 import { loadDisplayNames } from "../../../routes/session-display-names";
@@ -116,10 +116,12 @@ export function createRoomTools(client: SupabaseClient) {
       return {
         status: "ok",
         output: {
-          messages: messages.map(({ authorUserId, authorKind, roomId: _room, changeSeq: _change, ...message }) => ({
-            ...message,
-            author: { kind: authorKind, ...(authorUserId ? { [authorKind === "agent" ? "actedFor" : "name"]: names.get(authorUserId) ?? "A teammate" } : {}) },
-          })),
+          messages: messages.map((full) => {
+            const { authorUserId, authorKind, roomId: _room, changeSeq: _change, ...message } = full;
+            const app = appNameOf(full);
+            const who = authorUserId ? { [authorKind === "agent" ? "actedFor" : "name"]: names.get(authorUserId) ?? "A teammate" } : app ? { name: app } : {};
+            return { ...message, author: { kind: authorKind, ...who } };
+          }),
         },
       };
     }),

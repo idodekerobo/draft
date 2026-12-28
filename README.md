@@ -45,7 +45,7 @@ The local components connect your agents and computer to the Draft workspace:
 
 - The Electrobun desktop app signs in, displays the shared workspace, manages connections, and shows synthesis activity.
 - The CLI authenticates against the configured Draft API, can read workspace context and coding-agent session data, and can connect/disconnect the workspace's hosted connections (GitHub, Slack, Linear, Fireflies, Granola, Google Drive, Gmail, Claude Code) directly — see `draft connections` in the [CLI reference](./docs/cli.md).
-- The remote MCP server lets supported agents work with the authenticated workspace directly during a session. Agents can read and edit context, read and manage shared skills, and use connections, sessions, activity, and routines. The full tool list is in the [MCP guide](./docs/mcp.md).
+- The remote MCP server lets supported agents work with the authenticated workspace directly during a session. Agents can read and edit context, read and manage shared skills, and use connections, sessions, activity, routines, rooms, and room webhooks. The full tool list is in the [MCP guide](./docs/mcp.md).
 - The CLI is the scriptable connection path: it can read context and skills, configure project instruction files, install session capture, and manage hosted connections. Use MCP for direct in-session access and the CLI for setup, scripts, and explicit reads.
 - The CLI can install a Claude Code project hook that reads a completed transcript from the project machine and sends it to the configured Draft API. The local machine keeps authentication state, project configuration, and temporary capture/runtime files.
 
@@ -167,7 +167,7 @@ Connect or manage any of these from the desktop app, or from the CLI: `draft con
 
 Draft gives agents two ways to reach the same hosted company brain:
 
-- **MCP** — register `https://api.draftai.us/mcp` in Claude Code, Codex, or another MCP-compatible agent. The first connection opens Draft's OAuth sign-in and consent flow. Agents can then read and change workspace context, use shared skills, and work with connections, sessions, and routines.
+- **MCP** — register `https://api.draftai.us/mcp` in Claude Code, Codex, or another MCP-compatible agent. The first connection opens Draft's OAuth sign-in and consent flow. Agents can then read and change workspace context, use shared skills, and work with connections, sessions, and routines. Your own server can post into a Draft channel through a [room webhook](./docs/webhooks.md).
 - **CLI** — install `draft`, run `draft auth login`, and use `draft context read --all` or `draft skills read <name>`. Run `draft add <tool> --dir <path>` when an agent should discover Draft through the project's agent instruction file.
 
 MCP is workspace-scoped: it never accepts a workspace ID from the agent, and access is resolved from the authenticated user's team. For the exact MCP configuration, available tools, and self-hosted setup, see the [MCP and agent connections guide](./docs/mcp.md).
@@ -211,6 +211,7 @@ See [docs/cli.md](./docs/cli.md) for the current CLI surface.
 - [MCP and agent connections](./docs/mcp.md)
 - [How context reaches agents](./docs/how-context-injection-works.md)
 - [CLI reference](./docs/cli.md)
+- [Room webhooks](./docs/webhooks.md)
 - [Synthesis and proposals](./docs/proposals.md)
 
 ## Platform support

@@ -1275,6 +1275,18 @@ textarea.ui-input {
 .ui-sessions__row-top { min-width: 0; width: 100%; }
 
 .ui-invite__link { padding: 0 0 var(--space-4); }
+.ui-webhook__block { padding-bottom: var(--space-4); }
+.ui-webhook__block .ui-copy-cmd { display: flex; }
+.ui-webhook__block .ui-copy-cmd__text { flex: 1; min-width: 0; max-width: none; }
+.ui-webhook__panel { display: flex; flex-direction: column; gap: 8px; animation: ui-panel-enter 200ms var(--motion-ease) both; }
+@media (prefers-reduced-motion: reduce) { .ui-webhook__panel { animation: none; } }
+.ui-webhook__panel p { margin: 0; }
+.ui-webhook__panel label, .ui-webhook__field { display: flex; flex-direction: column; gap: 4px; }
+.ui-webhook__details { font-size: var(--font-size-secondary); }
+.ui-webhook__details summary { color: var(--color-accent-text); cursor: pointer; width: fit-content; }
+.ui-webhook__details summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.ui-webhook__details .ui-prompt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ui-webhook__actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ── Approvals and Stop ────────────────────────────────────────────────────── */
 

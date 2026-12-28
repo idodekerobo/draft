@@ -85,11 +85,11 @@ export async function readThread(client: SupabaseClient, input: { workspaceId: s
 
 export const postMessage = (client: SupabaseClient, input: {
   id: string; workspaceId: string; roomId: string; authorKind: "person" | "agent"; authorUserId: string | null; agentRunId?: string | null;
-  threadRootId?: string | null; body: string; fileIds?: string[];
+  threadRootId?: string | null; body: string; fileIds?: string[]; metadata?: Record<string, unknown>;
 }): Promise<RoomMessage> =>
   call(client, "post_room_message", {
     p_id: input.id, p_room_id: input.roomId, p_workspace_id: input.workspaceId, p_author_kind: input.authorKind, p_author_user_id: input.authorUserId,
-    p_agent_run_id: input.agentRunId ?? null, p_thread_root_id: input.threadRootId ?? null, p_body: input.body, p_metadata: {}, p_file_ids: input.fileIds ?? [],
+    p_agent_run_id: input.agentRunId ?? null, p_thread_root_id: input.threadRootId ?? null, p_body: input.body, p_metadata: input.metadata ?? {}, p_file_ids: input.fileIds ?? [],
   });
 
 export const editMessage = (client: SupabaseClient, input: { roomId: string; messageId: string; userId: string; body: string }): Promise<RoomMessage> =>

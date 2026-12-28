@@ -68,6 +68,31 @@ export interface RoomMessage {
   files: RoomFile[];
 }
 
+/** The outside app that posted a message no person or Draft run wrote, or null. */
+export const appNameOf = (message: Pick<RoomMessage, "authorKind" | "authorUserId" | "metadata">): string | null =>
+  message.authorKind === "agent" && !message.authorUserId && typeof message.metadata.appName === "string" ? message.metadata.appName : null;
+
+/** A live webhook as the apps and agents see it. The secret is never part of it. */
+export interface RoomWebhookSummary {
+  id: string;
+  name: string;
+  roomId: string;
+  channel: string;
+  url: string;
+  createdBy: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** What creating a webhook returns. The secret cannot be read again. */
+export interface CreatedRoomWebhook {
+  id: string;
+  name: string;
+  channel: string;
+  url: string;
+  secret: string;
+}
+
 /** A top-level message with what this reader needs to know about its replies. */
 export interface RoomTopMessage extends RoomMessage {
   replyCount: number;
@@ -118,6 +143,7 @@ export const ROOM_ERRORS = {
   thread_not_found: 404,
   file_not_found: 404,
   member_not_found: 404,
+  webhook_not_found: 404,
   room_archived: 409,
   message_id_taken: 409,
   name_taken: 409,

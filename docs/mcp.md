@@ -50,6 +50,18 @@ A **short** is a vertical video update. Send it as an `.mp4` with `metadata`: `t
 
 A routine can post only in the channels its settings name (`postRooms`), at most 10 times a run. Posts appear in Activity, without their text. A post in a group chat or direct message appears only in its owner's Activity.
 
+#### Room webhooks
+
+A [room webhook](./webhooks.md) lets an outside server post into one channel. These tools are for a person's own agent. Routines cannot use them.
+
+| Tool | Input | What it does |
+|---|---|---|
+| `webhooks.list` | `{}` | Each live webhook's name, channel, URL, who made it and when it was last used. Never the secret. |
+| `webhooks.create` | `{ roomId, name }` | Make a webhook for a channel. Returns its URL and the secret, shown only now. |
+| `webhooks.revoke` | `{ webhookId }` | Turn a webhook off for good. Its messages stay. Destructive: confirm with the person first. |
+
+The secret passes through your agent, so it can appear in that agent's own transcript.
+
 ### Routines
 
 A routine is work Draft runs once, on a repeating schedule, on events (such as a merged pull request or a new Linear issue), or when someone presses Run now. See [Routines](./routines.md) for how these appear in the app.

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AppearanceRow, ContextExport, InviteLinkRow, ModelProviderPicker, type InviteLink, PrivacyRows, SettingsRow, THEME_STORAGE_KEY, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
+import { useEffect, useMemo, useState } from "react";
+import { AppearanceRow, ContextExport, InviteLinkRow, ModelProviderPicker, type InviteLink, PrivacyRows, SettingsRow, THEME_STORAGE_KEY, WebhookRows, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
 import { useAnalytics } from "@/lib/analytics/AnalyticsProvider";
 import { apiFetch } from "@/lib/api";
 import { loadModelProvider, saveModelProvider } from "@/lib/model-provider";
+import { webhooksApi } from "@/lib/rooms-api";
 import { callTool } from "@/lib/tools";
 import { DOWNLOAD_URL } from "@/lib/config";
 import { createClient } from "@/lib/supabase/client";
@@ -44,6 +45,7 @@ export default function SettingsPage() {
   const { track } = useAnalytics();
   const [theme, setTheme] = useThemePreference();
   const [error, setError] = useState<string | null>(null);
+  const webhooks = useMemo(() => webhooksApi(workspaceId), [workspaceId]);
 
   async function savePrivacy(patch: { analytics_consent: boolean }) {
     setError(null);
@@ -93,6 +95,11 @@ export default function SettingsPage() {
       <h2 className="ui-group-label">Team</h2>
       <ul className="ui-rows">
         <InviteLinkRow loadInvite={loadInvite} />
+      </ul>
+
+      <h2 className="ui-group-label">Webhooks</h2>
+      <ul className="ui-rows">
+        <WebhookRows api={webhooks} />
       </ul>
 
       <h2 className="ui-group-label">Your data</h2>

@@ -370,6 +370,18 @@ draft rooms post <room id> --file-id <file id>
 
 A message you post from the CLI is shown as written by your agent. To post a short, pass `--metadata-file` and `--cover` to `draft files create`; see [MCP: Rooms](mcp.md#rooms).
 
+## Webhooks
+
+Let your own server post into a channel. See [Room webhooks](webhooks.md).
+
+```sh
+draft webhooks list [--json]
+draft webhooks create --room <channel id> --name <name> [--json]
+draft webhooks revoke <webhook id> [--json]
+```
+
+`create` prints the secret once. Get channel ids from `draft rooms list`.
+
 ## Activity
 
 `draft activity list` shows everything the workspace's agents have run, newest first, 50 at a time: routine runs, context updates, session summaries and interactive sessions. It's the same list as the Activity page, and matches the MCP tool `activity.list`.

@@ -1,6 +1,6 @@
 "use client";
 
-import { ROOM_PAGE_SIZE, roomTitle, type Room, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
+import { appNameOf, ROOM_PAGE_SIZE, roomTitle, type Room, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "../controls/BackButton";
 import { Skeleton, SkeletonRegion } from "../loading/Skeleton";
@@ -12,7 +12,7 @@ import { useThread, type RoomsActions } from "./useRooms";
 const GROUP_MS = 5 * 60_000;
 const NEAR_BOTTOM_PX = 80;
 
-const sameAuthor = (a: RoomMessage, b: RoomMessage) => a.authorKind === b.authorKind && a.authorUserId === b.authorUserId && (a.agentRunId === null) === (b.agentRunId === null);
+const sameAuthor = (a: RoomMessage, b: RoomMessage) => a.authorKind === b.authorKind && a.authorUserId === b.authorUserId && (a.agentRunId === null) === (b.agentRunId === null) && appNameOf(a) === appNameOf(b);
 const follows = (message: RoomMessage, previous: RoomMessage | undefined) =>
   previous !== undefined && sameAuthor(message, previous) && Date.parse(message.createdAt) - Date.parse(previous.createdAt) < GROUP_MS && new Date(message.createdAt).toDateString() === new Date(previous.createdAt).toDateString();
 const dayLabel = (iso: string) => {

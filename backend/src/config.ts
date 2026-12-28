@@ -39,6 +39,9 @@ function resolveApiBaseUrl(port: number): string {
   return process.env.DRAFT_API_BASE_URL ?? `http://localhost:${port}`;
 }
 
+/** This backend's public origin, for links it hands out. */
+export const apiBaseUrl = (): string => resolveApiBaseUrl(Number(process.env.PORT ?? 8787));
+
 /** Read on demand so the export feature does not force every deployment to set the secret. */
 export function contextExportSettings(): { secret: string | undefined; apiBaseUrl: string } {
   return {

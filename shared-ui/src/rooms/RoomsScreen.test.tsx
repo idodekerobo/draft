@@ -162,6 +162,14 @@ it("shows who an agent posted for, so its words never look typed by a person", a
   expect(screen.getByText("Sam's agent")).toBeTruthy();
 });
 
+it("names the outside app that posted, and keeps two apps apart", async () => {
+  const app = (seq: number, appName: string) => message(seq, { authorKind: "agent", authorUserId: null, metadata: { appName } });
+  setup({}, "general", [room({ messages: [app(1, "Flooently"), app(2, "Flooently"), app(3, "Deploys")] })]);
+  expect(await screen.findByText("Flooently")).toBeTruthy();
+  expect(screen.getAllByText("Flooently")).toHaveLength(1);
+  expect(screen.getByText("Deploys")).toBeTruthy();
+});
+
 it("creates a group chat with the people picked and a name", async () => {
   const { api, onSelect } = setup();
   await screen.findByText("message 1");

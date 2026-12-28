@@ -66,6 +66,9 @@ export const DRAFT_TOOLS = [
   { name: "rooms.read", access: "read" },
   { name: "rooms.post", access: "write" },
   { name: "files.create", access: "write" },
+  { name: "webhooks.list", access: "read" },
+  { name: "webhooks.create", access: "write", needsApproval: true },
+  { name: "webhooks.revoke", access: "write", needsApproval: true },
 ] as const;
 export type DraftToolName = (typeof DRAFT_TOOLS)[number]["name"];
 export type DraftToolAccess = (typeof DRAFT_TOOLS)[number]["access"];
@@ -141,6 +144,9 @@ export interface DraftToolLimits {
   /** `rooms` is the ids of the Draft channels the run may post to. */
   "rooms.post": { rooms: ReadonlyArray<string>; maxPerRun?: number };
   "files.create": { rooms: ReadonlyArray<string>; maxPerRun?: number };
+  "webhooks.list": Record<string, never>;
+  "webhooks.create": Record<string, never>;
+  "webhooks.revoke": Record<string, never>;
 }
 
 export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {

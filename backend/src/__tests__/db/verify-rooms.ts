@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { ROOM_EVENTS, userTopic, type RoomMessage } from "draft-core/rooms";
 import { createRoomsApi, type RoomsRequest } from "../../../../shared-ui/src/rooms/client";
 import { serviceClient as db } from "../../db/client";
+import { createRoomWebhook, listRoomWebhooks, revokeRoomWebhook } from "../../rooms/webhooks";
 import { routes } from "../../routes";
 
 const url = process.env.SUPABASE_URL!;
@@ -16,7 +17,7 @@ const clients: Array<ReturnType<typeof createClient>> = [];
 let org: string | undefined;
 let workspaceId = "";
 
-const roomRoutes = Object.fromEntries(Object.entries(routes).filter(([path]) => path.startsWith("/workspaces/:id/rooms")));
+const roomRoutes = Object.fromEntries(Object.entries(routes).filter(([path]) => path.startsWith("/workspaces/:id/rooms") || path.startsWith("/webhooks/rooms")));
 assert(Object.keys(roomRoutes).length > 5);
 const server = Bun.serve({ port: 0, routes: roomRoutes as never, fetch: () => new Response("", { status: 404 }) });
 
@@ -111,6 +112,26 @@ try {
   await sam.api.markRead([{ roomId: channel.id, seq: reply.seq }]);
   assert.equal((await sam.api.list()).rooms[0]!.unread, 0);
   console.log("ok  unread, thread news and reading them");
+
+  const webhook = await createRoomWebhook(db, { roomId: channel.id, name: "Flooently", createdByUserId: ada.id });
+  const hook = (body: unknown, secret = webhook.secret) => fetch(`http://localhost:${server.port}/webhooks/rooms/${webhook.id}`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify(body) });
+  const fromApp = crypto.randomUUID();
+  assert.equal((await hook({ id: fromApp, text: "https://tiktok.com/x" })).status, 201);
+  assert.equal((await hook({ id: fromApp, text: "https://tiktok.com/x" })).status, 201, "a repeated id is not a second message");
+  const heard = await until(messageSeen(sam.seen, fromApp), "the live webhook message");
+  assert.equal((heard.payload as RoomMessage).metadata.appName, "Flooently");
+  assert.equal((await sam.api.list()).rooms[0]!.unread, 1);
+  assert.equal((await hook({ text: "analysis", threadRootId: fromApp })).status, 201);
+  assert.equal((await sam.api.replies(channel.id, fromApp)).length, 1);
+  assert((await db.from("room_webhooks").select("last_used_at").eq("id", webhook.id).single()).data?.last_used_at);
+  assert.equal((await hook({ text: "hi" }, "wrong")).status, 401);
+  const listed = await sam.api.list().then(() => listRoomWebhooks(db, workspaceId));
+  assert.equal(listed[0]?.channel, "general");
+  assert.equal(listed[0]?.createdBy, "ada");
+  await revokeRoomWebhook(db, webhook.id, workspaceId);
+  assert.equal((await hook({ text: "hi" })).status, 401);
+  assert((await ada.client.from("room_webhooks").select("id")).error, "the browser cannot read webhooks");
+  console.log("ok  a webhook posts and replies, reaches live readers, counts as unread, and stops when revoked");
 
   const edited = await ada.api.edit(channel.id, root.id, "fixed");
   assert(edited.editedAt);
