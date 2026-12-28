@@ -22,7 +22,7 @@ The backend enforces workspace access in its authenticated routes and database p
 
 ### Rooms
 
-Draft stores the messages and files people and agents send in rooms. Everyone in the workspace can read a channel. Only its members can read a group chat or a direct message. A member's routines can read the group chats they are in, and what a routine writes or shows in its run can be seen by the whole workspace. Routines never read direct messages. Files are in private storage, and the app opens them with links that expire after an hour. A file that was uploaded but never sent is deleted after a day.
+Draft stores the messages and files people and agents send in rooms. Everyone in the workspace can read a channel. Only its members can read a group chat or a direct message. A member's routines can read the group chats they are in, and what a routine writes or shows in its run can be seen by the whole workspace. Routines never read direct messages. Files are in private storage, and the app opens them with links that expire after an hour. A file that was uploaded but never sent is deleted after a day. A webhook lets an outside server post into one channel and nothing else; Draft stores a hash of its secret, not the secret.
 
 ## Encryption and sensitive data
 

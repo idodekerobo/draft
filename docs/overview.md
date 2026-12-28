@@ -24,7 +24,7 @@ Agents can attach through two supported paths: the remote MCP server for in-sess
 
 ## Rooms
 
-Rooms are where a team talks with each other and with its agents: channels for the whole workspace, group chats and direct messages. People and agents can share files there, and agents can post shorts, which are brief vertical video updates that name their sources. See [MCP: Rooms](./mcp.md#rooms).
+Rooms are where a team talks with each other and with its agents: channels for the whole workspace, group chats and direct messages. People and agents can share files there, and agents can post shorts, which are brief vertical video updates that name their sources. Your own server can post into a channel through a [room webhook](./webhooks.md). See [MCP: Rooms](./mcp.md#rooms).
 
 ## Work that runs later
 
