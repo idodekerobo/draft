@@ -1,5 +1,6 @@
 -- Marks a notification done or not mine, or undoes that, and records it in the workspace history. One transaction.
--- Not mine also asks the routine owner (the notification's sender) to reassign the to-do.
+-- Not mine on a to-do also asks the routine owner (the notification's sender) to reassign it. Not mine on a question
+-- only closes it, and is logged as shared so a later run can ask someone else.
 create or replace function act_on_notification(
   p_workspace_id uuid,
   p_notification_id uuid,
@@ -21,6 +22,8 @@ declare
   v_reassign_state text;
   v_event text;
   v_key text;
+  v_visibility text := 'private';
+  v_summary text;
 begin
   if p_action not in ('done', 'not_mine', 'undo') then
     return jsonb_build_object('ok', false, 'code', 'invalid_action');
@@ -56,7 +59,7 @@ begin
     v_event := 'notification_done';
 
   elsif p_action = 'not_mine' then
-    if n.type <> 'todo_routed' then
+    if n.type not in ('todo_routed', 'question') then
       return jsonb_build_object('ok', false, 'code', 'not_actionable');
     end if;
     if n.state = 'not_mine' then
@@ -68,7 +71,11 @@ begin
     update notifications set state = 'not_mine', acted_at = now() where id = n.id;
     v_event := 'notification_not_mine';
 
-    select id into v_owner_person from people where workspace_id = p_workspace_id and user_id = n.sender_user_id;
+    if n.type = 'todo_routed' then
+      select id into v_owner_person from people where workspace_id = p_workspace_id and user_id = n.sender_user_id;
+    else
+      v_visibility := 'shared';
+    end if;
     if v_owner_person is not null then
       v_key := 'reassign:' || n.id || ':' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISSUS');
       insert into notifications (
@@ -102,17 +109,28 @@ begin
         update notifications set state = 'retracted', acted_at = now() where id = v_reassign;
       end if;
     end if;
+    -- The same question may have been asked again since. Only one card per key can be open.
+    if n.type = 'question' and exists (
+      select 1 from notifications where workspace_id = p_workspace_id and type = 'question' and state = 'open' and key = n.key
+    ) then
+      return jsonb_build_object('ok', false, 'code', 'stale_undo', 'state', n.state);
+    end if;
+    if n.type = 'question' and n.state = 'not_mine' then
+      v_visibility := 'shared';
+    end if;
     update notifications set state = 'open', acted_at = null where id = n.id;
     v_event := 'notification_undone';
   end if;
 
+  v_summary := case when n.type = 'question' then 'Question' else left(n.subject, 200) end;
+
   perform append_workspace_event(
-    p_workspace_id, v_event, left(n.subject, 200), n.agent_run_id, null, null,
+    p_workspace_id, v_event, v_summary, n.agent_run_id, null, null,
     jsonb_build_object(
       'notificationId', n.id, 'type', n.type, 'recipientPersonId', n.recipient_person_id,
       'matchedIdentity', v_identity, 'reassignNotificationId', v_reassign
     ),
-    'private', n.recipient_person_id, 'person', v_actor_person
+    v_visibility, n.recipient_person_id, 'person', v_actor_person
   );
 
   return jsonb_build_object(
