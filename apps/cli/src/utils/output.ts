@@ -51,6 +51,7 @@ export function printHelp(): void {
     ["notifications answer <id> --text <answer>", "Answer a question an agent asked you"],
     ["rooms list|read <room>",    "Draft's own channels, group chats and direct messages"],
     ["rooms post <room> --text <message>", "Post in a room, or in a thread with --thread"],
+    ["webhooks list|create|revoke",    "Let an outside server post into a channel"],
     ["files create --room <room> --file <path>", "Upload a file or a short to post in a room"],
     ["sources list",              "Browse ingested source evidence"],
     ["sources search \"<query>\"", "Search cross-provider source evidence"],
