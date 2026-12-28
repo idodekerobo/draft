@@ -452,6 +452,7 @@ textarea.ui-input {
 .ui-shell__settings[aria-current="page"] { background: var(--color-selected-bg); color: var(--color-selected-text); }
 .ui-shell__settings:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .ui-home__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ui-home__actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); }
 .ui-home__activity { flex: none; min-height: 32px; }
 .ui-shell__main { min-width: 0; }
 .ui-page { max-width: 880px; padding: 32px 40px 64px; }

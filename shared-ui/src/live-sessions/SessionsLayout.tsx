@@ -126,6 +126,7 @@ export function SessionsLayout({
   menuItems,
   onDeleted,
   resizable = false,
+  showListOnOpen = false,
   children,
 }: {
   sessions: LiveSession[];
@@ -142,6 +143,7 @@ export function SessionsLayout({
   menuItems?: (session: LiveSession) => SessionMenuItem[];
   onDeleted?: (sessionId: string) => void;
   resizable?: boolean;
+  showListOnOpen?: boolean;
   children: ReactNode;
 }) {
   const menu = useSessionMenu({ api: api ?? {}, items: menuItems, onDeleted });
@@ -165,10 +167,10 @@ export function SessionsLayout({
 
   useEffect(() => {
     const stored = readColumnState(typeof window === "undefined" ? null : window.localStorage);
-    setOpen(stored.open);
+    setOpen(showListOnOpen || stored.open);
     setWidth(stored.width);
     loaded.current = true;
-  }, []);
+  }, [showListOnOpen]);
 
   useEffect(() => {
     if (loaded.current) writeColumnState(window.localStorage, { open, width });

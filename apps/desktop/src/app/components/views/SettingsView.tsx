@@ -10,7 +10,6 @@
 // Sources and tools live in ConnectionsView.
 
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import type { LocalConfig } from "../../../rpc/schema";
 import { events, rpc } from "../../rpc";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
@@ -106,9 +105,10 @@ function BookCallButton() {
 
 interface SettingsViewProps {
   onOpenFeedback?: () => void;
+  onOpenConnections: () => void;
 }
 
-export function SettingsView({ onOpenFeedback }: SettingsViewProps) {
+export function SettingsView({ onOpenFeedback, onOpenConnections }: SettingsViewProps) {
   const [saveError, setSaveError]         = useState<string | null>(null);
   const [saveNotice, setSaveNotice]       = useState<string | null>(null);
   const [updateCheckState, setUpdateCheckState] = useState<"idle" | "checking" | "available" | "up-to-date" | "failed">("idle");
@@ -198,6 +198,11 @@ export function SettingsView({ onOpenFeedback }: SettingsViewProps) {
       <SettingsHeader />
 
       <div className="settings__body">
+        <nav className="settings__section" aria-label="Settings pages">
+          <button type="button" className="ui-btn settings__destination" onClick={onOpenConnections}>
+            Connections <span aria-hidden="true">›</span>
+          </button>
+        </nav>
 
         {/* ── System ─────────────────────────────────────────────────────── */}
         <section className="settings__section">
@@ -369,7 +374,6 @@ function SettingsHeader() {
   return (
     <div className="settings__header">
       <h1 className="ui-page__title">Settings</h1>
-      <p className="ui-page__intro">Make Draft feel right for you.</p>
     </div>
   );
 }

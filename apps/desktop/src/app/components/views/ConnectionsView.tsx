@@ -1,5 +1,3 @@
-// ConnectionsView.tsx — permanent home for sources, the agent and local tools
-
 import { ConnectionsSkeleton, DataBoundary } from "draft-shared-ui";
 import { rpc } from "../../rpc";
 import { useConnectedAppsSuspense } from "../../hooks/useConnectedApps";
@@ -21,11 +19,13 @@ function ConnectionsBody() {
   );
 }
 
-export function ConnectionsView() {
+export function ConnectionsView({ onBack }: { onBack: () => void }) {
   return (
     <div className="ui-page connections">
+      <nav className="connections__parent" aria-label="Settings pages">
+        <button type="button" className="ui-link" onClick={onBack}><span aria-hidden="true">←</span> Settings</button>
+      </nav>
       <h1 className="ui-page__title">Connections</h1>
-      <p className="ui-page__intro">Bring your sources together. Give your agents the context.</p>
       <DataBoundary fallback={<ConnectionsSkeleton />} errorMessage="Could not load your connections.">
         <ConnectionsBody />
       </DataBoundary>

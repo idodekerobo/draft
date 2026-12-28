@@ -37,7 +37,7 @@ const STATUS_POLL_MS = 5_000;
 
 export function App() {
   const [activityRoutineId, setActivityRoutineId] = useState<string | undefined>();
-  const [requestedSessionId, setRequestedSessionId] = useState<string | undefined>();
+  const [requestedSessionId, setRequestedSessionId] = useState<string | null | undefined>();
   const [activeView, setActiveView]     = useState<View>("home");
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const activityVisited = useRef(false);
@@ -115,10 +115,12 @@ export function App() {
   }, [syncToast]);
 
   // A transition keeps the current view on screen if the next one has to wait.
-  const handleNavigate = useCallback((view: View) => {
+  const handleNavigate = useCallback((view: View, sessionId?: string | null) => {
     setActivityRoutineId(undefined);
-    setRequestedSessionId(undefined);
-    startTransition(() => setActiveView(view));
+    startTransition(() => {
+      setRequestedSessionId(sessionId);
+      setActiveView(view);
+    });
     track("view_navigated", { view });
   }, [track]);
 
@@ -146,7 +148,7 @@ export function App() {
 
           <main className="content">
             {settingsOpen && !showOnboarding && (
-              <SettingsView onOpenFeedback={openFeedback} />
+              <SettingsView onOpenFeedback={openFeedback} onOpenConnections={() => handleNavigate("connections")} />
             )}
             {!identityHydrated && <div className="activity"><div className="ui-page"><HomeSkeleton /></div></div>}
             {showOnboarding && (
@@ -177,8 +179,17 @@ export function App() {
                     loading={contextLoading}
                   />
                 </div>
-                {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} onOpenActivity={() => handleNavigate("activity")} />}
-                {activeView === "connections" && <ConnectionsView />}
+                {activeView === "home" && (
+                  <HomeScreen
+                    onOpenSession={(id) => handleNavigate("sessions", id)}
+                    onNewSession={() => handleNavigate("sessions", null)}
+                    onViewSessions={() => handleNavigate("sessions")}
+                    onOpenConnections={() => handleNavigate("connections")}
+                    onOpenRoutines={() => handleNavigate("routines")}
+                    onOpenActivity={() => handleNavigate("activity")}
+                  />
+                )}
+                {activeView === "connections" && <ConnectionsView onBack={() => handleNavigate("settings")} />}
                 {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onBack={() => handleNavigate("home")} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
                 {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}
                 {activeView === "rooms" && <RoomsScreen key={workspaceId} selectedId={selectedRoomId} onSelect={setSelectedRoomId} />}
