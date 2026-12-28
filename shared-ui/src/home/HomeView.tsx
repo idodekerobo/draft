@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { LiveSessionsApi } from "../live-sessions/types";
 import { toast } from "../toast";
 import { HomeThread, type HomeThreadApi } from "./HomeThread";
@@ -10,8 +10,6 @@ export interface HomeViewProps extends NeedsYouPanelProps {
   /** Draft's thread. Without it Home shows only what needs the person. */
   thread?: { api: LiveSessionsApi; home: HomeThreadApi };
   onOpenActivity: () => void;
-  headerAction?: ReactNode;
-  children?: ReactNode;
 }
 
 const ATTENTION_MS = 1_600;
@@ -48,7 +46,7 @@ const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
  * Home: what needs the person, and Draft's thread. On a wide screen both show, Needs you above the thread. On a phone a tab
  * list shows one at a time, with a dot on Chat when Draft wrote something while the person was on Needs you.
  */
-export function HomeView({ thread, onOpenActivity, headerAction, children, ...props }: HomeViewProps) {
+export function HomeView({ thread, onOpenActivity, ...props }: HomeViewProps) {
   const [tab, setTab] = useState<Tab>("needs");
   const [homeId, setHomeId] = useState<string | null>(null);
   const [latestSeq, setLatestSeq] = useState<number | null>(null);
@@ -88,10 +86,7 @@ export function HomeView({ thread, onOpenActivity, headerAction, children, ...pr
     <div ref={root} className="ui-home" data-tab={tab}>
       <div className="ui-home__header">
         <h1 className="ui-page__title">Home</h1>
-        <div className="ui-home__actions">
-          <button type="button" className="ui-link ui-home__activity" onClick={onOpenActivity}>Activity <span aria-hidden="true">→</span></button>
-          {headerAction}
-        </div>
+        <button type="button" className="ui-link ui-home__activity" onClick={onOpenActivity}>Activity <span aria-hidden="true">→</span></button>
       </div>
       {thread && (
         <div className="ui-home__tabs" role="tablist" aria-label="Home" onKeyDown={onKey}>
@@ -116,7 +111,6 @@ export function HomeView({ thread, onOpenActivity, headerAction, children, ...pr
       )}
       <div className="ui-home__panel ui-home__panel--needs" id="home-panel-needs" role={thread ? "tabpanel" : undefined} aria-labelledby={thread ? "home-tab-needs" : undefined}>
         <NeedsYouPanel {...props} onOpenSession={openSession} />
-        {children}
       </div>
       {thread && (
         <div className="ui-home__panel ui-home__panel--chat" id="home-panel-chat" role="tabpanel" aria-labelledby="home-tab-chat">

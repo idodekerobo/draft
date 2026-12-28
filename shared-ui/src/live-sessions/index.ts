@@ -1,7 +1,6 @@
 export * from "./types";
 export { toApprovalResult } from "./approval-result";
-export { sessionTitle, useLiveSessions } from "./sessions-list";
-export { lastActivityAt } from "./session-groups";
+export { useLiveSessions } from "./sessions-list";
 export { useConnectionState, type ConnectionState } from "./useConnectionState";
 export { WORKSPACE_SIGNAL_DELAY_MS, onWake, useWorkspaceDataSignals, useSignals, type WatchSignals } from "./signals";
 export { readRecentFolders, rememberFolder } from "./column-state";

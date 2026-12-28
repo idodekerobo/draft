@@ -104,7 +104,7 @@ function useHostedSessionIds(): Set<string> {
   return ids;
 }
 
-export function SessionsView({ initialSelectedId, onOpenConnections }: { initialSelectedId?: string | null; onOpenConnections?: () => void } = {}) {
+export function SessionsView({ initialSelectedId, onOpenConnections }: { initialSelectedId?: string; onOpenConnections?: () => void } = {}) {
   const devOnlyVersionWarnings = useDevOnlyVersionWarnings();
   const { apps } = useConnectedApps();
   const githubConnected = apps ? apps.integrations.github.connected : null;
@@ -120,7 +120,7 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
   const { sessions, refetch, isPending, isError } = useLiveSessions(liveSessionsApi, workspaceKey);
   const selectedSessionKey = `draft.sessions.selected.${workspaceKey}`;
   const [selectedId, setSelectedId] = useState<string | null>(() => {
-    if (initialSelectedId !== undefined) return initialSelectedId;
+    if (initialSelectedId) return initialSelectedId;
     try { return window.sessionStorage.getItem(selectedSessionKey); } catch { return null; }
   });
   useEffect(() => {
@@ -315,7 +315,6 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
       menuItems={menuItems}
       onDeleted={onDeleted}
       resizable
-      showListOnOpen={initialSelectedId === undefined}
     >
       {selectedPending ? <PendingSessionView start={selectedPending} onRetry={() => retryPending(selectedPending)} onEdit={() => editPending(selectedPending)} /> : selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach defaultHarness={harnessForModelProvider(modelProvider.data?.provider)} devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
     </SessionsLayout>

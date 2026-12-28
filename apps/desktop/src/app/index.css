@@ -2903,16 +2903,9 @@ button {
 .sidebar__footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 8px 2px 0 10px; }
 .connections { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; }
 .connections__parent { margin-bottom: var(--space-3); }
-.activity .ui-home { height: auto; min-height: max(640px, calc(100dvh - 104px)); }
-.home-session { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.home-session:hover { background: var(--color-bg-hover); }
-.home-session span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ui-sessions__tabs.ui-segmented { gap: 2px; padding: 2px; border: 0; background: var(--color-bg-surface); }
-.ui-sessions__tabs .ui-segmented__option { border: 1px solid transparent; border-radius: var(--radius-sm); }
-.ui-sessions__tabs .ui-segmented__option--selected { border-color: var(--color-border); background: var(--color-bg-elevated); }
 .content > .ui-flow { flex: 1; min-height: 0; overflow-y: auto; }
 .settings__header { height: auto; display: block; padding: 44px 40px 0; border: 0; }
-.settings__body { padding: 0 40px 48px; }
+.settings__body { padding: var(--space-4) 40px 48px; }
 .settings__header, .settings__body { width: 100%; max-width: 1044px; margin-inline: auto; }
 .settings__section { margin-inline: 0; }
 .settings__destination { display: flex; justify-content: space-between; width: 100%; min-height: 40px; }

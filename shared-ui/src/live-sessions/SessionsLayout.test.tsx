@@ -111,13 +111,6 @@ describe("SessionsLayout", () => {
     expect(container.querySelector("#sessions-column")!.getAttribute("data-open")).toBe("false");
   });
 
-  it("opens the list when entering from View all sessions, even if it was hidden", () => {
-    window.localStorage.setItem("draft.sessions.columnOpen", "0");
-    setup({ showListOnOpen: true });
-    expect(screen.getByRole("complementary", { name: "Sessions" }).getAttribute("data-open")).toBe("true");
-    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
   it("resets the width on a double-click of the handle", () => {
     window.localStorage.setItem("draft.sessions.columnWidth", "330");
     const { container } = setup();

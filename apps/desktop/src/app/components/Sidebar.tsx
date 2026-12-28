@@ -18,7 +18,7 @@ interface SidebarProps {
 export const Sidebar = memo(function Sidebar({ activeView, onNavigate, onOpenFeedback, children }: SidebarProps) {
   const items = mainNavItems();
   const entry = (item: (typeof items)[number]) => {
-    const isActive = item.id === activeView || (item.id === "home" && (activeView === "activity" || activeView === "sessions"));
+    const isActive = item.id === activeView || (item.id === "home" && activeView === "activity");
     return (
       <li key={item.id}>
         <button type="button" className={`ui-shell__link sidebar__item${isActive ? " sidebar__item--active" : ""}`} aria-current={isActive ? "page" : undefined} onClick={() => onNavigate(item.id)}>
@@ -33,7 +33,7 @@ export const Sidebar = memo(function Sidebar({ activeView, onNavigate, onOpenFee
       <div className="sidebar__work">
         <ul className="sidebar__nav">{items.filter((item) => item.id === "home").map(entry)}</ul>
         {children}
-        <ul className="sidebar__nav">{items.filter((item) => item.id === "routines" || item.id === "context").map(entry)}</ul>
+        <ul className="sidebar__nav">{items.filter((item) => item.id === "sessions" || item.id === "routines" || item.id === "context").map(entry)}</ul>
       </div>
       <div className="sidebar__footer">
         <button className="sidebar__feedback" onClick={onOpenFeedback}>
