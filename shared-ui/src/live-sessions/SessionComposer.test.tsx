@@ -1,9 +1,9 @@
 import { MAX_INPUT_CHARS } from "draft-core/live-sessions";
 import { afterEach, describe, expect, it, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SessionComposer } from "./SessionComposer";
 import type { LiveSessionInput } from "./types";
-import type { AttachmentItem, AttachmentsState } from "./useAttachments";
+import { useAttachments, type AttachmentItem, type AttachmentsState } from "./useAttachments";
 import type { AttachmentInfo } from "draft-core/live-sessions";
 
 afterEach(cleanup);
@@ -155,16 +155,20 @@ describe("SessionComposer files", () => {
   const item = (n: number, patch: Partial<AttachmentItem> = {}): AttachmentItem => ({
     key: `k${n}`, file: new File(["x"], `${n}.png`, { type: "image/png" }), name: `${n}.png`, kind: "image", previewUrl: null, status: "ready", message: null, retryable: true, attachment: info(n), ...patch,
   });
-  function state(items: AttachmentItem[] = []): AttachmentsState & { add: ReturnType<typeof mock>; remove: ReturnType<typeof mock>; retry: ReturnType<typeof mock>; clear: ReturnType<typeof mock> } {
+  function state(items: AttachmentItem[] = []) {
+    const finish = mock((_sent: boolean) => {});
     return {
       items,
       ready: items.flatMap((i) => (i.status === "ready" && i.attachment ? [i.attachment] : [])),
       held: [],
       busy: items.some((i) => i.status === "uploading"),
+      sending: false,
       failed: items.some((i) => i.status === "error"),
       full: items.length >= 5,
       add: mock(() => {}), remove: mock(() => {}), retry: mock(() => {}), clear: mock(() => {}),
-    };
+      beginSend: mock<AttachmentsState["beginSend"]>(() => finish),
+      finish,
+    } satisfies AttachmentsState & { finish: typeof finish };
   }
   const withFiles = (attachments: AttachmentsState, props: Partial<Parameters<typeof SessionComposer>[0]> = {}) => {
     const send = mock(async (_text: string, _files?: AttachmentInfo[]) => {});
@@ -221,7 +225,7 @@ describe("SessionComposer files", () => {
     expect(button.disabled).toBe(false);
     fireEvent.click(button);
     await waitFor(() => expect(send).toHaveBeenCalledWith("", [info(1), info(2)]));
-    await waitFor(() => expect(attachments.clear).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(attachments.finish).toHaveBeenCalledWith(true));
   });
 
   it("sends the text with the files", async () => {
@@ -232,19 +236,31 @@ describe("SessionComposer files", () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith("look at this", [info(1)]));
   });
 
-  it("keeps the files, and puts the text back, when the send fails", async () => {
-    const attachments = state([item(1)]);
-    const send = withFiles(attachments);
-    send.mockImplementationOnce(async () => { throw new Error("queue_full"); });
+  it("clears the files and text immediately, then restores them if sending fails", async () => {
+    let reject!: (error: Error) => void;
+    const send = mock(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
+    const api = { uploadAttachment: async () => info(1) };
+    function Composer() {
+      const attachments = useAttachments(api, "send-failure");
+      return <SessionComposer sessionId="send-failure" inputs={[]} send={send} act={async () => {}} ownerName="Maya" ended={false} attachments={attachments} />;
+    }
+    render(<Composer />);
+    fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files: [item(1).file] } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "try me" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.queryByRole("button", { name: "Remove 1.png" })).toBeNull();
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+    await act(async () => reject(new Error("queue_full")));
     await screen.findByText("Too many messages are waiting. Try again soon.");
-    expect(attachments.clear).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Remove 1.png" })).toBeTruthy();
     expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("try me");
   });
 
   it("cannot send the same files twice while the first send is still going", async () => {
     const attachments = state([item(1)]);
+    attachments.beginSend.mockImplementationOnce(() => attachments.finish);
+    attachments.beginSend.mockImplementation(() => null);
     let finish: () => void = () => {};
     const send = withFiles(attachments);
     send.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
@@ -253,7 +269,7 @@ describe("SessionComposer files", () => {
     fireEvent.click(button);
     expect(send).toHaveBeenCalledTimes(1);
     finish();
-    await waitFor(() => expect(attachments.clear).toHaveBeenCalled());
+    await waitFor(() => expect(attachments.finish).toHaveBeenCalledWith(true));
   });
 
   it("holds the send while a file uploads, and when a file could not be attached, and says why", () => {

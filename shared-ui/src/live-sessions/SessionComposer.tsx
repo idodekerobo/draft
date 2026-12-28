@@ -100,7 +100,6 @@ export function SessionComposer({
   const [now, setNow] = useState(() => Date.now());
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const attach = useAttachInputs(attachments);
-  const sendingFiles = useRef(false);
   useAutoGrow(inputRef, text);
   useTypeToFocus(inputRef, !ended);
 
@@ -118,26 +117,22 @@ export function SessionComposer({
     const message = text.trim();
     const files = attachments?.ready ?? [];
     if (!message && files.length === 0) return;
-    if (attachments && (attachments.busy || attachments.failed)) return;
+    if (attachments && (attachments.busy || attachments.failed || attachments.sending)) return;
     const checked = message ? validateSessionMessage(message, inputLimit) : { ok: true as const, text: "" };
     if (!checked.ok) { setError("This message exceeds this session’s limit."); return; }
-    if (files.length > 0) {
-      // The files stay until the send works, so a second press must not send them again.
-      if (sendingFiles.current) return;
-      sendingFiles.current = true;
-    }
+    const finishFiles = files.length > 0 ? attachments?.beginSend(files) : null;
+    if (files.length > 0 && !finishFiles) return;
     setError(null);
     setText("");
     try {
       await (files.length > 0 ? send(checked.text, files) : send(checked.text));
-      if (files.length > 0) attachments?.clear();
+      finishFiles?.(true);
     } catch (failure) {
+      finishFiles?.(false);
       if (!hasDraft(sessionId)) setText(message);
       else prependToDraft(sessionId, [message]);
       const code = failure instanceof Error ? failure.message : "";
       setError(SEND_ERRORS[code as LiveSessionErrorCode] ?? "Could not send. Try again.");
-    } finally {
-      sendingFiles.current = false;
     }
   }
 
@@ -208,7 +203,7 @@ export function SessionComposer({
               </button>
             )}
             {attach.picker}
-            <button type="submit" className="ui-btn ui-btn--primary" disabled={(!text.trim() && !attachments?.ready.length) || inputLength > inputLimit || Boolean(attachments?.busy || attachments?.failed)}>
+            <button type="submit" className="ui-btn ui-btn--primary" disabled={(!text.trim() && !attachments?.ready.length) || inputLength > inputLimit || Boolean(attachments?.busy || attachments?.failed || attachments?.sending)}>
               Send
             </button>
           </div>

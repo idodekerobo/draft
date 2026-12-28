@@ -56,6 +56,25 @@ describe("useAttachments", () => {
     await waitFor(() => expect(second.result.current.ready.map((file) => file.name)).toEqual(["pending.png"]));
   });
 
+  it("keeps sending files hidden across remounts and preserves files added during the send", async () => {
+    const first = setup();
+    act(() => first.result.current.add([png("sending.png")]));
+    await act(async () => first.uploads[0]!.resolve(first.info("sending.png")));
+    let finish: ((sent: boolean) => void) | null = null;
+    act(() => { finish = first.result.current.beginSend(first.result.current.ready); });
+    expect(first.result.current.items).toEqual([]);
+    first.unmount();
+
+    const second = setup();
+    expect(second.result.current.sending).toBe(true);
+    expect(second.result.current.items).toEqual([]);
+    act(() => second.result.current.add([png("next.png")]));
+    await act(async () => second.uploads[0]!.resolve(second.info("next.png")));
+    act(() => finish!(true));
+    expect(second.result.current.sending).toBe(false);
+    expect(second.result.current.ready).toEqual([second.info("next.png")]);
+  });
+
   it("uploads an added image and marks it ready with the details the server gave", async () => {
     const { result, uploads, info } = setup();
     act(() => result.current.add([png("a.png")]));

@@ -33,7 +33,7 @@ export interface AttachmentItem {
   /** A local link to show an image before it is sent. Null for other files. */
   previewUrl: string | null;
   /** held: checked and kept on this device for a session that does not exist yet. */
-  status: "uploading" | "ready" | "error" | "held";
+  status: "uploading" | "ready" | "error" | "held" | "sending";
   /** Why the file is not attached, when it is not. */
   message: string | null;
   /** Whether trying again can help. A file that is too large or the wrong type will not get better. */
@@ -49,6 +49,7 @@ export interface AttachmentsState {
   held: File[];
   /** A file is still uploading. */
   busy: boolean;
+  sending: boolean;
   /** A file is not attached, so the message must wait until the person removes it. */
   failed: boolean;
   /** No room for another file. */
@@ -57,6 +58,7 @@ export interface AttachmentsState {
   remove(key: string): void;
   retry(key: string): void;
   clear(): void;
+  beginSend(files: AttachmentInfo[]): ((sent: boolean) => void) | null;
 }
 
 const megabytes = (bytes: number) => `${(bytes / MEGABYTE).toFixed(bytes >= 100 * MEGABYTE ? 0 : 1)} MB`;
@@ -159,18 +161,38 @@ export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | 
     commit([]);
   }, [commit, current]);
 
+  const beginSend = useCallback((files: AttachmentInfo[]) => {
+    const draft = current();
+    if (draft.some((item) => item.status === "sending")) return null;
+    const ids = new Set(files.map((file) => file.id));
+    const keys = new Set(draft.flatMap((item) => item.status === "ready" && item.attachment && ids.has(item.attachment.id) ? [item.key] : []));
+    if (keys.size !== files.length) return null;
+    // Keep the preview and its place in the draft until the send settles.
+    commit(draft.map((item) => keys.has(item.key) ? { ...item, status: "sending" } : item));
+    return (sent: boolean) => {
+      commit(current().flatMap((item) => {
+        if (!keys.has(item.key)) return [item];
+        if (!sent) return [{ ...item, status: "ready" as const }];
+        if (item.previewUrl) URL.revokeObjectURL?.(item.previewUrl);
+        return [];
+      }));
+    };
+  }, [commit, current]);
+
   const ready = items.flatMap((item) => (item.status === "ready" && item.attachment ? [item.attachment] : []));
   const held = items.filter((item) => item.status === "held").map((item) => item.file);
   return {
-    items,
+    items: items.filter((item) => item.status !== "sending"),
     ready,
     held,
     busy: items.some((item) => item.status === "uploading"),
+    sending: items.some((item) => item.status === "sending"),
     failed: items.some((item) => item.status === "error"),
     full: items.length >= MAX_ATTACHMENTS_PER_MESSAGE,
     add,
     remove,
     retry,
     clear,
+    beginSend,
   };
 }
