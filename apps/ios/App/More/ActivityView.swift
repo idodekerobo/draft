@@ -25,7 +25,7 @@ struct ActivityView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Whose", selection: $mine) { Text("Everyone").tag(false); Text("Mine").tag(true) }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8)
+            Picker("Whose", selection: $mine) { Text("Everyone").tag(false); Text("Mine").tag(true) }.pickerStyle(.segmented).shownInReplay().padding(.horizontal, 16).padding(.vertical, 8)
             LoadedView(loaded: first, what: "activity", reload: load) { page in
                 List {
                     if let upcoming = page.upcoming, !upcoming.isEmpty {

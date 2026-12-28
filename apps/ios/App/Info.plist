@@ -14,6 +14,8 @@
 	<key>DraftSupabaseURL</key><string>$(DRAFT_SUPABASE_URL)</string>
 	<key>DraftSupabaseKey</key><string>$(DRAFT_SUPABASE_KEY)</string>
 	<key>DraftCallbackScheme</key><string>$(DRAFT_CALLBACK_SCHEME)</string>
+	<key>DraftPostHogKey</key><string>$(DRAFT_POSTHOG_KEY)</string>
+	<key>DraftPostHogHost</key><string>$(DRAFT_POSTHOG_HOST)</string>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 	<key>NSLocalNetworkUsageDescription</key><string>Test builds of Draft talk to a server on your own computer.</string>

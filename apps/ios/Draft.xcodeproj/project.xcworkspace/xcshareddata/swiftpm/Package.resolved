@@ -1,5 +1,5 @@
 {
-  "originHash" : "657d2a0acfcf2ed24760f26f94d8a14c32ec79e0534f0796a61791f3c92233e5",
+  "originHash" : "0c0c5fc05d333e67ce56820c5ef982277b8b72613f08246e51f0a47c932606f9",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
         "version" : "7.12.1"
+      }
+    },
+    {
+      "identity" : "posthog-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/PostHog/posthog-ios",
+      "state" : {
+        "revision" : "65687a2c749f5fe63d7d2187aa986007a4ab5933",
+        "version" : "4.8.0"
       }
     },
     {

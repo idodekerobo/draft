@@ -7,6 +7,17 @@ struct DraftApp: App {
     @State private var account = Account(environment: .current)
     @AppStorage("appearance") private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
+    @State private var wasAway = true
+
+    private var usageChoice: Analytics.Choice {
+        switch account.phase {
+        case .open(let workspace):
+            guard account.isConfirmed else { return .unknown }
+            return account.sharesUsage ? .on(.init(id: workspace.identity.id, email: workspace.identity.email, workspaceId: workspace.id)) : .off
+        case .launching, .unreachable: return .unknown
+        case .signedOut, .joinUnfinished, .noWorkspace, .disabled: return .off
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -16,12 +27,18 @@ struct DraftApp: App {
                 .tint(Color(.accent))
                 .task { await account.launch() }
                 .task { await watchNetwork() }
+                .onChange(of: usageChoice, initial: true) { _, choice in Analytics.apply(choice) }
         }
         .onChange(of: scenePhase) { _, phase in
             PrivacyCover.show(phase != .active && account.workspace != nil)
             switch phase {
-            case .active: Task { await account.enteredForeground() }
-            case .background: BackgroundWork.finishSending(account)
+            case .active:
+                if wasAway { wasAway = false; Analytics.track(.appOpened) }
+                Task { await account.enteredForeground() }
+            case .background:
+                wasAway = true
+                Analytics.flush()
+                BackgroundWork.finishSending(account)
             default: break
             }
         }

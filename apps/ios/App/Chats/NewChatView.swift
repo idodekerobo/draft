@@ -24,7 +24,7 @@ struct NewChatView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Kind of chat", selection: $kind) { Text("People").tag(RoomKind.dm); Text("Channel").tag(RoomKind.channel) }.pickerStyle(.segmented)
+                    Picker("Kind of chat", selection: $kind) { Text("People").tag(RoomKind.dm); Text("Channel").tag(RoomKind.channel) }.pickerStyle(.segmented).shownInReplay()
                 }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if needsName {
                     Section {
@@ -90,7 +90,11 @@ struct NewChatView: View {
         isBusy = true; problem = nil; matches = nil
         Task {
             defer { isBusy = false }
-            do { open(try await engine.create(input)) }
+            do {
+                let room = try await engine.create(input)
+                Analytics.track(.roomCreated(kind: room.analyticsKind))
+                open(room)
+            }
             catch let error as APIError {
                 problem = RoomsEngine.message(for: error)
                 // The server may have made it. A one-to-one chat is found again by asking for it, so only the others need a choice.

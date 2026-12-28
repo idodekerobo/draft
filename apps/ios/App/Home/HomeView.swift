@@ -14,7 +14,7 @@ struct HomeView: View {
                 Text(needs.rows.isEmpty ? "Needs you" : "Needs you (\(needs.rows.count))").tag(false)
                 Text(!router.showsDraftChat && workspace.home.hasNews ? "Chat •" : "Chat").tag(true)
             }
-            .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8).accessibilityIdentifier("home-switch")
+            .pickerStyle(.segmented).padding(.horizontal, 16).padding(.vertical, 8).accessibilityIdentifier("home-switch").shownInReplay()
             OfflineLine(isOffline: workspace.rooms.isOffline)
             if router.showsDraftChat { DraftChatView() } else { NeedsYouView() }
         }
@@ -105,6 +105,8 @@ struct NeedsYouView: View {
                 }
             }.padding(16)
         }.refreshable { await needs.load() }
+        .onAppear { if needs.hasLoaded { Analytics.track(.homeViewed(needsYou: needs.rows.count)) } }
+        .onChange(of: needs.hasLoaded) { Analytics.track(.homeViewed(needsYou: needs.rows.count)) }
     }
 }
 
@@ -158,10 +160,11 @@ private struct NeedsYouCard: View {
         case .approvePerson(let person): Button(isBusy ? "Saving…" : "Approve") { needs.act(row, toasts: toasts, done: "Approved") { try await api.decide(person: person, approve: true) } }.disabled(isOff)
         case .rejectPerson(let person): Button("Reject") { needs.act(row, toasts: toasts, done: "Rejected") { try await api.decide(person: person, approve: false) } }.disabled(isOff)
         case .openSession(let session): Button("Review") {
+            Analytics.track(.homeCardOpened(kind: "approval"))
             if session == workspace.home.sessionId { router.showsDraftChat = true } else { openURL(account.environment.webURL.appending(path: "sessions/\(session)")) }
         }
-        case .openRun(let run): Button("View run") { router.open(.run(run)) }
-        case .openConnections: Button("Reconnect") { router.open(.connections) }
+        case .openRun(let run): Button("View run") { Analytics.track(.homeCardOpened(kind: "input_request")); router.open(.run(run)) }
+        case .openConnections: Button("Reconnect") { Analytics.track(.homeCardOpened(kind: "connection_attention")); router.open(.connections) }
         }
     }
 }

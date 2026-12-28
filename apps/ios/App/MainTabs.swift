@@ -76,6 +76,17 @@ struct MainTabs: View {
         .environment(toasts)
         .overlay(alignment: .top) { ToastView(toasts: toasts) }
         .task { await needs.keepFresh() }
+        .onChange(of: router.analyticsView, initial: true) { _, view in Analytics.track(.viewNavigated(view)) }
+        .onAppear {
+            rooms.onDelivery = { [weak rooms] message, delivery in
+                guard let kind = rooms?.room(message.roomId)?.analyticsKind else { return }
+                let isReply = message.threadRootId != nil
+                switch delivery {
+                case .sent: Analytics.track(.roomMessageSent(kind: kind, isReply: isReply, files: message.files.count))
+                case .failed(let code): Analytics.track(.roomMessageFailed(kind: kind, isReply: isReply, code: code))
+                }
+            }
+        }
         .onChange(of: Set(rooms.state.rooms.keys)) { old, new in
             let gone = old.subtracting(new)
             if !gone.isEmpty { files.forget(rooms: gone) }

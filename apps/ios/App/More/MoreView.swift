@@ -15,7 +15,7 @@ struct MoreView: View {
     private func row(_ title: String, _ detail: String, _ icon: String, _ route: Route) -> some View {
         NavigationLink(value: route) {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.title3).foregroundStyle(Color(.accent)).frame(width: 40, height: 40).background(Color(.selected), in: .rect(cornerRadius: 9))
+                Image(systemName: icon).shownInReplay().font(.title3).foregroundStyle(Color(.accent)).frame(width: 40, height: 40).background(Color(.selected), in: .rect(cornerRadius: 9))
                 VStack(alignment: .leading, spacing: 2) { Text(title).fontWeight(.semibold); Text(detail).font(.subheadline).foregroundStyle(Color(.textSecondary)) }
             }.padding(.vertical, 4)
         }.listRowBackground(Color(.raised)).accessibilityIdentifier("more-\(title)")

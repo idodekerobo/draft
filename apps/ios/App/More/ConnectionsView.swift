@@ -129,7 +129,7 @@ private struct ConnectionSheet: View {
             Button(isBusy ? "Connecting…" : state == .off ? "Connect \(tool.name)" : "Connect again") { connect() }.disabled(isBusy).accessibilityIdentifier("connect")
             if tool.id == "google_drive", state != .off { Button("Choose folders on the web") { openWeb() } }
         case .key:
-            if tool.id == "granola" { Picker("Whose key", selection: $usesWorkspaceKey) { Text("Mine").tag(false); Text("The workspace's").tag(true) }.pickerStyle(.segmented) }
+            if tool.id == "granola" { Picker("Whose key", selection: $usesWorkspaceKey) { Text("Mine").tag(false); Text("The workspace's").tag(true) }.pickerStyle(.segmented).shownInReplay() }
             SecureField("\(tool.name) API key", text: $key).textContentType(.init(rawValue: "")).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("api-key")
             Button(isBusy ? "Connecting…" : "Connect") { saveKey() }.disabled(isBusy || key.trimmingCharacters(in: .whitespaces).isEmpty)
         case .web:

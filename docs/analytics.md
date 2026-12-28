@@ -4,7 +4,7 @@ Draft can send product usage events to [PostHog](https://posthog.com). This page
 
 ## On by default, opt out any time
 
-New accounts start with usage data on, including session replay. You can turn it off in **Settings > Privacy** ("Share usage data"), in the web app or the desktop app. Your choice is stored on your Draft account, so one choice covers both apps. Accounts created before this change keep the choice they had. When usage data is off, the apps send nothing to PostHog.
+New accounts start with usage data on, including session replay. You can turn it off in **Settings > Privacy** ("Share usage data"), in the web, desktop or iPhone app. Your choice is stored on your Draft account, so one choice covers every app. Accounts created before this change keep the choice they had. When usage data is off, the apps send nothing to PostHog.
 
 There is no separate replay switch. Replay runs whenever usage data is on.
 
@@ -14,7 +14,7 @@ Builds without a PostHog key (for example self-hosted and open-source builds) se
 
 - Screens you view and buttons you press, as coded names (for example `onboarding_step_viewed` with `step: connect_tools`).
 - Coded error and status values (for example a failed connection's error code).
-- Which app sent the event: every event carries `platform` set to `web`, `desktop` or `landing`.
+- Which app sent the event: every event carries `platform` set to `web`, `desktop`, `ios` or `landing`.
 
 ## What is not collected
 
@@ -24,13 +24,15 @@ Builds without a PostHog key (for example self-hosted and open-source builds) se
 
 ## How events are linked to you
 
-After you turn usage data on, the web and desktop apps identify events with your Draft account id (a random UUID). This joins your web and desktop use. Your email address is also stored on the PostHog profile, so the Draft team can find an account when it investigates an issue.
+After you turn usage data on, the web, desktop and iPhone apps identify events with your Draft account id (a random UUID). This joins your use of all of them. Your email address is also stored on the PostHog profile, so the Draft team can find an account when it investigates an issue.
 
 When you turn usage data off, the apps stop sending events and reset the PostHog identity in that app.
 
 ## Session replay
 
 While usage data is on, PostHog records how you move through the app to help the Draft team understand usage and fix bugs. Text masking is off, so a recording shows the text on screen, such as meeting quotes, names, to-dos on Home and session text, and the text you type in ordinary fields, including your messages to agents in a session. Password-type fields (API keys and tokens) and the repository and branch fields are excluded. Turn off **Share usage data** in Settings to stop recording.
+
+The iPhone app records the same way. Recordings show message text in every chat, including one-to-one chats, and what you type. Passwords and pictures are hidden, and web addresses of requests are not recorded.
 
 ## Events
 
@@ -57,13 +59,28 @@ The desktop app also sends app events such as `app_launched`, `view_navigated`, 
 
 Events sent before you turn usage data on are kept in memory in the open tab and sent only if you turn it on in that tab. Otherwise they are dropped.
 
+### iPhone app
+
+Production builds send these. Staging builds have no PostHog key and send nothing. The list is `AnalyticsEvent` in `apps/ios/App/Common/Analytics.swift`.
+
+| Event | Properties |
+|---|---|
+| `app_opened` | none (sent at each return to the app) |
+| `signed_in` | `method`: `email` or `google` |
+| `view_navigated` | `view`: the screen, such as `home`, `home_chat`, `channels`, `room` or `settings` |
+| `home_viewed`, `home_card_opened`, `routine_setup_started`, `analytics_consent_granted` | as on web |
+| `draft_asked` | `is_suggestion`: whether it was a suggested question |
+| `room_opened`, `room_created` | `kind`: `channel`, `group` or `direct` |
+| `room_message_sent` | `kind`, `is_reply`, `file_count` (sent when the server has the message) |
+| `room_message_failed` | `kind`, `is_reply`, `error_code` |
+
 ## Landing page
 
 The marketing site (`apps/landing-page`) records page views and, when enabled, session replay without masking form input. It does not ask for consent yet; a consent banner is planned.
 
 ## Withdraw or delete
 
-- Turn off **Share usage data** in Settings in either app. This stops future events.
+- Turn off **Share usage data** in Settings in any app. This stops future events.
 - To delete events already sent, contact the Draft team through **Questions & Feedback** in the desktop app with the email on your Draft account. A self-serve delete action is planned.
 
 ## Agent calls and routines

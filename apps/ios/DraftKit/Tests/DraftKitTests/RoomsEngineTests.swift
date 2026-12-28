@@ -113,13 +113,20 @@ struct RoomsEngineTests {
     @Test(arguments: [true, false]) func aLostAnswerDoesNotSendTwice(relaunch: Bool) async throws {
         let server = FakeServer(); server.addRoom("r")
         let phone = try Phone(server)
+        var sent: [String] = []
+        phone.engine.onDelivery = { message, delivery in if delivery == .sent { sent.append(message.body) } }
         #expect(await phone.engine.refresh())
         phone.api.loseAnswers = 1
         phone.engine.send(roomId: "r", threadRootId: nil, body: "once", files: [])
         try await until("server") { server.messages["r"]!.count == 1 }
-        if relaunch { try phone.relaunch(); phone.engine.start() }
+        if relaunch {
+            try phone.relaunch()
+            phone.engine.onDelivery = { message, delivery in if delivery == .sent { sent.append(message.body) } }
+            phone.engine.start()
+        }
         try await until("settled") { !phone.engine.hasUnsent }
         #expect(server.messages["r"]!.count == 1)
+        #expect(sent == ["once"])
         #expect(phone.bodies("r") == ["once"])
         try phone.relaunch()
         #expect(!phone.engine.hasUnsent)
@@ -129,6 +136,8 @@ struct RoomsEngineTests {
     @Test func aRefusalHoldsTheRestUntilThePersonDecides() async throws {
         let server = FakeServer(); server.addRoom("r")
         let phone = try Phone(server)
+        var heard: [RoomsEngine.Delivery] = []
+        phone.engine.onDelivery = { heard.append($1) }
         #expect(await phone.engine.refresh())
         phone.engine.send(roomId: "r", threadRootId: nil, body: "bad", files: [OutboxFile(name: "a.jpg", sizeBytes: 1, mime: "image/jpeg", localName: "missing.jpg")])
         phone.engine.send(roomId: "r", threadRootId: nil, body: "good", files: [])
@@ -136,7 +145,8 @@ struct RoomsEngineTests {
         try await Task.sleep(for: .milliseconds(30))
         #expect(server.messages["r"]!.isEmpty)
         phone.engine.discard(phone.engine.outbox[0].id)
-        try await until("good") { server.messages["r"]!.map(\.body) == ["good"] }
+        try await until("good") { server.messages["r"]!.map(\.body) == ["good"] && !phone.engine.hasUnsent }
+        #expect(heard == [.failed(code: "file_missing"), .sent])
     }
 
     @Test func anOldUploadIsMadeAgainBeforeItIsSent() async throws {

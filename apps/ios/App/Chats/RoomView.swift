@@ -76,7 +76,7 @@ struct RoomView: View {
         }
         .sheet(isPresented: $showsMembers) { MembersView(room: room).environment(\.openWorkspace, workspace) }
         .onAppear {
-            if !hasOpened { hasOpened = true; if room.unread > 0 { newAfter = room.seenThroughSeq; if reachesUnread(room) { target = ChatRowItem.new.id } } }
+            if !hasOpened { hasOpened = true; Analytics.track(.roomOpened(kind: room.analyticsKind)); if room.unread > 0 { newAfter = room.seenThroughSeq; if reachesUnread(room) { target = ChatRowItem.new.id } } }
             markRead()
         }
         .onChange(of: room.lastSeq) { markRead() }

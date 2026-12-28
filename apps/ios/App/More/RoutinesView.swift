@@ -63,7 +63,7 @@ struct RoutinesView: View {
             }.refreshable { await load() }
         }
         .page().navigationTitle("Routines")
-        .toolbar { if routines.value?.canEdit == true { Button { isCreating = true } label: { Image(systemName: "plus") }.accessibilityLabel("New routine").accessibilityIdentifier("new-routine") } }
+        .toolbar { if routines.value?.canEdit == true { Button { isCreating = true; Analytics.track(.routineSetupStarted) } label: { Image(systemName: "plus") }.accessibilityLabel("New routine").accessibilityIdentifier("new-routine") } }
         .sheet(isPresented: $isCreating) { RoutineForm(routine: nil, agents: routines.value?.agents) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .task { await load() }
     }

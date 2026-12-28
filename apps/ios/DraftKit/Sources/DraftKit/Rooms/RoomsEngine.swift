@@ -27,6 +27,9 @@ public final class RoomsEngine {
     /// Off until the server says that this person may still write here, so waiting words never go to a workspace they left.
     public var maySend = true { didSet { if maySend, !oldValue { resumeSending(); flushReads() } } }
     private struct Held: Error {}
+    public enum Delivery: Equatable, Sendable { case sent, failed(code: String) }
+    /// Hears once about each message the server has, and about each try that ended in a failure.
+    @ObservationIgnored public var onDelivery: ((OutboxMessage, Delivery) -> Void)?
 
     @ObservationIgnored private let api: RoomsAPI
     @ObservationIgnored private let store: LocalStore
@@ -208,6 +211,7 @@ public final class RoomsEngine {
         try? store.save(rooms: state.rooms[roomId].map { [$0.room] } ?? [], removingFromOutbox: [id])
         deleteFiles(message.files)
         if let rootId = message.threadRootId { shrink(rootId) }
+        onDelivery?(message, .sent)
     }
 
     // MARK: Fetching
@@ -569,10 +573,10 @@ public final class RoomsEngine {
                 } catch let error as APIError where error.isTemporary {
                     failures += 1
                     if error == .offline { isOffline = true }
-                    if case .unclear = error, failures >= 6 { fail(message.id, "Draft could not save it. Try again."); break }
+                    if case .unclear = error, failures >= 6 { fail(message.id, "Draft could not save it. Try again.", code: "unclear"); break }
                     try? await Task.sleep(for: retryDelay(failures))
                 } catch {
-                    fail(message.id, Self.reason(error))
+                    fail(message.id, Self.reason(error), code: (error as? APIError)?.code ?? "unknown")
                     if (error as? APIError)?.code == "room_not_found" { repair(roomId) }
                     break
                 }
@@ -582,10 +586,11 @@ public final class RoomsEngine {
         }
     }
 
-    private func fail(_ id: String, _ reason: String) {
+    private func fail(_ id: String, _ reason: String, code: String) {
         guard let index = outbox.firstIndex(where: { $0.id == id }) else { return }
         outbox[index].state = .failed(reason: reason)
         try? store.update(outbox[index])
+        onDelivery?(outbox[index], .failed(code: code))
     }
 
     private func change(_ id: String, _ edit: (inout OutboxMessage) -> Void) throws {

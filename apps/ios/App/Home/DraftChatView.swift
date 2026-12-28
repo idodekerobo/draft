@@ -66,7 +66,7 @@ struct DraftChatView: View {
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Self.suggestions, id: \.self) { words in
-                Button { send(words) } label: { Text(words).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(SecondaryButton()).disabled(!home.canReply)
+                Button { send(words, isSuggestion: true) } label: { Text(words).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(SecondaryButton()).disabled(!home.canReply)
             }
         }
     }
@@ -142,7 +142,7 @@ struct DraftChatView: View {
     }
 
     private var canSend: Bool { home.canReply && !workspace.rooms.isOffline && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private func send(_ words: String) { home.send(words); toEnd += 1 }
+    private func send(_ words: String, isSuggestion: Bool = false) { home.send(words); toEnd += 1; Analytics.track(.draftAsked(isSuggestion: isSuggestion)) }
     private func loadOlder() {
         guard home.hasOlder, !isLoadingOlder else { return }
         isLoadingOlder = true

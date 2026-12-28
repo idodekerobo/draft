@@ -82,6 +82,8 @@ public final class Account {
     public private(set) var isBusy = false
     /// The person's last known choice about usage data.
     public private(set) var sharesUsage = false
+    /// Whether the server answered for this sign-in since the app started. Until then `sharesUsage` can be out of date.
+    public private(set) var isConfirmed = false
 
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var client: SupabaseClient
@@ -179,6 +181,7 @@ public final class Account {
                     }
                     workspace?.maySend = true
                     sharesUsage = identity.analyticsConsent ?? false
+                    isConfirmed = true
                     save(Confirmed(identity: identity, workspaceId: workspaceId, at: .now))
                 case .disabled: closeWorkspace(deleting: true); phase = .disabled
                 case .joinUnfinished: closeWorkspace(deleting: true); phase = .joinUnfinished
@@ -209,6 +212,7 @@ public final class Account {
     }
 
     private func closeWorkspace(deleting: Bool) {
+        isConfirmed = false
         guard let workspace else {
             if deleting, let saved = confirmed() { try? FileManager.default.removeItem(at: folder.appending(path: saved.identity.id)) ; forgetConfirmed() }
             return

@@ -42,7 +42,7 @@ struct SettingsView: View {
                 Toggle("Share usage data", isOn: Binding(get: { analytics ?? account.sharesUsage }, set: save)).disabled(isSavingAnalytics)
             }.listRowBackground(Color(.raised))
             Section("Appearance") {
-                Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+                Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented).shownInReplay()
             }.listRowBackground(Color(.raised))
             Section {
                 Button(isSigningOut ? "Signing out…" : "Sign out", role: .destructive) { if workspace.rooms.hasUnsent || workspace.home.hasUnsent { asksToSignOut = true } else { signOut() } }.disabled(isSigningOut).accessibilityIdentifier("sign-out")
@@ -71,7 +71,7 @@ struct SettingsView: View {
         analytics = isOn
         isSavingAnalytics = true
         Task {
-            do { try await account.share(usage: isOn) } catch { toasts.show("Could not save your privacy choice. Try again.", isError: true) }
+            do { try await account.share(usage: isOn); if isOn { Analytics.track(.consentGranted) } } catch { toasts.show("Could not save your privacy choice. Try again.", isError: true) }
             analytics = nil
             isSavingAnalytics = false
         }

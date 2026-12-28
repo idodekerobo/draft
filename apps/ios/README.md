@@ -20,7 +20,7 @@ A simulator or phone talks to this Mac by its own name (`<name>.local:8787`). Th
 |---|---|
 | `DraftKit/` | A Swift package with no screens: models, API calls, sign-in, room sync, the outbox, Home. Tests run on the Mac with `swift test`. |
 | `App/` | The screens, one folder per tab. |
-| `Config/` | Build settings. `scripts/configure.sh` writes `Generated.xcconfig` from `.env.<environment>`, with public values only. |
+| `Config/` | Build settings. `scripts/configure.sh` writes `Generated.xcconfig` from `.env.staging`, or from the desktop app's `build-config.json` for production, with public values only. |
 | `UITests/` | Tests that drive the app against staging. |
 
 `RoomsEngine` is the only code that talks to the server about chats and writes the saved copy. Screens read it. The rules it follows for order, gaps, reads and retries are in its tests.
@@ -32,3 +32,6 @@ The return link of each app must be in the redirect list of its Supabase project
 ```sh
 make test-ios
 ```
+
+## Usage data
+Only production builds send events and session replay to PostHog. `scripts/configure.sh production` takes the public key, and every other address, from the desktop app's `apps/desktop/src/build-config.json`. `App/Common/Analytics.swift` is the only file that knows PostHog, and `docs/analytics.md` lists the events.

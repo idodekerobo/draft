@@ -61,7 +61,7 @@ struct SignInView: View {
                 RoundedRectangle(cornerRadius: 18, style: .continuous).fill(LinearGradient.brand).frame(width: 72, height: 72).padding(.top, 72).accessibilityHidden(true)
                 Text("Sign in to Draft").font(.title.bold())
                 if let notice, problem == nil { Text(notice).foregroundStyle(Color(.textSecondary)) }
-                Button { submit { () async throws(Account.SignInProblem) in try await account.signInWithGoogle() } } label: { Text("Continue with Google").frame(maxWidth: .infinity) }
+                Button { submit("google") { () async throws(Account.SignInProblem) in try await account.signInWithGoogle() } } label: { Text("Continue with Google").frame(maxWidth: .infinity) }
                     .buttonStyle(SecondaryButton()).accessibilityIdentifier("sign-in-google")
                 Text("or").font(.footnote).foregroundStyle(Color(.textSecondary))
                 VStack(spacing: 12) {
@@ -87,14 +87,14 @@ struct SignInView: View {
 
     private func signIn() {
         guard canSubmit else { return }
-        submit { () async throws(Account.SignInProblem) in try await account.signIn(email: email, password: password) }
+        submit("email") { () async throws(Account.SignInProblem) in try await account.signIn(email: email, password: password) }
     }
 
-    private func submit(_ work: @escaping () async throws(Account.SignInProblem) -> Void) {
+    private func submit(_ method: String, _ work: @escaping () async throws(Account.SignInProblem) -> Void) {
         focus = nil
         problem = nil
         Task {
-            do { try await work() } catch let error as Account.SignInProblem {
+            do { try await work(); Analytics.track(.signedIn(method: method)) } catch let error as Account.SignInProblem {
                 problem = switch error {
                 case .wrongPassword: "That email and password don't match."
                 case .unconfirmedEmail: "Check your email for a link to confirm your address, then sign in."
