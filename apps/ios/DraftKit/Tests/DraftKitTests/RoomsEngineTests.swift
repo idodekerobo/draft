@@ -17,6 +17,8 @@ struct RoomsEngineTests {
         /// iOS ends the app without a word, and the person opens it again.
         @MainActor func relaunch() throws {
             engine.pause()
+            // A closed app reports nothing, but here the old engine still runs.
+            engine.onDelivery = nil
             let old = engine
             store.finishWriting()
             store = try LocalStore(folder: folder)
