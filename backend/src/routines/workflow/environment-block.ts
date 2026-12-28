@@ -55,7 +55,9 @@ export function environmentBlock(permissions: ReadonlyArray<AnyDraftToolPermissi
     lines.push("- **People:** `people.find` looks up teammates. `input/people.json` has the roster with ids and status.");
   }
   if (asksQuestions(permissions)) {
-    lines.push("- **A question only a person can answer:** `people.notify` with kind `question`, to one person, at most 3 per run. First do all you can yourself. Read open questions with `activity.list` and `types: [question_asked, question_answered, question_settled]`.");
+    lines.push("- **A question only a person can answer:** `people.notify` with kind `question`, to one person, at most 3 per run. First do all you can yourself. Open and answered questions are in `input/questions.json` when there are any, and in the event log: `activity.list` with `types: [question_asked, question_answered, question_settled]`.");
+  } else if (has(permissions, "people.notify") && has(permissions, "activity.list")) {
+    lines.push("- **Questions and answers** are in the event log: `activity.list` with `types: [question_asked, question_answered, question_settled]`. Read them before you ask one.");
   }
   if (context.inputsFrom?.length) {
     lines.push(`- **Earlier steps:** their answers are files under \`${STEP_FILE_PREFIX}<step>/\`. Read the ones your task names: ${context.inputsFrom.map((key) => `\`${STEP_FILE_PREFIX}${key}/\``).join(", ")}. Each file holds one run's answer as JSON with a \`text\` field.`);

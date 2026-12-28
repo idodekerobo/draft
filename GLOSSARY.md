@@ -131,7 +131,8 @@ When you add a concept, add it here first.
 - **Event**: one item in a session's feed (`session_events`). Not a Workspace event (`workspace_events`) or an
   inbox event that can start a routine (`agent_event_inbox`).
   Not a person's inbox either, which is a code folder: `backend/src/notify/inbox/` holds what a person sees and acts on, the
-  Needs you list (`needs-you.ts`) and their notifications (`notifications.ts`). It sits beside `outbound/` (delivery and
+  Needs you list (`needs-you.ts`), their notifications (`notifications.ts`) and the question reads that agents also use
+  (`questions.ts`). It sits beside `outbound/` (delivery and
   channels) and `senders/` (agent and product messages) in `backend/src/notify/`.
 - **Signal**: a small Realtime message on a `signals:` topic that tells apps a session or workspace changed. It may carry
   the changed data, with its `seq` or revision. An app that misses one catches up from its cursor. Not presence, and not

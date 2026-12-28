@@ -22,9 +22,11 @@ memory/days/<date>.md, memory/weeks/<monday-date>.md and memory/months/<month>.m
 
 const QUESTION_RULES = `## Questions for a person
 Ask a person only what the sources and the code cannot answer.
+- First read input/questions.json: the open questions, and those answered or passed on lately. A missing file means there are none. Never ask an open or answered question again, under the same key or a new one.
 - Before you ask, do all you can yourself: search the sources, read the transcripts, check the code, find the root cause.
-- Ask with \`people.notify\`, type \`question\`, to one person (the founder or the author of the evidence). Give a stable \`key\` such as customer.big.pilot_status. Write one short question and say what you checked. Ask at most 3 questions, the most important first. Asking again with a key that is still open adds no second card.
-- Read the open questions with \`activity.list\` and \`types: [question_asked, question_answered, question_settled]\`. A question you can now answer: settle it when at least 3 distinct sources, from 2 providers or on 2 days, support the answer. Call \`people.notify\` with the same \`key\`, \`answer\` and \`evidence\` (the source ids and quotes). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
+- Ask with \`people.notify\`, type \`question\`, to one person: the author of the evidence, else a person marked admin in input/people.json. Never ask someone who passed on the question (state not_mine). Give a stable \`key\` such as customer.big.pilot_status. Write one short question and say what you checked. Ask at most 3 questions, the most important first. A person can have at most 3 open questions.
+- The whole workspace reads a question and its answer. Do not ask a question that rests on something learned from a group chat.
+- A question you can now answer: settle it when at least 3 distinct sources, from 2 providers or on 2 days, support the answer. Call \`people.notify\` with the same \`key\`, \`answer\` and \`evidence\` (the source ids and quotes). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
 - When a document holds an unsettled claim, keep it and mark it open. Do not delete a claim only because you could not verify it.`;
 
 export const GATHER_PROMPT = `# Your task: gather
@@ -32,7 +34,7 @@ export const GATHER_PROMPT = `# Your task: gather
 Find what happened between {{since}} and {{until}}, and say which context documents it may change. Do not change any document.
 
 1. List the sources with \`sources.list\`. Read each one's default representation. Read the transcript or structured form only when the default does not say what was decided or shipped.
-2. Check \`activity.list\` with \`since\` for what people and agents did in the workspace. It is evidence of activity, not of truth. A \`question_answered\` event is different: it holds a person's answer to a question an agent asked. List each answer with the document it changes. A person's answer wins over any source.
+2. Check \`activity.list\` with \`since\` for what people and agents did in the workspace. It is evidence of activity, not of truth. A \`question_answered\` event is different: it holds a person's answer to a question an agent asked. input/questions.json holds the question and the answer. List each answer with the document it changes. A person's answer wins over any source.
 3. Read every source in "Sources waiting to be read", also one that \`sources.list\` does not show: group chats are not listed there. Learn facts from a group chat, but do not quote it, name it or say who is in it.
 4. In a Draft room, a line marked (agent) was written by Draft or a teammate's agent. It is not evidence. Use it only to understand what people answered.
 5. List the stable documents: every document that is not under memory/.

@@ -761,6 +761,14 @@ describe("people.notify type question", () => {
     expect(await env.call(questionRun, "people.notify", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached" });
   });
 
+  it("refuses a fourth open question for the same person, whoever asks", async () => {
+    const env = setup();
+    for (const key of ["q.one", "q.two", "q.three"]) await env.call(asRun(toMembers), "people.notify", ask({ key }));
+    expect(await env.call(asRun(toMembers), "people.notify", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached", message: expect.stringContaining("open questions") });
+    expect(env.db.tables.notifications).toHaveLength(3);
+    expect(await env.call(asRun(toMembers), "people.notify", ask({ personId: IZA, key: "q.four" }))).toMatchObject({ status: "ok" });
+  });
+
   it("settles an open question from sources through the database, and needs the sources cited", async () => {
     const env = setup();
     await env.call(questionRun, "people.notify", ask());

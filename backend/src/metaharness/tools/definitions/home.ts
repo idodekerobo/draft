@@ -91,7 +91,7 @@ export function createHomeTools(client: SupabaseClient) {
     dismissChecklist,
     list,
     act("notifications.done", "done", "Mark one of the caller's notifications done. Repeating it changes nothing."),
-    act("notifications.not_mine", "not_mine", "Say a routed to-do is not the caller's. It closes the to-do and asks the routine owner to reassign it. Only to-dos have this action."),
+    act("notifications.not_mine", "not_mine", "Say a routed to-do or a question is not the caller's. It closes the card. A to-do goes back to the routine owner to reassign; a later context update can ask a question of someone else. Only to-dos and questions have this action."),
     answer,
     act("notifications.undo", "undo", "Take back done or not mine, which reopens the notification. It is refused once a later action was taken, such as the owner acting on the reassign card."),
   ];

@@ -24,6 +24,14 @@ export async function findOpenQuestion(client: SupabaseClient, workspaceId: stri
   return data as { id: string; created_at: string } | null;
 }
 
+export const MAX_OPEN_QUESTIONS_PER_PERSON = 3;
+
+export async function countOpenQuestions(client: SupabaseClient, workspaceId: string, personId: string): Promise<number> {
+  const { data, error } = await client.from("notifications").select("id").eq("workspace_id", workspaceId).eq("type", "question").eq("state", "open").eq("recipient_person_id", personId);
+  if (error) throw error;
+  return (data ?? []).length;
+}
+
 /** A run settles an open question from sources. The model judges that it is settled; this records the sources it cites. */
 export async function settleQuestion(client: SupabaseClient, caller: ToolCaller, input: AgentMessageInput): Promise<MessageResult<NotifyResult>> {
   const run = callerRun(caller);
