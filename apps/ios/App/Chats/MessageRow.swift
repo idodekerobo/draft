@@ -180,13 +180,13 @@ private struct PendingRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(workspace.rooms.name(of: workspace.identity.id)).fontWeight(.bold)
-                    Text(message.isFailed ? "Not sent" : workspace.rooms.isOffline ? "Waiting for a connection" : "Sending…").font(.caption).foregroundStyle(message.isFailed ? Color(.bad) : Color(.textSecondary))
+                    Text(message.isFailed ? "Not sent" : message.hasArrived ? Words.moment(message.createdAt) : workspace.rooms.isOffline ? "Waiting for a connection" : "Sending…").font(.caption).foregroundStyle(message.isFailed ? Color(.bad) : Color(.textSecondary))
                 }
                 if !message.body.isEmpty { MarkdownView(message.body) }
                 ForEach(message.files) { LocalFileTile(file: $0) }
                 if let progress, !message.isFailed { ProgressView(value: progress).frame(maxWidth: 260) }
-                if case .failed(let reason) = message.state {
-                    Text(reason).font(.footnote).foregroundStyle(Color(.bad))
+                if let code = message.failure {
+                    Text(RoomsEngine.reason(code: code)).font(.footnote).foregroundStyle(Color(.bad))
                     HStack(spacing: 20) {
                         Button("Try again") { workspace.rooms.retry(message.id) }.accessibilityIdentifier("retry-message")
                         Button(message.mayHaveArrived ? "Copy to draft" : "Edit") {
@@ -196,7 +196,7 @@ private struct PendingRow: View {
                         Button("Delete", role: .destructive) { isAsking = true }
                     }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).opacity(message.isFailed ? 1 : 0.65)
+            }.frame(maxWidth: .infinity, alignment: .leading).opacity(message.isFailed || message.hasArrived ? 1 : 0.65)
         }
         .foregroundStyle(Color(.textPrimary)).padding(.horizontal, 16).padding(.vertical, 6)
         .accessibilityElement(children: .contain).accessibilityIdentifier("pending-message")

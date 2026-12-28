@@ -133,6 +133,52 @@ struct RoomsEngineTests {
         #expect(phone.bodies("r") == ["once"])
     }
 
+    /// The phone missed a change, and the connection goes right after the message arrived. It must not vanish from the chat.
+    @Test(arguments: [true, false]) func aSentMessageStaysOnScreenUntilTheRoomShowsIt(isReply: Bool) async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let root = try server.post("r", by: "sam", "root")
+        let phone = try Phone(server)
+        var sent = 0
+        phone.engine.onDelivery = { if $1 == .sent { sent += 1 } }
+        #expect(await phone.engine.refresh())
+        try server.post("r", by: "sam", "missed")
+        phone.api.beforeAnswer = { [api = phone.api] what in if what == "send" { api.offline = true } }
+        phone.engine.send(roomId: "r", threadRootId: isReply ? root.id : nil, body: "mine", files: [])
+        try await until("arrived") { phone.engine.outbox.first?.hasArrived == true }
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(phone.engine.pending(roomId: "r", threadRootId: isReply ? root.id : nil).map(\.body) == ["mine"])
+        #expect(!phone.engine.hasUnsent)
+        try phone.relaunch()
+        #expect(phone.engine.outbox.map(\.body) == ["mine"])
+        phone.api.offline = false
+        #expect(await phone.engine.refresh())
+        #expect(phone.engine.outbox.isEmpty)
+        #expect(sent == 1 && phone.api.sent.count == 1)
+        try matches(phone, "r")
+    }
+
+    @Test func aThreadReadDuringARecountStaysRead() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let root = try server.post("r", by: "ada", "root")
+        for index in 0..<50 { try server.post("r", by: "sam", "m\(index)") }
+        let phone = try Phone(server)
+        phone.engine.start()
+        try await until("load") { phone.engine.load == .ready && server.listeners["ada"] != nil }
+        #expect(await phone.engine.loadOlder("r"))
+        var hasRead = false
+        phone.api.beforeAnswer = { [api = phone.api, engine = phone.engine] what in
+            guard what == "older" else { return }
+            api.beforeAnswer = nil
+            await MainActor.run { engine.markRead(RoomRead(roomId: "r", threadRootId: root.id, seq: engine.room("r")!.lastSeq)); hasRead = true }
+        }
+        try server.post("r", by: "sam", "reply", root: root.id)
+        try await until("the answer") { hasRead && phone.engine.root(root.id, in: "r")?.replyCount == 1 }
+        for _ in 0..<40 {
+            #expect(phone.engine.root(root.id, in: "r")?.newReplies == 0)
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
     @Test func aRefusalHoldsTheRestUntilThePersonDecides() async throws {
         let server = FakeServer(); server.addRoom("r")
         let phone = try Phone(server)

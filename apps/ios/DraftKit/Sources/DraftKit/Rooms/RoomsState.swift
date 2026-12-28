@@ -150,12 +150,13 @@ public struct RoomsState: Equatable, Sendable {
 
     /// Adds an older page above the loaded messages. Drops it when it was asked for before a repair, or no longer fits.
     @discardableResult
-    mutating func prepend(_ page: [RoomMessage], to roomId: String, before: Int, generation: Int) -> Bool {
+    mutating func prepend(_ page: [RoomMessage], to roomId: String, before: Int, generation: Int, unsavedReads: [String: RoomRead] = [:]) -> Bool {
         guard var held = rooms[roomId], held.generation == generation, held.room.messages.first?.seq == before else { return false }
         let known = Set(held.room.messages.map(\.id))
         held.room.messages = page.filter { !known.contains($0.id) } + held.room.messages
         if page.count < RoomLimits.pageSize { held.reachedStart = true }
         rooms[roomId] = held
+        replay(Array(unsavedReads.values), in: roomId)
         return true
     }
 
@@ -170,11 +171,12 @@ public struct RoomsState: Equatable, Sendable {
         return true
     }
 
-    /// Takes the server's counts for one loaded message.
-    mutating func setSummary(_ message: RoomMessage) {
+    /// Takes the server's counts for one loaded message. The server does not know reads that are still on their way to it.
+    mutating func setSummary(_ message: RoomMessage, unsavedReads: [String: RoomRead] = [:]) {
         guard let index = rooms[message.roomId]?.room.messages.firstIndex(where: { $0.id == message.id }) else { return }
         let held = rooms[message.roomId]!.room.messages[index]
         rooms[message.roomId]!.room.messages[index] = held.changeSeq > message.changeSeq ? message.updated(with: held) : message
+        replay(Array(unsavedReads.values), in: message.roomId)
     }
 
     // MARK: Reads

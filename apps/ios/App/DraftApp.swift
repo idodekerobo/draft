@@ -74,7 +74,7 @@ enum PrivacyCover {
 @MainActor
 enum BackgroundWork {
     static func finishSending(_ account: Account) {
-        guard let rooms = account.workspace?.rooms, rooms.outbox.contains(where: { !$0.isFailed }) else { return account.enteredBackground() }
+        guard let rooms = account.workspace?.rooms, rooms.isSending else { return account.enteredBackground() }
         var id = UIBackgroundTaskIdentifier.invalid
         var isDone = false
         func end() {
@@ -85,7 +85,7 @@ enum BackgroundWork {
         }
         id = UIApplication.shared.beginBackgroundTask { end() }
         Task {
-            while !isDone, UIApplication.shared.applicationState == .background, rooms.outbox.contains(where: { !$0.isFailed }) { try? await Task.sleep(for: .milliseconds(300)) }
+            while !isDone, UIApplication.shared.applicationState == .background, rooms.isSending { try? await Task.sleep(for: .milliseconds(300)) }
             end()
         }
     }
