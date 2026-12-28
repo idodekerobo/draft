@@ -37,7 +37,7 @@ begin
   perform append_workspace_event(
     p_workspace_id, 'question_answered', 'Question answered', n.agent_run_id, null, null,
     jsonb_build_object('notificationId', n.id, 'key', n.key, 'answer', p_answer),
-    'private', n.recipient_person_id, 'person', v_actor_person
+    'shared', n.recipient_person_id, 'person', v_actor_person
   );
   return jsonb_build_object('ok', true, 'state', 'done', 'changed', true);
 end;

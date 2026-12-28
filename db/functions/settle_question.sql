@@ -31,7 +31,7 @@ begin
   perform append_workspace_event(
     p_workspace_id, 'question_settled', 'Question settled from sources', p_agent_run_id, null, null,
     jsonb_build_object('notificationId', n.id, 'key', n.key, 'evidence', p_evidence),
-    'private', n.recipient_person_id, 'agent', v_for_person
+    'shared', n.recipient_person_id, 'agent', v_for_person
   );
   return jsonb_build_object('ok', true, 'notificationId', n.id);
 end;

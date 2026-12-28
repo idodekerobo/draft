@@ -12,7 +12,7 @@ import { htmlToText, renderEmail, MAX_EMAIL_HTML_CHARS } from "../../outbound/ch
 import type { NotifyChannel } from "../../outbound/delivery/types";
 import { messageFailure, type MessageResult } from "./result";
 import { isSynthesisRun } from "draft-core/run-spec";
-import { checkQuestionFields, findOpenQuestion, settleQuestion } from "./question";
+import { checkQuestionFields, countOpenQuestions, findOpenQuestion, MAX_OPEN_QUESTIONS_PER_PERSON, settleQuestion } from "./question";
 
 const MAX_NOTIFICATION_TEXT_CHARS = 10_000;
 
@@ -70,6 +70,9 @@ export async function sendAgentMessage(client: SupabaseClient, channels: Record<
   const open = input.type === "question" ? await findOpenQuestion(client, workspaceId, input.key!) : null;
   // A question already open is not asked twice. The caller learns since when it has waited.
   if (open) return { ok: true, output: { notificationId: open.id, results: [], alreadyOpen: true, openSince: open.created_at } as unknown as NotifyResult, summary: "question already open" };
+  if (input.type === "question" && (await countOpenQuestions(client, workspaceId, person.id)) >= MAX_OPEN_QUESTIONS_PER_PERSON) {
+    return messageFailure("limit_reached", `That person already has ${MAX_OPEN_QUESTIONS_PER_PERSON} open questions. Settle one from sources, or ask later.`);
+  }
 
   const todo = await checkTodo(client, workspaceId, caller, person, input);
   if (todo && "failure" in todo) return todo.failure;

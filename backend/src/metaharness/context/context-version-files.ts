@@ -71,6 +71,8 @@ export interface RosterEntry {
   id: string;
   name: string;
   status: "pending" | "active" | "rejected";
+  /** A workspace admin or owner: who a question goes to when no author is clear. */
+  admin?: boolean;
 }
 
 export interface BuildRunBundleInput {
@@ -85,6 +87,8 @@ export interface BuildRunBundleInput {
   sources: RunBundleSource[];
   /** The workspace's people. Becomes input/people.json when there are any. */
   people?: ReadonlyArray<RosterEntry>;
+  /** Open and recently closed questions. Becomes input/questions.json when there are any. */
+  questions?: { open: ReadonlyArray<object>; closed: ReadonlyArray<object> };
   /**
    * More files for the run, by path. A step run reads what the steps before it produced from
    * input/steps/<step key>/<run id>.json.
@@ -320,8 +324,11 @@ export function buildValidatedRunBundle(
   if (input.people?.length) {
     const roster = [...input.people]
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-      .map(({ id, name, status }) => ({ id, name, status }));
+      .map(({ id, name, status, admin }) => ({ id, name, status, ...(admin ? { admin } : {}) }));
     addFile(files, "input/people.json", `${JSON.stringify({ people: roster }, null, 2)}\n`, limits);
+  }
+  if (input.questions?.open.length || input.questions?.closed.length) {
+    addFile(files, "input/questions.json", `${JSON.stringify(input.questions, null, 2)}\n`, limits);
   }
   for (const [path, content] of Object.entries(input.extraFiles ?? {})) {
     if (!path.startsWith(STEP_FILE_PREFIX) || path.includes("..") || path.includes("\\")) throw new Error(`extra file must be under ${STEP_FILE_PREFIX}: ${path}`);

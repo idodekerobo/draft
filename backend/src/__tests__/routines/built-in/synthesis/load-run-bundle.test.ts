@@ -149,6 +149,12 @@ function createFakeClient() {
         }),
       };
     }
+    // No admins and no questions.
+    if (table === "users" || table === "notifications" || table === "workspace_events") {
+      const empty: Record<string, unknown> = { then: (resolve: (value: unknown) => void) => resolve({ data: [], error: null }) };
+      for (const method of ["select", "eq", "in", "gte", "order", "limit"]) empty[method] = () => empty;
+      return empty;
+    }
     throw new Error(`Unexpected table in fake client: ${table}`);
   }
 

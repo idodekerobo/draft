@@ -6,6 +6,8 @@ import { recordRouteError } from "../errors/route-error";
 import { loadDisplayNames } from "../routes/session-display-names";
 import { routineKind } from "../routines/kind";
 import type { AgentRunRow, ScheduledTaskRow } from "../types/tables";
+import { personIdForUser } from "../notify/inbox/notifications";
+import { loadQuestions, openQuestionsFor, type QuestionRecord } from "../notify/inbox/questions";
 
 /** How many runs a page holds. A shorter page is the last one. */
 export const ACTIVITY_PAGE_SIZE = 50;
@@ -74,6 +76,8 @@ export interface ActivityEvent {
   agentRunId: string | null;
   /** File events only: what the write changed, with no file text. */
   payload?: Record<string, unknown>;
+  /** Question events only: the question as it is now. */
+  question?: QuestionRecord;
   /** File events only: the call that shows exactly what changed. Built from the payload each time. */
   seeChange?: SeeChange;
 }
@@ -82,6 +86,8 @@ export interface ActivityPage {
   runs: ActivityRun[];
   /** Workspace history that falls in this page's time window, newest first. */
   events: ActivityEvent[];
+  /** Set when question events are asked for: every open question the reader may see, however old. */
+  openQuestions?: QuestionRecord[];
   mine?: boolean;
   nextCursor: string | null;
   /** First page only. */
@@ -298,6 +304,13 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
     recordRouteError({ workspaceId, operation: "read", errorCode: "activity_history_read_failed", error });
   }
   if (before) return page;
+  if (options.types?.includes("question_asked")) {
+    try {
+      page.openQuestions = await openQuestionsFor(client, workspaceId, viewerId ? await personIdForUser(client, workspaceId, viewerId) : null);
+    } catch (error) {
+      recordRouteError({ workspaceId, operation: "read", errorCode: "activity_questions_read_failed", error });
+    }
+  }
   try {
     return { ...page, upcoming: await listUpcoming(client, workspaceId, viewerId) };
   } catch (error) {
@@ -311,18 +324,15 @@ const FILE_EVENT_TYPES = new Set(["file_created", "file_edited", "file_commented
 /** What the Activity feed shows unless the caller names other event types. */
 const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone", "room_message_posted"];
 const HISTORY_LIMIT = 100;
+/** notification_not_mine also covers to-dos; only question cards get a question attached. */
+const QUESTION_EVENT_TYPES = new Set(["question_asked", "question_answered", "question_settled", "notification_not_mine", "notification_undone"]);
 
 /**
  * Notification history from workspace events. A private event is returned only when the viewer is its audience
  * or its actor, so the filter lives here and not in the caller. Without a viewer person, only shared events are returned.
  */
 async function listHistory(client: SupabaseClient, workspaceId: string, viewerId: string | null, window: { newerThan: string | null; olderThan: string | null }, types: ReadonlyArray<string> = HISTORY_TYPES, mine = false): Promise<ActivityEvent[]> {
-  let personId: string | null = null;
-  if (viewerId) {
-    const { data, error } = await client.from("people").select("id").eq("workspace_id", workspaceId).eq("user_id", viewerId).maybeSingle();
-    if (error) throw error;
-    personId = (data as { id: string } | null)?.id ?? null;
-  }
+  const personId = viewerId ? await personIdForUser(client, workspaceId, viewerId) : null;
   // mine: only what the viewer did, or what a run did for them.
   if (mine && !personId) return [];
   let query = client
@@ -336,11 +346,18 @@ async function listHistory(client: SupabaseClient, workspaceId: string, viewerId
   if (window.olderThan) query = query.lt("occurred_at", window.olderThan);
   const { data, error } = await query.order("occurred_at", { ascending: false }).limit(HISTORY_LIMIT);
   if (error) throw error;
-  return ((data ?? []) as Array<{ id: string; event_type: string; summary: string; occurred_at: string; visibility: "shared" | "private"; actor_kind: ActivityEvent["actorKind"]; actor_person_id: string | null; agent_run_id: string | null; payload_json: Record<string, unknown> | null }>).map((row) => {
+  const rows = (data ?? []) as Array<{ id: string; event_type: string; summary: string; occurred_at: string; visibility: "shared" | "private"; actor_kind: ActivityEvent["actorKind"]; actor_person_id: string | null; agent_run_id: string | null; payload_json: Record<string, unknown> | null }>;
+  const notificationOf = (row: (typeof rows)[number]): string | null =>
+    QUESTION_EVENT_TYPES.has(row.event_type) && typeof row.payload_json?.notificationId === "string" ? row.payload_json.notificationId : null;
+  // Only events that passed the visibility filter above get their question's text and answer.
+  const questions = await loadQuestions(client, workspaceId, rows.flatMap((row) => notificationOf(row) ?? []));
+  return rows.map((row) => {
     const event: ActivityEvent = {
       id: row.id, type: row.event_type, summary: row.summary, occurredAt: row.occurred_at, visibility: row.visibility,
       actorKind: row.actor_kind, actorPersonId: row.actor_person_id, agentRunId: row.agent_run_id,
     };
+    const question = questions.get(notificationOf(row) ?? "");
+    if (question) return { ...event, question };
     if (!FILE_EVENT_TYPES.has(row.event_type)) return event;
     const payload = row.payload_json ?? {};
     return { ...event, payload, ...(seeChangeFor(payload) ? { seeChange: seeChangeFor(payload)! } : {}) };
