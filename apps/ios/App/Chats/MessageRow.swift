@@ -51,7 +51,7 @@ enum ChatRowItem: Identifiable, Equatable {
             }
             var isGrouped = false
             if let previous, !isNewDay {
-                isGrouped = previous.authorKind == message.authorKind && previous.authorUserId == message.authorUserId && (previous.agentRunId == nil) == (message.agentRunId == nil)
+                isGrouped = previous.authorKind == message.authorKind && previous.authorUserId == message.authorUserId && (previous.agentRunId == nil) == (message.agentRunId == nil) && previous.app?.id == message.app?.id
                     && message.createdAt.timeIntervalSince(previous.createdAt) < 300
             }
             if !hasLine, let newAfter, message.seq > newAfter, !message.isOwn(engine.viewerId) { rows.append(.new); hasLine = true; isGrouped = false }
@@ -114,12 +114,12 @@ private struct MessageRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if row.isGrouped { Color.clear.frame(width: 36, height: 1) }
-            else { Avatar(id: message.authorUserId ?? "", name: row.author, isAgent: message.authorKind == .agent).padding(.top, 3) }
+            else { Avatar(id: message.app?.id ?? message.authorUserId ?? "", name: row.author, isAgent: message.authorKind == .agent && message.app == nil).padding(.top, 3) }
             VStack(alignment: .leading, spacing: 3) {
                 if !row.isGrouped {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(row.author).fontWeight(.bold).lineLimit(1)
-                        if message.authorKind == .agent { AgentTag() }
+                        if message.authorKind == .agent { AuthorTag(isApp: message.app != nil) }
                         Text(Words.time(message.createdAt)).font(.caption).foregroundStyle(Color(.textSecondary)).fixedSize()
                     }
                 }
@@ -159,11 +159,12 @@ private struct MessageRow: View {
     }
 }
 
-/// An agent's words never look like a person typed them.
-struct AgentTag: View {
+/// The words of an agent or an outside app never look like a person typed them.
+struct AuthorTag: View {
+    let isApp: Bool
     var body: some View {
-        Text("AGENT").font(.caption2.weight(.bold)).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 5).padding(.vertical, 2)
-            .background(Color(.surface), in: .rect(cornerRadius: 4)).accessibilityLabel("Agent")
+        Text(isApp ? "APP" : "AGENT").font(.caption2.weight(.bold)).foregroundStyle(Color(.textSecondary)).padding(.horizontal, 5).padding(.vertical, 2)
+            .background(Color(.surface), in: .rect(cornerRadius: 4)).accessibilityLabel(isApp ? "App" : "Agent").fixedSize()
     }
 }
 

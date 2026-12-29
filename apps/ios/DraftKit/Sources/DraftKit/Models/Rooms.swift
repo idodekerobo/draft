@@ -84,14 +84,15 @@ public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
     public var newReplies: Int
     public var lastReplyAt: Date?
     public var inThread: Bool
+    var metadata: JSONValue?
 
     public init(id: String, roomId: String, seq: Int, changeSeq: Int, authorKind: AuthorKind = .person, authorUserId: String? = nil,
                 agentRunId: String? = nil, threadRootId: String? = nil, body: String = "", createdAt: Date = Date(), editedAt: Date? = nil,
-                files: [RoomFile] = [], replyCount: Int = 0, newReplies: Int = 0, lastReplyAt: Date? = nil, inThread: Bool = false) {
+                files: [RoomFile] = [], replyCount: Int = 0, newReplies: Int = 0, lastReplyAt: Date? = nil, inThread: Bool = false, metadata: JSONValue? = nil) {
         self.id = id; self.roomId = roomId; self.seq = seq; self.changeSeq = changeSeq; self.authorKind = authorKind
         self.authorUserId = authorUserId; self.agentRunId = agentRunId; self.threadRootId = threadRootId; self.body = body
         self.createdAt = createdAt; self.editedAt = editedAt; self.files = files; self.replyCount = replyCount
-        self.newReplies = newReplies; self.lastReplyAt = lastReplyAt; self.inThread = inThread
+        self.newReplies = newReplies; self.lastReplyAt = lastReplyAt; self.inThread = inThread; self.metadata = metadata
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,9 +113,16 @@ public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
         newReplies = try box.decodeIfPresent(Int.self, forKey: .newReplies) ?? 0
         lastReplyAt = try box.decodeIfPresent(Date.self, forKey: .lastReplyAt)
         inThread = try box.decodeIfPresent(Bool.self, forKey: .inThread) ?? false
+        metadata = try box.decodeIfPresent(JSONValue.self, forKey: .metadata)
     }
 
     public func isOwn(_ viewerId: String) -> Bool { authorKind == .person && authorUserId == viewerId }
+
+    /// The outside app that posted this through a webhook. No person or agent wrote it.
+    public var app: (id: String, name: String)? {
+        guard authorKind == .agent, authorUserId == nil, let name = metadata?["appName"]?.string else { return nil }
+        return (metadata?["webhookId"]?.string ?? name, name)
+    }
 
     /// Takes a newer copy of the same message and keeps what this reader knows about its replies.
     func updated(with newer: RoomMessage) -> RoomMessage {
@@ -185,6 +193,6 @@ public struct RoomFileURLs: Codable, Hashable, Sendable {
 /// An agent's words never look like a person typed them.
 public func authorLabel(_ message: RoomMessage, nameOf: (String) -> String) -> String {
     if message.authorKind == .person { return message.authorUserId.map(nameOf) ?? "Former teammate" }
-    guard let owner = message.authorUserId else { return "Draft" }
+    guard let owner = message.authorUserId else { return message.app?.name ?? "Draft" }
     return message.agentRunId != nil ? "Draft, for \(nameOf(owner))" : "\(nameOf(owner))'s agent"
 }

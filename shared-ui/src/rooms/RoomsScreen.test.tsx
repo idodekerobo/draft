@@ -168,6 +168,14 @@ it("names the outside app that posted, and keeps two apps apart", async () => {
   expect(await screen.findByText("Flooently")).toBeTruthy();
   expect(screen.getAllByText("Flooently")).toHaveLength(1);
   expect(screen.getByText("Deploys")).toBeTruthy();
+  expect(screen.getAllByText("App")).toHaveLength(2);
+});
+
+it("tags an agent's message, and never a person's", async () => {
+  setup({}, "general", [room({ messages: [message(1), message(2, { authorKind: "agent", authorUserId: null })] })]);
+  expect(await screen.findByText("Agent")).toBeTruthy();
+  expect(screen.getAllByText("Agent")).toHaveLength(1);
+  expect(screen.queryByText("App")).toBeNull();
 });
 
 it("creates a group chat with the people picked and a name", async () => {

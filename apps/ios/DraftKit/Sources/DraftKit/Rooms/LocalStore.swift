@@ -7,7 +7,7 @@ public final class LocalStore: @unchecked Sendable {
     public var filesFolder: URL { folder.appending(path: "files", directoryHint: .isDirectory) }
     private let queue: DatabaseQueue
     /// Raise it when a saved copy can no longer be read. What the person has not sent is always kept.
-    static let copyVersion = 1
+    static let copyVersion = 2
 
     public struct Saved: Sendable {
         public var rooms: [Room] = []

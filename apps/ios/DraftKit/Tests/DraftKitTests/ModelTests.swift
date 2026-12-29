@@ -30,4 +30,15 @@ struct ModelTests {
         #expect(authorLabel(RoomMessage(id: "1", roomId: "r", seq: 1, changeSeq: 1, authorKind: .agent, authorUserId: "a"), nameOf: name) == "Ana's agent")
         #expect(authorLabel(RoomMessage(id: "1", roomId: "r", seq: 1, changeSeq: 1), nameOf: name) == "Former teammate")
     }
+
+    @Test func aWebhookPostHasTheNameOfItsApp() throws {
+        let json = #"{"id":"1","roomId":"r","seq":1,"changeSeq":1,"authorKind":"agent","authorUserId":null,"agentRunId":null,"threadRootId":null,"body":"New order","metadata":{"appName":"Orders","webhookId":"w"},"createdAt":"2026-12-28T09:00:00Z","editedAt":null,"files":[]}"#
+        let message = try DraftJSON.decoder.decode(RoomMessage.self, from: Data(json.utf8))
+        #expect(message.app?.id == "w")
+        #expect(authorLabel(message, nameOf: { _ in "Ana" }) == "Orders")
+        // The saved copy keeps it.
+        #expect(try DraftJSON.decoder.decode(RoomMessage.self, from: DraftJSON.encoder.encode(message)).app?.name == "Orders")
+        // Only the server can say so: a person's message with the same words stays the person's.
+        #expect(RoomMessage(id: "2", roomId: "r", seq: 2, changeSeq: 2, authorUserId: "a", metadata: message.metadata).app == nil)
+    }
 }
