@@ -23,6 +23,23 @@ function setup(sessions: LiveSession[], deleteSession = mock(async (_id: string)
 
 const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Session options" }));
 
+it("closes an end confirmation immediately while the request is pending", async () => {
+  const end = mock(() => new Promise<void>(() => {}));
+  setup([make("a", { status: "live" })], undefined, {
+    menuItems: () => [{ label: "End session", confirm: "End this session?", closeOnConfirm: true, onSelect: end }],
+  });
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "End session" }));
+  fireEvent.click(screen.getByRole("button", { name: "End session" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(end).toHaveBeenCalledTimes(1));
+});
+
+it("shows an ending status in the session list", () => {
+  setup([make("a", { status: "live" })], undefined, { endingSessionIds: new Set(["a"]) });
+  expect(screen.getByRole("status").textContent).toBe("Ending…");
+});
+
 describe("deleting from the session list", () => {
   it("asks first, then deletes and reports it", async () => {
     const { deleteSession, onDeleted } = setup([make("a")]);

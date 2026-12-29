@@ -48,7 +48,7 @@ export function ColumnToggleButton({ where }: { where: "column" | "main" }) {
   );
 }
 
-function SessionRow({ session, selected, now, onSelect, onWarm, menuItems, onMenuSelect }: { session: LiveSession; selected: boolean; now: number; onSelect: (id: string) => void; onWarm?: (id: string) => void; menuItems: SessionMenuItem[]; onMenuSelect: (item: SessionMenuItem) => void }) {
+function SessionRow({ session, ending, selected, now, onSelect, onWarm, menuItems, onMenuSelect }: { session: LiveSession; ending?: boolean; selected: boolean; now: number; onSelect: (id: string) => void; onWarm?: (id: string) => void; menuItems: SessionMenuItem[]; onMenuSelect: (item: SessionMenuItem) => void }) {
   const status = displayStatus(useWakingSession(session), now);
   const host = displayHostName(session);
   const unread = isUnread(session);
@@ -72,7 +72,7 @@ function SessionRow({ session, selected, now, onSelect, onWarm, menuItems, onMen
           <span className="ui-sessions__row-owner">{session.owner_name ?? "Someone"}</span>
           <span aria-hidden="true" className="ui-sessions__row-fixed">·</span>
           <span className={`ui-sessions__dot ui-sessions__dot--${status.key}`} aria-hidden="true" />
-          <span className="ui-sessions__row-fixed">{status.label}</span>
+          <span className="ui-sessions__row-fixed" role={ending ? "status" : undefined}>{ending ? "Ending…" : status.label}</span>
         </span>
       </button>
       <SessionMenu items={menuItems} onSelect={onMenuSelect} variant="row" />
@@ -117,6 +117,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
 /** Sessions list column beside the session area. Web and desktop both use it. */
 export function SessionsLayout({
   sessions,
+  endingSessionIds,
   loading = false,
   failed = false,
   selectedId,
@@ -129,6 +130,7 @@ export function SessionsLayout({
   children,
 }: {
   sessions: LiveSession[];
+  endingSessionIds?: ReadonlySet<string>;
   loading?: boolean;
   failed?: boolean;
   selectedId: string | null;
@@ -268,7 +270,7 @@ export function SessionsLayout({
                     <h3 className="ui-sessions__group">{group.label}</h3>
                     <ul className="ui-sessions__list">
                       {group.sessions.map((session) => (
-                        <SessionRow key={session.id} session={session} selected={session.id === selectedId} now={now} onSelect={onSelect} onWarm={warm} menuItems={menu.itemsFor(session)} onMenuSelect={menu.choose} />
+                        <SessionRow key={session.id} session={session} ending={endingSessionIds?.has(session.id)} selected={session.id === selectedId} now={now} onSelect={onSelect} onWarm={warm} menuItems={menu.itemsFor(session)} onMenuSelect={menu.choose} />
                       ))}
                     </ul>
                   </section>

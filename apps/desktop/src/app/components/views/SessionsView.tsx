@@ -39,13 +39,14 @@ function useDevOnlyVersionWarnings(): boolean {
   return useQuery(appVersionQueryOptions).data?.channel === "dev";
 }
 
-function SessionDetail({ sessionId, onOpenSession, justStarted, menuItems, notice, onDeleted, onStartAgain }: {
+function SessionDetail({ sessionId, onOpenSession, justStarted, menuItems, notice, ending, onDeleted, onStartAgain }: {
   sessionId: string;
   onOpenSession: (id: string) => void;
   justStarted: boolean;
   onStartAgain: (session: LiveSession, text: string) => void;
   menuItems: (session: LiveSession) => SessionMenuItem[];
   notice: string | null;
+  ending: boolean;
   onDeleted: () => void;
 }) {
   const [mcp, setMcp] = useState<SessionMcpStatusUpdate | null>(null);
@@ -74,7 +75,7 @@ function SessionDetail({ sessionId, onOpenSession, justStarted, menuItems, notic
       onDeleted={onDeleted}
       onStartAgain={onStartAgain}
       notice={notice}
-      toolsNotice={toolsNotice}
+      toolsNotice={ending ? "Ending session…" : toolsNotice}
       onOpenSession={onOpenSession}
       autoFocusComposer={justStarted}
       track={track}
@@ -137,10 +138,40 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
   const warmSession = useWarmSession(liveSessionsApi);
   const hostedIds = useHostedSessionIds();
   const [notice, setNotice] = useState<string | null>(null);
+  const [ending, setEnding] = useState<Map<string, number>>(() => new Map());
+
+  useEffect(() => {
+    if (ending.size === 0) return;
+    const timer = setInterval(() => { void refetch(); }, 2_000);
+    return () => clearInterval(timer);
+  }, [ending.size, refetch]);
+  useEffect(() => {
+    if (ending.size === 0) return;
+    const completed = sessions.filter((session) => session.status === "ended" && ending.has(session.id));
+    if (completed.length) setEnding((current) => {
+      const next = new Map(current);
+      for (const session of completed) next.delete(session.id);
+      return next;
+    });
+  }, [sessions, ending]);
+  useEffect(() => {
+    if (ending.size === 0) return;
+    const timer = setInterval(() => {
+      const expired = [...ending].filter(([, started]) => Date.now() - started >= 60_000);
+      if (!expired.length) return;
+      setEnding((current) => {
+        const next = new Map(current);
+        for (const [id, started] of expired) if (next.get(id) === started) next.delete(id);
+        return next;
+      });
+      setNotice("Could not confirm the session ended. Check its status and try again if needed.");
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [ending]);
 
   const menuItems = useCallback(
     (session: LiveSession): SessionMenuItem[] => {
-      if (!hostedIds.has(session.id) || session.status === "ended") return [];
+      if (!hostedIds.has(session.id) || session.status === "ended" || ending.has(session.id)) return [];
       const run = (request: () => Promise<{ ok: true } | { ok: false; error: string }>) => async () => {
         setNotice(null);
         const result = await request();
@@ -149,10 +180,22 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
       return [
         { label: REVEAL_LABEL, onSelect: run(() => rpc.request.revealLiveSessionFolder({ sessionId: session.id })) },
         { label: "Open in Terminal", onSelect: run(() => rpc.request.openLiveSessionInTerminal({ sessionId: session.id })) },
-        { label: "End session", onSelect: run(() => rpc.request.endLiveSession({ sessionId: session.id })), confirm: "End this session? Claude exits and nobody can send to it again." },
+        { label: "End session", closeOnConfirm: true, onSelect: async () => {
+          setNotice(null);
+          setEnding((current) => new Map(current).set(session.id, Date.now()));
+          try {
+            const result = await rpc.request.endLiveSession({ sessionId: session.id });
+            if (!result.ok) throw new Error(result.error);
+            void refetch();
+          } catch (error) {
+            setEnding((current) => { const next = new Map(current); next.delete(session.id); return next; });
+            setNotice(error instanceof Error ? error.message : "Could not end the session.");
+            void refetch();
+          }
+        }, confirm: "End this session? Claude exits and nobody can send to it again." },
       ];
     },
-    [hostedIds],
+    [hostedIds, ending, refetch],
   );
   const onDeleted = useCallback(
     (id: string) => {
@@ -306,6 +349,7 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
   return (
     <SessionsLayout
       sessions={withPendingSessions(sessions, pending)}
+      endingSessionIds={new Set(ending.keys())}
       loading={isPending}
       failed={isError}
       selectedId={selectedId}
@@ -316,7 +360,7 @@ export function SessionsView({ initialSelectedId, onOpenConnections }: { initial
       onDeleted={onDeleted}
       resizable
     >
-      {selectedPending ? <PendingSessionView start={selectedPending} onRetry={() => retryPending(selectedPending)} onEdit={() => editPending(selectedPending)} /> : selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach defaultHarness={harnessForModelProvider(modelProvider.data?.provider)} devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
+      {selectedPending ? <PendingSessionView start={selectedPending} onRetry={() => retryPending(selectedPending)} onEdit={() => editPending(selectedPending)} /> : selectedId ? <SessionDetail onStartAgain={startAgain} key={selectedId} sessionId={selectedId} onOpenSession={setSelectedId} justStarted={selectedId === startedId} menuItems={menuItems} notice={notice} ending={ending.has(selectedId)} onDeleted={() => onDeleted(selectedId)} /> : <SessionStartScreen canAttach defaultHarness={harnessForModelProvider(modelProvider.data?.provider)} devOnly={devOnlyVersionWarnings} agentDefaults={loadAgentDefaults} availability={availability} renderSetup={(harness) => (harness === "codex" ? <CodexSetupPanel onStatusChange={loadAvailability} /> : null)} recentFolders={recentFolders} onBrowse={browse} onStart={start} onDiscardStart={() => saveStartOperation(startScope, null, window.sessionStorage)} cloud={cloud} />}
     </SessionsLayout>
   );
 }
