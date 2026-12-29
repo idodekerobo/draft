@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { setupDbIntegrationTest } from "./support";
 
 // The DB rules behind Home: Home sessions are owner-only, private workspace events reach only their audience,
-// event sequences have no gaps, and a notification action and its history change in one transaction.
+// event sequences have no gaps, and a notification change and its history are written together.
 const { describeWithDatabase, db, createWorkspace } = setupDbIntegrationTest("home", "home");
 
 const userIds: string[] = [];
@@ -53,8 +53,16 @@ async function addTodo(workspaceId: string, recipientPersonId: string, senderUse
   return row.id;
 }
 
-const act = async (workspaceId: string, notificationId: string, userId: string, action: string) =>
-  (await db()<[{ result: Record<string, unknown> }]>`select act_on_notification(${workspaceId}, ${notificationId}, ${userId}, ${action}) as result`)[0].result;
+type Change = { expected: string; state: string; newCard?: { recipientPersonId: string; key: string }; retractCardId?: string };
+
+async function change(workspaceId: string, notificationId: string, actorPersonId: string, input: Change) {
+  const event = { type: "notification_done", summary: "Send the quote", payload: { notificationId }, visibility: "private", actorKind: "person", actorPersonId, agentRunId: null };
+  const newCard = input.newCard ? { ...input.newCard, subject: "Reassign: Send the quote", text: "Pick who should get it." } : null;
+  const [row] = await db()<[{ result: { ok: boolean; newCardId?: string | null } }]>`
+    select apply_notification_change(${workspaceId}, ${notificationId}, ${input.expected}, ${input.state}, ${{}}::jsonb, ${event}::jsonb, ${newCard}::jsonb, ${input.retractCardId ?? null}) as result
+  `;
+  return row.result;
+}
 
 describeWithDatabase("home privacy", () => {
   cleanUpUsers();
@@ -154,54 +162,50 @@ describeWithDatabase("workspace events", () => {
   });
 });
 
-describeWithDatabase("act_on_notification", () => {
+// Who may change a card is decided in notify/inbox/respond.ts. These are the guarantees of the write itself.
+describeWithDatabase("apply_notification_change", () => {
   cleanUpUsers();
-  test("done is idempotent, writes one private event, and only the recipient may act", async () => {
+
+  const setup = async () => {
     const { workspaceId } = await createWorkspace();
     const owner = await addMember(workspaceId);
     const me = await addMember(workspaceId);
-    const id = await addTodo(workspaceId, me.personId, owner.userId);
-    expect(await act(workspaceId, id, owner.userId, "done")).toMatchObject({ ok: false, code: "not_recipient" });
-    expect(await act(workspaceId, id, me.userId, "done")).toMatchObject({ ok: true, state: "done", changed: true });
-    expect(await act(workspaceId, id, me.userId, "done")).toMatchObject({ ok: true, changed: false });
-    const events = await db()`select audience_person_id, visibility from workspace_events where workspace_id = ${workspaceId} and event_type = 'notification_done'`;
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ visibility: "private", audience_person_id: me.personId });
+    return { workspaceId, owner, me, id: await addTodo(workspaceId, me.personId, owner.userId) };
+  };
+  const events = (workspaceId: string) => db()<{ visibility: string; audience_person_id: string; actor_person_id: string }[]>`
+    select visibility, audience_person_id, actor_person_id from workspace_events where workspace_id = ${workspaceId} and event_type = 'notification_done' order by sequence_number
+  `;
+  const stateOf = async (id: string) => (await db()<[{ state: string }]>`select state from notifications where id = ${id}`)[0].state;
+
+  test("changes the card and writes its event for the recipient", async () => {
+    const { workspaceId, me, id } = await setup();
+    expect(await change(workspaceId, id, me.personId, { expected: "open", state: "done" })).toMatchObject({ ok: true });
+    expect(await stateOf(id)).toBe("done");
+    expect([...await events(workspaceId)]).toEqual([{ visibility: "private", audience_person_id: me.personId, actor_person_id: me.personId }]);
   });
 
-  test("an action names the person who took it as the event's actor", async () => {
-    const { workspaceId } = await createWorkspace();
-    const owner = await addMember(workspaceId);
-    const me = await addMember(workspaceId);
-    const id = await addTodo(workspaceId, me.personId, owner.userId);
-    await act(workspaceId, id, me.userId, "done");
-    const [event] = await db()<[{ actor_kind: string; actor_person_id: string }]>`select actor_kind, actor_person_id from workspace_events where workspace_id = ${workspaceId} and event_type = 'notification_done'`;
-    expect(event).toEqual({ actor_kind: "person", actor_person_id: me.personId });
+  test("writes nothing when the card left the expected state", async () => {
+    const { workspaceId, me, id } = await setup();
+    await change(workspaceId, id, me.personId, { expected: "open", state: "done" });
+    expect(await change(workspaceId, id, me.personId, { expected: "open", state: "not_mine" })).toMatchObject({ ok: false });
+    expect(await stateOf(id)).toBe("done");
+    expect(await events(workspaceId)).toHaveLength(1);
   });
 
-  test("not mine creates exactly one reassign card and one event; undo retracts the card", async () => {
-    const { workspaceId } = await createWorkspace();
-    const owner = await addMember(workspaceId);
-    const me = await addMember(workspaceId);
-    const id = await addTodo(workspaceId, me.personId, owner.userId);
-    const first = await act(workspaceId, id, me.userId, "not_mine");
-    await act(workspaceId, id, me.userId, "not_mine");
-    const cards = await db()<{ id: string; recipient_person_id: string; state: string }[]>`select id, recipient_person_id, state from notifications where workspace_id = ${workspaceId} and type = 'todo_reassign'`;
-    expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ recipient_person_id: owner.personId, state: "open", id: first.reassignNotificationId });
-    expect(await act(workspaceId, id, me.userId, "undo")).toMatchObject({ ok: true, state: "open" });
-    const after = await db()<{ state: string }[]>`select state from notifications where id = ${cards[0].id}`;
-    expect(after[0].state).toBe("retracted");
+  test("opens a reassign card with the change, and withdraws it", async () => {
+    const { workspaceId, owner, me, id } = await setup();
+    const passed = await change(workspaceId, id, me.personId, { expected: "open", state: "not_mine", newCard: { recipientPersonId: owner.personId, key: `reassign:${id}` } });
+    expect(await stateOf(passed.newCardId!)).toBe("open");
+    expect(await change(workspaceId, id, me.personId, { expected: "not_mine", state: "open", retractCardId: passed.newCardId! })).toMatchObject({ ok: true });
+    expect(await stateOf(passed.newCardId!)).toBe("retracted");
   });
 
-  test("undo is refused once the owner has acted on the reassign card", async () => {
-    const { workspaceId } = await createWorkspace();
-    const owner = await addMember(workspaceId);
-    const me = await addMember(workspaceId);
-    const id = await addTodo(workspaceId, me.personId, owner.userId);
-    const { reassignNotificationId } = await act(workspaceId, id, me.userId, "not_mine");
-    expect(await act(workspaceId, reassignNotificationId as string, owner.userId, "done")).toMatchObject({ ok: true });
-    expect(await act(workspaceId, id, me.userId, "undo")).toMatchObject({ ok: false, code: "stale_undo" });
+  test("writes nothing when the card to withdraw was already acted on", async () => {
+    const { workspaceId, owner, me, id } = await setup();
+    const passed = await change(workspaceId, id, me.personId, { expected: "open", state: "not_mine", newCard: { recipientPersonId: owner.personId, key: `reassign:${id}` } });
+    await change(workspaceId, passed.newCardId!, owner.personId, { expected: "open", state: "done" });
+    expect(await change(workspaceId, id, me.personId, { expected: "not_mine", state: "open", retractCardId: passed.newCardId! })).toMatchObject({ ok: false });
+    expect(await stateOf(id)).toBe("not_mine");
   });
 });
 
