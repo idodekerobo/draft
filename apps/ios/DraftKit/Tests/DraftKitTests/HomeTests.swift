@@ -201,6 +201,26 @@ struct HomeTests {
         #expect(!APIError.offline.mayHaveSaved && !APIError.refused(code: "x", status: 400, message: nil, field: nil).mayHaveSaved)
     }
 
+    @Test func aRunsPageSaysWhatEachToolWorkedOn() throws {
+        let events = try DraftJSON.decoder.decode([SessionEvent].self, from: Data(#"""
+        [{"seq":1,"kind":"tool_use","payload":{"name":"Bash","input":{"command":"ls\n  -la"}},"created_at":"2026-12-29T09:00:00Z"},
+         {"seq":2,"kind":"tool_use","payload":{"name":"Read","input":{"file_path":"a.md","limit":3}},"created_at":"2026-12-29T09:00:00Z"},
+         {"seq":3,"kind":"tool_use","payload":{"name":"List","input":{}},"created_at":"2026-12-29T09:00:00Z"}]
+        """#.utf8))
+        guard case .steps(_, let names, _)? = Transcript.items(events, showsSubjects: true).first else { Issue.record("no steps"); return }
+        #expect(names == ["Bash: ls -la", "Read: a.md", "List"])
+        guard case .steps(_, let plain, _)? = Transcript.items(events).first else { Issue.record("no steps"); return }
+        #expect(plain == ["Bash", "Read", "List"])
+    }
+
+    @Test func aRunSaysHowItEnded() {
+        let run: (String) -> ActivityRun = { ActivityRun(id: "r", kind: "routine", sessionId: "s", routineTitle: "Late", status: $0, createdAt: .now) }
+        #expect(RunRecord(run("cancelled")).status == "Cancelled" && RunRecord(run("cancelled")).state == .failed)
+        #expect(RunRecord(run("running")).status == "In progress" && RunRecord(run("succeeded")).status == "Completed")
+        let skipped = RunRecord(Routine.Run(id: "s", status: "skipped", startedAt: .now, endedAt: .now, skipReason: "Busy"), of: "Late")
+        #expect(skipped.status == "Skipped" && skipped.result == "Busy" && skipped.sessionId == "s" && skipped.title == "Late")
+    }
+
     @Test func aDisabledPersonIsStoppedFirst() {
         var person = Identity(id: "a", email: "a@b.c", organizationId: "o", status: "disabled", onboardingCompletedAt: "x", workspaceId: "w")
         #expect(person.access == .disabled)

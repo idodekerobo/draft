@@ -76,7 +76,17 @@ public enum Transcript {
         })
     }
 
-    public static func items(_ events: [SessionEvent]) -> [TranscriptItem] {
+    /// What a tool call worked on, on one line: its command, file or question.
+    private static func subject(_ input: JSONValue?) -> String? {
+        for key in ["command", "file_path", "path", "pattern", "query", "url", "description", "prompt"] {
+            guard let text = input?[key]?.string?.split(whereSeparator: \.isWhitespace).joined(separator: " "), !text.isEmpty else { continue }
+            return text.count > 160 ? text.prefix(160) + "…" : text
+        }
+        return nil
+    }
+
+    /// `showsSubjects` adds what each tool call worked on to its name, for a page about one run.
+    public static func items(_ events: [SessionEvent], showsSubjects: Bool = false) -> [TranscriptItem] {
         var items: [TranscriptItem] = []
         var requests: [String: AgentRequest] = [:]
         var previews: [String] = []
@@ -104,7 +114,9 @@ public enum Transcript {
                 if event.payload["preview"]?.bool == true { previews.append(words) }
                 else if let index = previews.firstIndex(where: { words.hasPrefix($0.prefix(200)) }) { previews.remove(at: index); break }
                 items.append(.agent(seq: event.seq, text: words, at: event.createdAt))
-            case "tool_use": addStep(event.seq, event.payload["name"]?.string ?? "Tool")
+            case "tool_use":
+                let name = event.payload["name"]?.string ?? "Tool"
+                addStep(event.seq, [name, showsSubjects ? subject(event.payload["input"]) : nil].compactMap(\.self).joined(separator: ": "))
             case "tool_result":
                 if event.payload["is_error"]?.bool == true, case .steps(let seq, let names, let failed)? = items.last { items[items.count - 1] = .steps(seq: seq, names: names, failed: failed + 1) }
             case "session_note": if !text.isEmpty { items.append(.note(seq: event.seq, text: text)) }

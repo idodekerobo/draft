@@ -95,9 +95,7 @@ struct RoutinesView: View {
 struct RoutineView: View {
     let id: String
     @Environment(\.workspace) private var workspace
-    @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
-    @Environment(Account.self) private var account
     @Environment(Toasts.self) private var toasts
     @Environment(Pages.self) private var pages
     /// The saved list can be older than this routine, so only a fresh one can say that it is gone.
@@ -174,15 +172,13 @@ struct RoutineView: View {
                         }
                     }
                     ForEach(runs.value?.rows ?? []) { run in
-                        Button { openURL(account.environment.webURL.appending(path: "routines/runs/\(run.id)")) } label: {
+                        NavigationLink(value: Route.record(RunRecord(run, of: routine.title))) {
                             HStack(alignment: .top, spacing: 10) {
                                 StatusDot(color: run.status == "failed" ? Color(.bad) : run.endedAt == nil ? Color(.unread) : Color(.good)).padding(.top, 7)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(Words.moment(run.startedAt)).fontWeight(.medium)
                                     if let text = run.result ?? run.skipReason { Text(Markdown.preview(text)).font(.subheadline).foregroundStyle(Color(.textSecondary)).lineLimit(2) }
                                 }
-                                Spacer()
-                                Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(Color(.textSecondary)).accessibilityLabel("Opens the web")
                             }.foregroundStyle(Color(.textPrimary))
                         }
                     }

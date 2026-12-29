@@ -80,6 +80,27 @@ final class HomeAndMoreTests: DraftTestCase {
         wait(text("Daily at")); wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Next' AND label CONTAINS ' 9:00'")).firstMatch, 10, "the next run is at nine here, not in UTC"); shot("48-routine-back-on-schedule")
     }
 
+    func testRunDetails() {
+        signIn()
+        open(tab: "More"); element("more-Activity").tap()
+        let run = element("activity-Late deliveries"); wait(run, 15); shot("50-activity"); run.tap()
+        wait(element("run-status")); wait(text("I'll read the orders first."))
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ' steps'")).firstMatch.tap()
+        wait(text("grep -n late orders/0.md")); shot("51-run")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS ' steps'")).firstMatch.tap()
+        // The last words are on the second page.
+        for _ in 0..<4 where !text("were late.").isHittable { app.swipeUp() }
+        wait(text("Corner Table were late.")); shot("52-run-end")
+        back()
+        let update = element("activity-Manual context update"); wait(update); update.tap()
+        wait(text("Review")); shot("53-update"); text("Review").tap()
+        wait(text("Review the new sources.")); back(); back(); back()
+        element("more-Routines").tap()
+        let routine = element("routine-Late deliveries"); wait(routine, 15); routine.tap()
+        let failed = text("The agent could not sign in."); wait(failed); failed.tap()
+        wait(element("run-status")); XCTAssert(element("run-status").label.contains("Failed")); shot("54-failed-run")
+    }
+
     func testContextDocument() {
         signIn()
         open(tab: "More"); element("more-Context").tap()

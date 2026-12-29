@@ -171,7 +171,7 @@ public enum RoutineAgents {
 
 // MARK: Activity
 
-public struct ActivityRun: Codable, Identifiable, Equatable, Sendable {
+public struct ActivityRun: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var kind: String?
     public var sessionId: String?
@@ -216,6 +216,32 @@ public struct ActivityRun: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// One run as its page shows it, from Activity or from a routine's past runs.
+public struct RunRecord: Hashable, Sendable {
+    public var title: String
+    public var state: ActivityRun.State
+    /// Says more than the state, such as "Cancelled" or "Skipped".
+    public var status: String
+    public var startedAt: Date
+    public var endedAt: Date?
+    public var result: String?
+    /// Holds the transcript. Nil for a run that keeps none.
+    public var sessionId: String?
+    public var isRoutine: Bool
+
+    public init(_ run: ActivityRun) {
+        title = run.headline; state = run.state; startedAt = run.startedAt ?? run.createdAt; endedAt = run.completedAt
+        status = run.state == .running ? "In progress" : run.state == .succeeded ? "Completed" : run.status.prefix(1).uppercased() + run.status.dropFirst()
+        result = run.resultSummary; sessionId = run.sessionId; isRoutine = run.kind == "routine"
+    }
+    public init(_ run: Routine.Run, of routine: String) {
+        title = routine; startedAt = run.startedAt; endedAt = run.endedAt; sessionId = run.id; isRoutine = true
+        state = run.status == "failed" ? .failed : run.status == "running" ? .running : .succeeded
+        status = run.status == "running" ? "In progress" : run.status.prefix(1).uppercased() + run.status.dropFirst()
+        result = run.result ?? run.skipReason
+    }
+}
+
 public struct UpcomingRoutine: Codable, Identifiable, Equatable, Sendable { public var id: String; public var title: String; public var runAt: Date }
 
 public struct ActivityPage: Codable, Sendable {
@@ -252,7 +278,12 @@ public struct RunDetail: Codable, Equatable, Sendable {
     public var steps: [Step]
 }
 
-public struct RunTranscript: Codable, Sendable { public var events: [SessionEvent]; public var nextCursor: Int?; public var unreadable: Bool }
+public struct RunTranscript: Codable, Sendable {
+    public var events: [SessionEvent]
+    public var nextCursor: Int?
+    public var unreadable: Bool
+    public init(events: [SessionEvent], nextCursor: Int?, unreadable: Bool) { self.events = events; self.nextCursor = nextCursor; self.unreadable = unreadable }
+}
 
 // MARK: Context
 

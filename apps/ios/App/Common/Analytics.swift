@@ -139,7 +139,7 @@ extension Router {
         case .context: "context"
         case .document: "context_document"
         case .activity: "activity"
-        case .run: "run"
+        case .run, .record: "run"
         case .transcript: "transcript"
         case .connections: "connections"
         case .settings: "settings"

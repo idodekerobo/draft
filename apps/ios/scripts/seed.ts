@@ -25,6 +25,12 @@ async function remove() {
   const team = JSON.parse(readFileSync(file, "utf8")) as Team;
   const { data } = await db.from("room_files").select("storage_path").eq("workspace_id", team.workspaceId);
   if (data?.length) await db.storage.from("room-files").remove(data.map((one) => one.storage_path));
+  // Runs hold on to the context version and the routine they used, so they go before the workspace does.
+  for (const [table, one] of [["agent_runs", "steps"], ["agent_runs", "runs"], ["sessions", "all"], ["scheduled_tasks", "all"]] as const) {
+    const all = db.from(table).delete().eq("workspace_id", team.workspaceId);
+    const { error } = await (one === "steps" ? all.not("parent_run_id", "is", null) : all);
+    if (error) throw error;
+  }
   // People first: an organization that still has people cannot be deleted.
   for (const person of team.people) {
     const { error } = await db.auth.admin.deleteUser(person.id);
@@ -124,6 +130,27 @@ async function make() {
   const lee = await row("people", { workspace_id: workspace.id, display_name: "Lee Tan", status: "pending", created_by: "connection", evidence: { quote: "Lee Tan will join the wholesale team" } });
 
   await row("notifications", { workspace_id: workspace.id, recipient_person_id: person.id, type: "identity_proposed", subject: "Add Lee Tan?", body_text: "Lee Tan will join the wholesale team.", needs: "choose", ref_type: "person", ref_id: lee.id, idempotency_key: `ios-${suffix}-3`, content_hash: hash("3") });
+
+  const minutes = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString();
+  const spec = { workspace_id: workspace.id, trigger: { type: "manual" }, on_behalf_of_user_id: ada.id, toolset: {}, computer: { type: "none" }, harness: "claude", base_context_version_id: version.id };
+  const routine = await row("scheduled_tasks", { workspace_id: workspace.id, task_type: "agent_routine", task_key: crypto.randomUUID(), schedule_kind: "cron", cron_expression: "0 9 * * *", timezone: "UTC", enabled: false, config_json: { title: "Late deliveries", prompt: "List the late deliveries.", harness: "claude", model: null, canNotify: false, builtInTools: [] }, created_by_user_id: ada.id, updated_by_user_id: ada.id });
+  async function run(ago: number, status: "succeeded" | "failed", summary: string, events: Array<[string, Record<string, unknown>]>) {
+    const session = await row("sessions", { workspace_id: workspace.id, owner_user_id: ada.id, session_type: "routine", scheduled_task_id: routine.id, title: "Late deliveries", status: "ended", end_reason: status === "succeeded" ? "completed" : "failed", started_at: minutes(ago), ended_at: minutes(ago - 2), last_seq: events.length, host_id: `ios-${suffix}`, execution_target: "sandbox", adapter_id: "claude-print", idempotency_key: `ios-${suffix}-${ago}` });
+    const { error } = await db.from("session_events").insert(events.map(([kind, payload], index) => ({ session_id: session.id, workspace_id: workspace.id, seq: index + 1, source_id: `seed-${index}`, kind, payload, created_at: minutes(ago) })));
+    if (error) throw error;
+    await row("agent_runs", { ...spec, kind: "routine", execution: { target: { type: "sandbox" }, adapterId: "claude-print" }, status, summary, session_id: session.id, scheduled_task_id: routine.id, idempotency_key: `ios-run-${suffix}-${ago}`, started_at: minutes(ago), completed_at: minutes(ago - 2), created_at: minutes(ago) });
+  }
+  const call = (id: number, name: string, input: Record<string, unknown>, isError = false): Array<[string, Record<string, unknown>]> => [["tool_use", { name, input, tool_use_id: `t${id}` }], ["tool_result", { tool_use_id: `t${id}`, content: "ok", is_error: isError }]];
+  // Longer than one page of 200, so its end shows only when the next page loads.
+  await run(90, "succeeded", "**Three** deliveries were late:\n\n- Harbor Café\n- Night Owl\n- Corner Table", [
+    ["user_message", { text: "List the late deliveries." }],
+    ["assistant_text", { text: "I'll read the orders first." }],
+    ...Array.from({ length: 110 }, (_, index) => call(index, index % 2 ? "Read" : "Bash", index % 2 ? { file_path: `orders/${index}.md` } : { command: `grep -n late orders/${index}.md` }, index === 7)).flat(),
+    ["assistant_text", { text: "Harbor Café, Night Owl and Corner Table were late." }],
+  ]);
+  await run(1500, "failed", "The agent could not sign in.", [["user_message", { text: "List the late deliveries." }], ["session_note", { text: "The agent could not sign in." }]]);
+  const update = await row("agent_runs", { ...spec, kind: "synthesis", execution: { target: { type: "sandbox" }, adapterId: "claude-print" }, status: "succeeded", outcome: "no_change", summary: "Nothing new to add.", idempotency_key: `ios-update-${suffix}`, started_at: minutes(200), completed_at: minutes(195), created_at: minutes(200) });
+  await row("agent_runs", { ...spec, kind: "step", parent_run_id: update.id, step_key: "review", execution: { target: { type: "sandbox" }, adapterId: "claude-print" }, status: "succeeded", summary: "Read two chats.", transcript_json: [{ type: "draft_prompt", text: "Review the new sources." }], idempotency_key: `ios-step-${suffix}`, started_at: minutes(200), completed_at: minutes(196), created_at: minutes(200) });
 
   // Draft can only answer in Home and run routines when the workspace has a Claude login. The staging one is used when there is one.
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {

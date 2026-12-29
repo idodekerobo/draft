@@ -4,7 +4,7 @@ import SwiftUI
 enum Route: Hashable {
     case room(String)
     case thread(roomId: String, rootId: String)
-    case routines, routine(String), context, document(ContextDocument), activity, run(String), transcript(id: String, title: String), connections, settings
+    case routines, routine(String), context, document(ContextDocument), activity, run(String), record(RunRecord), transcript(id: String, title: String), connections, settings
 }
 
 /// Where the app is. Each tab keeps its own place, as in Slack.
@@ -110,6 +110,7 @@ struct MainTabs: View {
                         case .document(let document): DocumentView(document: document)
                         case .activity: ActivityView()
                         case .run(let id): RunView(id: id)
+                        case .record(let run): RunRecordView(run: run)
                         case .transcript(let id, let title): TranscriptView(stepRunId: id, title: title)
                         case .connections: ConnectionsView()
                         case .settings: SettingsView()
