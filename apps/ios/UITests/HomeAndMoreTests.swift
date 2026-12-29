@@ -33,6 +33,14 @@ final class HomeAndMoreTests: DraftTestCase {
         shot("42-draft-answer")
     }
 
+    func testModels() {
+        signIn()
+        element("home-switch").buttons.element(boundBy: 1).tap()
+        let model = app.buttons["Model"]; wait(model, 20); model.tap()
+        for name in ["Fable 5.2", "Opus 5.6", "Sonnet 5.6", "Haiku 5.5"] { wait(app.buttons["Claude \(name) (latest)"]) }
+        shot("42-models")
+    }
+
     func testRoutine() {
         signIn()
         open(tab: "More"); element("more-Routines").tap()
@@ -50,6 +58,26 @@ final class HomeAndMoreTests: DraftTestCase {
         app.buttons["Delete routine"].tap()
         app.buttons["Delete"].firstMatch.tap()
         XCTAssert(element("routine-Test \(mark) two").waitForNonExistence(timeout: 10))
+    }
+
+    func testRoutineOnATrigger() throws {
+        signIn()
+        open(tab: "More"); element("more-Routines").tap()
+        wait(element("new-routine")); element("new-routine").tap()
+        let title = app.textFields["routine-title"]; wait(title); title.tap(); title.typeText("Test \(mark)")
+        element("routine-prompt").tap(); element("routine-prompt").typeText("Say hello.")
+        app.buttons["On a trigger"].tap()
+        let merged = app.switches["trigger-github.pull_request_merged"]
+        try XCTSkipUnless(merged.waitForExistence(timeout: 5), "Needs a team with GitHub connected.")
+        merged.switches.firstMatch.tap(); shot("46-routine-trigger")
+        element("save-routine").tap()
+        let row = element("routine-Test \(mark)"); wait(row, 15)
+        settle(row); row.tap()
+        wait(text("pull request is merged")); shot("47-routine-on-trigger")
+        element("edit-routine").tap()
+        wait(merged); XCTAssertEqual(merged.value as? String, "1")
+        app.buttons["On a schedule"].tap(); element("save-routine").tap()
+        wait(text("Daily at")); wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Next' AND label CONTAINS ' 9:00'")).firstMatch, 10, "the next run is at nine here, not in UTC"); shot("48-routine-back-on-schedule")
     }
 
     func testContextDocument() {

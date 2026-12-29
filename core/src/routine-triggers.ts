@@ -1,7 +1,7 @@
 // The routine lists and wording with no schema library, so the CLI can load them at startup cheaply.
 export const ROUTINE_PRESETS = ["draft_default", "hourly", "daily", "weekdays", "weekly"] as const;
 export const ROUTINE_WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
-/** Events that can start a routine, and the connection each one needs. Add one here to offer a new trigger everywhere. */
+/** Events that can start a routine, and the connection each one needs. Add one here to offer a new trigger, and in the iPhone app's `RoutineTriggers`. */
 export const ROUTINE_TRIGGERS = [
   { event: "fireflies.meeting_summarized", provider: "fireflies", providerLabel: "Fireflies", label: "A Fireflies meeting is summarized", preview: "Starts after every Fireflies meeting is summarized", description: "a Fireflies meeting was summarized" },
   { event: "granola.note_ready", provider: "granola", providerLabel: "Granola", label: "A Granola meeting note is ready", preview: "Starts when a Granola meeting note is ready", description: "a Granola meeting note was generated" },

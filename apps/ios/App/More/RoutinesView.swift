@@ -23,6 +23,7 @@ enum RoutineWords {
         case "timezone": return "Choose a valid timezone."
         case "harness": return "Choose an agent."
         case "model": return "Choose a model."
+        case "when", "schedule", "events": return "Choose when it runs again."
         case "limit": return "This workspace has reached its limit of routines."
         default: return message ?? "Could not save this. Try again."
         }
@@ -74,7 +75,7 @@ struct RoutinesView: View {
         }
         .page().navigationTitle("Routines")
         .toolbar { if routines.value?.canEdit == true { Button { isCreating = true; Analytics.track(.routineSetupStarted) } label: { Image(systemName: "plus") }.accessibilityLabel("New routine").accessibilityIdentifier("new-routine") } }
-        .sheet(isPresented: $isCreating) { RoutineForm(routine: nil, agents: routines.value?.agents) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
+        .sheet(isPresented: $isCreating) { RoutineForm(routine: nil, agents: routines.value?.agents, connected: routines.value?.connectedProviders) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .task { await load() }
     }
 
@@ -194,7 +195,7 @@ struct RoutineView: View {
         }
         .refreshable { await load() }
         .toolbar { if canEdit, routine.agent != nil, routine.editable == "full", routine.kind != "once" { Button("Edit") { isEditing = true }.accessibilityIdentifier("edit-routine") } }
-        .sheet(isPresented: $isEditing) { RoutineForm(routine: routine) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
+        .sheet(isPresented: $isEditing) { RoutineForm(routine: routine, connected: pages.routines.value?.connectedProviders) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .confirmationDialog("Delete “\(routine.title)”?", isPresented: $asksToDelete, titleVisibility: .visible) { Button("Delete", role: .destructive, action: delete) } message: { Text("Its past runs go too.") }
         .confirmationDialog("Start another run?", isPresented: $asksToRunAgain, titleVisibility: .visible) { Button("Start another run", action: run) } message: { Text("The first one may still run, so the work can happen twice.") }
     }
@@ -244,6 +245,8 @@ struct RoutineView: View {
 struct RoutineForm: View {
     let routine: Routine?
     var agents: [String: String]?
+    /// The tools with a live connection. Nil means unknown, so every trigger is offered.
+    var connected: [String]?
     let onSaved: () async -> Void
     @Environment(\.workspace) private var workspace
     @Environment(\.dismiss) private var dismiss
@@ -252,6 +255,8 @@ struct RoutineForm: View {
     @State private var prompt: String
     @State private var harness: String
     @State private var model: String?
+    @State private var isOnSchedule: Bool
+    @State private var events: [String]
     @State private var preset: String
     @State private var time: Date
     @State private var weekday: String
@@ -263,25 +268,45 @@ struct RoutineForm: View {
     private static let presets = [("hourly", "Every hour"), ("daily", "Every day"), ("weekdays", "Weekdays"), ("weekly", "Every week")]
     private static let weekdays = [("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"), ("fri", "Friday"), ("sat", "Saturday"), ("sun", "Sunday")]
 
-    init(routine: Routine?, agents: [String: String]? = nil, onSaved: @escaping () async -> Void) {
+    init(routine: Routine?, agents: [String: String]? = nil, connected: [String]? = nil, onSaved: @escaping () async -> Void) {
         self.routine = routine
         self.onSaved = onSaved
         self.agents = agents
+        self.connected = connected
         _title = State(initialValue: routine?.title ?? "")
         _prompt = State(initialValue: routine?.agent?.prompt ?? "")
         _harness = State(initialValue: routine?.agent?.harness ?? "claude")
         _model = State(initialValue: routine?.agent?.model)
-        _preset = State(initialValue: routine?.preset ?? "daily")
+        _isOnSchedule = State(initialValue: routine?.kind != "event")
+        _events = State(initialValue: routine?.agent?.events ?? [])
+        _preset = State(initialValue: routine.map { $0.kind == "event" || Self.keepsSchedule($0) ? "daily" : $0.preset } ?? "daily")
         _weekday = State(initialValue: routine?.weekday ?? "mon")
-        _timezone = State(initialValue: routine?.timezone ?? TimeZone.current.identifier)
-        let parts = (routine?.time ?? "09:00").split(separator: ":").compactMap { Int($0) }
+        // A routine on triggers has a placeholder schedule in UTC, which nobody chose.
+        let chosen = routine?.kind == "event" ? nil : routine
+        _timezone = State(initialValue: chosen?.timezone ?? TimeZone.current.identifier)
+        let parts = (chosen?.time ?? "09:00").split(separator: ":").compactMap { Int($0) }
         _time = State(initialValue: Calendar.current.date(bySettingHour: parts.first ?? 9, minute: parts.count > 1 ? parts[1] : 0, second: 0, of: .now) ?? .now)
     }
 
     private var clock: String { let parts = Calendar.current.dateComponents([.hour, .minute], from: time); return String(format: "%02d:%02d", parts.hour ?? 9, parts.minute ?? 0) }
     private var usesTime: Bool { ["daily", "weekdays", "weekly"].contains(preset) }
     private var schedule: RoutineSchedule { RoutineSchedule(preset: preset, time: usesTime ? clock : nil, weekday: preset == "weekly" ? weekday : nil, timezone: timezone) }
-    private var hasPlainSchedule: Bool { routine.map { routine in Self.presets.contains { $0.0 == routine.preset } && routine.kind == "recurring" } ?? true }
+    /// A schedule the phone cannot show, such as a cron. It stays as it is, unless the routine moves to triggers.
+    private static func keepsSchedule(_ routine: Routine) -> Bool { !presets.contains { $0.0 == routine.preset } }
+    private var keepsSchedule: Bool { routine.map { Self.keepsSchedule($0) && $0.kind != "event" } ?? false }
+    private var start: RoutineStart { !isOnSchedule ? .events(events) : keepsSchedule ? oldStart ?? .schedule(schedule) : .schedule(schedule) }
+    private var oldStart: RoutineStart? {
+        guard let routine else { return nil }
+        if routine.kind == "event" { return .events(routine.agent?.events ?? []) }
+        return .schedule(RoutineSchedule(preset: routine.preset, time: ["daily", "weekdays", "weekly"].contains(routine.preset) ? routine.time : nil, weekday: routine.preset == "weekly" ? routine.weekday : nil, timezone: routine.timezone))
+    }
+    private var offered: (triggers: [RoutineTriggers.Trigger], missing: [String]) { RoutineTriggers.offered(connected: connected, picked: events) }
+    private var whenFooter: String? {
+        if isOnSchedule { return keepsSchedule ? "Change this schedule on the web." : nil }
+        let connect = offered.missing.isEmpty ? nil : "To use more triggers, connect \(offered.missing.formatted(.list(type: .or))) in More, Connections."
+        let none = events.isEmpty ? "With no trigger picked, it runs only when someone presses Run now." : nil
+        return [none, connect].compactMap(\.self).joined(separator: "\n\n")
+    }
     /// A new agent resets steps, tools and effort, and a new model resets effort. The phone cannot show those, so the web does it.
     private var modelIsFixed: Bool { routine?.agent?.reasoningEffort != nil || routine?.agent?.steps?.isEmpty == false }
     private var models: [RoutineAgents.Model] {
@@ -293,17 +318,24 @@ struct RoutineForm: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let problem { Text(problem).foregroundStyle(Color(.bad)).accessibilityIdentifier("routine-problem") }
                 Section("Name") { TextField("Weekly summary", text: $title).accessibilityIdentifier("routine-title") }
                 Section("What should it do?") { TextField("Tell the agent what to do each time", text: $prompt, axis: .vertical).lineLimit(5...16).accessibilityIdentifier("routine-prompt") }
                 Section {
-                    if hasPlainSchedule {
+                    Picker("When it runs", selection: $isOnSchedule) { Text("On a schedule").tag(true); Text("On a trigger").tag(false) }.pickerStyle(.segmented).accessibilityIdentifier("routine-start")
+                    if !isOnSchedule {
+                        ForEach(offered.triggers) { trigger in
+                            Toggle(trigger.label, isOn: Binding { events.contains(trigger.id) } set: { isOn in
+                                events.removeAll { $0 == trigger.id }
+                                if isOn { events.append(trigger.id) }
+                            }).tint(Color(.good)).accessibilityIdentifier("trigger-\(trigger.id)")
+                        }
+                    } else if !keepsSchedule {
                         Picker("How often", selection: $preset) { ForEach(Self.presets, id: \.0) { Text($0.1).tag($0.0) } }
                         if preset == "weekly" { Picker("Day", selection: $weekday) { ForEach(Self.weekdays, id: \.0) { Text($0.1).tag($0.0) } } }
                         if usesTime { DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute) }
                         Picker("Timezone", selection: $timezone) { ForEach(Array(Set(TimeZone.knownTimeZoneIdentifiers + ["UTC", timezone])).sorted(), id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) } }.pickerStyle(.navigationLink)
                     } else { LabeledContent("Runs", value: routine?.scheduleDescription ?? "") }
-                } header: { Text("When") } footer: { if !hasPlainSchedule { Text("Change this schedule on the web.") } }
+                } header: { Text("When") } footer: { if let whenFooter, !whenFooter.isEmpty { Text(whenFooter) } }
                 Section {
                     if routine == nil { Picker("Agent", selection: $harness) { ForEach(RoutineAgents.all) { Text($0.label).tag($0.id) } } }
                     else { LabeledContent("Agent", value: RoutineAgents.all.first { $0.id == harness }?.label ?? harness) }
@@ -315,6 +347,11 @@ struct RoutineForm: View {
                 }
             }
             .page().navigationTitle(routine == nil ? "New routine" : "Edit routine").navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let problem {
+                    Text(problem).font(.subheadline).foregroundStyle(Color(.bad)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 10).background(Color(.background)).accessibilityIdentifier("routine-problem")
+                }
+            }
             .onChange(of: harness) { model = nil }
             .interactiveDismissDisabled(isSaving)
             .toolbar {
@@ -338,19 +375,17 @@ struct RoutineForm: View {
                     if title != routine.title { change["title"] = .string(title) }
                     if prompt != routine.agent?.prompt { change["prompt"] = .string(prompt) }
                     if model != routine.agent?.model { change["model"] = model.map(JSONValue.string) ?? .null }
-                    let old = RoutineSchedule(preset: routine.preset, time: ["daily", "weekdays", "weekly"].contains(routine.preset) ? routine.time : nil, weekday: routine.preset == "weekly" ? routine.weekday : nil, timezone: routine.timezone)
-                    if hasPlainSchedule, schedule != old { change["when"] = .object(["schedule": try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(schedule))]) }
+                    if let oldStart, let when = try start.change(from: oldStart, oldEvents: routine.agent?.events ?? []) { change["when"] = when }
                     if !change.isEmpty { _ = try await workspace.api.update(routine: routine.id, change) }
-                } else { _ = try await workspace.api.create(NewRoutine(title: title, prompt: prompt, harness: harness, model: model, schedule: schedule)) }
+                } else { _ = try await workspace.api.create(NewRoutine(title: title, prompt: prompt, harness: harness, model: model, when: start)) }
                 await onSaved()
                 dismiss()
                 toasts.show(routine == nil ? "Routine created" : "Saved")
-            } catch let error as APIError {
-                if case .refused = error { problem = RoutineWords.error(error) }
-                else if error == .offline || routine != nil { problem = RoutineWords.error(error) }
-                if routine == nil, case .unclear = error { isUnconfirmed = true; problem = "Draft could not confirm it was made. Check the list before you create it again." }
+            } catch is CancellationError {} catch {
+                problem = RoutineWords.error(error)
+                if routine == nil, (error as? APIError)?.mayHaveSaved == true { isUnconfirmed = true; problem = "Draft could not confirm it was made. Check the list before you create it again." }
                 await onSaved()
-            } catch {}
+            }
         }
     }
 }

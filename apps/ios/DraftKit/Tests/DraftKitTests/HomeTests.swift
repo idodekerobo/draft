@@ -167,10 +167,38 @@ struct HomeTests {
     }
 
     @Test func aNewRoutineAsksForNoAccess() async throws {
-        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(title: "t", prompt: "p", harness: "claude", model: nil, schedule: .init(preset: "daily", time: "09:00", timezone: "UTC"))))
+        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(title: "t", prompt: "p", harness: "claude", model: nil, when: .schedule(.init(preset: "daily", time: "09:00", timezone: "UTC")))))
         for field in ["canNotify", "canReadGmail", "canEditDrive", "canUseCalendar"] { #expect(body[field]?.bool == false) }
         #expect(body["builtInTools"]?.array == [])
         #expect(body["when"]?["schedule"]?["preset"]?.string == "daily")
+    }
+
+    @Test func aRoutineOnTriggersTurnsItsScheduleOff() throws {
+        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(title: "t", prompt: "p", harness: "claude", model: nil, when: .events(["github.push"]))))
+        #expect(body["when"] == .object(["schedule": .null, "events": .array([.string("github.push")])]))
+    }
+
+    @Test func anEditSendsOnlyWhatChangedInTheStart() throws {
+        let nine = RoutineStart.schedule(.init(preset: "daily", time: "09:00", timezone: "UTC")), noon = RoutineStart.schedule(.init(preset: "daily", time: "12:00", timezone: "UTC"))
+        #expect(try nine.change(from: nine, oldEvents: []) == nil)
+        #expect(try nine.change(from: nine, oldEvents: ["github.push"]) == nil)
+        #expect(try noon.change(from: nine, oldEvents: [])?["schedule"]?["time"]?.string == "12:00")
+        #expect(try RoutineStart.events(["github.push"]).change(from: nine, oldEvents: []) == .object(["schedule": .null, "events": .array([.string("github.push")])]))
+        #expect(try RoutineStart.events([]).change(from: .events(["github.push"]), oldEvents: ["github.push"]) == .object(["events": .array([])]))
+        let back = try #require(try nine.change(from: .events(["github.push"]), oldEvents: ["github.push"]))
+        #expect(back["events"]?.array == [] && back["schedule"]?["preset"]?.string == "daily")
+    }
+
+    @Test func aTriggerNeedsItsConnectionUnlessItIsPicked() {
+        #expect(RoutineTriggers.offered(connected: nil, picked: []).triggers == RoutineTriggers.all)
+        let some = RoutineTriggers.offered(connected: ["github"], picked: ["linear.issue_created"])
+        #expect(some.triggers.map(\.provider) == ["github", "github", "github", "linear"])
+        #expect(some.missing == ["Fireflies", "Granola", "Linear"])
+    }
+
+    @Test func aLostOrUnreadableAnswerMayHaveSaved() {
+        #expect(APIError.unreadable.mayHaveSaved && APIError.unclear(status: 502).mayHaveSaved)
+        #expect(!APIError.offline.mayHaveSaved && !APIError.refused(code: "x", status: 400, message: nil, field: nil).mayHaveSaved)
     }
 
     @Test func aDisabledPersonIsStoppedFirst() {

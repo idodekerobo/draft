@@ -11,6 +11,9 @@ public enum APIError: Error, Equatable, Sendable {
 
     public var code: String? { if case .refused(let code, _, _, _) = self { return code } else { return nil } }
 
+    /// The write may have happened: the answer was lost, or it came and could not be read.
+    public var mayHaveSaved: Bool { if case .unclear = self { return true } else { return self == .unreadable } }
+
     /// Whether the same call can work later without a person changing anything.
     public var isTemporary: Bool {
         switch self {

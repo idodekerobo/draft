@@ -57,7 +57,7 @@ public struct Routine: Codable, Identifiable, Equatable, Sendable {
     public var cron: String?
 }
 
-public struct RoutinesResponse: Codable, Sendable { public var routines: [Routine]; public var canEdit: Bool; public var agents: [String: String]? }
+public struct RoutinesResponse: Codable, Sendable { public var routines: [Routine]; public var canEdit: Bool; public var agents: [String: String]?; public var connectedProviders: [String]? }
 
 public struct RoutineSchedule: Codable, Equatable, Sendable {
     public var preset: String
@@ -69,13 +69,67 @@ public struct RoutineSchedule: Codable, Equatable, Sendable {
     }
 }
 
+/// How a routine starts: on a schedule, or when something happens. With neither, only Run now starts it.
+public enum RoutineStart: Encodable, Equatable, Sendable {
+    case schedule(RoutineSchedule)
+    case events([String])
+
+    private enum Keys: String, CodingKey { case schedule, events }
+    public func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: Keys.self)
+        switch self {
+        case .schedule(let schedule): try box.encode(schedule, forKey: .schedule)
+        case .events(let events): try box.encodeNil(forKey: .schedule); try box.encode(events, forKey: .events)
+        }
+    }
+
+    /// The change to send, with only the parts that differ, or nil. Null turns the schedule off. Going back to a schedule clears the triggers, and a routine that had both keeps both.
+    public func change(from old: RoutineStart, oldEvents: [String]) throws -> JSONValue? {
+        var parts: [String: JSONValue] = [:]
+        var events = oldEvents
+        switch self {
+        case .schedule(let schedule):
+            if case .events = old { events = [] }
+            if self != old { parts["schedule"] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(schedule)) }
+        case .events(let picked):
+            events = picked
+            if case .schedule = old { parts["schedule"] = .null }
+        }
+        if Set(events) != Set(oldEvents) { parts["events"] = .array(events.map(JSONValue.string)) }
+        return parts.isEmpty ? nil : .object(parts)
+    }
+}
+
+/// What can start a routine, and the connection each one needs. The same list as `core/src/routine-triggers.ts`.
+public enum RoutineTriggers {
+    public struct Trigger: Identifiable, Hashable, Sendable { public let id: String; public let provider: String; public let label: String }
+    public static let all = [
+        Trigger(id: "fireflies.meeting_summarized", provider: "fireflies", label: "A Fireflies meeting is summarized"),
+        Trigger(id: "granola.note_ready", provider: "granola", label: "A Granola meeting note is ready"),
+        Trigger(id: "github.pull_request_opened", provider: "github", label: "A pull request is opened"),
+        Trigger(id: "github.pull_request_merged", provider: "github", label: "A pull request is merged"),
+        Trigger(id: "github.push", provider: "github", label: "Commits land on the default branch"),
+        Trigger(id: "linear.issue_created", provider: "linear", label: "A Linear issue is created"),
+        Trigger(id: "linear.issue_completed", provider: "linear", label: "A Linear issue is completed"),
+    ]
+    /// The triggers to offer, and the names of the tools to connect for the rest. A picked trigger always shows, so it can be taken away.
+    public static func offered(connected: [String]?, picked: [String]) -> (triggers: [Trigger], missing: [String]) {
+        let isConnected: (Trigger) -> Bool = { connected?.contains($0.provider) ?? true }
+        var missing: [String] = []
+        for trigger in all where !isConnected(trigger) {
+            let name = ToolCatalog.name(of: trigger.provider)
+            if !missing.contains(name) { missing.append(name) }
+        }
+        return (all.filter { isConnected($0) || picked.contains($0.id) }, missing)
+    }
+}
+
 public struct NewRoutine: Encodable, Sendable {
-    public struct When: Encodable, Sendable { public var schedule: RoutineSchedule }
     public var title: String
     public var prompt: String
     public var harness: String
     public var model: String?
-    public var when: When
+    public var when: RoutineStart
     // The server grants what the owner has connected when these are left out. The phone cannot show those choices, so it asks for none.
     public let canNotify = false
     public let canReadGmail = false
@@ -83,8 +137,8 @@ public struct NewRoutine: Encodable, Sendable {
     public let canUseCalendar = false
     public let builtInTools: [String] = []
 
-    public init(title: String, prompt: String, harness: String, model: String?, schedule: RoutineSchedule) {
-        self.title = title; self.prompt = prompt; self.harness = harness; self.model = model; when = When(schedule: schedule)
+    public init(title: String, prompt: String, harness: String, model: String?, when: RoutineStart) {
+        self.title = title; self.prompt = prompt; self.harness = harness; self.model = model; self.when = when
     }
 }
 
