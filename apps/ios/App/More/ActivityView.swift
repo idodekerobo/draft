@@ -10,8 +10,6 @@ struct ActivityView: View {
     @Environment(Toasts.self) private var toasts
     @AppStorage("activity-mine") private var mine = false
     @Environment(Pages.self) private var pages
-    @State private var asksToRun: ActivityRun?
-    @State private var unconfirmed: Set<String> = []
     @State private var starting: Set<String> = []
     private var activity: ActivityList { mine ? pages.myActivity : pages.everyonesActivity }
 
@@ -41,9 +39,6 @@ struct ActivityView: View {
             }
         }
         .page().navigationTitle("Activity").task(id: mine) { await load() }
-        .confirmationDialog("Start another run?", isPresented: Binding(get: { asksToRun != nil }, set: { if !$0 { asksToRun = nil } }), titleVisibility: .visible, presenting: asksToRun) { run in
-            Button("Start another run") { runAgain(run) }
-        } message: { _ in Text("The first one may still run, so the work can happen twice.") }
     }
 
     private func row(_ run: ActivityRun) -> some View {
@@ -61,8 +56,8 @@ struct ActivityView: View {
                     }
                 }
             }.accessibilityIdentifier("activity-\(run.headline)")
-            if run.routineKind == "once", run.routineId != nil {
-                Button(starting.contains(run.id) ? "Starting…" : unconfirmed.contains(run.id) ? "Start another run" : "Run again") { if unconfirmed.contains(run.id) { asksToRun = run } else { runAgain(run) } }.disabled(starting.contains(run.id))
+            if run.routineKind == "once", let routine = run.routineId {
+                Button(starting.contains(run.id) ? "Starting…" : pages.unconfirmedStarts.contains(routine) ? "Try again" : "Run again") { runAgain(run) }.disabled(starting.contains(run.id))
                     .font(.subheadline.weight(.medium)).buttonStyle(.borderless).foregroundStyle(Color(.accent)).padding(.leading, 18)
             }
         }.padding(.vertical, 2)
@@ -76,13 +71,9 @@ struct ActivityView: View {
         Task {
             defer { starting.remove(run.id) }
             do {
-                let status = try await workspace.api.run(routine: routine)
-                unconfirmed.remove(run.id)
+                let status = try await pages.start(routine: routine)
                 toasts.show(status == "queued" ? "Waiting to start" : status == "failed" ? "The run could not start" : "Started", isError: status == "failed")
-            } catch let error as APIError {
-                if case .refused = error {} else { unconfirmed.insert(run.id) }
-                toasts.show(RoutineWords.error(error), isError: true)
-            } catch {}
+            } catch is CancellationError {} catch { toasts.show(RoutineWords.error(error), isError: true) }
             await load()
         }
     }

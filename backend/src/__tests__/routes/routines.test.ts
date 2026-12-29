@@ -523,6 +523,15 @@ describe("schedules routes", () => {
       expect(await response.json()).toEqual({ outcome: { status: "queued" } });
     });
 
+    it("passes on the request id, and refuses one that is not a uuid", async () => {
+      const send = (body: unknown) => routeModule.RUN(Object.assign(new Request("http://internal.test", { method: "POST", body: JSON.stringify(body) }), { params: { id: "ws-1", taskId: "task-1" } }) as never);
+      runNow.mockResolvedValueOnce({ status: "queued" });
+      expect((await send({ requestId: "7E0F7C0E-52A1-4A55-9A53-0D6F3A1C2B10" })).status).toBe(202);
+      expect(runNow.mock.calls[0]![3]).toMatchObject({ requestId: "7e0f7c0e-52a1-4a55-9a53-0d6f3a1c2b10" });
+      expect((await send({ requestId: "again" })).status).toBe(400);
+      expect(runNow).toHaveBeenCalledTimes(1);
+    });
+
     it("answers 202 with the run that started", async () => {
       runNow.mockResolvedValueOnce({ status: "started", runId: "run-1", sessionId: "s-1" });
       const response = await postRun();

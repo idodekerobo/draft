@@ -552,11 +552,13 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         }
       },
 
-      runRoutine: async ({ id }) => {
+      runRoutine: async ({ id, requestId }) => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) return { ok: false, code: "signed_out" };
         try {
-          const { outcome } = await fetchServerJSON<{ outcome: RoutineRunOutcome }>(`workspaces/${workspaceId}/schedules/${id}/run`, { method: "POST" });
+          const { outcome } = await fetchServerJSON<{ outcome: RoutineRunOutcome }>(`workspaces/${workspaceId}/schedules/${id}/run`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId }),
+          });
           return { ok: true, outcome };
         } catch (err) {
           return err instanceof ServerError

@@ -78,8 +78,8 @@ public final class WorkspaceAPI: Sendable {
     }
     public func delete(routine id: String) async throws { try await client.run("DELETE", "\(base)/schedules/\(id)") }
     private struct Outcome: Decodable { struct Body: Decodable { let status: String }; let outcome: Body }
-    /// Started, queued or failed.
-    public func run(routine id: String) async throws -> String { (try await client.call("POST", "\(base)/schedules/\(id)/run") as Outcome).outcome.status }
+    /// Started, queued or failed. A repeat with the same requestId reports on the run it already started.
+    public func run(routine id: String, requestId: String) async throws -> String { (try await client.call("POST", "\(base)/schedules/\(id)/run", body: ["requestId": requestId]) as Outcome).outcome.status }
     private struct Runs: Decodable { let runs: [Routine.Run] }
     public func runs(routine id: String, before: Routine.Run? = nil) async throws -> [Routine.Run] {
         let query = before.map { ["before": "\(ISODate.format($0.startedAt))|\($0.id)"] } ?? [:]

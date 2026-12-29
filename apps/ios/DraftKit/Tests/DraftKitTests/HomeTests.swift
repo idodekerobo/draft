@@ -167,14 +167,15 @@ struct HomeTests {
     }
 
     @Test func aNewRoutineAsksForNoAccess() async throws {
-        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(title: "t", prompt: "p", harness: "claude", model: nil, when: .schedule(.init(preset: "daily", time: "09:00", timezone: "UTC")))))
+        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(requestId: "r", title: "t", prompt: "p", harness: "claude", model: nil, when: .schedule(.init(preset: "daily", time: "09:00", timezone: "UTC")))))
         for field in ["canNotify", "canReadGmail", "canEditDrive", "canUseCalendar"] { #expect(body[field]?.bool == false) }
         #expect(body["builtInTools"]?.array == [])
+        #expect(body["requestId"]?.string == "r")
         #expect(body["when"]?["schedule"]?["preset"]?.string == "daily")
     }
 
     @Test func aRoutineOnTriggersTurnsItsScheduleOff() throws {
-        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(title: "t", prompt: "p", harness: "claude", model: nil, when: .events(["github.push"]))))
+        let body = try JSONDecoder().decode(JSONValue.self, from: DraftJSON.encoder.encode(NewRoutine(requestId: "r", title: "t", prompt: "p", harness: "claude", model: nil, when: .events(["github.push"]))))
         #expect(body["when"] == .object(["schedule": .null, "events": .array([.string("github.push")])]))
     }
 

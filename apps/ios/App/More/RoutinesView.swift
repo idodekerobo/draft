@@ -10,6 +10,7 @@ enum RoutineWords {
         case "codex_not_connected", "codex_needs_reconnect": return "Connect Codex for routines first."
         case "claude_not_connected", "claude_needs_reconnect": return "Connect Claude Code for routines first."
         case "forbidden": return "You can't change routines in this workspace."
+        case "already_created": return "This routine was already made. Close this and open it to change it."
         case "already_running": return "This routine is already running."
         case "codex_login_busy": return "Another Codex run is using the login. Try again when it finishes."
         case "run_failed": return "The run could not start. Try again."
@@ -104,9 +105,6 @@ struct RoutineView: View {
     @State private var deleted: Routine?
     @State private var isEditing = false
     @State private var asksToDelete = false
-    /// The answer to a start was lost. It may be running, so another start needs a clear yes.
-    @State private var isUnconfirmed = false
-    @State private var asksToRunAgain = false
     @State private var isStarting = false
 
     var body: some View {
@@ -141,8 +139,9 @@ struct RoutineView: View {
             }
             if canEdit {
                 Section {
-                    if isUnconfirmed { Text("Draft could not confirm the start. It may be running.").font(.subheadline).foregroundStyle(Color(.bad)) }
-                    Button(isStarting ? "Starting…" : isUnconfirmed ? "Start another run" : routine.firedAt != nil ? "Run again" : "Run now") { if isUnconfirmed { asksToRunAgain = true } else { run() } }.disabled(isStarting).accessibilityIdentifier("run-now")
+                    let isUnconfirmed = pages.unconfirmedStarts.contains(id)
+                    if isUnconfirmed { Text("Draft could not confirm the start. You can try again safely: it won't run twice.").font(.subheadline).foregroundStyle(Color(.bad)) }
+                    Button(isStarting ? "Starting…" : isUnconfirmed ? "Try again" : routine.firedAt != nil ? "Run again" : "Run now", action: run).disabled(isStarting).accessibilityIdentifier("run-now")
                 }.listRowBackground(Color(.raised))
             }
             if let (prompt, harness, model) = settings {
@@ -193,7 +192,6 @@ struct RoutineView: View {
         .toolbar { if canEdit, routine.agent != nil, routine.editable == "full", routine.kind != "once" { Button("Edit") { isEditing = true }.accessibilityIdentifier("edit-routine") } }
         .sheet(isPresented: $isEditing) { RoutineForm(routine: routine, connected: pages.routines.value?.connectedProviders) { await load() }.environment(\.openWorkspace, workspace).environment(toasts) }
         .confirmationDialog("Delete “\(routine.title)”?", isPresented: $asksToDelete, titleVisibility: .visible) { Button("Delete", role: .destructive, action: delete) } message: { Text("Its past runs go too.") }
-        .confirmationDialog("Start another run?", isPresented: $asksToRunAgain, titleVisibility: .visible) { Button("Start another run", action: run) } message: { Text("The first one may still run, so the work can happen twice.") }
     }
 
     private func load() async {
@@ -222,13 +220,9 @@ struct RoutineView: View {
         Task {
             defer { isStarting = false }
             do {
-                let status = try await workspace.api.run(routine: id)
-                isUnconfirmed = false
+                let status = try await pages.start(routine: id)
                 toasts.show(status == "queued" ? "Waiting to start" : status == "failed" ? "The run could not start" : "Started", isError: status == "failed")
-            } catch let error as APIError {
-                if case .refused = error {} else if error != .signedOut { isUnconfirmed = true }
-                toasts.show(RoutineWords.error(error), isError: true)
-            } catch {}
+            } catch is CancellationError {} catch { toasts.show(RoutineWords.error(error), isError: true) }
             await load()
         }
     }
@@ -260,6 +254,7 @@ struct RoutineForm: View {
     @State private var isSaving = false
     @State private var problem: String?
     @State private var isUnconfirmed = false
+    @State private var requestId = UUID().uuidString.lowercased()
 
     private static let presets = [("hourly", "Every hour"), ("daily", "Every day"), ("weekdays", "Weekdays"), ("weekly", "Every week")]
     private static let weekdays = [("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"), ("fri", "Friday"), ("sat", "Saturday"), ("sun", "Sunday")]
@@ -353,7 +348,7 @@ struct RoutineForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if isSaving { ProgressView() } else { Button(isUnconfirmed ? "Create another" : routine == nil ? "Create" : "Save", action: save).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("save-routine") }
+                    if isSaving { ProgressView() } else { Button(isUnconfirmed ? "Try again" : routine == nil ? "Create" : "Save", action: save).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("save-routine") }
                 }
             }
         }.tint(Color(.accent))
@@ -373,13 +368,13 @@ struct RoutineForm: View {
                     if model != routine.agent?.model { change["model"] = model.map(JSONValue.string) ?? .null }
                     if let oldStart, let when = try start.change(from: oldStart, oldEvents: routine.agent?.events ?? []) { change["when"] = when }
                     if !change.isEmpty { _ = try await workspace.api.update(routine: routine.id, change) }
-                } else { _ = try await workspace.api.create(NewRoutine(title: title, prompt: prompt, harness: harness, model: model, when: start)) }
+                } else { _ = try await workspace.api.create(NewRoutine(requestId: requestId, title: title, prompt: prompt, harness: harness, model: model, when: start)) }
                 await onSaved()
                 dismiss()
                 toasts.show(routine == nil ? "Routine created" : "Saved")
             } catch is CancellationError {} catch {
                 problem = RoutineWords.error(error)
-                if routine == nil, (error as? APIError)?.mayHaveSaved == true { isUnconfirmed = true; problem = "Draft could not confirm it was made. Check the list before you create it again." }
+                if routine == nil, (error as? APIError)?.mayHaveSaved == true { isUnconfirmed = true; problem = "Draft could not confirm it was made. You can try again safely: it won't make a second one." }
                 await onSaved()
             }
         }

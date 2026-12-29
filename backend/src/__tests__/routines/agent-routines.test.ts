@@ -240,6 +240,43 @@ describe("agent routines", () => {
     expect(db.tables.scheduled_tasks).toHaveLength(21);
   });
 
+  describe("a repeated create", () => {
+    const requestId = "7e0f7c0e-52a1-4a55-9a53-0d6f3a1c2b10";
+    beforeEach(() => {
+      db = fakeDb({ scheduled_tasks: [], sessions: [], users: [], connections: [], errors: [] }, { unique: { scheduled_tasks: [["workspace_id", "task_type", "task_key"]] } });
+    });
+
+    it("returns the routine the first one made", async () => {
+      const first = await createAgentRoutine("ws-1", creator, { config, when: daily, requestId }, NOW);
+      const again = await createAgentRoutine("ws-1", creator, { config, when: daily, requestId }, NOW);
+      expect(again).toEqual(first);
+      expect(db.tables.scheduled_tasks).toHaveLength(1);
+      expect(db.tables.errors).toHaveLength(0);
+    });
+
+    it("compares an exact time, but not a time counted from now", async () => {
+      const at = (time: string) => createAgentRoutine("ws-1", creator, { config, when: { at: time }, requestId }, ONCE_NOW);
+      const first = await at("2026-11-20T10:00:00-05:00");
+      expect((await at("2026-11-20T15:00:00.000Z")).id).toBe(first.id);
+      await expect(at("2026-11-21T10:00:00-05:00")).rejects.toMatchObject({ code: "already_created" });
+
+      const later = { config, when: { in: "2h" }, requestId: "5b0c3b52-1c53-4a1c-9a55-6c4a5a3f0e11" };
+      const second = await createAgentRoutine("ws-1", creator, later, ONCE_NOW);
+      expect((await createAgentRoutine("ws-1", creator, later, new Date(ONCE_NOW.getTime() + 30_000))).id).toBe(second.id);
+    });
+
+    it("refuses when the request changed, another person sent it, or the routine was deleted", async () => {
+      await createAgentRoutine("ws-1", creator, { config, when: daily, requestId }, NOW);
+      const refused = { code: "already_created" };
+      await expect(createAgentRoutine("ws-1", creator, { config: { ...config, prompt: "Something else." }, when: daily, requestId }, NOW)).rejects.toMatchObject(refused);
+      await expect(createAgentRoutine("ws-1", creator, { config, when: { schedule: { ...daily.schedule, time: "10:00" } }, requestId }, NOW)).rejects.toMatchObject(refused);
+      await expect(createAgentRoutine("ws-1", personCreator("user-2", "app"), { config, when: daily, requestId }, NOW)).rejects.toMatchObject(refused);
+      db.tables.scheduled_tasks![0]!.deleted_at = NOW.toISOString();
+      await expect(createAgentRoutine("ws-1", creator, { config, when: daily, requestId }, NOW)).rejects.toMatchObject(refused);
+      expect(db.tables.scheduled_tasks).toHaveLength(1);
+    });
+  });
+
   it("records a failed insert, then refuses with the database error", async () => {
     db = fakeDb(
       { scheduled_tasks: [{ id: "existing", workspace_id: "ws-1", task_type: "agent_routine" }], errors: [] },

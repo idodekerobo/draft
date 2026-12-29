@@ -81,9 +81,9 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
         throw error;
       }
     },
-    runRoutine: async (id) => {
+    runRoutine: async (id, requestId) => {
       try {
-        return (await apiFetch<{ outcome: RoutineRunOutcome }>(`/workspaces/${workspaceId}/schedules/${id}/run`, { method: "POST" })).outcome;
+        return (await apiFetch<{ outcome: RoutineRunOutcome }>(`/workspaces/${workspaceId}/schedules/${id}/run`, { method: "POST", body: JSON.stringify({ requestId }) })).outcome;
       } catch (error) {
         if (error instanceof ApiError) throw new Error(typeof error.detail?.message === "string" ? error.detail.message : toRoutineError(error.code, error.field).message);
         throw error;

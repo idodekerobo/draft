@@ -166,6 +166,8 @@ export type RoutinePatch = { enabled: boolean } | (AgentRoutineEdit & { when?: R
 
 /** Body for POST /workspaces/:id/schedules: an agent routine and when it runs. */
 export interface CreateRoutineInput {
+  /** Names this one new routine, so sending it again never makes a second one. */
+  requestId: string;
   title: string;
   prompt: string;
   harness: HarnessId;

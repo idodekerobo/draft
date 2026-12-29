@@ -125,6 +125,8 @@ public enum RoutineTriggers {
 }
 
 public struct NewRoutine: Encodable, Sendable {
+    /// Names this one new routine, so sending it again never makes a second one.
+    public var requestId: String
     public var title: String
     public var prompt: String
     public var harness: String
@@ -137,8 +139,8 @@ public struct NewRoutine: Encodable, Sendable {
     public let canUseCalendar = false
     public let builtInTools: [String] = []
 
-    public init(title: String, prompt: String, harness: String, model: String?, when: RoutineStart) {
-        self.title = title; self.prompt = prompt; self.harness = harness; self.model = model; self.when = when
+    public init(requestId: String, title: String, prompt: String, harness: String, model: String?, when: RoutineStart) {
+        self.requestId = requestId; self.title = title; self.prompt = prompt; self.harness = harness; self.model = model; self.when = when
     }
 }
 

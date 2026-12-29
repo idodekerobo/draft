@@ -72,6 +72,24 @@ final class Pages {
         }
     }
 
+    /// Starts with no answer yet, by routine. Each keeps its id, so trying again cannot start a second run.
+    private var starts: [String: String] = [:]
+    private(set) var unconfirmedStarts: Set<String> = []
+
+    func start(routine id: String) async throws -> String {
+        let requestId = starts[id] ?? UUID().uuidString.lowercased()
+        starts[id] = requestId
+        do {
+            let status = try await api.run(routine: id, requestId: requestId)
+            starts[id] = nil; unconfirmedStarts.remove(id)
+            return status
+        } catch {
+            if case .refused? = error as? APIError { starts[id] = nil; unconfirmedStarts.remove(id) }
+            else if (error as? APIError)?.mayHaveSaved == true { unconfirmedStarts.insert(id) }
+            throw error
+        }
+    }
+
     func forget(routine id: String) { change { $0.removeAll { $0.id == id } } }
 
     private func change(_ work: (inout [Routine]) -> Void) {

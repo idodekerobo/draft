@@ -177,6 +177,33 @@ describe("runRoutineNow", () => {
     ]);
   });
 
+  it("starts one run for a repeated request, and reports that run again", async () => {
+    const { db, client } = setup({ agentRuns: [{ id: "run-1", session_id: "s-1", workspace_id: WS }] });
+    const { calls, dispatch } = recorder({ status: "started", sessionId: "s-1", runId: "run-1" });
+    const press = () => runRoutineNow(WS, TASK, USER, { client, drain: drainWith(client, dispatch), requestId: "press-1" });
+
+    const first = await press();
+    expect(await press()).toEqual(first);
+    expect(calls).toHaveLength(1);
+    expect(db.tables.agent_event_inbox).toHaveLength(1);
+
+    await runRoutineNow(WS, TASK, USER, { client, drain: drainWith(client, dispatch), requestId: "press-2" });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("starts again for a repeated request whose run could not start", async () => {
+    const { db, client } = setup({ agentRuns: [{ id: "run-1", session_id: "s-1", workspace_id: WS }] });
+    const failing = recorder({ status: "failed", sessionId: "s-0", code: "routine_launch_failed" });
+    const working = recorder({ status: "started", sessionId: "s-1", runId: "run-1" });
+    const press = (dispatch: Dispatch) => runRoutineNow(WS, TASK, USER, { client, drain: drainWith(client, dispatch), requestId: "press-1" });
+
+    expect(await press(failing.dispatch)).toMatchObject({ status: "failed" });
+    expect(await press(working.dispatch)).toMatchObject({ status: "started", runId: "run-1" });
+    expect(await press(working.dispatch)).toMatchObject({ status: "started", runId: "run-1" });
+    expect(working.calls).toHaveLength(1);
+    expect(db.tables.agent_event_inbox).toHaveLength(2);
+  });
+
   it("refuses an unknown routine without queuing anything", async () => {
     const { db, client } = setup();
 

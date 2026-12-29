@@ -82,7 +82,7 @@ test("run again starts a one-shot and a failed outcome never claims success", as
   renderPanel(async () => ({ runs: [once], nextCursor: null }), { runRoutine: start });
   fireEvent.click(await screen.findByRole("button", { name: "Run Routine 0 again" }));
   await waitFor(() => expect(success).toHaveBeenCalledWith("Started"));
-  expect(start).toHaveBeenCalledWith("task");
+  expect(start).toHaveBeenCalledWith("task", expect.any(String));
   cleanup();
   success.mockClear();
   const error = spyOn(toast, "error");

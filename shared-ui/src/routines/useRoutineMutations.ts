@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { useDraftApi } from "../query/api";
 import { queryKeys, routineRunsKey } from "../query/keys";
 import { useOptimisticMutation } from "../query/mutations";
@@ -50,10 +51,15 @@ export function useRoutineMutations(workspaceId: string, onToggleError: (error: 
       queryClient.setQueryData<RoutinesResponse | undefined>(queryKey, (current) => current && { ...current, routines: current.routines.filter((row) => row.id !== id) }),
   });
 
+  // A start with no answer yet keeps its id, so pressing again cannot start a second run.
+  const starts = useRef(new Map<string, string>());
   const run = useMutation({
     mutationFn: async (id: string): Promise<RoutineRunOutcome> => {
       if (!api.runRoutine) throw new Error("Run now is not available here.");
-      const outcome = await api.runRoutine(id);
+      const requestId = starts.current.get(id) ?? crypto.randomUUID();
+      starts.current.set(id, requestId);
+      const outcome = await api.runRoutine(id, requestId);
+      starts.current.delete(id);
       if (outcome.status === "failed") throw new Error("The run could not start. Try again.");
       return outcome;
     },
