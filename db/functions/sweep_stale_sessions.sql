@@ -27,5 +27,5 @@ begin
 end;
 $$;
 
-revoke all on function sweep_stale_sessions(interval) from public;
+revoke all on function sweep_stale_sessions(interval) from public, anon, authenticated;
 grant execute on function sweep_stale_sessions(interval) to service_role;

@@ -43,5 +43,5 @@ begin
 end;
 $$;
 
-revoke all on function settle_home_run(uuid, uuid, text) from public;
+revoke all on function settle_home_run(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function settle_home_run(uuid, uuid, text) to service_role;

@@ -13,5 +13,5 @@ as $$
   limit greatest(least(p_limit, 50), 1);
 $$;
 
-revoke all on function search_context_log(uuid, text, integer) from public;
+revoke all on function search_context_log(uuid, text, integer) from public, anon, authenticated;
 grant execute on function search_context_log(uuid, text, integer) to service_role;

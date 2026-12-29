@@ -112,5 +112,5 @@ begin
 end;
 $$;
 
-revoke all on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean, text, text, jsonb) from public;
+revoke all on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean, text, text, jsonb) from public, anon, authenticated;
 grant execute on function admit_delegated_session(uuid, uuid, uuid, uuid, text, text, jsonb, boolean, text, text, jsonb) to service_role;

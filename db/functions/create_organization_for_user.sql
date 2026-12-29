@@ -61,5 +61,5 @@ begin
 end;
 $$;
 
-revoke all on function public.create_organization_for_user(uuid, text, text, text) from public;
+revoke all on function public.create_organization_for_user(uuid, text, text, text) from public, anon, authenticated;
 grant execute on function public.create_organization_for_user(uuid, text, text, text) to service_role;

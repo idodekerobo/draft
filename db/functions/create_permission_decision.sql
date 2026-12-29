@@ -98,5 +98,5 @@ begin
 end;
 $$;
 
-revoke all on function create_permission_decision(uuid, uuid, uuid, text, text, text, jsonb, text, text, text) from public;
+revoke all on function create_permission_decision(uuid, uuid, uuid, text, text, text, jsonb, text, text, text) from public, anon, authenticated;
 grant execute on function create_permission_decision(uuid, uuid, uuid, text, text, text, jsonb, text, text, text) to service_role;

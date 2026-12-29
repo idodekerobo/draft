@@ -52,4 +52,4 @@ begin
 end;
 $$;
 
-revoke all on function link_session_input_attachments() from public;
+revoke all on function link_session_input_attachments() from public, anon, authenticated;

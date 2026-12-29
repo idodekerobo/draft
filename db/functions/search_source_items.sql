@@ -45,5 +45,5 @@ as $$
   limit p_limit offset p_offset;
 $$;
 
-revoke all on function search_source_items(uuid, text, timestamptz, text, uuid, uuid, int, int, uuid) from public;
+revoke all on function search_source_items(uuid, text, timestamptz, text, uuid, uuid, int, int, uuid) from public, anon, authenticated;
 grant execute on function search_source_items(uuid, text, timestamptz, text, uuid, uuid, int, int, uuid) to service_role;

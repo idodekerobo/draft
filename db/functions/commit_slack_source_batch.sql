@@ -75,5 +75,5 @@ begin
 end;
 $$;
 
-revoke all on function commit_slack_source_batch(uuid, uuid, text, uuid[], text, text, timestamptz, timestamptz, timestamptz, text, text, jsonb) from public;
+revoke all on function commit_slack_source_batch(uuid, uuid, text, uuid[], text, text, timestamptz, timestamptz, timestamptz, text, text, jsonb) from public, anon, authenticated;
 grant execute on function commit_slack_source_batch(uuid, uuid, text, uuid[], text, text, timestamptz, timestamptz, timestamptz, text, text, jsonb) to service_role;

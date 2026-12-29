@@ -40,5 +40,5 @@ begin
 end;
 $$;
 
-revoke all on function acquire_credential_lease(uuid, uuid, uuid, interval) from public;
+revoke all on function acquire_credential_lease(uuid, uuid, uuid, interval) from public, anon, authenticated;
 grant execute on function acquire_credential_lease(uuid, uuid, uuid, interval) to service_role;

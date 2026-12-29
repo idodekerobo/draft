@@ -41,5 +41,5 @@ as $$
   order by c.path, c.version_number desc;
 $$;
 
-revoke all on function context_documents_last_changed(uuid, integer) from public;
+revoke all on function context_documents_last_changed(uuid, integer) from public, anon, authenticated;
 grant execute on function context_documents_last_changed(uuid, integer) to service_role;

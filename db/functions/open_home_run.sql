@@ -35,5 +35,5 @@ begin
 end;
 $$;
 
-revoke all on function open_home_run(uuid, jsonb) from public;
+revoke all on function open_home_run(uuid, jsonb) from public, anon, authenticated;
 grant execute on function open_home_run(uuid, jsonb) to service_role;

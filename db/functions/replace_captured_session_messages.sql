@@ -82,7 +82,7 @@ $$;
 
 revoke all on function replace_captured_session_messages(
   uuid, text, text, uuid, uuid, text, text, timestamptz, timestamptz, text, jsonb, uuid
-) from public;
+) from public, anon, authenticated;
 grant execute on function replace_captured_session_messages(
   uuid, text, text, uuid, uuid, text, text, timestamptz, timestamptz, text, jsonb, uuid
 ) to service_role;

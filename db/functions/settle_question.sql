@@ -37,5 +37,5 @@ begin
 end;
 $$;
 
-revoke all on function settle_question(uuid, text, text, jsonb, uuid) from public;
+revoke all on function settle_question(uuid, text, text, jsonb, uuid) from public, anon, authenticated;
 grant execute on function settle_question(uuid, text, text, jsonb, uuid) to service_role;

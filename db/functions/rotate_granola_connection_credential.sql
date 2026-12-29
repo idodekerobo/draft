@@ -68,7 +68,7 @@ $$;
 
 revoke all on function rotate_granola_connection_credential(
   uuid, uuid, bytea, text, uuid
-) from public;
+) from public, anon, authenticated;
 grant execute on function rotate_granola_connection_credential(
   uuid, uuid, bytea, text, uuid
 ) to service_role;

@@ -112,5 +112,5 @@ as $$
   order by p.rank desc, p.occurred_at desc, p.id asc;
 $$;
 
-revoke all on function search_sources(uuid, uuid, text, text, text[], timestamptz, timestamptz, real, timestamptz, uuid, int, text[]) from public;
+revoke all on function search_sources(uuid, uuid, text, text, text[], timestamptz, timestamptz, real, timestamptz, uuid, int, text[]) from public, anon, authenticated;
 grant execute on function search_sources(uuid, uuid, text, text, text[], timestamptz, timestamptz, real, timestamptz, uuid, int, text[]) to service_role;

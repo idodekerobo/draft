@@ -46,5 +46,5 @@ begin
 end;
 $$;
 
-revoke all on function host_transition_session_input(uuid, uuid, uuid, uuid, text, text[], text, text) from public;
+revoke all on function host_transition_session_input(uuid, uuid, uuid, uuid, text, text[], text, text) from public, anon, authenticated;
 grant execute on function host_transition_session_input(uuid, uuid, uuid, uuid, text, text[], text, text) to service_role;

@@ -17,5 +17,5 @@ begin
 end;
 $$;
 
-revoke all on function next_workspace_event_sequence(uuid) from public;
+revoke all on function next_workspace_event_sequence(uuid) from public, anon, authenticated;
 grant execute on function next_workspace_event_sequence(uuid) to service_role;

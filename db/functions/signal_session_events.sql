@@ -21,3 +21,6 @@ begin
   return null;
 end;
 $$;
+
+revoke all on function signal_session_events() from public, anon, authenticated;
+grant execute on function signal_session_events() to service_role;

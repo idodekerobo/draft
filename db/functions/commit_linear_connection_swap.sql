@@ -149,7 +149,7 @@ $$;
 
 revoke all on function commit_linear_connection_swap(
   uuid, timestamptz, text, bytea, text, text, uuid
-) from public;
+) from public, anon, authenticated;
 grant execute on function commit_linear_connection_swap(
   uuid, timestamptz, text, bytea, text, text, uuid
 ) to service_role;

@@ -34,5 +34,5 @@ begin
 end;
 $$;
 
-revoke all on function save_refreshed_credential(uuid, uuid, uuid, integer, bytea, text) from public;
+revoke all on function save_refreshed_credential(uuid, uuid, uuid, integer, bytea, text) from public, anon, authenticated;
 grant execute on function save_refreshed_credential(uuid, uuid, uuid, integer, bytea, text) to service_role;

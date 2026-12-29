@@ -47,5 +47,5 @@ begin
 end;
 $$;
 
-revoke all on function heartbeat_session(uuid, uuid, text, text, text, text) from public;
+revoke all on function heartbeat_session(uuid, uuid, text, text, text, text) from public, anon, authenticated;
 grant execute on function heartbeat_session(uuid, uuid, text, text, text, text) to service_role;

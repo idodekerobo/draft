@@ -27,7 +27,7 @@ $$;
 
 revoke all on function mark_granola_webhook_success(
   uuid, uuid, uuid, timestamptz
-) from public;
+) from public, anon, authenticated;
 grant execute on function mark_granola_webhook_success(
   uuid, uuid, uuid, timestamptz
 ) to service_role;

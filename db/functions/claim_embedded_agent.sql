@@ -46,5 +46,5 @@ begin
 end;
 $$;
 
-revoke all on function claim_embedded_agent(uuid, text, interval) from public;
+revoke all on function claim_embedded_agent(uuid, text, interval) from public, anon, authenticated;
 grant execute on function claim_embedded_agent(uuid, text, interval) to service_role;

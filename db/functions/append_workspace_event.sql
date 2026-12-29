@@ -34,5 +34,5 @@ begin
 end;
 $$;
 
-revoke all on function append_workspace_event(uuid, text, text, uuid, uuid, uuid, jsonb, text, uuid, text, uuid) from public;
+revoke all on function append_workspace_event(uuid, text, text, uuid, uuid, uuid, jsonb, text, uuid, text, uuid) from public, anon, authenticated;
 grant execute on function append_workspace_event(uuid, text, text, uuid, uuid, uuid, jsonb, text, uuid, text, uuid) to service_role;

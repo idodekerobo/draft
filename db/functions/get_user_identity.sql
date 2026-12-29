@@ -45,5 +45,5 @@ as $$
   where u.id = p_user_id;
 $$;
 
-revoke all on function public.get_user_identity(uuid) from public;
+revoke all on function public.get_user_identity(uuid) from public, anon, authenticated;
 grant execute on function public.get_user_identity(uuid) to service_role;

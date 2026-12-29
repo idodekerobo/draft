@@ -85,7 +85,7 @@ $$;
 revoke all on function upsert_slack_message_if_connection_active(
   uuid, uuid, text, text, text, text, text, text, text, text, text, text,
   boolean, timestamptz, timestamptz, jsonb, jsonb, jsonb, jsonb, timestamptz
-) from public;
+) from public, anon, authenticated;
 grant execute on function upsert_slack_message_if_connection_active(
   uuid, uuid, text, text, text, text, text, text, text, text, text, text,
   boolean, timestamptz, timestamptz, jsonb, jsonb, jsonb, jsonb, timestamptz

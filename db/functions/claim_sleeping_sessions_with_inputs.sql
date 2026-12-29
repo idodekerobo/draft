@@ -33,5 +33,5 @@ begin
 end;
 $$;
 
-revoke all on function claim_sleeping_sessions_with_inputs(integer, interval, integer) from public;
+revoke all on function claim_sleeping_sessions_with_inputs(integer, interval, integer) from public, anon, authenticated;
 grant execute on function claim_sleeping_sessions_with_inputs(integer, interval, integer) to service_role;

@@ -57,6 +57,11 @@ Never write raw SQL directly against the remote database outside this flow,
 and never leave `db/schemas/`, `db/functions/`, or `db/storage/` out of
 sync with what's actually applied.
 
+Database functions start closed: only `service_role` can call a new one. If an access policy calls a new function,
+grant it to `authenticated` in the same migration, or reads fail with "permission denied". When you revoke, name all
+three: `from public, anon, authenticated`. After a change to functions or grants, run `bun run test:db:function-grants`
+in `backend/` against staging.
+
 Do not push to the prod Supabase project until you get explicit approval that I'm good with the changes.
 
 ## Staging first

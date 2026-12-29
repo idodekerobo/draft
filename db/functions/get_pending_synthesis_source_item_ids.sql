@@ -32,5 +32,5 @@ as $$
   order by si.occurred_at asc, si.id asc;
 $$;
 
-revoke all on function get_pending_synthesis_source_item_ids(uuid, boolean) from public;
+revoke all on function get_pending_synthesis_source_item_ids(uuid, boolean) from public, anon, authenticated;
 grant execute on function get_pending_synthesis_source_item_ids(uuid, boolean) to service_role;

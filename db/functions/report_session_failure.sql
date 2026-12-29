@@ -56,5 +56,5 @@ begin
 end;
 $$;
 
-revoke all on function report_session_failure(uuid, uuid, text, jsonb, jsonb, boolean, uuid) from public;
+revoke all on function report_session_failure(uuid, uuid, text, jsonb, jsonb, boolean, uuid) from public, anon, authenticated;
 grant execute on function report_session_failure(uuid, uuid, text, jsonb, jsonb, boolean, uuid) to service_role;

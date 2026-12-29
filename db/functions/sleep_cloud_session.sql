@@ -47,5 +47,5 @@ begin
 end;
 $$;
 
-revoke all on function sleep_cloud_session(uuid, uuid, uuid) from public;
+revoke all on function sleep_cloud_session(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function sleep_cloud_session(uuid, uuid, uuid) to service_role;
