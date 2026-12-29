@@ -29,7 +29,7 @@ export async function decidePerson(
   if (!allowedFrom.includes(row.status)) return { ok: false, code: "already_decided" };
 
   const { decidedByRunId: _previousRun, ...evidence } = row.evidence;
-  const { error: updateError } = await client
+  const { data: updated, error: updateError } = await client
     .from("people")
     .update({
       status: decision.to,
@@ -38,8 +38,12 @@ export async function decidePerson(
       evidence: { ...evidence, ...(decision.reason ? { rejectionReason: decision.reason } : {}), ...(decision.runId ? { decidedByRunId: decision.runId } : {}) },
     })
     .eq("id", row.id)
-    .eq("workspace_id", workspaceId);
+    .eq("workspace_id", workspaceId)
+    // Of two decisions at the same moment, only the first still finds the status it read.
+    .eq("status", row.status)
+    .select("id");
   if (updateError) throw updateError;
+  if (!updated?.length) return { ok: false, code: "already_decided" };
   // The admins' "approve this person" cards are settled by the decision, wherever it was made.
   const { error: settleError } = await client
     .from("notifications")

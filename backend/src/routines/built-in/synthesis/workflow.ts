@@ -9,7 +9,7 @@ import type { AgentRunRow } from "../../../types/tables";
 import { failSynthesisRun } from "./handle-run-failure";
 import { loadValidatedRunBundle, PILOT_RUN_BUNDLE_LIMITS } from "./load-run-bundle";
 import { loadSourceItemsByIds } from "./load-source-items";
-import { isStablePath, renderStepPrompt } from "./steps/render";
+import { isStablePath, MAX_LISTED_SOURCES, renderStepPrompt } from "./steps/render";
 import type { DimensionHint } from "./types";
 
 const UNIQUE_VIOLATION = "23505";
@@ -71,6 +71,10 @@ async function prepareStepRun(ctx: Parameters<WorkflowKind["prepareRun"]>[0]): P
   const { client, parent, step, run, outputs } = ctx;
   const bundle = await loadValidatedRunBundle({ runId: run.id, runKinds: ["step"], extraFiles: stepFiles(outputs), client, limits: PILOT_RUN_BUNDLE_LIMITS });
   const extras = extrasOf(parent);
+  const ids = extras.sourceItemIds ?? [];
+  const visibility = step.key === "gather" && ids.length > MAX_LISTED_SOURCES
+    ? await loadSourceItemsByIds<{ id: string; visibility: string }>(client, parent.workspace_id, ids, "id, visibility")
+    : new Map<string, { visibility: string }>();
   const prompt = renderStepPrompt(
     {
       key: step.key,
@@ -79,7 +83,8 @@ async function prepareStepRun(ctx: Parameters<WorkflowKind["prepareRun"]>[0]): P
       inputsFrom: step.inputsFrom,
       since: extras.since ?? null,
       documentPath: run.step_item?.type === "document" ? String(run.step_item.path ?? "") : undefined,
-      sourceItemIds: extras.sourceItemIds ?? [],
+      sourceItemIds: ids,
+      hiddenSourceItemIds: new Set(ids.filter((id) => visibility.get(id)?.visibility === "private")),
       dimensions: extras.dimensions,
     },
     { bundle, now: new Date() },

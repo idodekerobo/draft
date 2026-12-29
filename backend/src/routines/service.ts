@@ -4,6 +4,7 @@ import { CALENDAR_EVENTS_SCOPE } from "../connections/google/oauth";
 import { isConfigurableBuiltIn, parseBuiltInConfig, type BuiltInRoutineConfig } from "./built-in-config";
 import { captureProductEvent, type RoutineAttribution } from "../observability/product-analytics";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describeRoutineTriggers, routineProviders, type RoutineEventName, type RoutineListFilter, type RoutineWhen } from "draft-core/routines";
 import { routineRunStartOf, type RoutineRunStart } from "./run-start";
@@ -123,7 +124,7 @@ export interface Routine {
 type ConnectionInfo = Pick<ConnectionRow, "id" | "provider" | "status">;
 type RunInfo = Pick<AgentRunRow, "status" | "outcome" | "completed_at">;
 
-export type ScheduleErrorCode = "not_found" | "forbidden" | "gmail_not_connected" | "drive_not_connected" | "calendar_not_connected" | WhenRefusal["code"];
+export type ScheduleErrorCode = "not_found" | "forbidden" | "already_created" | "gmail_not_connected" | "drive_not_connected" | "calendar_not_connected" | WhenRefusal["code"];
 
 export class ScheduleServiceError extends Error {
   constructor(
@@ -158,6 +159,7 @@ function toRoutine(
   connection: ConnectionInfo | undefined,
   lastRun: RunInfo | null,
   updatedByName: string | null,
+  canEdit: boolean,
   agent: AgentRoutineInfo | null = null,
 ): Routine {
   const parsed = parseOrCustom(task);
@@ -186,7 +188,7 @@ function toRoutine(
     madeByAgent: task.created_via === "mcp" || task.created_via === "run",
     visibility: task.visibility,
     editable: definition.editable,
-    canEdit: false,
+    canEdit,
     connectionLabel: connection ? providerName(connection.provider) : null,
     needsReconnect,
     nextRunAt: task.enabled ? task.next_due_at : null,
@@ -377,6 +379,7 @@ async function buildRoutines(
   knownConnections?: Map<string, ConnectionInfo>,
   viewerId?: string,
 ): Promise<Routine[]> {
+  const canEdit = viewerId ? await canEditSchedules(workspaceId, viewerId) : false;
   const connectionIds = tasks.flatMap((task) => (task.connection_id ? [task.connection_id] : []));
   const editorIds = [
     ...new Set(tasks.flatMap((task) => [task.updated_by_user_id, task.created_by_user_id].filter((id): id is string => id !== null))),
@@ -432,6 +435,7 @@ async function buildRoutines(
         undefined,
         null,
         task.updated_by_user_id ? (names.get(task.updated_by_user_id) ?? null) : null,
+        canEdit,
         agent,
       );
       const linked = { ...routine, createdBySessionId: task.created_by_run_id ? (creatorSessions.get(task.created_by_run_id) ?? null) : null };
@@ -452,6 +456,7 @@ async function buildRoutines(
         connection,
         task.task_type === "synthesize_workspace" ? lastRun : null,
         task.updated_by_user_id ? (names.get(task.updated_by_user_id) ?? null) : null,
+        canEdit,
       ),
     ];
   });
@@ -472,10 +477,7 @@ function matchesFilter(task: ScheduledTaskRow, callerId: string | undefined, fil
 
 export async function listRoutines(workspaceId: string, callerId?: string, filter: RoutineListFilter = {}): Promise<Routine[]> {
   const tasks = (await loadTasks(workspaceId)).filter((task) => matchesFilter(task, callerId, filter));
-  const routines = await buildRoutines(workspaceId, tasks, undefined, callerId);
-  if (!callerId) return routines;
-  const canEdit = await canEditSchedules(workspaceId, callerId);
-  return routines.map((routine) => ({ ...routine, canEdit }));
+  return buildRoutines(workspaceId, tasks, undefined, callerId);
 }
 
 export interface RoutineTask {
@@ -668,6 +670,8 @@ export interface RunNowDeps {
   enqueue?: typeof enqueueEvent;
   drain?: () => Promise<void>;
   attribution?: RoutineAttribution;
+  /** The caller's id for this start. A repeat reports on the run it asked for, and starts again only if that one could not start. */
+  requestId?: string;
 }
 
 interface RunNowScope {
@@ -677,6 +681,28 @@ interface RunNowScope {
 }
 
 type RunNowEvent = Pick<AgentEventRow, "status" | "claimed_by_run_id" | "failure_code">;
+const COULD_NOT_START = new Set<AgentEventRow["status"]>(["skipped", "failed", "dead"]);
+const MAX_START_ATTEMPTS = 20;
+
+/**
+ * Stores the start under a key made from the caller's requestId. After a start that failed, the next key comes from the
+ * failed event, so two repeats at the same time still make one run.
+ */
+async function enqueueStart(client: SupabaseClient, enqueue: (dedupeKey: string) => ReturnType<typeof enqueueEvent>, workspaceId: string, taskId: string, requestId: string): Promise<{ id: string | null; isNew: boolean }> {
+  let key = `${taskId}:manual:${requestId}`;
+  for (let attempt = 0; attempt < MAX_START_ATTEMPTS; attempt++) {
+    const { id } = await enqueue(key);
+    if (id) return { id, isNew: true };
+    const { data, error } = await client.from("agent_event_inbox").select("id, status").eq("workspace_id", workspaceId).eq("dedupe_key", key).maybeSingle();
+    if (error) throw error;
+    const earlier = data as Pick<AgentEventRow, "id" | "status"> | null;
+    if (!earlier) return { id: null, isNew: false };
+    if (!COULD_NOT_START.has(earlier.status)) return { id: earlier.id, isNew: false };
+    key = `${taskId}:manual:${requestId}:${earlier.id}`;
+  }
+  return { id: null, isNew: false };
+}
+
 type RunNowDetails = { error?: unknown; detail?: Record<string, unknown>; agentRunId?: string };
 
 async function recordRunNow(scope: RunNowScope, code: string, message: string, details: RunNowDetails = {}): Promise<void> {
@@ -701,29 +727,29 @@ export async function runRoutineNow(workspaceId: string, taskId: string, userId:
   const scope: RunNowScope = { client, workspaceId, taskId };
 
   // The drain below runs the event, so the enqueue must not start a drain of its own.
+  const enqueue = (dedupeKey: string) => (deps.enqueue ?? enqueueEvent)(
+    client,
+    {
+      workspaceId,
+      scheduledTaskId: taskId,
+      origin: "manual",
+      eventName: "manual",
+      dedupeKey,
+      concurrencyKey: taskId,
+      payload: { type: "manual", requestedBy: userId },
+    },
+    { drain: async () => {} },
+  );
   let eventId: string | null = null;
+  let isNew = true;
   try {
-    eventId = (
-      await (deps.enqueue ?? enqueueEvent)(
-        client,
-        {
-          workspaceId,
-          scheduledTaskId: taskId,
-          origin: "manual",
-          eventName: "manual",
-          dedupeKey: `${taskId}:manual:${randomUUID()}`,
-          concurrencyKey: taskId,
-          payload: { type: "manual", requestedBy: userId },
-        },
-        { drain: async () => {} },
-      )
-    ).id;
+    ({ id: eventId, isNew } = await enqueueStart(client, enqueue, workspaceId, taskId, deps.requestId ?? randomUUID()));
   } catch (error) {
     return failRunNow(scope, "event_enqueue_failed", "Storing the run request failed", { error });
   }
   if (!eventId) return failRunNow(scope, "event_enqueue_failed", "The run request was not stored", { detail: { duplicate: true } });
 
-  await captureProductEvent(client, "routine_run_requested", {
+  if (isNew) await captureProductEvent(client, "routine_run_requested", {
     userId, workspaceId, key: eventId,
     properties: { routine_id: taskId, start_reason: "manual", source: deps.attribution?.via },
   });
@@ -801,14 +827,31 @@ export async function listRoutineRuns(
   };
 }
 
+const UNIQUE_VIOLATION = "23505";
+
+/** The routine a repeated create already made. Refuses when it was deleted, or when it is not what this request asks for. */
+async function routineMadeBefore(workspaceId: string, userId: string, taskKey: string, wanted: { config: AgentRoutineConfig; when: RoutineWhen; timing: Record<string, unknown> }): Promise<Routine> {
+  const { data, error } = await serviceClient.from("scheduled_tasks").select("*").eq("workspace_id", workspaceId).eq("task_type", "agent_routine").eq("task_key", taskKey).maybeSingle();
+  if (error) throw error;
+  const made = data as ScheduledTaskRow | null;
+  // "in 2 hours" names a later time on every try, so only an exact time is compared.
+  const isSameTime = !("at" in wanted.when) || Date.parse(made?.run_at ?? "") === Date.parse(String(wanted.timing.run_at));
+  const isSame = made && isSameTime && !made.deleted_at && made.created_by_user_id === userId
+    && made.schedule_kind === wanted.timing.schedule_kind && made.cron_expression === wanted.timing.cron_expression && made.timezone === wanted.timing.timezone
+    && isDeepStrictEqual(made.config_json, JSON.parse(JSON.stringify(wanted.config)));
+  if (!isSame) throw new ScheduleServiceError("already_created", undefined, "This routine was already created. Open it to change it.");
+  const [routine] = await buildRoutines(workspaceId, [made], undefined, userId);
+  return routine!;
+}
+
 /**
  * A once keeps its one time. A rule keeps its schedule, or the default one while the schedule is off, so turning
- * it back on is one edit.
+ * it back on is one edit. A repeat with the same requestId returns the routine the first call made.
  */
 export async function createAgentRoutine(
   workspaceId: string,
   creator: RoutineCreator,
-  input: { config: AgentRoutineConfig; when: RoutineWhen; enabled?: boolean },
+  input: { config: AgentRoutineConfig; when: RoutineWhen; enabled?: boolean; requestId?: string },
   now: Date = new Date(),
 ): Promise<Routine> {
   if (!(await canEditSchedules(workspaceId, creator.userId))) throw new ScheduleServiceError("forbidden");
@@ -864,7 +907,7 @@ export async function createAgentRoutine(
     .insert({
       workspace_id: workspaceId,
       task_type: "agent_routine",
-      task_key: randomUUID(),
+      task_key: input.requestId ?? randomUUID(),
       enabled,
       config_json: config,
       ...timing,
@@ -878,6 +921,7 @@ export async function createAgentRoutine(
     .select("*")
     .single();
   if (error) {
+    if (input.requestId && error.code === UNIQUE_VIOLATION) return routineMadeBefore(workspaceId, creator.userId, input.requestId, { config, when: input.when, timing });
     await recordError({
       workspaceId,
       operation: "commit",

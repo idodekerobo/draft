@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { claudeCredentialRules } from "draft-core/harnesses/claude/credential";
 import { saveCredential } from "../../credentials/harness-credential";
-import { homeModels, workspaceCredentialStore } from "../../draft-agent/models";
+import { homeModelCatalog, homeModels, isHomeModel, workspaceCredentialStore } from "../../draft-agent/models";
 import { fakeClient, fakeDb } from "../routines/fake-client";
 
 beforeAll(() => {
@@ -58,5 +58,26 @@ describe("the workspace credential store for pi", () => {
     const model = models.getModels("anthropic")[0]!;
     const result = await models.getAuth(model);
     expect(result?.auth.apiKey).toBe(TOKEN);
+  });
+});
+
+describe("the models a person can pick for Home", () => {
+  const models = homeModelCatalog();
+
+  it("puts the newest of each family first and marks only those", () => {
+    expect(models.slice(0, 4)).toEqual([
+      { id: "claude-fable-5-2", name: "Claude Fable 5.2 (latest)" },
+      { id: "claude-opus-5-6", name: "Claude Opus 5.6 (latest)" },
+      { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6 (latest)" },
+      { id: "claude-haiku-5-5", name: "Claude Haiku 5.5 (latest)" },
+    ]);
+    expect(models.slice(4).filter((model) => model.name.includes("latest"))).toEqual([]);
+  });
+
+  it("keeps the older models, newest first in each family, without dated copies", () => {
+    const opus = models.slice(4).map((model) => model.id).filter((id) => id.startsWith("claude-opus"));
+    expect(opus).toEqual(["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5"]);
+    expect(isHomeModel("claude-haiku-4-5")).toBe(true);
+    expect(models.some((model) => /\d{8}$/.test(model.id))).toBe(false);
   });
 });

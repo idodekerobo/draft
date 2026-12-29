@@ -81,3 +81,10 @@ apps/web/public/multiplayer-coding-demo-poster.jpg
 backend/src/sandbox/image/runner.mjs
 backend/src/sandbox/image/host.mjs
 backend/src/sandbox/image/computer.mjs
+
+# iOS build output, and the settings each build is made with
+apps/ios/build/
+apps/ios/DraftKit/.build/
+apps/ios/Config/Generated.xcconfig
+xcuserdata/
+*.xcuserstate

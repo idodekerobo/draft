@@ -316,7 +316,7 @@ export type AppRPCType = {
       deleteRoutine: { params: { id: string }; response: { ok: true } | { ok: false; code: string; field?: string; message?: string } };
 
       /** Start a run of one agent routine now, or queue it behind the run in progress. Failures carry the API error code and offending field. */
-      runRoutine: { params: { id: string }; response: { ok: true; outcome: RoutineRunOutcome } | { ok: false; code: string; field?: string; message?: string } };
+      runRoutine: { params: { id: string; requestId: string }; response: { ok: true; outcome: RoutineRunOutcome } | { ok: false; code: string; field?: string; message?: string } };
       getRoutineSlackChannels: { params: void; response: Array<{ id: string; name: string }> };
       getRoutineGithubRepos: { params: void; response: string[] };
       /** A repository's branches through the workspace's GitHub app. Null fields when GitHub is not connected or cannot reach it. */

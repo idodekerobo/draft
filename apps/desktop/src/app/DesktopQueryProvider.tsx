@@ -30,8 +30,8 @@ const api: DraftApi = {
     const result = await rpc.request.deleteRoutine({ id });
     if (!result.ok) throw new Error(result.message ?? toRoutineError(result.code, result.field).message);
   },
-  runRoutine: async (id) => {
-    const result = await rpc.request.runRoutine({ id });
+  runRoutine: async (id, requestId) => {
+    const result = await rpc.request.runRoutine({ id, requestId });
     if (!result.ok) throw new Error(result.message ?? toRoutineError(result.code, result.field).message);
     return result.outcome;
   },

@@ -6,6 +6,8 @@ export const MAX_FILES_PER_ROOM_MESSAGE = 10;
 export const MAX_ROOM_MESSAGE_CHARS = 20_000;
 export const MAX_ROOM_NAME_CHARS = 80;
 export const ROOM_PAGE_SIZE = 40;
+/** The same number as in `post_room_message`, which refuses a reply after this many. */
+export const MAX_REPLIES_PER_THREAD = 500;
 
 export const ROOM_VIDEO_TYPE = "video/mp4";
 export const ROOM_FILE_EXTENSIONS: readonly string[] = [...ATTACHMENT_EXTENSIONS, "mp4"];
@@ -145,6 +147,7 @@ export const ROOM_ERRORS = {
   member_not_found: 404,
   webhook_not_found: 404,
   room_archived: 409,
+  thread_full: 409,
   message_id_taken: 409,
   name_taken: 409,
   file_not_ready: 409,

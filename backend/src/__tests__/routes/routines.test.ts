@@ -318,7 +318,7 @@ describe("schedules routes", () => {
       const response = await patch("task-2", { enabled: false });
       expect(response.status).toBe(200);
       expect(tables.scheduled_tasks![1]).toMatchObject({ enabled: false, updated_by_user_id: "user-1" });
-      expect(await response.json()).toMatchObject({ enabled: false, nextRunAt: null, updatedByName: "Ido" });
+      expect(await response.json()).toMatchObject({ enabled: false, nextRunAt: null, updatedByName: "Ido", canEdit: true });
     });
 
     it("rebuilds cron and next_due_at when the schedule changes", async () => {
@@ -521,6 +521,15 @@ describe("schedules routes", () => {
       const response = await postRun();
       expect(response.status).toBe(202);
       expect(await response.json()).toEqual({ outcome: { status: "queued" } });
+    });
+
+    it("passes on the request id, and refuses one that is not a uuid", async () => {
+      const send = (body: unknown) => routeModule.RUN(Object.assign(new Request("http://internal.test", { method: "POST", body: JSON.stringify(body) }), { params: { id: "ws-1", taskId: "task-1" } }) as never);
+      runNow.mockResolvedValueOnce({ status: "queued" });
+      expect((await send({ requestId: "7E0F7C0E-52A1-4A55-9A53-0D6F3A1C2B10" })).status).toBe(202);
+      expect(runNow.mock.calls[0]![3]).toMatchObject({ requestId: "7e0f7c0e-52a1-4a55-9a53-0d6f3a1c2b10" });
+      expect((await send({ requestId: "again" })).status).toBe(400);
+      expect(runNow).toHaveBeenCalledTimes(1);
     });
 
     it("answers 202 with the run that started", async () => {

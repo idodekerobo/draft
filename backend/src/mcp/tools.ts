@@ -18,10 +18,10 @@ function gatewayFor(override?: McpGateway): McpGateway {
 async function resolveCallerWorkspaceId(userId: string): Promise<string | null> {
   const { data: user } = await serviceClient
     .from("users")
-    .select("primary_team_id")
+    .select("primary_team_id, status")
     .eq("id", userId)
-    .maybeSingle<{ primary_team_id: string | null }>();
-  if (!user?.primary_team_id) return null;
+    .maybeSingle<{ primary_team_id: string | null; status: string }>();
+  if (!user?.primary_team_id || user.status === "disabled") return null;
 
   const { data: workspace } = await serviceClient
     .from("workspaces")

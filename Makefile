@@ -16,6 +16,32 @@ stop:
 	-lsof -ti:3001 | xargs kill -9 2>/dev/null || true
 	@echo "All services stopped."
 
+# ── iPhone app ───────────────────────────────────────────────────────────────
+#
+#   make run-ios                       # builds and opens the app in a simulator, on staging
+#   make run-ios phone=1               # the same on a connected iPhone
+#   make run-ios env=production        # the app that talks to production
+#   make seed-ios / make unseed-ios    # makes or deletes a test team on staging
+#   make test-ios                      # unit tests, then the app's tests as that team
+#
+# Staging needs the local backend: make run-local
+
+.PHONY: run-ios seed-ios unseed-ios test-ios
+
+run-ios:
+	@bash apps/ios/scripts/run.sh $(if $(phone),phone,simulator) $(if $(env),$(env),staging) "$(name)"
+
+seed-ios:
+	@bun --env-file=.env.staging run apps/ios/scripts/seed.ts
+
+unseed-ios:
+	@bun --env-file=.env.staging run apps/ios/scripts/seed.ts --delete
+
+test-ios:
+	cd apps/ios/DraftKit && swift test
+	bash apps/ios/scripts/configure.sh staging
+	bash apps/ios/scripts/test.sh "$(if $(name),name=$(name),name=iPhone 17 Pro)"
+
 # ── Dev CLI Refresh ──────────────────────────────────────────────────────────
 #
 #   make dev-refresh

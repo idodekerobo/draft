@@ -69,6 +69,7 @@ export const RoomMessageView = memo(function RoomMessageView({ message, grouped,
       {!grouped && (
         <div className="ui-room-message__top">
           <strong>{author}</strong>
+          {message.authorKind === "agent" && <span className="ui-room-message__tag">{appNameOf(message) ? "App" : "Agent"}</span>}
           <time className="ui-muted" dateTime={message.createdAt}>{clock(message.createdAt)}</time>
         </div>
       )}

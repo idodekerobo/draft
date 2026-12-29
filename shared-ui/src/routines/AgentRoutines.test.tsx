@@ -281,6 +281,20 @@ describe("creating a routine", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
+  it("sends the same request id when Create is pressed again", async () => {
+    const { createRoutine } = setup({ createRoutine: async () => { throw new Error("Could not reach Draft."); } });
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "New routine" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "x" } });
+    fireEvent.change(within(dialog).getByLabelText("What should it do?"), { target: { value: "y" } });
+    for (let press = 0; press < 2; press++) await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Create routine" })));
+    const ids = createRoutine.mock.calls.map((call) => (call[0] as CreateRoutineInput).requestId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]!);
+  });
+
   it("shows a time that has already passed beside When it runs", async () => {
     setup({ createRoutine: async () => { throw toRoutineError("in_the_past"); } });
     await ready();
@@ -557,7 +571,21 @@ describe("run now and edit rights", () => {
     const { runRoutine } = setup();
     await ready();
     fireEvent.click(screen.getByRole("button", { name: /Run .* now/ }));
-    await waitFor(() => expect(runRoutine).toHaveBeenCalledWith("digest"));
+    await waitFor(() => expect(runRoutine).toHaveBeenCalledWith("digest", expect.any(String)));
+  });
+
+  it("keeps the request id until a start is answered, then uses a new one", async () => {
+    let answers = 0;
+    const { runRoutine } = setup({ runRoutine: async () => { if (++answers === 1) throw new Error("Could not reach Draft."); return { status: "started", runId: "run-1", sessionId: "s-1" }; } });
+    await ready();
+    for (const press of [1, 2, 3]) {
+      await waitFor(() => expect((screen.getByRole("button", { name: /Run .* now/ }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: /Run .* now/ }));
+      await waitFor(() => expect(runRoutine).toHaveBeenCalledTimes(press));
+    }
+    const [first, second, third] = (runRoutine.mock.calls as unknown as Array<[string, string]>).map((call) => call[1]);
+    expect(second).toBe(first!);
+    expect(third).not.toBe(second!);
   });
 
   it("hides Run now and editing for a person with view-only access", async () => {

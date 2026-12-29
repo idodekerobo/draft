@@ -28,7 +28,8 @@ export interface DraftApi {
   deleteRoutine(id: string): Promise<void>;
   /** One routine's runs, 50 at a time; `before` is the last shown run's cursor (see routineRunCursor). */
   getRoutineRuns(id: string, before?: string): Promise<RoutineRun[]>;
-  runRoutine?(id: string): Promise<RoutineRunOutcome>;
+  /** A repeat with the same requestId reports on the run it already started. */
+  runRoutine?(id: string, requestId: string): Promise<RoutineRunOutcome>;
   /** A run of a routine or of synthesis, with its steps. */
   getRunDetail?(runId: string): Promise<RunDetail>;
   /** A page of a step run's transcript. */

@@ -73,9 +73,21 @@ Every component that waits for data shows a skeleton while it first loads. A bar
 
 Web connects every hosted tool, including Slack and its channels. Desktop retains repository selection, editing, session mode, history, profile switching, and native window controls. Both Connections pages support client-side trimmed case-insensitive search through provider names and agent aliases. Search does not affect connection state or leave the client. Onboarding lists remain unfiltered.
 
+## iPhone app
+
+The app in `apps/ios` follows this document with native SwiftUI parts. Colors, words, themes and loading rules are the same. These points differ:
+
+- **Type:** use the system text styles, so text grows with the person's setting. The pixel sizes above are for web and desktop.
+- **Corners:** use 10px for controls and 14px for cards. System lists keep their own shape.
+- **Press:** buttons Draft draws shrink to 0.98 in 120ms, through the styles in `App/Common/Look.swift`. With reduced motion they only fade.
+- **Skeletons:** build them from the bones in `App/Common/Skeletons.swift`. They pulse instead of shimmer, and appear after 150ms so a quick answer shows none. Spinners are for actions, such as opening a file, and for older items at the end of a list.
+- **Saved content:** a page shows what it last had and refreshes behind it. Chats and Home chat are saved on the phone. Pages under More stay in memory until sign-out.
+- **Instant changes:** show a change at once when it is easy to undo and rarely fails, such as a routine switch or a message. Put it back and say why when the save fails. A decision, such as approving a person, waits for the server.
+
 ## Decision log
 
 - Require a content-shaped loading skeleton for every component that waits for data.
+- Keep native type sizes and rounder corners on iPhone, and share everything else.
 - Adopt warm paper and charcoal surfaces with restrained orange accents across shared components.
 - Preserve Light / Dark / System and the `draft.theme` key.
 - Add opt-in shared `ToolList` search for Connections only.

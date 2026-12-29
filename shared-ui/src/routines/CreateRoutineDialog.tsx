@@ -55,6 +55,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
     toolsHarness.current = agent.harness;
     setCapabilities((current) => ({ ...current, builtInTools: defaultRoutineBuiltInTools(agent.harness) }));
   }, [agent.harness]);
+  const [requestId] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ field?: string; message: string } | null>(null);
 
@@ -74,6 +75,7 @@ export function CreateRoutineDialog({ onClose, onCreate, agents = {}, connectedP
     setError(null);
     try {
       await onCreate({
+        requestId,
         title: agent.title.trim(),
         prompt: agent.prompt.trim(),
         harness: agent.harness,

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ROOM_ERRORS, ROOM_PAGE_SIZE, type Room, type RoomErrorCode, type RoomKind, type RoomMessage, type RoomRead, type RoomTopMessage } from "draft-core/rooms";
+import { MAX_REPLIES_PER_THREAD, ROOM_ERRORS, ROOM_PAGE_SIZE, type Room, type RoomErrorCode, type RoomKind, type RoomMessage, type RoomRead, type RoomTopMessage } from "draft-core/rooms";
 
 /** A refusal the person or agent can act on, such as a room they may not read. */
 export class RoomError extends Error {
@@ -78,7 +78,7 @@ const toMessage = (row: MessageRow): RoomMessage => ({
 export async function readThread(client: SupabaseClient, input: { workspaceId: string; userId: string; roomId: string; rootId: string }): Promise<RoomMessage[]> {
   await assertRoomReader(client, input.workspaceId, input.userId, input.roomId);
   const { data, error } = await client.from("room_messages").select(MESSAGE_COLUMNS)
-    .eq("room_id", input.roomId).eq("thread_root_id", input.rootId).is("deleted_at", null).order("seq").limit(500);
+    .eq("room_id", input.roomId).eq("thread_root_id", input.rootId).is("deleted_at", null).order("seq").limit(MAX_REPLIES_PER_THREAD);
   if (error) throw error;
   return (data as unknown as MessageRow[]).map(toMessage);
 }

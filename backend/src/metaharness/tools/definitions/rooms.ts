@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_FILES_PER_ROOM_MESSAGE, MAX_ROOM_MESSAGE_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
+import { MAX_FILES_PER_ROOM_MESSAGE, MAX_REPLIES_PER_THREAD, MAX_ROOM_MESSAGE_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
 import { ANY_RUN, callerRun, findToolPermission, type DraftToolLimits, type ToolCaller } from "draft-core/tools";
 import { z } from "zod";
 import { loadDisplayNames } from "../../../routes/session-display-names";
@@ -21,6 +21,7 @@ const REFUSALS: Record<string, string> = {
   message_empty: "Give text, files, or both.",
   too_many_files: `A message takes up to ${MAX_FILES_PER_ROOM_MESSAGE} files.`,
   room_archived: "That room is archived.",
+  thread_full: `That thread has ${MAX_REPLIES_PER_THREAD} replies and takes no more. Post in the room instead.`,
 };
 
 async function refusing(run: () => Promise<ToolHandlerResult>): Promise<ToolHandlerResult> {

@@ -48,6 +48,7 @@ export function toRoutineError(code: string, field?: string): RoutineError {
   if (control) return new RoutineError(FIELD_MESSAGES[control]!, control);
   if (code === "invalid_schedule") return new RoutineError("Choose a valid schedule and try again.", "when");
   if (code === "forbidden") return new RoutineError("You can’t change routines in this workspace.");
+  if (code === "already_created") return new RoutineError("This routine was already created. Refresh and open it to change it.");
   if (code === "already_running") return new RoutineError("This routine is already running.");
   if (code === "codex_login_busy") return new RoutineError("Another Codex run is using the login. Try again when it finishes.");
   if (code === "run_failed") return new RoutineError("The run could not start. Try again.");

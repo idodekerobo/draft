@@ -54,6 +54,12 @@ begin
   ) then
     raise exception 'thread_not_found';
   end if;
+  -- The replies route shows the first 500, so one more would never be seen. The room lock makes the count exact.
+  if p_thread_root_id is not null and (
+    select count(*) from public.room_messages m where m.thread_root_id = p_thread_root_id and m.deleted_at is null
+  ) >= 500 then
+    raise exception 'thread_full';
+  end if;
 
   update public.rooms set last_seq = last_seq + 1, last_change_seq = last_change_seq + 1, updated_at = now()
   where id = p_room_id returning * into v_room;

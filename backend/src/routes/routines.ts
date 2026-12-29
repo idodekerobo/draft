@@ -21,6 +21,15 @@ type ScheduleRequest = Bun.BunRequest<"/workspaces/:id/schedules/:taskId">;
 type RunsRequest = Bun.BunRequest<"/workspaces/:id/schedules/:taskId/runs">;
 type RunRequest = Bun.BunRequest<"/workspaces/:id/schedules/:taskId/run">;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Takes the caller's requestId off a body. It names one press of a button, so a repeat of that press does its work once. */
+function takeRequestId(body: unknown): { ok: true; requestId?: string; rest: unknown } | { ok: false } {
+  if (typeof body !== "object" || body === null || Array.isArray(body) || !("requestId" in body)) return { ok: true, rest: body };
+  const { requestId, ...rest } = body;
+  return typeof requestId === "string" && UUID.test(requestId) ? { ok: true, requestId: requestId.toLowerCase(), rest } : { ok: false };
+}
+
 const LIST_FILTER_KEYS = ["kind", "status", "createdBy"];
 
 /** Reads kind, status and createdBy from the query string. Other parameters are ignored. */
@@ -147,17 +156,19 @@ export const POST = withAuth<SchedulesRequest>(async (req, caller) => {
   } catch {
     return Response.json({ error: "invalid_json" }, { status: 400 });
   }
-  const validation = validateCreate(body);
+  const request = takeRequestId(body);
+  if (!request.ok) return Response.json({ error: "invalid_body", field: "requestId" }, { status: 400 });
+  const validation = validateCreate(request.rest);
   if (!validation.ok) return Response.json({ error: "invalid_body", field: validation.field }, { status: 400 });
 
   try {
     const agentProblem = await routineAgentProblem(serviceClient, workspaceId, validation.config.harness);
     if (agentProblem) return Response.json({ error: agentProblem.code, message: agentProblem.message, field: "harness" }, { status: 409 });
-    return Response.json(await createAgentRoutine(workspaceId, personCreator(caller.userId, callSurface(req)), validation), { status: 201 });
+    return Response.json(await createAgentRoutine(workspaceId, personCreator(caller.userId, callSurface(req)), { ...validation, requestId: request.requestId }), { status: 201 });
   } catch (error) {
     if (error instanceof ScheduleServiceError) {
       if (error.code === "forbidden") return Response.json({ error: "forbidden" }, { status: 403 });
-      return Response.json({ error: error.code, message: error.message, field: error.field }, { status: 400 });
+      return Response.json({ error: error.code, message: error.message, field: error.field }, { status: error.code === "already_created" ? 409 : 400 });
     }
     recordRouteError({ workspaceId, operation: "commit", errorCode: "schedules_create_failed", error });
     return Response.json({ error: "schedules_create_failed" }, { status: 500 });
@@ -185,8 +196,11 @@ export const RUN = withAuth<RunRequest>(async (req, caller) => {
   const { id: workspaceId, taskId } = req.params;
   const denied = await assertWorkspaceAccess(workspaceId, caller.userId);
   if (denied) return denied;
+  // The body is optional: older apps send none.
+  const request = takeRequestId(await req.json().catch(() => null));
+  if (!request.ok) return Response.json({ error: "invalid_body", field: "requestId" }, { status: 400 });
   try {
-    const outcome = await runRoutineNow(workspaceId, taskId, caller.userId, { attribution: { via: callSurface(req) } });
+    const outcome = await runRoutineNow(workspaceId, taskId, caller.userId, { attribution: { via: callSurface(req) }, requestId: request.requestId });
     if (outcome.status === "failed" && outcome.code === "routine_lease_busy") return Response.json({ error: "codex_login_busy", outcome }, { status: 409 });
     if (outcome.status === "failed") return Response.json({ error: "run_failed", outcome }, { status: 502 });
     return Response.json({ outcome }, { status: 202 });
