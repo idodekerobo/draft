@@ -26,7 +26,7 @@ async function remove() {
   const { data } = await db.from("room_files").select("storage_path").eq("workspace_id", team.workspaceId);
   if (data?.length) await db.storage.from("room-files").remove(data.map((one) => one.storage_path));
   // Runs hold on to the context version and the routine they used, so they go before the workspace does.
-  for (const [table, one] of [["agent_runs", "steps"], ["agent_runs", "runs"], ["sessions", "all"], ["scheduled_tasks", "all"]] as const) {
+  for (const [table, one] of [["agent_event_inbox", "all"], ["agent_runs", "steps"], ["agent_runs", "runs"], ["sessions", "all"], ["scheduled_tasks", "all"]] as const) {
     const all = db.from(table).delete().eq("workspace_id", team.workspaceId);
     const { error } = await (one === "steps" ? all.not("parent_run_id", "is", null) : all);
     if (error) throw error;
