@@ -18,3 +18,6 @@ begin
   return new;
 end;
 $$;
+
+revoke all on function handle_new_auth_user() from public, anon, authenticated;
+grant execute on function handle_new_auth_user() to service_role;

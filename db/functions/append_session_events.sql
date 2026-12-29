@@ -107,5 +107,5 @@ begin
 end;
 $$;
 
-revoke all on function append_session_events(uuid, uuid, text, jsonb) from public;
+revoke all on function append_session_events(uuid, uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function append_session_events(uuid, uuid, text, jsonb) to service_role;

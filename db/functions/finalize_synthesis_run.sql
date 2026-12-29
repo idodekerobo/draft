@@ -67,5 +67,5 @@ begin
 end;
 $$;
 
-revoke all on function finalize_synthesis_run(uuid, text, text, text, jsonb) from public;
+revoke all on function finalize_synthesis_run(uuid, text, text, text, jsonb) from public, anon, authenticated;
 grant execute on function finalize_synthesis_run(uuid, text, text, text, jsonb) to service_role;

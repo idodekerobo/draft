@@ -133,7 +133,7 @@ $$;
 revoke all on function upsert_source_item(
   uuid, uuid, text, text, text, timestamptz, text, text, jsonb, jsonb, text, text, uuid,
   text, timestamptz, timestamptz, uuid
-) from public;
+) from public, anon, authenticated;
 grant execute on function upsert_source_item(
   uuid, uuid, text, text, text, timestamptz, text, text, jsonb, jsonb, text, text, uuid,
   text, timestamptz, timestamptz, uuid

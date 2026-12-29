@@ -19,5 +19,5 @@ begin
 end;
 $$;
 
-revoke all on function release_embedded_agent(uuid, text, bigint) from public;
+revoke all on function release_embedded_agent(uuid, text, bigint) from public, anon, authenticated;
 grant execute on function release_embedded_agent(uuid, text, bigint) to service_role;

@@ -54,5 +54,5 @@ begin
 end;
 $$;
 
-revoke all on function claim_agent_event_inbox(int, int) from public;
+revoke all on function claim_agent_event_inbox(int, int) from public, anon, authenticated;
 grant execute on function claim_agent_event_inbox(int, int) to service_role;

@@ -54,5 +54,5 @@ begin
 end;
 $$;
 
-revoke all on function claim_pending_summary_sessions(uuid, int, int) from public;
+revoke all on function claim_pending_summary_sessions(uuid, int, int) from public, anon, authenticated;
 grant execute on function claim_pending_summary_sessions(uuid, int, int) to service_role;

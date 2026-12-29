@@ -81,5 +81,5 @@ begin
 end;
 $$;
 
-revoke all on function create_session_input(uuid, uuid, uuid, text, text, jsonb, text) from public;
+revoke all on function create_session_input(uuid, uuid, uuid, text, text, jsonb, text) from public, anon, authenticated;
 grant execute on function create_session_input(uuid, uuid, uuid, text, text, jsonb, text) to service_role;

@@ -67,5 +67,5 @@ begin
 end;
 $$;
 
-revoke all on function disconnect_connection(uuid, text, uuid, text) from public;
+revoke all on function disconnect_connection(uuid, text, uuid, text) from public, anon, authenticated;
 grant execute on function disconnect_connection(uuid, text, uuid, text) to service_role;

@@ -26,5 +26,5 @@ begin
 end;
 $$;
 
-revoke all on function renew_embedded_agent(uuid, text, bigint, interval) from public;
+revoke all on function renew_embedded_agent(uuid, text, bigint, interval) from public, anon, authenticated;
 grant execute on function renew_embedded_agent(uuid, text, bigint, interval) to service_role;

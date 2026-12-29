@@ -30,5 +30,5 @@ as $$
   limit p_limit;
 $$;
 
-revoke all on function sessions_to_capture(timestamptz, integer) from public;
+revoke all on function sessions_to_capture(timestamptz, integer) from public, anon, authenticated;
 grant execute on function sessions_to_capture(timestamptz, integer) to service_role;

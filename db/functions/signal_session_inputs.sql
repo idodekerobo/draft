@@ -35,3 +35,6 @@ begin
   return null;
 end;
 $$;
+
+revoke all on function signal_session_inputs() from public, anon, authenticated;
+grant execute on function signal_session_inputs() to service_role;

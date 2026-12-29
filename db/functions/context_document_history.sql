@@ -44,5 +44,5 @@ as $$
   limit greatest(p_limit, 1);
 $$;
 
-revoke all on function context_document_history(uuid, text, integer, integer) from public;
+revoke all on function context_document_history(uuid, text, integer, integer) from public, anon, authenticated;
 grant execute on function context_document_history(uuid, text, integer, integer) to service_role;

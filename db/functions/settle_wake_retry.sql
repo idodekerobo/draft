@@ -12,5 +12,5 @@ as $$
   where id = p_session_id;
 $$;
 
-revoke all on function settle_wake_retry(uuid, boolean) from public;
+revoke all on function settle_wake_retry(uuid, boolean) from public, anon, authenticated;
 grant execute on function settle_wake_retry(uuid, boolean) to service_role;

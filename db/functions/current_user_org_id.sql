@@ -9,3 +9,6 @@ set search_path = public
 as $$
   select organization_id from public.users where id = auth.uid();
 $$;
+
+revoke all on function current_user_org_id() from public, anon, authenticated;
+grant execute on function current_user_org_id() to authenticated, service_role;

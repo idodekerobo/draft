@@ -43,5 +43,5 @@ begin
 end;
 $$;
 
-revoke all on function answer_question(uuid, uuid, uuid, text) from public;
+revoke all on function answer_question(uuid, uuid, uuid, text) from public, anon, authenticated;
 grant execute on function answer_question(uuid, uuid, uuid, text) to service_role;

@@ -140,5 +140,5 @@ begin
 end;
 $$;
 
-revoke all on function act_on_notification(uuid, uuid, uuid, text) from public;
+revoke all on function act_on_notification(uuid, uuid, uuid, text) from public, anon, authenticated;
 grant execute on function act_on_notification(uuid, uuid, uuid, text) to service_role;

@@ -116,5 +116,5 @@ begin
 end;
 $$;
 
-revoke all on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid, uuid, jsonb) from public;
+revoke all on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid, uuid, jsonb) from public, anon, authenticated;
 grant execute on function commit_context_write(uuid, uuid, jsonb, text, text, text, uuid, uuid, jsonb) to service_role;

@@ -38,5 +38,5 @@ begin
 end;
 $$;
 
-revoke all on function save_harness_credential(uuid, text, bytea, text, uuid) from public;
+revoke all on function save_harness_credential(uuid, text, bytea, text, uuid) from public, anon, authenticated;
 grant execute on function save_harness_credential(uuid, text, bytea, text, uuid) to service_role;

@@ -70,5 +70,5 @@ begin
 end;
 $$;
 
-revoke all on function deliver_watch_result(uuid, jsonb, text, text) from public;
+revoke all on function deliver_watch_result(uuid, jsonb, text, text) from public, anon, authenticated;
 grant execute on function deliver_watch_result(uuid, jsonb, text, text) to service_role;

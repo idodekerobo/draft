@@ -9,5 +9,5 @@ as $$
   select id from public.people where workspace_id = p_workspace_id and user_id = auth.uid();
 $$;
 
-revoke all on function current_user_person_id(uuid) from public;
+revoke all on function current_user_person_id(uuid) from public, anon, authenticated;
 grant execute on function current_user_person_id(uuid) to authenticated, service_role;

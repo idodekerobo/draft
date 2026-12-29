@@ -51,5 +51,5 @@ begin
 end;
 $$;
 
-revoke all on function transition_session_input(uuid, uuid, text[], text, text, bigint) from public;
+revoke all on function transition_session_input(uuid, uuid, text[], text, text, bigint) from public, anon, authenticated;
 grant execute on function transition_session_input(uuid, uuid, text[], text, text, bigint) to service_role;

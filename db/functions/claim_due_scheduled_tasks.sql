@@ -53,5 +53,5 @@ begin
 end;
 $$;
 
-revoke all on function claim_due_scheduled_tasks(timestamptz, int, int) from public;
+revoke all on function claim_due_scheduled_tasks(timestamptz, int, int) from public, anon, authenticated;
 grant execute on function claim_due_scheduled_tasks(timestamptz, int, int) to service_role;

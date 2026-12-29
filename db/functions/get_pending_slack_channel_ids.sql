@@ -20,5 +20,5 @@ as $$
   limit greatest(1, least(p_limit, 500));
 $$;
 
-revoke all on function get_pending_slack_channel_ids(uuid, uuid, text, int) from public;
+revoke all on function get_pending_slack_channel_ids(uuid, uuid, text, int) from public, anon, authenticated;
 grant execute on function get_pending_slack_channel_ids(uuid, uuid, text, int) to service_role;
