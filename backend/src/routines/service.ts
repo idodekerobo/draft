@@ -158,6 +158,7 @@ function toRoutine(
   connection: ConnectionInfo | undefined,
   lastRun: RunInfo | null,
   updatedByName: string | null,
+  canEdit: boolean,
   agent: AgentRoutineInfo | null = null,
 ): Routine {
   const parsed = parseOrCustom(task);
@@ -186,7 +187,7 @@ function toRoutine(
     madeByAgent: task.created_via === "mcp" || task.created_via === "run",
     visibility: task.visibility,
     editable: definition.editable,
-    canEdit: false,
+    canEdit,
     connectionLabel: connection ? providerName(connection.provider) : null,
     needsReconnect,
     nextRunAt: task.enabled ? task.next_due_at : null,
@@ -377,6 +378,7 @@ async function buildRoutines(
   knownConnections?: Map<string, ConnectionInfo>,
   viewerId?: string,
 ): Promise<Routine[]> {
+  const canEdit = viewerId ? await canEditSchedules(workspaceId, viewerId) : false;
   const connectionIds = tasks.flatMap((task) => (task.connection_id ? [task.connection_id] : []));
   const editorIds = [
     ...new Set(tasks.flatMap((task) => [task.updated_by_user_id, task.created_by_user_id].filter((id): id is string => id !== null))),
@@ -432,6 +434,7 @@ async function buildRoutines(
         undefined,
         null,
         task.updated_by_user_id ? (names.get(task.updated_by_user_id) ?? null) : null,
+        canEdit,
         agent,
       );
       const linked = { ...routine, createdBySessionId: task.created_by_run_id ? (creatorSessions.get(task.created_by_run_id) ?? null) : null };
@@ -452,6 +455,7 @@ async function buildRoutines(
         connection,
         task.task_type === "synthesize_workspace" ? lastRun : null,
         task.updated_by_user_id ? (names.get(task.updated_by_user_id) ?? null) : null,
+        canEdit,
       ),
     ];
   });
@@ -472,10 +476,7 @@ function matchesFilter(task: ScheduledTaskRow, callerId: string | undefined, fil
 
 export async function listRoutines(workspaceId: string, callerId?: string, filter: RoutineListFilter = {}): Promise<Routine[]> {
   const tasks = (await loadTasks(workspaceId)).filter((task) => matchesFilter(task, callerId, filter));
-  const routines = await buildRoutines(workspaceId, tasks, undefined, callerId);
-  if (!callerId) return routines;
-  const canEdit = await canEditSchedules(workspaceId, callerId);
-  return routines.map((routine) => ({ ...routine, canEdit }));
+  return buildRoutines(workspaceId, tasks, undefined, callerId);
 }
 
 export interface RoutineTask {

@@ -318,7 +318,7 @@ describe("schedules routes", () => {
       const response = await patch("task-2", { enabled: false });
       expect(response.status).toBe(200);
       expect(tables.scheduled_tasks![1]).toMatchObject({ enabled: false, updated_by_user_id: "user-1" });
-      expect(await response.json()).toMatchObject({ enabled: false, nextRunAt: null, updatedByName: "Ido" });
+      expect(await response.json()).toMatchObject({ enabled: false, nextRunAt: null, updatedByName: "Ido", canEdit: true });
     });
 
     it("rebuilds cron and next_due_at when the schedule changes", async () => {

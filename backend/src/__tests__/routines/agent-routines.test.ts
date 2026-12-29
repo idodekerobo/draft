@@ -61,6 +61,14 @@ describe("agent routines", () => {
     expect(db.tables.scheduled_tasks![0]).toMatchObject({ next_due_at: "2026-10-28T09:00:00.000Z" });
   });
 
+  it("says the same about who may edit in a save as in the list", async () => {
+    const created = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
+    const saved = await updateRoutine((await getRoutineTask("ws-1", created.id))!, { enabled: false }, "user-1", NOW);
+    const [listed] = await listRoutines("ws-1", "user-1");
+    expect([created.canEdit, saved.canEdit, listed!.canEdit]).toEqual([true, true, true]);
+    expect((await listRoutines("ws-1"))[0]!.canEdit).toBe(false);
+  });
+
   it("turns the schedule off and on with when, and sets the triggers it names", async () => {
     const routine = await createAgentRoutine("ws-1", creator, { config, when: daily }, NOW);
     const off = await updateRoutine((await getRoutineTask("ws-1", routine.id))!, { when: { schedule: null } }, "user-1", NOW);

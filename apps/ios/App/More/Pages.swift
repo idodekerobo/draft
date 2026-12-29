@@ -65,7 +65,7 @@ final class Pages {
             var saved = try await api.update(routine: id, ["enabled": .bool(isOn)])
             change { rows in
                 guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
-                // Only the list knows what this person may do. The answer to a save always says no.
+                // An older server says in the answer to a save that nobody may edit, so the list decides.
                 saved.canEdit = rows[index].canEdit
                 rows[index] = saved
             }
