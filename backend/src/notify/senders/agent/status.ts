@@ -4,7 +4,7 @@ import { loadDeliveryStatus, type StatusOptions } from "../../outbound/delivery/
 import { messageFailure, type MessageResult } from "./result";
 export async function agentNotificationStatus(client: SupabaseClient, caller: ToolCaller, input: { notificationId: string }, options: StatusOptions): Promise<MessageResult<Awaited<ReturnType<typeof loadDeliveryStatus>>>> {
   const run = callerRun(caller);
-  if (run && !findToolPermission(run, "people.notification_status")) return messageFailure("not_permitted", "This run may not read notification status.");
+  if (run && !findToolPermission(run, "notifications.status")) return messageFailure("not_permitted", "This run may not read notification status.");
   const workspaceId = caller.workspaceId;
   const origin = caller.origin;
   const callerUserId = origin.kind === "run" ? origin.run.onBehalfOf : origin.userId;

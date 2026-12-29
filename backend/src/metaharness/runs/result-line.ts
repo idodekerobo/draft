@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+/** `people.notify` is the earlier name of `notifications.send`. Past runs still carry it. */
+const SEND_TOOLS = ["notifications.send", "people.notify"];
+
 interface ActionCall {
   agent_run_id: string;
   tool_name: string;
@@ -23,10 +26,10 @@ export function runResultLine(calls: ReadonlyArray<ActionCall>): string | null {
       const channel = call.result_summary?.match(/^Posted in (#.+)$/)?.[1];
       if (channel) channels.add(channel);
     }
-    if (call.tool_name === "people.notify" && /(?:^|, )slack: sent(?:,|$)/.test(call.result_summary ?? "")) {
+    if (SEND_TOOLS.includes(call.tool_name) && /(?:^|, )slack: sent(?:,|$)/.test(call.result_summary ?? "")) {
       if (typeof call.arguments.personId === "string") people.add(call.arguments.personId);
     }
-    if (call.tool_name === "people.notify" && /(?:^|, )email: (?:sent|delivered|delayed)(?:,|$)/.test(call.result_summary ?? "")) {
+    if (SEND_TOOLS.includes(call.tool_name) && /(?:^|, )email: (?:sent|delivered|delayed)(?:,|$)/.test(call.result_summary ?? "")) {
       if (typeof call.arguments.personId === "string") emailed.add(call.arguments.personId);
     }
     if (call.tool_name === "context.write" && call.result_summary?.startsWith("wrote ")) {
@@ -51,7 +54,7 @@ export async function loadRunResults(
   const { data, error } = await client.from("agent_run_tool_calls")
     .select("agent_run_id, tool_name, status, arguments, result_summary")
     .eq("workspace_id", workspaceId).in("agent_run_id", runs.map((run) => run.id))
-    .eq("status", "ok").in("tool_name", ["connections.post", "rooms.post", "people.notify", "context.write"]);
+    .eq("status", "ok").in("tool_name", ["connections.post", "rooms.post", ...SEND_TOOLS, "context.write"]);
   if (error) throw error;
   const grouped = new Map<string, ActionCall[]>();
   for (const call of (data ?? []) as ActionCall[]) {

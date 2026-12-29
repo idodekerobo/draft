@@ -12,7 +12,7 @@ import { htmlToText, renderEmail, MAX_EMAIL_HTML_CHARS } from "../../outbound/ch
 import type { NotifyChannel } from "../../outbound/delivery/types";
 import { messageFailure, type MessageResult } from "./result";
 import { isSynthesisRun } from "draft-core/run-spec";
-import { checkQuestionFields, countOpenQuestions, findOpenQuestion, MAX_OPEN_QUESTIONS_PER_PERSON, settleQuestion } from "./question";
+import { checkQuestionFields, countOpenQuestions, findOpenQuestion, MAX_OPEN_QUESTIONS_PER_PERSON } from "./question";
 
 const MAX_NOTIFICATION_TEXT_CHARS = 10_000;
 
@@ -30,8 +30,6 @@ export const agentMessageSchema = z.object({
   channels: z.array(z.enum(NOTIFY_CHANNELS)).min(1).optional().describe("Where to send. Omit to use the person's own channels."),
   type: z.enum(["message", "todo", "question"]).optional().describe("message (the default) just tells them. todo also puts a card on their Home that they mark Done, or Not mine if it is not theirs. A todo needs sourceItemId and quote. question puts a card on their Home with an answer box, for something only they can decide. A question needs key."),
   key: z.string().regex(/^[a-z0-9_.-]{3,120}$/).optional().describe("question only. A stable key for this question, such as customer.big.pilot_status, so a later run finds the open card instead of asking again."),
-  answer: z.string().min(1).max(2000).optional().describe("question only. Settles the open question with this key and closes its card. Cite the sources in evidence. A question a person answered cannot be changed this way."),
-  evidence: z.array(z.object({ sourceItemId: z.string().uuid(), quote: z.string().max(500).optional() })).max(10).optional().describe("question only. With answer: the sources that settle it."),
   sourceItemId: z.string().uuid().optional().describe("todo only. The source the to-do came from, from sources.search. A private source is allowed only if it is yours."),
   quote: z.string().min(1).max(500).optional().describe("todo only. The exact words from the source that assign the to-do to this person."),
   matchedIdentityId: z.string().uuid().optional().describe("todo only. The id of the person's identity (from people.find) that matched the name in the source, so a wrong match can be traced."),
@@ -53,25 +51,24 @@ export async function sendAgentMessage(client: SupabaseClient, channels: Record<
 
   const run = callerRun(caller);
   if (run) {
-    const permission = findToolPermission(run, "people.notify");
+    const permission = findToolPermission(run, "notifications.send");
     if (!permission) return messageFailure("not_permitted", "This run may not notify people.");
-    const limits = permission.limits as DraftToolLimits["people.notify"] | undefined;
+    const limits = permission.limits as DraftToolLimits["notifications.send"] | undefined;
     const recipients = limits?.recipients ?? "self";
     const allowed = recipients === "members" || (recipients === "self" ? run.onBehalfOf !== null && person.userId === run.onBehalfOf : recipients.includes(person.id));
     if (!allowed) return messageFailure("not_allowed", recipients === "self" ? "This run may only message the person it works for." : "This run may not message that person.");
     if (limits?.types && !limits.types.includes(input.type ?? "message")) return messageFailure("not_allowed", `This run may only send: ${limits.types.join(", ")}.`);
     const max = limits?.maxPerRun ?? (isSynthesisRun(run) ? undefined : 10);
-    if (max !== undefined && (await countRunToolCalls(client, run.id, "people.notify")) >= max) return messageFailure("limit_reached", `This run has used people.notify ${max} times, which is its limit. Stop and report what is left.`);
+    if (max !== undefined && (await countRunToolCalls(client, run.id, "notifications.send")) >= max) return messageFailure("limit_reached", `This run has used notifications.send ${max} times, which is its limit. Stop and report what is left.`);
   }
 
   const questionFailure = checkQuestionFields(input);
   if (questionFailure) return questionFailure;
-  if (input.type === "question" && input.answer) return settleQuestion(client, caller, input);
   const open = input.type === "question" ? await findOpenQuestion(client, workspaceId, input.key!) : null;
   // A question already open is not asked twice. The caller learns since when it has waited.
   if (open) return { ok: true, output: { notificationId: open.id, results: [], alreadyOpen: true, openSince: open.created_at } as unknown as NotifyResult, summary: "question already open" };
   if (input.type === "question" && (await countOpenQuestions(client, workspaceId, person.id)) >= MAX_OPEN_QUESTIONS_PER_PERSON) {
-    return messageFailure("limit_reached", `That person already has ${MAX_OPEN_QUESTIONS_PER_PERSON} open questions. Settle one from sources, or ask later.`);
+    return messageFailure("limit_reached", `That person already has ${MAX_OPEN_QUESTIONS_PER_PERSON} open questions. Settle or retract one, or ask later.`);
   }
 
   const todo = await checkTodo(client, workspaceId, caller, person, input);
@@ -88,7 +85,7 @@ export async function sendAgentMessage(client: SupabaseClient, channels: Record<
   const origin = caller.origin;
   const agentRunId = run?.id ?? null;
   const logFailure = (code: string, error: unknown) =>
-    recordError({ client, workspaceId, agentRunId, operation: "delivery", code, message: `people.notify: ${code}`, detail: { personId: person.id }, error });
+    recordError({ client, workspaceId, agentRunId, operation: "delivery", code, message: `notifications.send: ${code}`, detail: { personId: person.id }, error });
   try {
     const delivered = await deliverNotification(client, channels, person, {
       subject: input.subject,

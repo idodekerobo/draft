@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ToolRegistry } from "../tool-registry";
 import { createContextTools } from "./context";
 import { createPeopleTools } from "./people";
+import { createNotificationTools } from "./notifications";
 import { createRoutineTools } from "./routines";
 import { createSkillTools } from "./skills";
 import { createSourceTools } from "./sources";
@@ -16,5 +17,5 @@ import { createWebhookTools } from "./webhooks";
 
 /** Every tool the Draft gateway serves. A new tool is added here and to DRAFT_TOOLS in core. */
 export function createDraftToolRegistry(client: SupabaseClient): ToolRegistry {
-  return new ToolRegistry([...createContextTools(client), ...createSourceTools(client), ...createSessionTools(client), ...createSkillTools(client), ...createRoutineTools(client), ...createPeopleTools(client), ...createGithubTools(client), ...createIntegrationTools(client), ...createActivityTools(client), ...createHomeTools(client), ...createWorkspaceTools(client), ...createRoomTools(client), ...createWebhookTools(client)]);
+  return new ToolRegistry([...createContextTools(client), ...createSourceTools(client), ...createSessionTools(client), ...createSkillTools(client), ...createRoutineTools(client), ...createPeopleTools(client), ...createNotificationTools(client), ...createGithubTools(client), ...createIntegrationTools(client), ...createActivityTools(client), ...createHomeTools(client), ...createWorkspaceTools(client), ...createRoomTools(client), ...createWebhookTools(client)]);
 }

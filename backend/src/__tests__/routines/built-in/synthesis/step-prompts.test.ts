@@ -63,11 +63,11 @@ describe("the step prompts", () => {
   it("promise no tool a step lacks: the environment block names the tools, so the prompts name only these", () => {
     expect(GATHER_PROMPT).not.toContain("context.write");
     expect(GATHER_PROMPT).not.toContain("context.edit");
-    for (const prompt of [GATHER_PROMPT, RECONCILE_PROMPT, MEMORY_PROMPT]) expect(prompt).not.toContain("people.notify");
+    for (const prompt of [GATHER_PROMPT, RECONCILE_PROMPT, MEMORY_PROMPT]) expect(prompt).not.toContain("notifications.send");
   });
 
   it("give the question rules to organize only: ask last, three at most, settle with cited sources", () => {
-    expect(ORGANIZE_PROMPT).toContain("people.notify");
+    expect(ORGANIZE_PROMPT).toContain("notifications.send");
     expect(ORGANIZE_PROMPT).toContain("`key`");
     expect(ORGANIZE_PROMPT).toContain("at most 3 questions");
     expect(ORGANIZE_PROMPT).toContain("at least 3 distinct sources");

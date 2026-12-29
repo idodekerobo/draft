@@ -300,7 +300,7 @@ describe("dispatchAgentRoutine for an event", () => {
       trigger: { type: "event", eventIds: [EVENT_A] },
       on_behalf_of_user_id: OWNER_ID,
     });
-    expect(db.tables.agent_runs![0]!.permissions).toContainEqual(expect.objectContaining({ tool: "people.notify" }));
+    expect(db.tables.agent_runs![0]!.permissions).toContainEqual(expect.objectContaining({ tool: "notifications.send" }));
     expect(launch.mock.calls[0]![0].events).toMatchObject([{ title: "Standup", text: "notes" }]);
     expect(launch.mock.calls[0]![0].setup.description).toBe("When a Fireflies meeting is summarized");
   });

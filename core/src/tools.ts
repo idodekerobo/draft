@@ -50,18 +50,15 @@ export const DRAFT_TOOLS = [
   { name: "people.find", access: "read" },
   { name: "people.create", access: "write" },
   { name: "people.update", access: "write" },
-  { name: "people.notify", access: "write" },
-  { name: "people.notification_status", access: "read" },
   // A tool that grants or removes access needs a person to confirm each call an agent makes on their behalf.
   { name: "people.approve", access: "write", needsApproval: true },
   { name: "people.reject", access: "write", needsApproval: true },
   { name: "home.needs_you", access: "read" },
   { name: "home.dismiss_get_started", access: "write" },
+  { name: "notifications.send", access: "write" },
+  { name: "notifications.respond", access: "write" },
   { name: "notifications.list", access: "read" },
-  { name: "notifications.done", access: "write" },
-  { name: "notifications.not_mine", access: "write" },
-  { name: "notifications.undo", access: "write" },
-  { name: "notifications.answer", access: "write" },
+  { name: "notifications.status", access: "read" },
   { name: "rooms.list", access: "read" },
   { name: "rooms.read", access: "read" },
   { name: "rooms.post", access: "write" },
@@ -127,18 +124,16 @@ export interface DraftToolLimits {
   "people.find": Record<string, never>;
   "people.create": { maxPerRun?: number };
   "people.update": { maxPerRun?: number };
-  /** `recipients` is who the run may message: its own user, any member, or these people. */
-  "people.notify": { recipients?: "self" | "members" | ReadonlyArray<PersonId>; maxPerRun?: number; types?: ReadonlyArray<"message" | "todo" | "question"> };
-  "people.notification_status": Record<string, never>;
   "people.approve": Record<string, never>;
   "people.reject": Record<string, never>;
   "home.needs_you": Record<string, never>;
   "home.dismiss_get_started": Record<string, never>;
   "notifications.list": Record<string, never>;
-  "notifications.done": Record<string, never>;
-  "notifications.not_mine": Record<string, never>;
-  "notifications.undo": Record<string, never>;
-  "notifications.answer": Record<string, never>;
+  /** `recipients` is who the run may message: its own user, any member, or these people. */
+  "notifications.send": { recipients?: "self" | "members" | ReadonlyArray<PersonId>; maxPerRun?: number; types?: ReadonlyArray<"message" | "todo" | "question"> };
+  /** `actions` is what a run may do to an open question. A person's own actions need no permission. */
+  "notifications.respond": { actions: ReadonlyArray<"settle" | "retract"> };
+  "notifications.status": Record<string, never>;
   "rooms.list": Record<string, never>;
   "rooms.read": Record<string, never>;
   /** `rooms` is the ids of the Draft channels the run may post to. */
@@ -180,13 +175,16 @@ const SYNTHESIS_PEOPLE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
   { tool: "people.find" },
   { tool: "people.create" },
   { tool: "people.update" },
-  { tool: "people.notification_status" },
+  { tool: "notifications.status" },
   { tool: "people.approve" },
   { tool: "people.reject" },
 ];
 
-/** Synthesis may ask a person a question through people.notify, and send nothing else: at most three a run. */
-export const SYNTHESIS_QUESTION_PERMISSION: AnyDraftToolPermission = { tool: "people.notify", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } };
+/** Synthesis may ask a person a question, and send nothing else: at most three a run. */
+export const SYNTHESIS_QUESTION_PERMISSION: AnyDraftToolPermission = { tool: "notifications.send", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } };
+
+/** Synthesis keeps the open questions current: it settles one from sources, or retracts one that stopped mattering. */
+export const SYNTHESIS_RESPOND_PERMISSION: AnyDraftToolPermission = { tool: "notifications.respond", limits: { actions: ["settle", "retract"] } };
 
 /** Synthesis maintains the shared context and people for the workspace. */
 export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
@@ -194,6 +192,7 @@ export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
   ...SYNTHESIS_READ_PERMISSIONS.filter((permission) => permission.tool !== "context.read"),
   ...SYNTHESIS_PEOPLE_PERMISSIONS.slice(0, 3),
   SYNTHESIS_QUESTION_PERMISSION,
+  SYNTHESIS_RESPOND_PERMISSION,
   ...SYNTHESIS_PEOPLE_PERMISSIONS.slice(3),
 ];
 
@@ -204,7 +203,7 @@ export const SYNTHESIS_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [
  */
 export const GATHER_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = SYNTHESIS_READ_PERMISSIONS;
 export const RECONCILE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
-export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS, SYNTHESIS_QUESTION_PERMISSION];
+export const ORGANIZE_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }, ...SYNTHESIS_PEOPLE_PERMISSIONS, SYNTHESIS_QUESTION_PERMISSION, SYNTHESIS_RESPOND_PERMISSION];
 export const MEMORY_PERMISSIONS: ReadonlyArray<AnyDraftToolPermission> = [...SYNTHESIS_READ_PERMISSIONS, { tool: "context.edit" }, { tool: "context.write" }];
 
 /** Where a call came in. `app` is an older app with an unknown surface; only CLI/MCP count as external agent queries. */

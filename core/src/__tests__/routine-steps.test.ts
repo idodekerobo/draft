@@ -5,7 +5,7 @@ import type { AnyDraftToolPermission } from "../tools";
 const routinePermissions: AnyDraftToolPermission[] = [
   { tool: "context.read" },
   { tool: "context.write" },
-  { tool: "people.notify", limits: { recipients: "members", maxPerRun: 15 } },
+  { tool: "notifications.send", limits: { recipients: "members", maxPerRun: 15 } },
 ];
 
 const step = (overrides: Partial<RoutineStep> = {}): RoutineStep => ({
@@ -42,7 +42,7 @@ describe("stepsOf", () => {
 
 describe("permission narrowing", () => {
   it("allows a subset with the same tool, provider and limits", () => {
-    const narrow = step({ permissions: [{ tool: "context.read" }, { tool: "people.notify", limits: { maxPerRun: 15, recipients: "members" } }] });
+    const narrow = step({ permissions: [{ tool: "context.read" }, { tool: "notifications.send", limits: { maxPerRun: 15, recipients: "members" } }] });
     expect(permissionsBeyondRoutine(narrow, routinePermissions)).toEqual([]);
   });
 
@@ -51,9 +51,9 @@ describe("permission narrowing", () => {
   });
 
   it("refuses wider limits than the routine's", () => {
-    const wider = step({ permissions: [{ tool: "people.notify", limits: { recipients: "members", maxPerRun: 500 } }] });
+    const wider = step({ permissions: [{ tool: "notifications.send", limits: { recipients: "members", maxPerRun: 500 } }] });
     expect(permissionsBeyondRoutine(wider, routinePermissions)).toHaveLength(1);
-    expect(permissionsBeyondRoutine(step({ permissions: [{ tool: "people.notify" }] }), routinePermissions)).toHaveLength(1);
+    expect(permissionsBeyondRoutine(step({ permissions: [{ tool: "notifications.send" }] }), routinePermissions)).toHaveLength(1);
   });
 
   it("gives a step with no list everything the routine has, and no more", () => {

@@ -31,7 +31,7 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
     dismissGetStarted: async () => { await apiFetch(`/workspaces/${workspaceId}/tools/home.dismiss_get_started`, { method: "POST", body: "{}" }); },
     actOnNotification: async (id, action) => {
       try {
-        const answer = await apiFetch<{ output: { state: "open" | "done" | "not_mine" | "retracted"; changed: boolean } }>(`/workspaces/${workspaceId}/tools/notifications.${action}`, { method: "POST", body: JSON.stringify({ notificationId: id }) });
+        const answer = await apiFetch<{ output: { state: "open" | "done" | "not_mine" | "retracted"; changed: boolean } }>(`/workspaces/${workspaceId}/tools/notifications.respond`, { method: "POST", body: JSON.stringify({ notificationId: id, action }) });
         return { ok: true, state: answer.output.state, changed: answer.output.changed };
       } catch (error) {
         if (error instanceof ApiError && typeof error.detail?.message === "string") return { ok: false, code: typeof error.detail.code === "string" ? error.detail.code : error.code, message: error.detail.message };
@@ -40,7 +40,7 @@ export function WebQueryProvider({ workspaceId, children }: { workspaceId: strin
     },
     answerQuestion: async (id, text) => {
       try {
-        const answer = await apiFetch<{ output: { state: "open" | "done" | "not_mine" | "retracted"; changed: boolean } }>(`/workspaces/${workspaceId}/tools/notifications.answer`, { method: "POST", body: JSON.stringify({ notificationId: id, text }) });
+        const answer = await apiFetch<{ output: { state: "open" | "done" | "not_mine" | "retracted"; changed: boolean } }>(`/workspaces/${workspaceId}/tools/notifications.respond`, { method: "POST", body: JSON.stringify({ notificationId: id, action: "answer", message: text }) });
         return { ok: true, state: answer.output.state, changed: answer.output.changed };
       } catch (error) {
         if (error instanceof ApiError && typeof error.detail?.message === "string") return { ok: false, code: typeof error.detail.code === "string" ? error.detail.code : error.code, message: error.detail.message };

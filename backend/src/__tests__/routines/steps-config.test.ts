@@ -45,8 +45,8 @@ describe("creating a routine with steps", () => {
   });
 
   it("refuses a step that asks for more than the routine has", () => {
-    // Messaging is off unless the routine was saved with canNotify, so no step may use people.notify.
-    const wide = step({ permissions: [{ tool: "people.notify", limits: { recipients: "members", maxPerRun: 15 } }] });
+    // Messaging is off unless the routine was saved with canNotify, so no step may use notifications.send.
+    const wide = step({ permissions: [{ tool: "notifications.send", limits: { recipients: "members", maxPerRun: 15 } }] });
     expect(validateCreate({ ...base, when: rule, steps: [wide] })).toEqual({ ok: false, field: "steps" });
     expect(validateCreate({ ...base, when: rule, canNotify: true, steps: [wide] }).ok).toBe(true);
   });
@@ -58,7 +58,7 @@ describe("creating a routine with steps", () => {
   });
 
   it("refuses a step permission with wider limits than the routine's", () => {
-    const wider = step({ permissions: [{ tool: "people.notify", limits: { recipients: "members", maxPerRun: 500 } }] });
+    const wider = step({ permissions: [{ tool: "notifications.send", limits: { recipients: "members", maxPerRun: 500 } }] });
     expect(validateCreate({ ...base, when: rule, canNotify: true, steps: [wider] })).toEqual({ ok: false, field: "steps" });
   });
 });
@@ -77,7 +77,7 @@ describe("changing the steps of a routine", () => {
   });
 
   it("refuses a list that goes beyond the routine's permissions", () => {
-    expect(validatePatch({ steps: [step({ permissions: [{ tool: "people.notify", limits: { recipients: "members", maxPerRun: 15 } }] })] }, "full", { ...current, steps: undefined })).toEqual({ ok: false, error: "invalid_body", field: "steps" });
+    expect(validatePatch({ steps: [step({ permissions: [{ tool: "notifications.send", limits: { recipients: "members", maxPerRun: 15 } }] })] }, "full", { ...current, steps: undefined })).toEqual({ ok: false, error: "invalid_body", field: "steps" });
   });
 
   it("resets every step's model to the default when the harness changes", () => {

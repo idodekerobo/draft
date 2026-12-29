@@ -76,6 +76,9 @@ export interface ActivityEvent {
   agentRunId: string | null;
   /** File events only: what the write changed, with no file text. */
   payload?: Record<string, unknown>;
+  /** Responses only: what was said when the event was written (an answer or a reason), and the sources cited. */
+  message?: string;
+  evidence?: unknown;
   /** Question events only: the question as it is now. */
   question?: QuestionRecord;
   /** File events only: the call that shows exactly what changed. Built from the payload each time. */
@@ -322,10 +325,10 @@ export async function listActivity(client: SupabaseClient, workspaceId: string, 
 const FILE_EVENT_TYPES = new Set(["file_created", "file_edited", "file_commented"]);
 
 /** What the Activity feed shows unless the caller names other event types. */
-const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone", "room_message_posted"];
+const HISTORY_TYPES = ["notification_done", "notification_not_mine", "notification_undone", "question_retracted", "room_message_posted"];
 const HISTORY_LIMIT = 100;
 /** notification_not_mine also covers to-dos; only question cards get a question attached. */
-const QUESTION_EVENT_TYPES = new Set(["question_asked", "question_answered", "question_settled", "notification_not_mine", "notification_undone"]);
+const QUESTION_EVENT_TYPES = new Set(["question_asked", "question_answered", "question_settled", "question_retracted", "notification_not_mine", "notification_undone"]);
 
 /**
  * Notification history from workspace events. A private event is returned only when the viewer is its audience
@@ -356,6 +359,10 @@ async function listHistory(client: SupabaseClient, workspaceId: string, viewerId
       id: row.id, type: row.event_type, summary: row.summary, occurredAt: row.occurred_at, visibility: row.visibility,
       actorKind: row.actor_kind, actorPersonId: row.actor_person_id, agentRunId: row.agent_run_id,
     };
+    // The row passed the visibility filter, so its own words may be returned with it.
+    const { message, evidence } = row.payload_json ?? {};
+    if (typeof message === "string" && (QUESTION_EVENT_TYPES.has(row.event_type) || row.event_type.startsWith("notification_"))) event.message = message;
+    if (row.event_type === "question_settled" && evidence) event.evidence = evidence;
     const question = questions.get(notificationOf(row) ?? "");
     if (question) return { ...event, question };
     if (!FILE_EVENT_TYPES.has(row.event_type)) return event;

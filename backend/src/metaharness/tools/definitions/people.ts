@@ -1,15 +1,10 @@
-import { agentMessageSchema, sendAgentMessage } from "../../../notify/senders/agent/send";
-import { agentNotificationStatus } from "../../../notify/senders/agent/status";
-import type { MessageResult } from "../../../notify/senders/agent/result";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { NotifyChannelId } from "draft-core/notify";
+import { defaultChannels } from "../../../notify/outbound/delivery/send";
+import type { NotifyChannel } from "../../../notify/outbound/delivery/types";
 import { z } from "zod";
 import { isSynthesisRun, type AgentRunSpec } from "draft-core/run-spec";
 import { callerRun, findToolPermission, type DraftToolLimits, type ToolCaller } from "draft-core/tools";
-import type { NotifyChannelId, NotifyResult } from "draft-core/notify";
-import { resendSettings } from "../../../config";
-import type { ResendDeps } from "../../../notify/outbound/channels/email/resend";
-import { defaultChannels } from "../../../notify/outbound/delivery/send";
-import type { NotifyChannel } from "../../../notify/outbound/delivery/types";
 import { createPerson, type CreatePersonResult } from "../../../people/create";
 import { notifyAdminsOfPending } from "../../../notify/senders/product/person-pending";
 import { decidePerson, isAdmin } from "../../../people/decide";
@@ -60,19 +55,16 @@ async function overRunLimit(client: SupabaseClient, caller: ToolCaller, tool: "p
 }
 
 /** The people tools. A person needs an account to approve or reject; a run can find, add and add identities within limits. */
-export function createPeopleTools(
-  client: SupabaseClient,
-  deps: { channels?: Record<NotifyChannelId, NotifyChannel>; statusApiKey?: () => string | undefined; resend?: ResendDeps } = {},
-) {
+export function createPeopleTools(client: SupabaseClient, deps: { channels?: Record<NotifyChannelId, NotifyChannel> } = {}) {
+  // Creating a pending person tells the admins.
   const channels = deps.channels ?? defaultChannels(client);
-  const statusApiKey = deps.statusApiKey ?? (() => resendSettings().statusApiKey);
   const find = defineTool({
     name: "people.find",
     mcp: true,
     description:
       "Find people in the workspace: teammates and others Draft has noted. Filter by name, email, or a provider id; pass me: true for yourself (the person you are working for). " +
       "Returns id, name, status, whether they have an account, and whether Slack can reach them. It never returns emails or ids. " +
-      "Call this before people.create, and before people.notify to turn a name into an id. A pending person can be named but not messaged. " +
+      "Call this before people.create, and before notifications.send to turn a name into an id. A pending person can be named but not messaged. " +
       "To answer \"what do I have to do today?\": call this with me: true, read the memory with context.read, then search sources with sources.search and person: \"me\", and list only that person's open items.",
     input: z.object({
       me: z.boolean().optional().describe("The person you act for."),
@@ -189,64 +181,6 @@ export function createPeopleTools(
     },
   });
 
-  const notify = defineTool({
-    name: "people.notify",
-    mcp: true,
-    description:
-      "Send a message to one teammate, by their id from people.find. Only active teammates can be messaged, and only on channels where Draft can reach them. " +
-      "When a relevant conversation is available, read recent messages with connections.read and do not repeat a message already sent. " +
-      "A line saying which Draft agent or person sent it ends the message; you cannot change that line. Write only the body. Message only the people your instructions name. " +
-      "Channels: slack (a direct message) and email (to the teammate's verified address; you never supply an address). Omit channels to use the person's own. " +
-      "Write `text`, or `html` for a richer email, or both. If you send only `html`, Draft makes the plain text from it. Slack uses the text and ignores `subject` and `html`. " +
-      "For email, `subject` is a short, factual topic such as 'Your meeting follow-ups', 'Review needed for the launch plan' or 'Weekly research update'. Draft adds the 'Draft: ' prefix once, so do not write it. " +
-      "Without a subject, a text-only email is titled 'Draft: New message'. Recurring routines should reuse the same subject pattern each run. " +
-      "type 'question' puts a card with an answer box on the person's Home, for something only they can decide: first do all you can yourself (read the sources and transcripts, check the code), then ask one short question and say what you checked. A question needs key, a stable key such as customer.big.pilot_status. Before you ask, read openQuestions with activity.list and types [question_asked]: never ask an open question again under a new key. The question and its answer are visible to the workspace. A person can have at most 3 open questions. Asking again with the same key while the card is open adds no second card and returns alreadyOpen with openSince. To settle an open question from sources, call again with the same key, `answer` and `evidence` (the source ids and quotes); a question a person answered cannot be changed this way. " +
-      "Pass `idempotencyKey` (for example 'meeting-123-followups') for retries: the same key and content returns the same notification with saved channel results, and sends only channels without a delivery record. Recorded failures are not retried by repeating the call. The same key with different content or recipients is refused. " +
-      "The result has a notificationId and one entry per channel: queued, sent, delayed, delivered, bounced, complained, or failed with not_reachable, provider_error, or recording_error. Queued means acceptance is pending or uncertain; do not switch keys to force a resend. For email, sent means the provider accepted it, not that it arrived: call people.notification_status with the notificationId to check. A failure on one channel does not stop the others.",
-    input: agentMessageSchema,
-    // No message text: the event is private to the recipient and says only that a message went out.
-    event: (input, output) => {
-      const result = output as NotifyResult & { alreadyOpen?: boolean; settled?: boolean };
-      // A settled question's event is written by the database function. An already open one changed nothing.
-      if (result.alreadyOpen || result.settled) return null;
-      return {
-        type: input.type === "question" ? "question_asked" : "notification_sent",
-        summary: input.type === "question" ? "Question asked" : "Message sent",
-        payload: { notificationId: result.notificationId, ...(input.key ? { key: input.key } : {}) },
-        // The workspace reads questions, so nobody asks one twice. Only the assigned person gets the card.
-        visibility: input.type === "question" ? "shared" : "private",
-        audiencePersonId: input.personId,
-      };
-    },
-    auditArguments: (input) => ({
-      personId: input.personId,
-      textBytes: input.text ? Buffer.byteLength(input.text, "utf8") : 0,
-      htmlBytes: input.html ? Buffer.byteLength(input.html, "utf8") : 0,
-      subjectChars: input.subject?.length ?? 0,
-      type: input.type,
-      key: input.key,
-      answerBytes: input.answer ? Buffer.byteLength(input.answer, "utf8") : 0,
-      evidenceCount: input.evidence?.length ?? 0,
-      link: input.link,
-      channels: input.channels,
-    }),
-    handler: async ({ input, caller }) => messageToolResult(await sendAgentMessage(client, channels, caller, input)),
-  });
-
-  const notificationStatus = defineTool({
-    name: "people.notification_status",
-    mcp: true,
-    description:
-      "Check what happened to a message sent with people.notify, by its notificationId. Returns one entry per channel with its status: " +
-      "queued, sent (the provider accepted it), delivered (the recipient's mail server accepted it), delayed, bounced, complained or failed. " +
-      "Delivered does not mean the message was read or reached the inbox. Reading status never sends anything. " +
-      "You can check messages you sent or received, messages sent by this run or sent or received by the person it works for, and messages shared with the team. " +
-      "If refreshed is false, the latest status could not be fetched and the saved one is shown.",
-    input: z.object({ notificationId: z.string().uuid().describe("The Draft notificationId returned by people.notify, not the provider's email id.") }),
-    auditArguments: (input) => ({ notificationId: input.notificationId }),
-    handler: async ({ input, caller }) => messageToolResult(await agentNotificationStatus(client, caller, input, { statusApiKey, resend: deps.resend })),
-  });
-
   const approve = defineTool({
     name: "people.approve",
     mcp: true,
@@ -282,14 +216,10 @@ export function createPeopleTools(
     return { status: "ok", output: { person: result.person }, summary: `${to === "active" ? "approved" : "rejected"} ${result.person.displayName}` };
   }
 
-  return [find, create, addIdentityTool, notify, notificationStatus, approve, reject];
+  return [find, create, addIdentityTool, approve, reject];
 }
 
 function decidedEvent(type: "person_approved" | "person_rejected", verb: string, output: unknown): ToolEvent {
   const person = (output as { person: PersonView }).person;
   return { type, summary: `Person ${verb}: ${person.displayName}`, payload: { personId: person.id } };
-}
-
-function messageToolResult<T>(result: MessageResult<T>): ToolHandlerResult {
-  return result.ok ? { status: "ok", output: result.output, summary: result.summary } : refuse(result.code, result.message);
 }

@@ -38,6 +38,9 @@ export interface ActivityHistoryEntry {
   summary: string;
   occurredAt: string;
   visibility: "shared" | "private";
+  /** The answer or reason given with a response. */
+  message?: string;
+  question?: { question: string };
 }
 
 export interface SynthesisRunsPage {

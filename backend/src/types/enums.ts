@@ -127,6 +127,7 @@ export type WorkspaceEventType =
   | "notification_sent"
   | "question_asked"
   | "question_settled"
+  | "question_retracted"
   | "question_answered"
   | "routine_created"
   | "routine_updated"

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 const CLOSED_QUESTION_DAYS = 30;
 const MAX_QUESTIONS = 100;
-const CLOSING_EVENT_TYPES = ["question_answered", "question_settled", "notification_not_mine"];
+const CLOSING_EVENT_TYPES = ["question_answered", "question_settled", "question_retracted", "notification_not_mine"];
 
 export interface QuestionRecord {
   notificationId: string;
@@ -13,6 +13,8 @@ export interface QuestionRecord {
   askedAt: string;
   answer: string | null;
   answeredBy: "person" | "evidence" | null;
+  /** Why it was passed on or retracted. */
+  reason: string | null;
   closedAt: string | null;
 }
 
@@ -24,7 +26,7 @@ type Row = {
   recipient_person_id: string;
   created_at: string;
   acted_at: string | null;
-  payload: { answer?: string; answeredBy?: "person" | "evidence" } | null;
+  payload: { answer?: string; answeredBy?: "person" | "evidence"; reason?: string } | null;
 };
 
 const COLUMNS = "id, key, body_text, state, recipient_person_id, created_at, acted_at, payload";
@@ -43,6 +45,7 @@ async function toRecords(client: SupabaseClient, workspaceId: string, rows: Row[
     askedAt: row.created_at,
     answer: row.payload?.answer ?? null,
     answeredBy: row.payload?.answeredBy ?? null,
+    reason: row.payload?.reason ?? null,
     closedAt: row.acted_at,
   }));
 }

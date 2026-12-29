@@ -56,7 +56,7 @@ describe("the events tools leave", () => {
   });
 
   it("makes a sent message private to the recipient, with no message text", () => {
-    const event = tool("people.notify").event!({ personId: "p1", text: "the launch moved to Friday", subject: "Launch" }, { notificationId: "n1", results: [] })!;
+    const event = tool("notifications.send").event!({ personId: "p1", text: "the launch moved to Friday", subject: "Launch" }, { notificationId: "n1", results: [] })!;
     expect(event).toEqual({ type: "notification_sent", summary: "Message sent", payload: { notificationId: "n1" }, visibility: "private", audiencePersonId: "p1" });
     expect(JSON.stringify(event)).not.toContain("Friday");
   });

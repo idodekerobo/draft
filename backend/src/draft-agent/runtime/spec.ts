@@ -11,12 +11,13 @@ export const DEFAULT_HOME_MODEL = "claude-sonnet-5-6";
 
 /**
  * The limits Home's own run carries for the tools that need them. Home calls Draft's tools as its owner, so this list does not
- * grant anything: it names the tools that have run limits, and `people.notify` refuses a run that is not listed here.
+ * grant anything: it names the tools that have run limits, and `notifications.send` and `notifications.respond` refuse a run that is not listed here.
  */
 export function homePermissions(): AnyDraftToolPermission[] {
   return [
-    { tool: "people.notify", limits: { recipients: "members", maxPerRun: 10 } },
-    { tool: "people.notification_status" },
+    { tool: "notifications.send", limits: { recipients: "members", maxPerRun: 10 } },
+    { tool: "notifications.respond", limits: { actions: ["settle"] } },
+    { tool: "notifications.status" },
     { tool: "people.create", limits: { maxPerRun: 5 } },
     { tool: "people.update", limits: { maxPerRun: 20 } },
   ];

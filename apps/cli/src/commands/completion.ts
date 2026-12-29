@@ -40,12 +40,12 @@ _draft_completion() {
     case "\${COMP_WORDS[1]}:\${COMP_WORDS[2]}" in
       context:edit) flags="--old --new --edits-file --summary --reason --json --help" ;;
       context:history) flags="--last --search --entry --json --help" ;;
-      people:notify) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --type --key --answer --source-item --quote --json --help" ;;
+      notifications:send) flags="--personId --text --html --html-file --channels --subject --link --idempotencyKey --type --key --source-item --quote --json --help" ;;
       notifications:list) flags="--needs-action --json --help" ;;
-      notifications:answer) flags="--text --json --help" ;;
+      notifications:respond) flags="--action --message --source-item --quote --json --help" ;;
+      notifications:status) flags="--notificationId --json --help" ;;
       notifications:*) flags="--json --help" ;;
       home:needs-you) flags="--json --help" ;;
-      people:notification-status) flags="--notificationId --json --help" ;;
       rooms:list) flags="--json --help" ;;
       rooms:read) flags="--thread --before --limit --json --help" ;;
       rooms:post) flags="--text --thread --file-id --message-id --json --help" ;;
@@ -100,7 +100,7 @@ _draft_completion() {
       return 0
       ;;
     people)
-      COMPREPLY=( $(compgen -W "find create update pending approve reject notify notification-status" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "find create update pending approve reject" -- "\$cur") )
       return 0
       ;;
     routines)
@@ -112,7 +112,7 @@ _draft_completion() {
       return 0
       ;;
     notifications)
-      COMPREPLY=( $(compgen -W "list done not-mine undo answer" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "list respond send status" -- "\$cur") )
       return 0
       ;;
     rooms)
@@ -238,14 +238,7 @@ _draft() {
           _describe 'subcommand' subcmds
           ;;
         people)
-          if [[ "\${words[3]}" == "notify" ]]; then
-            _arguments '--personId[Recipient person id]:id:' '--text[Plain text message]:text:' '--html[HTML body]:html:' '--html-file[Read HTML from a file]:file:_files' '--channels[Delivery channels]:channels:(slack email slack,email)' '--subject[Email topic]:subject:' '--link[Link]:url:' '--idempotencyKey[Stable message key]:key:' '--type[Type of notification]:type:(message todo question)' '--key[Stable key of a question]:key:' '--answer[Settle a question with this answer]:answer:' '--source-item[Source id, repeatable]:id:' '--quote[Exact words from the source]:quote:' '--json[Print as JSON]' '--help[Show help]'
-            return
-          elif [[ "\${words[3]}" == "notification-status" ]]; then
-            _arguments '--notificationId[Draft notification id]:id:' '--json[Print as JSON]' '--help[Show help]'
-            return
-          fi
-          local subcmds=('find:Find people' 'create:Add a teammate' 'update:Record another way to recognise a person' 'pending:List people waiting for approval' 'approve:Approve a pending person' 'reject:Reject a pending person' 'notify:Send a message to a person' 'notification-status:Check whether a message was delivered')
+          local subcmds=('find:Find people' 'create:Add a teammate' 'update:Record another way to recognise a person' 'pending:List people waiting for approval' 'approve:Approve a pending person' 'reject:Reject a pending person')
           _describe 'subcommand' subcmds
           ;;
         activity)
@@ -257,7 +250,17 @@ _draft() {
           _describe 'subcommand' subcmds
           ;;
         notifications)
-          local subcmds=('list:Your notifications' 'done:Mark one done' 'not-mine:Say a to-do is not yours' 'undo:Take back done or not mine' 'answer:Answer a question an agent asked you')
+          if [[ "\${words[3]}" == "send" ]]; then
+            _arguments '--personId[Recipient person id]:id:' '--text[Plain text message]:text:' '--html[HTML body]:html:' '--html-file[Read HTML from a file]:file:_files' '--channels[Delivery channels]:channels:(slack email slack,email)' '--subject[Email topic]:subject:' '--link[Link]:url:' '--idempotencyKey[Stable message key]:key:' '--type[Type of notification]:type:(message todo question)' '--key[Stable key of a question]:key:' '--source-item[Source id, repeatable]:id:' '--quote[Exact words from the source]:quote:' '--json[Print as JSON]' '--help[Show help]'
+            return
+          elif [[ "\${words[3]}" == "status" ]]; then
+            _arguments '--notificationId[Draft notification id]:id:' '--json[Print as JSON]' '--help[Show help]'
+            return
+          elif [[ "\${words[3]}" == "respond" ]]; then
+            _arguments '--action[What to do]:action:(answer done not_mine undo settle retract)' '--message[Answer or reason]:message:' '--source-item[Source id, repeatable]:id:' '--quote[Exact words from the source]:quote:' '--json[Print as JSON]' '--help[Show help]'
+            return
+          fi
+          local subcmds=('list:Your notifications' 'respond:Answer, mark done, pass on or undo one' 'send:Message a teammate or ask a question' 'status:Check whether one was delivered')
           _describe 'subcommand' subcmds
           ;;
         home)
