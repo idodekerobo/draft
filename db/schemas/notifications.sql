@@ -21,7 +21,7 @@ create table notifications (
   content_hash        text not null,
   -- What the recipient must do: ack (acknowledge or finish it), answer (a question) or choose (pick one of several).
   -- Null: nothing waits on them. A notification that needs something stays open until done, not_mine or retracted
-  -- (an undone Not mine's reassign card).
+  -- (a question that stopped mattering, or an undone Not mine's reassign card).
   needs               text check (needs in ('ack', 'answer', 'choose')),
   state               text not null default 'open' check (state in ('open', 'done', 'not_mine', 'retracted')),
   -- What the notification is about, such as a notification or an approval.
@@ -30,7 +30,7 @@ create table notifications (
   -- key is stable across runs, so a later run finds an open question instead of asking again.
   key                 text check (key is null or key ~ '^[a-z0-9_.-]{3,120}$'),
   -- What only some types carry. todo_routed: matchedIdentityId, the identity match that routed it. question: answer (1 to
-  -- 2000 characters), answeredBy ('person', or 'evidence' when a run settled it) and evidence (the sources it cited).
+  -- 2000 characters), answeredBy ('person', or 'evidence' when a run settled it) and evidence (the sources it cited). reason: why a question was passed on or retracted.
   payload             jsonb not null default '{}',
   seen_at             timestamptz,
   acted_at            timestamptz,

@@ -32,7 +32,7 @@ export function routinePermissions(
     { tool: "routines.update" }, { tool: "routines.delete" }, { tool: "routines.list" }, { tool: "routines.run" }, { tool: "routines.runs" },
     { tool: "rooms.list" }, { tool: "rooms.read" }, { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
   ];
-  if (routine.canNotify) permissions.push({ tool: "people.notify", limits: { recipients: "members", maxPerRun: ROUTINE_NOTIFY_MAX_PER_RUN } }, { tool: "people.notification_status" });
+  if (routine.canNotify) permissions.push({ tool: "notifications.send", limits: { recipients: "members", maxPerRun: ROUTINE_NOTIFY_MAX_PER_RUN } }, { tool: "notifications.respond", limits: { actions: ["settle"] } }, { tool: "notifications.status" });
   if (routine.postChannels) permissions.push(
     { tool: "connections.list", provider: "slack" }, { tool: "connections.read", provider: "slack" },
     { tool: "connections.post", provider: "slack", limits: { channels: routine.postChannels, maxPerRun: 10 } },

@@ -63,8 +63,9 @@ describe("routine permissions", () => {
     expect(routinePermissions({ canNotify: true })).toEqual([
       ...ROUTINE_PERMISSIONS,
       ...ROUTINE_TOOLS,
-      { tool: "people.notify", limits: { recipients: "members", maxPerRun: 15 } },
-      { tool: "people.notification_status" },
+      { tool: "notifications.send", limits: { recipients: "members", maxPerRun: 15 } },
+      { tool: "notifications.respond", limits: { actions: ["settle"] } },
+      { tool: "notifications.status" },
     ]);
   });
 
@@ -126,7 +127,7 @@ describe("routine permissions", () => {
     });
     expect(spec.trigger).toEqual({ type: "webhook", provider: "fireflies", eventId: "m-1" });
     expect(spec.onBehalfOf as string).toBe(input.ownerUserId);
-    expect(spec.permissions.map((permission) => permission.tool as string)).toContain("people.notify");
+    expect(spec.permissions.map((permission) => permission.tool as string)).toContain("notifications.send");
   });
 });
 

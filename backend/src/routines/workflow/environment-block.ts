@@ -14,7 +14,7 @@ const has = (permissions: ReadonlyArray<AnyDraftToolPermission>, tool: string, p
   permissions.some((permission) => permission.tool === tool && (provider === undefined || permission.provider === provider));
 
 const asksQuestions = (permissions: ReadonlyArray<AnyDraftToolPermission>): boolean =>
-  permissions.some((permission) => permission.tool === "people.notify" && (permission.limits as { types?: string[] } | undefined)?.types?.includes("question"));
+  permissions.some((permission) => permission.tool === "notifications.send" && (permission.limits as { types?: string[] } | undefined)?.types?.includes("question"));
 
 /**
  * What a step's agent can reach, said in plain words and built from the step's own permissions, so the prompt never
@@ -55,9 +55,9 @@ export function environmentBlock(permissions: ReadonlyArray<AnyDraftToolPermissi
     lines.push("- **People:** `people.find` looks up teammates. `input/people.json` has the roster with ids and status.");
   }
   if (asksQuestions(permissions)) {
-    lines.push("- **A question only a person can answer:** `people.notify` with kind `question`, to one person, at most 3 per run. First do all you can yourself. Open and answered questions are in `input/questions.json` when there are any, and in the event log: `activity.list` with `types: [question_asked, question_answered, question_settled]`.");
-  } else if (has(permissions, "people.notify") && has(permissions, "activity.list")) {
-    lines.push("- **Questions and answers** are in the event log: `activity.list` with `types: [question_asked, question_answered, question_settled]`. Read them before you ask one.");
+    lines.push("- **A question only a person can answer:** `notifications.send` with type `question`, to one person, at most 3 per run. First do all you can yourself. Open and answered questions are in `input/questions.json` when there are any, and in the event log: `activity.list` with `types: [question_asked, question_answered, question_settled, question_retracted]`.");
+  } else if (has(permissions, "notifications.send") && has(permissions, "activity.list")) {
+    lines.push("- **Questions and answers** are in the event log: `activity.list` with `types: [question_asked, question_answered, question_settled, question_retracted]`. Read them before you ask one.");
   }
   if (context.inputsFrom?.length) {
     lines.push(`- **Earlier steps:** their answers are files under \`${STEP_FILE_PREFIX}<step>/\`. Read the ones your task names: ${context.inputsFrom.map((key) => `\`${STEP_FILE_PREFIX}${key}/\``).join(", ")}. Each file holds one run's answer as JSON with a \`text\` field.`);

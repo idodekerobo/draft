@@ -1,5 +1,4 @@
-// commands/home.ts — draft home needs-you, and draft notifications list|done|not-mine|undo|answer.
-// Each command is the MCP tool of the same name; --json prints that tool's answer.
+// commands/home.ts — draft home needs-you. It is the MCP tool of the same name; --json prints that tool's answer.
 
 import { callPersonTool, runModeErrorMessage } from "../cloud-client.ts";
 import { EXIT_OPERATIONAL_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR, errorPayload, printJsonLine } from "../utils/json-output.ts";
@@ -11,20 +10,6 @@ usage: draft home needs-you [--json]
 
 Lists what needs you now, newest first: open approvals, questions an agent asked you,
 your open to-dos, and failed sends from routines you own.`;
-
-const NOTIFICATIONS_HELP = `${bold("draft notifications")} — your own notifications.
-
-usage: draft notifications list [--needs-action] [--json]
-       draft notifications done <id> [--json]
-       draft notifications not-mine <id> [--json]
-       draft notifications undo <id> [--json]
-       draft notifications answer <id> --text "<answer>" [--json]
-
-  list         Your notifications, newest first. --needs-action keeps those waiting on you.
-  done         Mark one done. Repeating it changes nothing.
-  not-mine     Say a routed to-do is not yours. The routine owner gets a card to reassign it.
-  undo         Take back done or not-mine, unless a later action was taken.
-  answer       Answer a question an agent asked you. Your answer is final.`;
 
 type Notification = { id: string; type: string; subject: string; state: string; needs: string | null; createdAt: string };
 type NeedsYouRow =
@@ -78,58 +63,5 @@ export async function runHome(args: string[]): Promise<number> {
   }
   const { count = 0, rows = [] } = output as { count?: number; rows?: NeedsYouRow[] };
   console.log(count ? `${count} need${count === 1 ? "s" : ""} you:\n${rows.map(describeRow).join("\n")}` : "Nothing needs you right now.");
-  return EXIT_SUCCESS;
-}
-
-const ACTIONS: Record<string, string> = { done: "notifications.done", "not-mine": "notifications.not_mine", undo: "notifications.undo" };
-
-export async function runNotifications(args: string[]): Promise<number> {
-  const [sub, ...rest] = args;
-  if (sub === undefined || sub === "--help" || sub === "-h" || rest.includes("--help") || rest.includes("-h")) {
-    console.log(NOTIFICATIONS_HELP);
-    return sub === undefined ? EXIT_USAGE_ERROR : EXIT_SUCCESS;
-  }
-  const json = rest.includes("--json");
-  const positional = rest.filter((arg) => !arg.startsWith("--"));
-  const command = `draft notifications ${sub}`;
-
-  if (sub === "list") {
-    if (rest.some((arg) => arg !== "--json" && arg !== "--needs-action")) return fail(command, json, "invalid_usage", "unexpected argument", EXIT_USAGE_ERROR);
-    const output = await call(command, json, "notifications.list", rest.includes("--needs-action") ? { needsAction: true } : {});
-    if (typeof output === "number") return output;
-    if (json) {
-      printJsonLine(output);
-      return EXIT_SUCCESS;
-    }
-    const notifications = (output.notifications ?? []) as Notification[];
-    console.log(notifications.length ? notifications.map((item) => `${item.createdAt}  ${item.state.padEnd(8)}  ${item.subject}  ${dim(item.id)}`).join("\n") : "No notifications.");
-    return EXIT_SUCCESS;
-  }
-
-  if (sub === "answer") {
-    const at = rest.indexOf("--text");
-    const text = at >= 0 ? rest[at + 1] : undefined;
-    const id = rest.filter((arg, index) => !arg.startsWith("--") && index !== at + 1)[0];
-    if (!id || !text) return fail(command, json, "invalid_usage", 'give a notification id and --text "<answer>"', EXIT_USAGE_ERROR);
-    const output = await call(command, json, "notifications.answer", { notificationId: id, text });
-    if (typeof output === "number") return output;
-    if (json) {
-      printJsonLine(output);
-      return EXIT_SUCCESS;
-    }
-    console.log("Answered.");
-    return EXIT_SUCCESS;
-  }
-
-  const tool = ACTIONS[sub];
-  if (!tool) return fail("draft notifications", json, "invalid_usage", `unknown subcommand "${sub}". Use list, done, not-mine, undo or answer.`, EXIT_USAGE_ERROR);
-  if (positional.length !== 1 || rest.some((arg) => arg.startsWith("--") && arg !== "--json")) return fail(command, json, "invalid_usage", "give one notification id", EXIT_USAGE_ERROR);
-  const output = await call(command, json, tool, { notificationId: positional[0] });
-  if (typeof output === "number") return output;
-  if (json) {
-    printJsonLine(output);
-    return EXIT_SUCCESS;
-  }
-  console.log(output.changed === false ? `Already ${String(output.state)}.` : `Now ${String(output.state)}.`);
   return EXIT_SUCCESS;
 }

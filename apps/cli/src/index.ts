@@ -6,7 +6,8 @@ import { reportUnexpectedIntegrationFailure } from "./integrations/safe-output.t
 
 import { runActivity } from "./commands/activity.ts";
 import { runWorkspace } from "./commands/workspace.ts";
-import { runHome, runNotifications } from "./commands/home.ts";
+import { runHome } from "./commands/home.ts";
+import { runNotifications } from "./commands/notifications.ts";
 import { runAdd } from "./commands/add.ts";
 import { runAuth } from "./commands/auth.ts";
 import { runOnboarding } from "./commands/onboarding.ts";

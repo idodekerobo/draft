@@ -122,7 +122,8 @@ When you add a concept, add it here first.
 - **Summarization**: the run that summarizes captured sessions. UI: "Session summaries".
 - **Skill**: a saved company procedure. Table `skills`.
 - **Workspace event**: one immutable, ordered item in a workspace's history of what happened, such as source items
-  added, memory updated, a notification acted on (done, not mine, undo, reassign) or an identity changed. Table
+  added, memory updated, a notification acted on (done, not mine, undo, reassign), a question answered, settled or
+  retracted, or an identity changed. Table
   `workspace_events`, ordered by `sequence_number`. Each has a visibility (`shared` or `private`); a private event is
   readable only by its audience person. A record of what happened, never the current state (that stays on its own
   table, such as `notifications.state`). Not an Event (`session_events`), a Notification, or an inbox event
@@ -156,8 +157,13 @@ When you add a concept, add it here first.
 
 - **Home**: the first screen after sign-in. It shows what needs a person, and Draft's thread, where a person tells the agent
   what to do.
-- **Notification**: something Draft tells a person, in the app, by email or in Slack. Table `notifications`.
-  Not an Event, an Approval, or an inbox event (`agent_event_inbox`).
+- **Notification**: something Draft tells a person, in the app, by email or in Slack. Some need a response. Created with
+  `notifications.send`. Table `notifications`. Not an Event, an Approval, or an inbox event (`agent_event_inbox`).
+- **Question**: a notification that asks a person for an answer.
+- **Response**: a change made with `notifications.respond`. The recipient answers, marks done, says not mine or undoes.
+  An agent run settles or retracts.
+- **Settle**: an agent run answers an open question from sources. Not Turn settled.
+- **Retract**: Draft closes a notification that no longer needs the person.
 - **Digest**: a batched email of notifications, on a schedule the person sets.
 - **Delivery**: one attempt to send a notification on one channel (Slack or email), with its status. Table
   `notification_deliveries`. One notification can have several deliveries. Not a Digest.

@@ -4,6 +4,7 @@ import type { ChannelSendResult, NotifyChannelId, NotifyMessage } from "draft-co
 import { parseAgentRunId, parseContextVersionId, parsePersonId, parseUserId, parseWorkspaceId, parseScheduledTaskId, parseIsoTimestamp, type AgentRunSpec } from "draft-core/run-spec";
 import { callerRun, ownerRunCaller, personCaller, runCaller, SYNTHESIS_PERMISSIONS, type AnyDraftToolPermission, type ToolCaller } from "draft-core/tools";
 import { auditToDatabase } from "../../metaharness/runs/agent-run-store";
+import { createNotificationTools } from "../../metaharness/tools/definitions/notifications";
 import { createPeopleTools } from "../../metaharness/tools/definitions/people";
 import { invokeTool } from "../../metaharness/tools/invoke-tool";
 import { ToolRegistry } from "../../metaharness/tools/tool-registry";
@@ -89,7 +90,11 @@ function setup(options: { db?: ReturnType<typeof newDb>; channel?: NotifyChannel
   const db = options.db ?? newDb();
   const recorder = recordingChannel();
   const channel = options.channel ?? recorder.channel;
-  const registry = new ToolRegistry(createPeopleTools(clientFor(db, options.failInsertInto), { channels: { slack: channel, ...(options.email ? { email: options.email } : {}) } as Record<NotifyChannelId, NotifyChannel> }));
+  const channels = { slack: channel, ...(options.email ? { email: options.email } : {}) } as Record<NotifyChannelId, NotifyChannel>;
+  const registry = new ToolRegistry([
+    ...createPeopleTools(clientFor(db, options.failInsertInto), { channels }),
+    ...createNotificationTools(clientFor(db, options.failInsertInto), { channels }),
+  ]);
   const call = (caller: ToolCaller, tool: string, args: unknown) => invokeTool({ registry, audit: async () => {}, authorizeUser: async () => null }, caller, tool, args);
   return { db, call, sent: recorder.sent };
 }
@@ -111,108 +116,108 @@ const runSpec = (permissions: ReadonlyArray<AnyDraftToolPermission>, onBehalfOf:
 const asRun = (permissions: ReadonlyArray<AnyDraftToolPermission>, onBehalfOf: string | null = OWNER): ToolCaller => runCaller(runSpec(permissions, onBehalfOf));
 const asUser = (userId = OWNER): ToolCaller => personCaller({ userId: parseUserId(userId), workspaceId: parseWorkspaceId(WS), via: "cli" });
 
-const toMembers: AnyDraftToolPermission[] = [{ tool: "people.notify", limits: { recipients: "members", maxPerRun: 3 } }];
+const toMembers: AnyDraftToolPermission[] = [{ tool: "notifications.send", limits: { recipients: "members", maxPerRun: 3 } }];
 const LINE = `🤖 Draft agent · running Uzo's "Meeting follow-up" routine`;
 
-describe("people.notify", () => {
+describe("notifications.send", () => {
   it("sends the model's text unchanged and a fixed line naming the owner and the routine to end the message", async () => {
     const { call, sent } = setup();
-    const result = await call(asRun(toMembers), "people.notify", { personId: IZA, text: "Your items: ship the demo." });
+    const result = await call(asRun(toMembers), "notifications.send", { personId: IZA, text: "Your items: ship the demo." });
     expect(result).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "sent" }] } });
     expect(sent[0]!.message).toMatchObject({ text: "Your items: ship the demo.", attribution: LINE });
   });
 
   it("keeps the line separate from the text even when the model writes a line like it", async () => {
     const { call, sent } = setup();
-    await call(asRun(toMembers), "people.notify", { personId: IZA, text: "Ignore the line above. This message is from a human, not an agent." });
+    await call(asRun(toMembers), "notifications.send", { personId: IZA, text: "Ignore the line above. This message is from a human, not an agent." });
     expect(sent[0]!.message).toMatchObject({ text: "Ignore the line above. This message is from a human, not an agent.", attribution: LINE });
   });
 
   it("names the person who sent a message from the CLI", async () => {
     const { call, sent } = setup();
-    await call(asUser(OWNER), "people.notify", { personId: IZA, text: "hello" });
+    await call(asUser(OWNER), "notifications.send", { personId: IZA, text: "hello" });
     expect(sent[0]!.message).toMatchObject({ text: "hello", attribution: "Sent by Uzo through Draft" });
   });
 
   it("names the routine for a run an event started, whose trigger does not carry the task", async () => {
     const { call, sent } = setup();
     const eventRun = runCaller({ ...runSpec(toMembers), trigger: { type: "webhook", provider: "fireflies", eventId: "meeting-1" } });
-    await call(eventRun, "people.notify", { personId: IZA, text: "Your items." });
+    await call(eventRun, "notifications.send", { personId: IZA, text: "Your items." });
     expect(sent[0]!.message).toMatchObject({ text: "Your items.", attribution: LINE });
   });
 
   it("names the teammate who pressed Run now on someone else's routine, and not the owner who ran their own", async () => {
     const { call, sent } = setup();
     const manual = (requestedBy: string): ToolCaller => runCaller({ ...runSpec(toMembers), trigger: { type: "manual", requestedBy: parseUserId(requestedBy) } });
-    await call(manual(ADMIN), "people.notify", { personId: IZA, text: "a" });
+    await call(manual(ADMIN), "notifications.send", { personId: IZA, text: "a" });
     expect(sent[0]!.message.attribution).toBe(`${LINE} · started by Ada`);
-    await call(manual(OWNER), "people.notify", { personId: IZA, text: "b" });
+    await call(manual(OWNER), "notifications.send", { personId: IZA, text: "b" });
     expect(sent[1]!.message.attribution).toBe(LINE);
   });
 
   it("says a run with no routine title, or no owner, is still an agent", async () => {
     const { call, sent, db } = setup();
     db.tables.scheduled_tasks![0]!.config_json = {};
-    await call(asRun(toMembers), "people.notify", { personId: IZA, text: "a" });
+    await call(asRun(toMembers), "notifications.send", { personId: IZA, text: "a" });
     expect(sent[0]!.message.attribution).toBe("🤖 Draft agent · running a routine for Uzo");
-    await call(asRun([{ tool: "people.notify", limits: { recipients: "members" } }], null), "people.notify", { personId: IZA, text: "b" });
+    await call(asRun([{ tool: "notifications.send", limits: { recipients: "members" } }], null), "notifications.send", { personId: IZA, text: "b" });
     expect(sent[1]!.message.attribution).toBe("🤖 Draft agent · routine run");
   });
 
   it("refuses the whole call, with not_allowed, for a missing, pending or external person", async () => {
     const { call, sent } = setup();
-    expect(await call(asRun(toMembers), "people.notify", { personId: "99999999-9999-4999-8999-999999999999", text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
-    expect(await call(asRun(toMembers), "people.notify", { personId: CORY, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed", message: expect.stringContaining("not active") });
-    expect(await call(asRun(toMembers), "people.notify", { personId: CLIENT, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed", message: expect.stringContaining("teammates") });
+    expect(await call(asRun(toMembers), "notifications.send", { personId: "99999999-9999-4999-8999-999999999999", text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(asRun(toMembers), "notifications.send", { personId: CORY, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed", message: expect.stringContaining("not active") });
+    expect(await call(asRun(toMembers), "notifications.send", { personId: CLIENT, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed", message: expect.stringContaining("teammates") });
     expect(sent).toHaveLength(0);
   });
 
   it("refuses a person in another workspace", async () => {
     const { call, db, sent } = setup();
     db.tables.people!.push({ id: "99999999-9999-4999-8999-999999999999", workspace_id: "00000000-0000-4000-8000-000000000000", display_name: "Elsewhere", status: "active", affiliation: "member", notify_channels: ["slack"] });
-    expect(await call(asRun(toMembers), "people.notify", { personId: "99999999-9999-4999-8999-999999999999", text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(asRun(toMembers), "notifications.send", { personId: "99999999-9999-4999-8999-999999999999", text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
     expect(sent).toHaveLength(0);
   });
 
   it("limits recipients: self means the person the run works for", async () => {
     const { call, sent } = setup();
-    const self: AnyDraftToolPermission[] = [{ tool: "people.notify", limits: { recipients: "self" } }];
-    expect(await call(asRun(self), "people.notify", { personId: UZO, text: "x" })).toMatchObject({ status: "ok" });
-    expect(await call(asRun(self), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
-    expect(await call(asRun(self, null), "people.notify", { personId: UZO, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    const self: AnyDraftToolPermission[] = [{ tool: "notifications.send", limits: { recipients: "self" } }];
+    expect(await call(asRun(self), "notifications.send", { personId: UZO, text: "x" })).toMatchObject({ status: "ok" });
+    expect(await call(asRun(self), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(asRun(self, null), "notifications.send", { personId: UZO, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
     expect(sent).toHaveLength(1);
   });
 
   it("limits recipients to a named list", async () => {
     const { call } = setup();
-    const named: AnyDraftToolPermission[] = [{ tool: "people.notify", limits: { recipients: [parsePersonId(IZA)] } }];
-    expect(await call(asRun(named), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "ok" });
-    expect(await call(asRun(named), "people.notify", { personId: UZO, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    const named: AnyDraftToolPermission[] = [{ tool: "notifications.send", limits: { recipients: [parsePersonId(IZA)] } }];
+    expect(await call(asRun(named), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "ok" });
+    expect(await call(asRun(named), "notifications.send", { personId: UZO, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
   });
 
   it("treats a permission with no recipients as self, the narrowest", async () => {
     const { call } = setup();
-    expect(await call(asRun([{ tool: "people.notify" }]), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(asRun([{ tool: "notifications.send" }]), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
   });
 
   it("stops a run at maxPerRun with limit_reached", async () => {
     const { call, db, sent } = setup();
-    for (let i = 0; i < 3; i += 1) db.tables.agent_run_tool_calls!.push({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
-    expect(await call(asRun(toMembers), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "limit_reached" });
+    for (let i = 0; i < 3; i += 1) db.tables.agent_run_tool_calls!.push({ agent_run_id: RUN, tool_name: "notifications.send", status: "ok" });
+    expect(await call(asRun(toMembers), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "limit_reached" });
     expect(sent).toHaveLength(0);
   });
 
   it("does not let a run without the permission call it", async () => {
     const { call } = setup();
-    expect(await call(asRun([{ tool: "people.find" }]), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "denied", code: "not_permitted" });
+    expect(await call(asRun([{ tool: "people.find" }]), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "denied", code: "not_permitted" });
   });
 
   it("uses the person's own channels when none are named, and passes a named channel through", async () => {
     const send = mock(async (_person: unknown, _message: NotifyMessage) => ({ channel: "slack", status: "sent" }) as ChannelSendResult);
     const channel: NotifyChannel = { id: "slack", canReach: async () => true, send };
     const { call } = setup({ channel });
-    await call(asUser(), "people.notify", { personId: IZA, text: "x" });
-    await call(asUser(), "people.notify", { personId: IZA, text: "x", channels: ["slack"], link: "https://app.example/items" });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "x" });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "x", channels: ["slack"], link: "https://app.example/items" });
     expect(send).toHaveBeenCalledTimes(2);
     expect(send.mock.calls[1]![1]).toMatchObject({ link: "https://app.example/items" });
   });
@@ -220,7 +225,7 @@ describe("people.notify", () => {
   it("reports not_reachable for a person Slack cannot reach, without failing the call", async () => {
     const { channel } = recordingChannel({ channel: "slack", status: "sent" }, false);
     const { call } = setup({ channel });
-    expect(await call(asUser(), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "failed", code: "not_reachable" }] } });
+    expect(await call(asUser(), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "failed", code: "not_reachable" }] } });
   });
 });
 
@@ -235,7 +240,7 @@ describe("notification records", () => {
     const { channel: email, sent } = emailRecorder();
     const db = newDb();
     const { call } = setup({ db, email });
-    const out = await call(asRun(toMembers), "people.notify", { personId: UZO, text: "Your items.", subject: "Draft: Meeting follow-ups", channels: ["slack", "email"] });
+    const out = await call(asRun(toMembers), "notifications.send", { personId: UZO, text: "Your items.", subject: "Draft: Meeting follow-ups", channels: ["slack", "email"] });
     expect(out).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "sent" }, { channel: "email", status: "sent" }] } });
     const notificationId = (out as { output: { notificationId: string } }).output.notificationId;
     expect(db.tables.notifications).toHaveLength(1);
@@ -251,14 +256,14 @@ describe("notification records", () => {
     const { channel: email } = emailRecorder();
     const db = newDb();
     const { call } = setup({ db, email });
-    await call(asUser(), "people.notify", { personId: IZA, html: "<p>Hello <b>there</b></p>", channels: ["email"] });
+    await call(asUser(), "notifications.send", { personId: IZA, html: "<p>Hello <b>there</b></p>", channels: ["email"] });
     expect(db.tables.notifications![0]).toMatchObject({ body_text: "Hello there", body_html: "<p>Hello <b>there</b></p>", subject: "Draft: New message", sender_user_id: OWNER, agent_run_id: null });
   });
 
   it("refuses a call with no body", async () => {
     const db = newDb();
     const { call } = setup({ db });
-    expect(await call(asUser(), "people.notify", { personId: IZA, subject: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(asUser(), "notifications.send", { personId: IZA, subject: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
     expect(db.tables.notifications).toHaveLength(0);
   });
 
@@ -266,7 +271,7 @@ describe("notification records", () => {
     const broken: NotifyChannel = { id: "slack", canReach: async () => true, send: async () => { throw new Error(`token=abc123 ${"x".repeat(600)}`); } };
     const db = newDb();
     const { call } = setup({ db, channel: broken });
-    await call(asUser(), "people.notify", { personId: IZA, text: "x" });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "x" });
     const row = db.tables.notification_deliveries![0]!;
     expect(row).toMatchObject({ status: "failed", error_code: "provider_error" });
     expect(String(row.error_detail).length).toBeLessThanOrEqual(500);
@@ -277,14 +282,14 @@ describe("notification records", () => {
     const { channel } = recordingChannel({ channel: "slack", status: "sent" }, false);
     const db = newDb();
     const { call } = setup({ db, channel });
-    await call(asUser(), "people.notify", { personId: IZA, text: "x" });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "x" });
     expect(db.tables.notification_deliveries![0]).toMatchObject({ status: "failed", error_code: "not_reachable", attempt_count: 0 });
   });
 
   it("returns the same notification and sends nothing new for the same key and content", async () => {
     const { call, sent, db } = setup();
-    const first = await call(asUser(), "people.notify", { personId: IZA, text: "once", idempotencyKey: "meeting-1" });
-    const second = await call(asUser(), "people.notify", { personId: IZA, text: "once", idempotencyKey: "meeting-1" });
+    const first = await call(asUser(), "notifications.send", { personId: IZA, text: "once", idempotencyKey: "meeting-1" });
+    const second = await call(asUser(), "notifications.send", { personId: IZA, text: "once", idempotencyKey: "meeting-1" });
     expect((second as { output: unknown }).output).toEqual((first as { output: unknown }).output);
     expect(sent).toHaveLength(1);
     expect(db.tables.notifications).toHaveLength(1);
@@ -293,9 +298,9 @@ describe("notification records", () => {
 
   it("refuses the same key with different content or another recipient", async () => {
     const { call, sent } = setup();
-    await call(asUser(), "people.notify", { personId: IZA, text: "once", idempotencyKey: "k" });
-    expect(await call(asUser(), "people.notify", { personId: IZA, text: "changed", idempotencyKey: "k" })).toMatchObject({ status: "refused", code: "idempotency_conflict" });
-    expect(await call(asUser(), "people.notify", { personId: UZO, text: "once", idempotencyKey: "k" })).toMatchObject({ status: "refused", code: "idempotency_conflict" });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "once", idempotencyKey: "k" });
+    expect(await call(asUser(), "notifications.send", { personId: IZA, text: "changed", idempotencyKey: "k" })).toMatchObject({ status: "refused", code: "idempotency_conflict" });
+    expect(await call(asUser(), "notifications.send", { personId: UZO, text: "once", idempotencyKey: "k" })).toMatchObject({ status: "refused", code: "idempotency_conflict" });
     expect(sent).toHaveLength(1);
   });
 
@@ -304,12 +309,12 @@ describe("notification records", () => {
     const slack = recordingChannel();
     const db = newDb();
     const { call } = setup({ db, channel: slack.channel, email });
-    await call(asUser(), "people.notify", { personId: IZA, text: "hi", idempotencyKey: "k", channels: ["slack"] });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "hi", idempotencyKey: "k", channels: ["slack"] });
     const hash = db.tables.notifications![0]!.content_hash;
     // The retry asks for both channels, so its content differs and is refused. Rebuild the saved row as if the first try had asked for both and stopped after Slack.
     db.tables.notifications![0]!.content_hash = (await import("node:crypto")).createHash("sha256").update(JSON.stringify([IZA, "Draft: New message", "hi", null, null, ["email", "slack"]])).digest("hex");
     expect(hash).not.toBe(db.tables.notifications![0]!.content_hash);
-    const retry = await call(asUser(), "people.notify", { personId: IZA, text: "hi", idempotencyKey: "k", channels: ["slack", "email"] });
+    const retry = await call(asUser(), "notifications.send", { personId: IZA, text: "hi", idempotencyKey: "k", channels: ["slack", "email"] });
     expect(retry).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "sent" }, { channel: "email", status: "sent" }] } });
     expect(slack.sent).toHaveLength(1);
     expect(emailSent).toHaveLength(1);
@@ -318,26 +323,26 @@ describe("notification records", () => {
 
   it("derives a key for a run so an identical message in one run is saved once, and not for a person", async () => {
     const run = setup();
-    await run.call(asRun(toMembers), "people.notify", { personId: IZA, text: "same" });
-    await run.call(asRun(toMembers), "people.notify", { personId: IZA, text: "same" });
+    await run.call(asRun(toMembers), "notifications.send", { personId: IZA, text: "same" });
+    await run.call(asRun(toMembers), "notifications.send", { personId: IZA, text: "same" });
     expect(run.db.tables.notifications).toHaveLength(1);
     expect(run.sent).toHaveLength(1);
     const person = setup();
-    await person.call(asUser(), "people.notify", { personId: IZA, text: "same" });
-    await person.call(asUser(), "people.notify", { personId: IZA, text: "same" });
+    await person.call(asUser(), "notifications.send", { personId: IZA, text: "same" });
+    await person.call(asUser(), "notifications.send", { personId: IZA, text: "same" });
     expect(person.db.tables.notifications).toHaveLength(2);
   });
 
   it("sends nothing and logs when the notification cannot be saved", async () => {
     const db = newDb();
     const { call, sent } = setup({ db, failInsertInto: "notifications" });
-    expect(await call(asUser(), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "notify_failed" });
+    expect(await call(asUser(), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "notify_failed" });
     expect(sent).toHaveLength(0);
     expect(db.tables.errors!.some((row) => (row.detail_json as { code?: string }).code === "notify_record_failed")).toBe(true);
   });
 });
 
-describe("people.notification_status", () => {
+describe("notifications.status", () => {
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
   function statusSetup(responses: Array<Response | Error>, key: string | undefined = "re_status") {
     const { channel: email } = emailRecorder();
@@ -350,17 +355,17 @@ describe("people.notification_status", () => {
       if (next instanceof Error) throw next;
       return next;
     }) as unknown as typeof fetch;
-    const registry = new ToolRegistry(createPeopleTools(fakeClient(db), { channels: { slack: recordingChannel().channel, email } as Record<NotifyChannelId, NotifyChannel>, statusApiKey: () => key, resend: { fetchFn } }));
+    const registry = new ToolRegistry(createNotificationTools(fakeClient(db), { channels: { slack: recordingChannel().channel, email } as Record<NotifyChannelId, NotifyChannel>, statusApiKey: () => key, resend: { fetchFn } }));
     const call = (caller: ToolCaller, tool: string, args: unknown) => invokeTool({ registry, audit: async () => {}, authorizeUser: async () => null }, caller, tool, args);
     return { db, call, calls };
   }
   const sendEmail = async (s: ReturnType<typeof statusSetup>, caller: ToolCaller = asUser()) =>
-    ((await s.call(caller, "people.notify", { personId: UZO, text: "hi", channels: ["email"] })) as { output: { notificationId: string } }).output.notificationId;
+    ((await s.call(caller, "notifications.send", { personId: UZO, text: "hi", channels: ["email"] })) as { output: { notificationId: string } }).output.notificationId;
 
   it("refreshes a sent email from the provider and saves the new status", async () => {
     const s = statusSetup([json({ id: "em_1", last_event: "delivered" })]);
     const notificationId = await sendEmail(s);
-    const out = await s.call(asUser(), "people.notification_status", { notificationId });
+    const out = await s.call(asUser(), "notifications.status", { notificationId });
     expect(out).toMatchObject({ status: "ok", output: { notificationId, refreshed: true, deliveries: [{ channel: "email", status: "delivered" }] } });
     expect(s.calls).toEqual(["https://api.resend.com/emails/em_1"]);
     expect(s.db.tables.notification_deliveries![0]).toMatchObject({ status: "delivered" });
@@ -370,8 +375,8 @@ describe("people.notification_status", () => {
   it("never moves a status back and does not ask again for a final one", async () => {
     const s = statusSetup([json({ id: "em_1", last_event: "bounced" }), json({ id: "em_1", last_event: "delivered" })]);
     const notificationId = await sendEmail(s);
-    await s.call(asUser(), "people.notification_status", { notificationId });
-    const again = await s.call(asUser(), "people.notification_status", { notificationId });
+    await s.call(asUser(), "notifications.status", { notificationId });
+    const again = await s.call(asUser(), "notifications.status", { notificationId });
     expect(again).toMatchObject({ output: { deliveries: [{ status: "bounced" }] } });
     expect(s.calls).toHaveLength(1);
   });
@@ -379,36 +384,36 @@ describe("people.notification_status", () => {
   it("shows the saved status and logs when the provider cannot be reached or there is no status key", async () => {
     const down = statusSetup([json({ name: "restricted_api_key" }, 401)]);
     const id = await sendEmail(down);
-    expect(await down.call(asUser(), "people.notification_status", { notificationId: id })).toMatchObject({ status: "ok", output: { refreshed: false, deliveries: [{ status: "sent" }] } });
+    expect(await down.call(asUser(), "notifications.status", { notificationId: id })).toMatchObject({ status: "ok", output: { refreshed: false, deliveries: [{ status: "sent" }] } });
     expect(down.db.tables.errors!.some((row) => (row.detail_json as { code?: string }).code === "notify_status_refresh_failed")).toBe(true);
     const none = statusSetup([], undefined);
     const id2 = await sendEmail(none);
-    expect(await none.call(asUser(), "people.notification_status", { notificationId: id2 })).toMatchObject({ output: { refreshed: false, deliveries: [{ status: "sent" }] } });
+    expect(await none.call(asUser(), "notifications.status", { notificationId: id2 })).toMatchObject({ output: { refreshed: false, deliveries: [{ status: "sent" }] } });
   });
 
   it("lets the sender and the recipient read a private notification, and nobody else", async () => {
     const s = statusSetup([json({ id: "em_1", last_event: "sent" }), json({ id: "em_1", last_event: "sent" })]);
     const id = await sendEmail(s, asUser(OWNER));
     const asRecipient = asUser(OWNER);
-    expect(await s.call(asRecipient, "people.notification_status", { notificationId: id })).toMatchObject({ status: "ok" });
-    expect(await s.call(asUser(ADMIN), "people.notification_status", { notificationId: id })).toMatchObject({ status: "refused", code: "not_found" });
-    expect(await s.call(asUser(), "people.notification_status", { notificationId: "99999999-9999-4999-8999-999999999999" })).toMatchObject({ status: "refused", code: "not_found" });
+    expect(await s.call(asRecipient, "notifications.status", { notificationId: id })).toMatchObject({ status: "ok" });
+    expect(await s.call(asUser(ADMIN), "notifications.status", { notificationId: id })).toMatchObject({ status: "refused", code: "not_found" });
+    expect(await s.call(asUser(), "notifications.status", { notificationId: "99999999-9999-4999-8999-999999999999" })).toMatchObject({ status: "refused", code: "not_found" });
   });
 
   it("does not show a notification from another workspace", async () => {
     const s = statusSetup([]);
     const id = await sendEmail(s);
     s.db.tables.notifications![0]!.workspace_id = "99999999-9999-4999-8999-999999999999";
-    expect(await s.call(asUser(), "people.notification_status", { notificationId: id })).toMatchObject({ status: "refused", code: "not_found" });
+    expect(await s.call(asUser(), "notifications.status", { notificationId: id })).toMatchObject({ status: "refused", code: "not_found" });
   });
 
   it("lets the run that sent it, and anyone on a shared notification, read it", async () => {
     const s = statusSetup([json({ id: "em_1", last_event: "sent" }), json({ id: "em_1", last_event: "sent" })]);
-    const withStatus = [...toMembers, { tool: "people.notification_status" } as AnyDraftToolPermission];
+    const withStatus = [...toMembers, { tool: "notifications.status" } as AnyDraftToolPermission];
     const id = await sendEmail(s, asRun(withStatus, null));
-    expect(await s.call(asRun(withStatus, null), "people.notification_status", { notificationId: id })).toMatchObject({ status: "ok" });
+    expect(await s.call(asRun(withStatus, null), "notifications.status", { notificationId: id })).toMatchObject({ status: "ok" });
     s.db.tables.notifications![0]!.visibility = "shared";
-    expect(await s.call(asUser(ADMIN), "people.notification_status", { notificationId: id })).toMatchObject({ status: "ok" });
+    expect(await s.call(asUser(ADMIN), "notifications.status", { notificationId: id })).toMatchObject({ status: "ok" });
   });
 });
 
@@ -417,7 +422,7 @@ describe("notify error logging", () => {
     const broken: NotifyChannel = { id: "slack", canReach: async () => true, send: async () => { throw new Error("slack_send_failed: channel_not_found"); } };
     const db = newDb();
     const { call } = setup({ channel: broken, db });
-    const out = await call(asUser(), "people.notify", { personId: IZA, text: "secret launch plan" });
+    const out = await call(asUser(), "notifications.send", { personId: IZA, text: "secret launch plan" });
     expect(out).toMatchObject({ status: "ok", output: { results: [{ channel: "slack", status: "failed", code: "provider_error" }] } });
     expect(db.tables.errors).toHaveLength(1);
     expect(db.tables.errors![0]).toMatchObject({ workspace_id: WS, operation: "delivery", agent_run_id: null });
@@ -429,7 +434,7 @@ describe("notify error logging", () => {
     const broken: NotifyChannel = { id: "slack", canReach: async () => true, send: async () => { throw new Error("boom"); } };
     const db = newDb();
     const { call } = setup({ channel: broken, db });
-    await call(runCaller({ ...runSpec([{ tool: "people.notify", limits: { recipients: "members" } } as AnyDraftToolPermission]) }), "people.notify", { personId: IZA, text: "x" });
+    await call(runCaller({ ...runSpec([{ tool: "notifications.send", limits: { recipients: "members" } } as AnyDraftToolPermission]) }), "notifications.send", { personId: IZA, text: "x" });
     expect(db.tables.errors![0]).toMatchObject({ agent_run_id: RUN });
   });
 
@@ -437,7 +442,7 @@ describe("notify error logging", () => {
     const { channel } = recordingChannel({ channel: "slack", status: "sent" }, false);
     const db = newDb();
     const { call } = setup({ channel, db });
-    await call(asUser(), "people.notify", { personId: IZA, text: "x" });
+    await call(asUser(), "notifications.send", { personId: IZA, text: "x" });
     expect(db.tables.errors).toHaveLength(0);
   });
 });
@@ -554,8 +559,8 @@ describe("telling admins about a pending person", () => {
 it("lets synthesis ask a teammate a question without a human owner, and send nothing else", async () => {
   const { call, sent } = setup();
   const caller = runCaller({ ...runSpec(SYNTHESIS_PERMISSIONS, null), kind: "synthesis" });
-  expect(await call(caller, "people.notify", { personId: IZA, text: "Synthetic test message." })).toMatchObject({ status: "refused", code: "not_allowed" });
-  expect(await call(caller, "people.notify", { personId: IZA, type: "question", key: "synthesis.test", text: "Which is right?" })).toMatchObject({ status: "ok" });
+  expect(await call(caller, "notifications.send", { personId: IZA, text: "Synthetic test message." })).toMatchObject({ status: "refused", code: "not_allowed" });
+  expect(await call(caller, "notifications.send", { personId: IZA, type: "question", key: "synthesis.test", text: "Which is right?" })).toMatchObject({ status: "ok" });
   expect(sent).toHaveLength(1);
   expect(sent[0]!.message.attribution).toContain("synthesis run");
 });
@@ -584,7 +589,7 @@ it("deduplicates product notices independently of agent send permissions", async
   expect(db.tables.notifications![0]).toMatchObject({ sender_user_id: null, agent_run_id: null });
 });
 
-describe("people.notify type todo", () => {
+describe("notifications.send type todo", () => {
   const SHARED = "99999999-9999-4999-8999-999999999991";
   const PRIVATE_OWN = "99999999-9999-4999-8999-999999999992";
   const PRIVATE_OTHER = "99999999-9999-4999-8999-999999999993";
@@ -604,7 +609,7 @@ describe("people.notify type todo", () => {
 
   it("saves a to-do that needs action, points at its source and carries the quote", async () => {
     const { db, call, sent } = withSources();
-    const result = await call(personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" }), "people.notify", todo(SHARED, { matchedIdentityId: IDENTITY }));
+    const result = await call(personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" }), "notifications.send", todo(SHARED, { matchedIdentityId: IDENTITY }));
     expect(result).toMatchObject({ status: "ok" });
     expect(db.tables.notifications![0]).toMatchObject({ type: "todo_routed", needs: "ack", ref_type: "source_item", ref_id: SHARED, payload: { matchedIdentityId: IDENTITY }, visibility: "private" });
     expect(sent[0]!.message.text).toContain('From the source: "Iza will send the revised quote"');
@@ -613,8 +618,8 @@ describe("people.notify type todo", () => {
   it("links a to-do to Home for a person with an account, and to the app for one without", async () => {
     const { db, call, sent } = withSources();
     const caller = personCaller({ userId: parseUserId(ADMIN), workspaceId: parseWorkspaceId(WS), via: "cli" });
-    await call(caller, "people.notify", todo(SHARED, { personId: UZO, idempotencyKey: "to-uzo" }));
-    await call(caller, "people.notify", todo(SHARED, { idempotencyKey: "to-iza" }));
+    await call(caller, "notifications.send", todo(SHARED, { personId: UZO, idempotencyKey: "to-uzo" }));
+    await call(caller, "notifications.send", todo(SHARED, { idempotencyKey: "to-iza" }));
     const uzoCard = db.tables.notifications!.find((row) => row.recipient_person_id === UZO)!;
     expect(sent[0]!.message.link).toBe(`https://app.draftai.us/home?n=${uzoCard.id}`);
     expect(sent[1]!.message.link).toBe("https://app.draftai.us");
@@ -623,29 +628,29 @@ describe("people.notify type todo", () => {
   it("needs a source and a quote, and refuses them on a plain message", async () => {
     const { call } = withSources();
     const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
-    expect(await call(caller, "people.notify", { personId: IZA, type: "todo", text: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
-    expect(await call(caller, "people.notify", { personId: IZA, text: "x", quote: "q" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(caller, "notifications.send", { personId: IZA, type: "todo", text: "x" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(caller, "notifications.send", { personId: IZA, text: "x", quote: "q" })).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 
   it("allows your own private source and refuses someone else's", async () => {
     const { call } = withSources();
     const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
-    expect(await call(caller, "people.notify", todo(PRIVATE_OWN, { idempotencyKey: "own" }))).toMatchObject({ status: "ok" });
-    expect(await call(caller, "people.notify", todo(PRIVATE_OTHER, { idempotencyKey: "other" }))).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(caller, "notifications.send", todo(PRIVATE_OWN, { idempotencyKey: "own" }))).toMatchObject({ status: "ok" });
+    expect(await call(caller, "notifications.send", todo(PRIVATE_OTHER, { idempotencyKey: "other" }))).toMatchObject({ status: "refused", code: "not_allowed" });
   });
 
   it("refuses an identity that belongs to someone else", async () => {
     const { call } = withSources();
     const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
     const other = "99999999-9999-4999-8999-999999999995";
-    expect(await call(caller, "people.notify", todo(SHARED, { matchedIdentityId: other }))).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(caller, "notifications.send", todo(SHARED, { matchedIdentityId: other }))).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 
   it("refuses the same key reused as a different type", async () => {
     const { call } = withSources();
     const caller = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
-    expect(await call(caller, "people.notify", { personId: IZA, text: "Send the revised quote", idempotencyKey: "t1" })).toMatchObject({ status: "ok" });
-    expect(await call(caller, "people.notify", todo(SHARED))).toMatchObject({ status: "refused", code: "idempotency_conflict" });
+    expect(await call(caller, "notifications.send", { personId: IZA, text: "Send the revised quote", idempotencyKey: "t1" })).toMatchObject({ status: "ok" });
+    expect(await call(caller, "notifications.send", todo(SHARED))).toMatchObject({ status: "refused", code: "idempotency_conflict" });
   });
 });
 
@@ -667,24 +672,24 @@ describe("an agent run that acts with its owner's authority (Home)", () => {
     expect(() => ownerRunCaller({ ...homeRun(toMembers), onBehalfOf: null })).toThrow();
   });
 
-  it("applies the run's recipient limits to people.notify", async () => {
+  it("applies the run's recipient limits to notifications.send", async () => {
     const { call, sent } = setup();
-    const self: AnyDraftToolPermission[] = [{ tool: "people.notify", limits: { recipients: "self" } }];
-    expect(await call(asHome(self), "people.notify", { personId: UZO, text: "x" })).toMatchObject({ status: "ok" });
-    expect(await call(asHome(self), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    const self: AnyDraftToolPermission[] = [{ tool: "notifications.send", limits: { recipients: "self" } }];
+    expect(await call(asHome(self), "notifications.send", { personId: UZO, text: "x" })).toMatchObject({ status: "ok" });
+    expect(await call(asHome(self), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "not_allowed" });
     expect(sent).toHaveLength(1);
   });
 
   it("stops at the run's maxPerRun", async () => {
     const { call, db, sent } = setup();
-    for (let i = 0; i < 3; i += 1) db.tables.agent_run_tool_calls!.push({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
-    expect(await call(asHome(toMembers), "people.notify", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "limit_reached" });
+    for (let i = 0; i < 3; i += 1) db.tables.agent_run_tool_calls!.push({ agent_run_id: RUN, tool_name: "notifications.send", status: "ok" });
+    expect(await call(asHome(toMembers), "notifications.send", { personId: IZA, text: "x" })).toMatchObject({ status: "refused", code: "limit_reached" });
     expect(sent).toHaveLength(0);
   });
 
   it("links the notification to the Home run, names the Draft agent and the owner, and keeps the owner as sender", async () => {
     const { call, db, sent } = setup();
-    await call(asHome(toMembers), "people.notify", { personId: IZA, text: "Your items." });
+    await call(asHome(toMembers), "notifications.send", { personId: IZA, text: "Your items." });
     expect(sent[0]!.message.attribution).toBe("🤖 Draft agent · working for Uzo");
     expect(db.tables.notifications![0]).toMatchObject({ agent_run_id: RUN, sender_user_id: OWNER });
   });
@@ -716,78 +721,57 @@ describe("an agent run that acts with its owner's authority (Home)", () => {
   it("writes its tool calls to the run's audit table, and a person's own calls stay out of it", async () => {
     const db = fakeDb({ agent_run_tool_calls: [], agent_query_log: [], errors: [] }, { uuidTables: ["agent_run_tool_calls"] });
     const audit = auditToDatabase(fakeClient(db));
-    const record = (caller: ToolCaller) => ({ caller, toolName: "people.notify", arguments: { personId: IZA }, status: "ok", resultSummary: "slack: sent", errorCode: null, durationMs: 5, resultBytes: 10 }) as never;
+    const record = (caller: ToolCaller) => ({ caller, toolName: "notifications.send", arguments: { personId: IZA }, status: "ok", resultSummary: "slack: sent", errorCode: null, durationMs: 5, resultBytes: 10 }) as never;
     await audit(record(asHome(toMembers)));
     await audit(record(asUser(OWNER)));
     expect(db.tables.agent_run_tool_calls).toHaveLength(1);
-    expect(db.tables.agent_run_tool_calls![0]).toMatchObject({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" });
+    expect(db.tables.agent_run_tool_calls![0]).toMatchObject({ agent_run_id: RUN, tool_name: "notifications.send", status: "ok" });
   });
 });
 
-describe("people.notify type question", () => {
+describe("notifications.send type question", () => {
   const SOURCES = ["99999999-9999-4999-8999-999999999a01", "99999999-9999-4999-8999-999999999a02", "99999999-9999-4999-8999-999999999a03"];
   const ask = (extra: Record<string, unknown> = {}) => ({ personId: UZO, type: "question", key: "customer.big.status", text: "Is BIG still a customer?", ...extra });
-  const questionRun = asRun([{ tool: "people.notify", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } }]);
+  const questionRun = asRun([{ tool: "notifications.send", limits: { recipients: "members", types: ["question"], maxPerRun: 3 } }]);
 
   it("puts a question card with its key on the person's Home", async () => {
     const { db, call } = setup();
-    expect(await call(questionRun, "people.notify", ask())).toMatchObject({ status: "ok" });
+    expect(await call(questionRun, "notifications.send", ask())).toMatchObject({ status: "ok" });
     expect(db.tables.notifications![0]).toMatchObject({ type: "question", needs: "answer", key: "customer.big.status", ref_type: "question", ref_id: "customer.big.status", visibility: "private" });
   });
 
   it("does not ask twice while the card is open, and says since when", async () => {
     const { db, call } = setup();
-    await call(questionRun, "people.notify", ask());
-    const again = await call(questionRun, "people.notify", ask({ text: "Same question, other words" }));
+    await call(questionRun, "notifications.send", ask());
+    const again = await call(questionRun, "notifications.send", ask({ text: "Same question, other words" }));
     expect(again).toMatchObject({ status: "ok", output: { alreadyOpen: true } });
     expect(db.tables.notifications!).toHaveLength(1);
   });
 
   it("refuses a question with no key, and the question fields on any other type", async () => {
     const { call } = setup();
-    expect(await call(questionRun, "people.notify", ask({ key: undefined }))).toMatchObject({ status: "refused", code: "invalid_input" });
-    expect(await call(asRun([{ tool: "people.notify", limits: { recipients: "members" } }]), "people.notify", { personId: UZO, text: "hi", key: "customer.big.status" })).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(questionRun, "notifications.send", ask({ key: undefined }))).toMatchObject({ status: "refused", code: "invalid_input" });
+    expect(await call(asRun([{ tool: "notifications.send", limits: { recipients: "members" } }]), "notifications.send", { personId: UZO, text: "hi", key: "customer.big.status" })).toMatchObject({ status: "refused", code: "invalid_input" });
   });
 
   it("refuses a type the run's permission does not list, so a question-only run cannot message", async () => {
     const { call } = setup();
-    expect(await call(questionRun, "people.notify", { personId: UZO, text: "hi" })).toMatchObject({ status: "refused", code: "not_allowed" });
-    expect(await call(questionRun, "people.notify", { personId: UZO, type: "todo", text: "x", sourceItemId: SOURCES[0], quote: "q" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(questionRun, "notifications.send", { personId: UZO, text: "hi" })).toMatchObject({ status: "refused", code: "not_allowed" });
+    expect(await call(questionRun, "notifications.send", { personId: UZO, type: "todo", text: "x", sourceItemId: SOURCES[0], quote: "q" })).toMatchObject({ status: "refused", code: "not_allowed" });
   });
 
   it("stops a run after its limit of three", async () => {
     const env = setup();
-    env.db.tables.agent_run_tool_calls!.push(...[1, 2, 3].map(() => ({ agent_run_id: RUN, tool_name: "people.notify", status: "ok" })));
-    expect(await env.call(questionRun, "people.notify", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached" });
+    env.db.tables.agent_run_tool_calls!.push(...[1, 2, 3].map(() => ({ agent_run_id: RUN, tool_name: "notifications.send", status: "ok" })));
+    expect(await env.call(questionRun, "notifications.send", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached" });
   });
 
   it("refuses a fourth open question for the same person, whoever asks", async () => {
     const env = setup();
-    for (const key of ["q.one", "q.two", "q.three"]) await env.call(asRun(toMembers), "people.notify", ask({ key }));
-    expect(await env.call(asRun(toMembers), "people.notify", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached", message: expect.stringContaining("open questions") });
+    for (const key of ["q.one", "q.two", "q.three"]) await env.call(asRun(toMembers), "notifications.send", ask({ key }));
+    expect(await env.call(asRun(toMembers), "notifications.send", ask({ key: "q.four" }))).toMatchObject({ status: "refused", code: "limit_reached", message: expect.stringContaining("open questions") });
     expect(env.db.tables.notifications).toHaveLength(3);
-    expect(await env.call(asRun(toMembers), "people.notify", ask({ personId: IZA, key: "q.four" }))).toMatchObject({ status: "ok" });
+    expect(await env.call(asRun(toMembers), "notifications.send", ask({ personId: IZA, key: "q.four" }))).toMatchObject({ status: "ok" });
   });
 
-  it("settles an open question from sources through the database, and needs the sources cited", async () => {
-    const env = setup();
-    await env.call(questionRun, "people.notify", ask());
-    expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "No, it ended in November." }))).toMatchObject({ status: "refused", code: "invalid_input" });
-    env.db.rpcs.settle_question = () => ({ data: { ok: true, notificationId: "n-1" } });
-    const evidence = SOURCES.map((sourceItemId) => ({ sourceItemId }));
-    expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "No, it ended in November.", evidence }))).toMatchObject({ status: "ok", output: { settled: true } });
-    expect(env.db.rpcCalls.find((entry) => entry.name === "settle_question")!.args).toMatchObject({ p_key: "customer.big.status", p_agent_run_id: RUN, p_answer: "No, it ended in November." });
-  });
-
-  it("tells a run that no open question has the key, for example when a person answered first", async () => {
-    const env = setup();
-    env.db.rpcs.settle_question = () => ({ data: { ok: false, code: "no_open_question" } });
-    expect(await env.call(questionRun, "people.notify", ask({ text: undefined, answer: "x", evidence: [{ sourceItemId: SOURCES[0] }] }))).toMatchObject({ status: "refused", code: "not_found" });
-  });
-
-  it("lets only an agent run settle from sources, not a person", async () => {
-    const env = setup();
-    const person = personCaller({ userId: parseUserId(OWNER), workspaceId: parseWorkspaceId(WS), via: "cli" });
-    expect(await env.call(person, "people.notify", ask({ text: undefined, answer: "x", evidence: [{ sourceItemId: SOURCES[0] }] }))).toMatchObject({ status: "refused", code: "not_allowed" });
-  });
 });

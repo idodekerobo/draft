@@ -294,28 +294,7 @@ The other step fields are `harness` (the agent the step runs on; default: the ro
 | `draft people update <id or name> --provider <p> ...` | Record, correct or remove a way to recognise a person (below) |
 | `draft people pending` | Who is waiting for approval |
 | `draft people approve <id or name>` / `reject <id or name> [--reason <why>]` | Admins only |
-| `draft people notify <id or name> [--text <message>] [--channels slack\|email\|slack,email] [--subject <topic>] [--html-file <path>] [--link <url>] [--idempotencyKey <key>] [--type message\|todo\|question] [--key <key>] [--answer <text>] [--source-item <id>]... [--quote <words>]` | Message one active teammate on their verified channels, route a to-do, or ask or settle a question |
-| `draft people notification-status <notification id>` | Check delivery without sending again |
-
-Creating a new pending person automatically attempts to notify workspace admins. This is a product-generated approval notice; the caller does not compose it or call `people.notify` separately. Adding or correcting an identity with `people update` does not send a message or verify that identity. A recorded guess cannot be used for delivery until it is trusted.
-
-`draft people notify --help` describes all sending options. Supply `--text`, `--html`, or `--html-file` (a local file convenience that supplies the tool’s `html` field). Use at most one positional recipient, or `--personId <id>`; do not provide both. The former positional message, `--channel`, and `--idempotency-key` syntax is no longer accepted. HTML-only messages get a plain text fallback. Email subjects receive the `Draft:` prefix once; the default is `Draft: New message`, and the stored subject matches the email subject. Draft resolves the verified address and adds sender attribution. Omit `--channels` to use the person's configured channels.
-
-```bash
-draft people notify "Ada Lovelace" --text "Your research is ready" --channels email
-draft people notify <person-id> --type question --key customer.big.pilot_status --text "Is BIG still a customer?"
-draft notifications answer <notification-id> --text "No, it ended in November."
-draft people notify <person-id> --channels email --subject "Your meeting follow-ups" --html-file ./notification.html --idempotencyKey meeting-123-followups --json
-draft people notification-status <notification-id> --json
-```
-
-Reusing a key with the same content returns saved channel results and sends only channels without a delivery record. Reusing it with different content or a different recipient is refused. Repeating a call does not retry recorded failures. For email, `sent` means provider acceptance; `delivered` means acceptance by the recipient's mail server, not reading or inbox placement. `notification-status --help` explains the states and the `refreshed` flag, which is false when only saved status is available.
-
-A send returns the saved channel states: `queued`, `sent`, `delayed`, `delivered`, `bounced`, `complained`, or `failed`. `recording_error` means that channel could not be claimed in storage, so it was not sent by this call; other channels may have succeeded. `queued` means a send is in progress or acceptance is uncertain. Check status using the same notification ID; do not use a new key to force a resend. An uncertain send without a provider ID cannot be reconciled automatically yet. Inspect provider records before deciding whether to send a new notification.
-
-Resend requests use bounded retries with the same delivery key. Repeating the notification call never retries an existing delivery, including a recorded failure or a queued delivery. A crash after claiming a delivery can therefore leave it queued. This favors preventing duplicate messages over automatic recovery; delivery webhooks and automated reconciliation are not included yet.
-
-`notification-status` accepts one positional notification ID or `--notificationId <id>`. Notify exits successfully when any channel is accepted (`sent`, `delayed`, or `delivered`); otherwise it exits 1. `--json` preserves that exit behavior and includes all channel outcomes.
+Creating a new pending person automatically attempts to notify workspace admins. This is a product-generated approval notice; the caller does not compose it or call `notifications.send` separately. Adding or correcting an identity with `people update` does not send a message or verify that identity. A recorded guess cannot be used for delivery until it is trusted.
 
 ### `draft people update`
 
@@ -341,18 +320,50 @@ draft people update cory --provider slack --remove U0123
 
 ## Home and notifications
 
-`draft home needs-you` lists what needs you now, newest first: open approvals, questions an agent asked you, your open to-dos, and failed sends from routines you own. `draft notifications` works on your own notifications. Each command is the MCP tool of the same name.
+`draft home needs-you` lists what needs you now, newest first: open approvals, questions an agent asked you, your open to-dos, and failed sends from routines you own. `draft notifications` sends notifications and responds to them. Each command is the MCP tool of the same name. With `DRAFT_RUN_ID` and `DRAFT_RUN_TOKEN`, it acts as that run under its permissions.
 
 ~~~bash
 draft home needs-you [--json]
 draft notifications list [--needs-action] [--json]
-draft notifications done <id>
-draft notifications not-mine <id>      # a routed to-do only; the routine owner gets a card to reassign it
-draft notifications undo <id>          # take back done or not-mine, unless a later action was taken
-draft notifications answer <id> --text "<answer>"
+draft notifications respond <id> --action <action> [--message <text>] [--source-item <id>]... [--quote <words>]
+draft notifications send <id or name> --text <message> [--type message|todo|question]
+draft notifications status <notification id>
 ~~~
 
-A question card is something an agent could not settle from the sources or the code (`draft people notify <person> --type question --key <key> --text "<question>"`). `answer` closes the card and a later context update applies your answer. Your answer is final: it replaces an answer an agent settled from sources, and no agent can change it. Only the person the question was sent to can answer it. `done` and `not-mine` do not apply to a question.
+### Respond
+
+| `--action` | Who | What it does |
+| --- | --- | --- |
+| `answer` | recipient | Answers a question. `--message` is the answer. Answer again to correct it; the latest answer wins |
+| `done` | recipient | Marks a to-do or other card done. Not for a question |
+| `not_mine` | recipient | Says a to-do or question is not yours. A to-do goes back to the routine owner to reassign |
+| `undo` | recipient | Takes back `done` or `not_mine`, unless a later action was taken. An answer is not undone |
+| `settle` | agent run | Answers an open question from sources. Needs `--message` and `--source-item` |
+| `retract` | agent run | Closes an open question that no longer matters. `--message` says why |
+
+Everything about a question, including answers and reasons, is visible to the workspace.
+
+### Send
+
+A question card is something an agent could not settle from the sources or the code. A to-do card names the source and the words that assign it.
+
+`draft notifications send --help` describes all sending options. Supply `--text`, `--html`, or `--html-file` (a local file convenience that supplies the tool’s `html` field). Use at most one positional recipient, or `--personId <id>`; do not provide both. The former positional message, `--channel`, and `--idempotency-key` syntax is no longer accepted. HTML-only messages get a plain text fallback. Email subjects receive the `Draft:` prefix once; the default is `Draft: New message`, and the stored subject matches the email subject. Draft resolves the verified address and adds sender attribution. Omit `--channels` to use the person's configured channels.
+
+```bash
+draft notifications send "Ada Lovelace" --text "Your research is ready" --channels email
+draft notifications send <person-id> --type question --key customer.big.pilot_status --text "Is BIG still a customer?"
+draft notifications respond <notification-id> --action answer --message "No, it ended in November."
+draft notifications send <person-id> --channels email --subject "Your meeting follow-ups" --html-file ./notification.html --idempotencyKey meeting-123-followups --json
+draft notifications status <notification-id> --json
+```
+
+Reusing a key with the same content returns saved channel results and sends only channels without a delivery record. Reusing it with different content or a different recipient is refused. Repeating a call does not retry recorded failures. For email, `sent` means provider acceptance; `delivered` means acceptance by the recipient's mail server, not reading or inbox placement. `status --help` explains the states and the `refreshed` flag, which is false when only saved status is available.
+
+A send returns the saved channel states: `queued`, `sent`, `delayed`, `delivered`, `bounced`, `complained`, or `failed`. `recording_error` means that channel could not be claimed in storage, so it was not sent by this call; other channels may have succeeded. `queued` means a send is in progress or acceptance is uncertain. Check status using the same notification ID; do not use a new key to force a resend. An uncertain send without a provider ID cannot be reconciled automatically yet. Inspect provider records before deciding whether to send a new notification.
+
+Resend requests use bounded retries with the same delivery key. Repeating the notification call never retries an existing delivery, including a recorded failure or a queued delivery. A crash after claiming a delivery can therefore leave it queued. This favors preventing duplicate messages over automatic recovery; delivery webhooks and automated reconciliation are not included yet.
+
+`status` accepts one positional notification ID or `--notificationId <id>`. Send exits successfully when any channel is accepted (`sent`, `delayed`, or `delivered`); otherwise it exits 1. `--json` preserves that exit behavior and includes all channel outcomes.
 
 ## Rooms
 

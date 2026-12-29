@@ -20,7 +20,7 @@ interface ActivityProps {
   onOpenRoutine?: (routineId: string) => void;
 }
 
-const HISTORY_LABEL: Record<string, string> = { notification_done: "Marked done", notification_not_mine: "Marked not yours", notification_undone: "Put back" };
+const HISTORY_LABEL: Record<string, string> = { notification_done: "Marked done", notification_not_mine: "Marked not yours", notification_undone: "Put back", question_retracted: "Question retracted" };
 
 function relativeTime(iso: string) {
   const minutes = (new Date(iso).getTime() - Date.now()) / 60_000;
@@ -147,7 +147,8 @@ function ActivityRuns({ workspaceId, mine, onFixInConnections, onOpenRun, onOpen
               <li key={entry.id} className="ui-activity-row ui-activity-history">
                 <div className="ui-activity-row__text">
                   <span className="ui-activity-row__meta"><time dateTime={entry.occurredAt}>{relativeTime(entry.occurredAt)}</time> · {HISTORY_LABEL[entry.type] ?? "Updated"}</span>
-                  <span className="ui-activity-row__primary">{entry.summary}</span>
+                  <span className="ui-activity-row__primary">{entry.question?.question ?? entry.summary}</span>
+                  {entry.type === "question_retracted" && entry.message && <span className="ui-activity-row__meta">{entry.message}</span>}
                 </div>
               </li>
             ))}

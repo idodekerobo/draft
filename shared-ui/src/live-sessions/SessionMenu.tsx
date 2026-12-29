@@ -16,6 +16,7 @@ export interface SessionMenuItem {
   onSelect: () => unknown;
   /** Ask before running, in a dialog: this is the question, and the label is the confirm button. */
   confirm?: string;
+  closeOnConfirm?: boolean;
   /** Styled as destructive. */
   danger?: boolean;
 }
@@ -154,6 +155,12 @@ export function useSessionMenu({ api, items, onDeleted }: UseSessionMenuOptions)
 
   const run = async () => {
     if (!confirming) return;
+    if (confirming.closeOnConfirm) {
+      const item = confirming;
+      setConfirming(null);
+      void Promise.resolve().then(() => item.onSelect()).catch(() => {});
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

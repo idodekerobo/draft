@@ -39,7 +39,7 @@ export function resultText(result: InvokeToolResult): { text: string; isError: b
  * Draft's tools as pi tools, for Home. Each call goes through the shared tool contract in this process, as the owner and
  * through Home's run, so access, limits, audit and attribution are the same as anywhere else. A tool that grants or removes
  * access, or removes something, shows an approval card first and runs only after the person allows it. A read-only tool and
- * `people.notify` are safe to run again after a crash (notify carries a key made from the call, so a rerun sends nothing new).
+ * `notifications.send` are safe to run again after a crash (a send carries a key made from the call, so a rerun sends nothing new).
  * Every other tool is not: a crash during it reports uncertainty and is never replayed.
  */
 export function createHomeTools(input: { tools: ReadonlyArray<RegisteredTool>; invoke: InvokeToolDeps; context: EmbeddedAgentContext; gate: Gate }): ToolRegistration[] {
@@ -53,7 +53,7 @@ export function createHomeTools(input: { tools: ReadonlyArray<RegisteredTool>; i
         name: piName(tool.name),
         description: tool.description,
         parameters: parameters as never,
-        ...(tool.access === "read" || tool.name === "people.notify" ? { replay: "safe" as const } : {}),
+        ...(tool.access === "read" || tool.name === "notifications.send" ? { replay: "safe" as const } : {}),
         async execute(args, api, callContext) {
           let approvedBy;
           if (approval) {
@@ -65,7 +65,7 @@ export function createHomeTools(input: { tools: ReadonlyArray<RegisteredTool>; i
           }
           context.assertOwner();
           const run = await context.currentRun();
-          const call = tool.name === "people.notify" && typeof args === "object" && args !== null && !("idempotencyKey" in args) ? { ...(args as object), idempotencyKey: `home:${api.callId}` } : args;
+          const call = tool.name === "notifications.send" && typeof args === "object" && args !== null && !("idempotencyKey" in args) ? { ...(args as object), idempotencyKey: `home:${api.callId}` } : args;
           const { text, isError } = resultText(await invokeTool(invoke, { ...ownerRunCaller(run, "app", approvedBy), sessionId: context.sessionId }, tool.name, call));
           return { output: [{ type: "text", text }], ...(isError ? { isError: true } : {}) };
         },

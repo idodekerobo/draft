@@ -59,10 +59,10 @@ public final class WorkspaceAPI: Sendable {
 
     public func needsYou() async throws -> NeedsYou { try await tool("home.needs_you") }
     public func notification(_ id: String, _ action: String) async throws {
-        let _: JSONValue = try await tool("notifications.\(action)", ["notificationId": .string(id)])
+        let _: JSONValue = try await tool("notifications.respond", ["notificationId": .string(id), "action": .string(action)])
     }
     public func answer(notification id: String, text: String) async throws {
-        let _: JSONValue = try await tool("notifications.answer", ["notificationId": .string(id), "text": .string(text)])
+        let _: JSONValue = try await tool("notifications.respond", ["notificationId": .string(id), "action": .string("answer"), "message": .string(text)])
     }
     public func decide(person id: String, approve: Bool) async throws {
         let _: JSONValue = try await tool(approve ? "people.approve" : "people.reject", ["personId": .string(id)])

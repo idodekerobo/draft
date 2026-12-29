@@ -216,7 +216,7 @@ describe("startCloudSession", () => {
     for (const tool of ["context.read", "context.write", "sources.search", "sources.read", "skills.list", "skills.add", "routines.runs"]) {
       expect(names).toContain(tool);
     }
-    expect(names).not.toContain("people.notify");
+    expect(names).not.toContain("notifications.send");
     expect(permissions.find((p) => p.tool === "github.credential")).toEqual({ tool: "github.credential", limits: { repos: "connected", access: "write" } });
 
     const toolset = run().toolset as { nativeTools: Array<{ tool: string }> };

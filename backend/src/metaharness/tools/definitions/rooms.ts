@@ -130,7 +130,7 @@ export function createRoomTools(client: SupabaseClient) {
 
   const post = defineTool({
     name: "rooms.post", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
-    description: "Post a message to a Draft room, or reply in a thread with threadRootId. Add files by their ids from files.create, after you upload their bytes. The message is shown as written by an agent for the person you act for. Post only when that person or your routine's instructions ask for it. To post to Slack use connections.post; to reach one person about something they must act on use people.notify.",
+    description: "Post a message to a Draft room, or reply in a thread with threadRootId. Add files by their ids from files.create, after you upload their bytes. The message is shown as written by an agent for the person you act for. Post only when that person or your routine's instructions ask for it. To post to Slack use connections.post; to reach one person about something they must act on use notifications.send.",
     input: z.object({
       roomId: z.string().uuid().describe("A room id from rooms.list."),
       text: z.string().max(MAX_ROOM_MESSAGE_CHARS).optional().describe("Markdown text. Optional when you send files."),
