@@ -86,7 +86,8 @@ struct NewChatButton: View {
     @Environment(Router.self) private var router
     var body: some View {
         Button { router.isNewChatOpen = true } label: {
-            Image(systemName: "square.and.pencil").font(.title3.weight(.semibold)).foregroundStyle(Color(.onFill)).frame(width: 56, height: 56)
+            // The symbol's pencil sticks out at the top right, so its centre is not where the eye sees it.
+            Image(systemName: "square.and.pencil").font(.title3.weight(.semibold)).foregroundStyle(Color(.onFill)).offset(x: -0.5, y: -1.25).frame(width: 56, height: 56)
                 .background(Color(.fill), in: .circle).shadow(color: .black.opacity(0.2), radius: 8, y: 3)
         }
         .buttonStyle(PressButton()).padding(20).accessibilityLabel("New chat").accessibilityIdentifier("new-chat")
