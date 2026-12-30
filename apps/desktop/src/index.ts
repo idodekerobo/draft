@@ -363,6 +363,23 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         return (await fetchServerJSON<{ models: Array<{ id: string; name: string }> }>(`workspaces/${workspaceId}/home/models`)).models;
       },
 
+      getMeetingVisibility: async () => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("no_workspace");
+        const body = await fetchServerJSON<{ public: boolean; can_edit: boolean }>(`workspaces/${workspaceId}/meetings-visibility`);
+        return { public: body.public, canEdit: body.can_edit };
+      },
+
+      setMeetingVisibility: async (change) => {
+        const workspaceId = getCachedWorkspaceId();
+        if (!workspaceId) throw new Error("no_workspace");
+        await fetchServerJSON(`workspaces/${workspaceId}/meetings-visibility`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(change),
+        });
+      },
+
       getModelProvider: async () => {
         const workspaceId = getCachedWorkspaceId();
         if (!workspaceId) throw new Error("no_workspace");

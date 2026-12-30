@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchFirefliesMeeting, type FirefliesMeetingData } from "./fetch-meeting";
+import { meetingsArePublic } from "../meeting-visibility";
 import { upsertSourceItem } from "../../ingestion/upsert-source-item";
 import { eventAudienceForSource, insertEvent } from "../../events/insert-event";
 import { resolveProviderCredentialById } from "../../credentials/resolve-provider-credential";
@@ -122,6 +123,10 @@ export async function ingestFirefliesMeeting(
     return { sourceItemId: existing.id };
   }
 
+  // Private to the person who connected, unless the workspace shares meetings. A new version never narrows a shared one.
+  const visibility: SourceItemVisibility = existing?.visibility === "shared" || (await meetingsArePublic(db, connection.workspace_id)) ? "shared" : "private";
+  const ownerUserId = visibility === "shared" ? null : (connection.connected_by_user_id ?? null);
+
   const { api_token: apiToken } = await resolveProviderCredentialById(
     connection.workspace_id,
     "fireflies",
@@ -157,14 +162,11 @@ export async function ingestFirefliesMeeting(
       fireflies_meeting_id: meetingId,
     },
     sanitized_raw_json: sanitizedRaw,
-    // Fireflies is a multi-account provider -- meetings start private to the
-    // first connecting teammate; widened to 'shared' above if another
-    // teammate's connection later proves it's not exclusive to them.
-    visibility: "private",
-    owner_user_id: connection.connected_by_user_id ?? null,
+    visibility,
+    owner_user_id: ownerUserId,
   });
 
-  const audience = await eventAudienceForSource(db, connection.workspace_id, { visibility: "private", owner_user_id: connection.connected_by_user_id ?? null });
+  const audience = await eventAudienceForSource(db, connection.workspace_id, { visibility, owner_user_id: ownerUserId });
   if (audience) {
     await insertEvent(db, connection.workspace_id, {
       event_type: "source_items_added",

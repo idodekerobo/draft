@@ -44,6 +44,7 @@ import * as runDetail from "./run-detail";
 import * as whoami from "./whoami";
 import * as homeSession from "./home-session";
 import { wakingHome } from "../draft-agent/runtime/wake";
+import * as workspaceMeetings from "./workspace-meetings";
 import * as workspaceModelProvider from "./workspace-model-provider";
 import * as waitlist from "./waitlist";
 import * as workspaceContextExport from "./workspace-context-export";
@@ -75,6 +76,7 @@ export const routes = {
   "/workspaces/:id/connections": { GET: withCors(connections.GET), POST: withCors(connections.POST), OPTIONS },
   "/workspaces/:id/home/session": { GET: withCors(homeSession.GET), OPTIONS },
   "/workspaces/:id/home/models": { GET: withCors(homeSession.MODELS), OPTIONS },
+  "/workspaces/:id/meetings-visibility": { GET: withCors(workspaceMeetings.GET), PUT: withCors(workspaceMeetings.PUT), OPTIONS },
   "/workspaces/:id/model-provider": { GET: withCors(workspaceModelProvider.GET), PUT: withCors(workspaceModelProvider.PUT), OPTIONS },
   "/workspaces/:id/codex-credential": { GET: withCors(codexCredential.GET), PUT: withCors(codexCredential.PUT), OPTIONS },
   "/workspaces/:id/connections/:provider": { PATCH: withCors(connections.PATCH), DELETE: withCors(connections.DELETE), OPTIONS },

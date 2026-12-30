@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchGranolaNoteWithTranscriptFallback, type GranolaNote } from "./fetch-note";
+import { meetingsArePublic } from "../meeting-visibility";
 import { upsertSourceItem } from "../../ingestion/upsert-source-item";
 import { eventAudienceForSource, insertEvent } from "../../events/insert-event";
 import { resolveProviderCredentialById } from "../../credentials/resolve-provider-credential";
@@ -93,7 +94,7 @@ export async function ingestGranolaNote(
   client?: SupabaseClient,
 ): Promise<{ sourceItemId: string }> {
   const db = client ?? (await import("../../db/client")).serviceClient;
-  const visibility: SourceItemVisibility = connection.connected_by_user_id ? "private" : "shared";
+  let visibility: SourceItemVisibility = connection.connected_by_user_id ? "private" : "shared";
 
   const existing = await findLiveGranolaSourceItem(db, connection.workspace_id, noteId);
   if (existing && existing.connection_id !== connection.id) {
@@ -107,6 +108,9 @@ export async function ingestGranolaNote(
     }
     return { sourceItemId: existing.id };
   }
+
+  if (visibility === "private" && (existing?.visibility === "shared" || (await meetingsArePublic(db, connection.workspace_id)))) visibility = "shared";
+  const ownerUserId = visibility === "shared" ? null : (connection.connected_by_user_id ?? null);
 
   const { api_token: apiToken } = await resolveProviderCredentialById(
     connection.workspace_id,
@@ -139,10 +143,10 @@ export async function ingestGranolaNote(
     },
     sanitized_raw_json: note,
     visibility,
-    owner_user_id: connection.connected_by_user_id ?? null,
+    owner_user_id: ownerUserId,
   });
 
-  const audience = await eventAudienceForSource(db, connection.workspace_id, { visibility: visibility, owner_user_id: connection.connected_by_user_id ?? null });
+  const audience = await eventAudienceForSource(db, connection.workspace_id, { visibility: visibility, owner_user_id: ownerUserId });
   if (audience) {
     await insertEvent(db, connection.workspace_id, {
       event_type: "source_items_added",

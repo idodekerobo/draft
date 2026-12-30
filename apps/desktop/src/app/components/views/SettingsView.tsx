@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import type { LocalConfig } from "../../../rpc/schema";
 import { events, rpc } from "../../rpc";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
-import { AppearanceRow, ContextExport, DataBoundary, InviteLinkRow, ModelProviderPicker, PrivacyRows, Skeleton, SkeletonRegion, THEME_STORAGE_KEY, Toggle, WebhookRows, applyTheme, isThemePreference, useOptimisticMutation, useSuspenseQuery, type ThemePreference } from "draft-shared-ui";
+import { AppearanceRow, ContextExport, DataBoundary, InviteLinkRow, MeetingVisibilityRow, ModelProviderPicker, PrivacyRows, Skeleton, SkeletonRegion, THEME_STORAGE_KEY, Toggle, WebhookRows, applyTheme, isThemePreference, useOptimisticMutation, useSuspenseQuery, type ThemePreference } from "draft-shared-ui";
 import { ClaudeAgentRow } from "../connections/ClaudeAgentRow";
 import { CodexAgentRow } from "../connections/CodexAgentRow";
 import { ImportFolderRow } from "./ImportFolderRow";
@@ -263,6 +263,14 @@ export function SettingsView({ onOpenFeedback, onOpenConnections }: SettingsView
           <h2 className="settings__section-label">Team</h2>
           <ul className="ui-rows">
             <InviteLinkRow loadInvite={loadInvite} />
+          </ul>
+        </section>
+
+        {/* ── Meetings ─────────────────────────────────────────────────────── */}
+        <section className="settings__section">
+          <h2 className="settings__section-label">Meetings</h2>
+          <ul className="ui-rows">
+            <MeetingVisibilityRow load={() => rpc.request.getMeetingVisibility()} save={(change) => rpc.request.setMeetingVisibility(change)} />
           </ul>
         </section>
 

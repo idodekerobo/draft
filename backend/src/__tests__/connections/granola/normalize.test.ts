@@ -64,6 +64,7 @@ interface FakeState {
 }
 
 interface FakeClientOptions {
+  meetingsPublic?: boolean;
   priorReadyRevisions?: { id: string; external_version: string }[];
   // Other Granola connections already present in the workspace, for the
   // cross-connection dedup lookup. Empty by default so existing tests are
@@ -128,6 +129,10 @@ function createFakeClient(options: FakeClientOptions = {}) {
     // The connecting teammate's person row, which a private event is addressed to.
     if (table === "people") {
       return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "person-1" }, error: null }) }) }) }) };
+    }
+
+    if (table === "workspaces") {
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { meetings_public: options.meetingsPublic ?? false }, error: null }) }) }) };
     }
 
     throw new Error(`Unexpected table in fake client: ${table}`);
@@ -236,6 +241,16 @@ describe("ingestGranolaNote", () => {
 
     expect(state.upsertedItem?.visibility).toBe("private");
     expect(state.upsertedItem?.owner_user_id).toBe("user-1");
+  });
+
+  it("shares a personal-key connection's notes when the workspace shares meetings", async () => {
+    mockFetchSequence([{ status: 200, json: NOTE_FIXTURE }]);
+    const { client, state } = createFakeClient({ meetingsPublic: true });
+    const { ingestGranolaNote } = await import("../../../connections/granola/normalize");
+
+    await ingestGranolaNote({ id: ids.connection, workspace_id: ids.workspace, connected_by_user_id: "user-1" }, ids.credential, "not_123", client);
+
+    expect(state.upsertedItem).toMatchObject({ visibility: "shared", owner_user_id: null });
   });
 
   it("marks a workspace-key connection's notes shared with no owner", async () => {

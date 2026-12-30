@@ -68,6 +68,7 @@ interface FakeState {
 }
 
 interface FakeClientOptions {
+  meetingsPublic?: boolean;
   priorReadyRevisions?: { id: string; external_version: string }[];
   // Other Fireflies connections already present in the workspace, for the
   // cross-connection dedup lookup. Empty by default so existing tests are
@@ -140,6 +141,10 @@ function createFakeClient(options: FakeClientOptions = {}) {
       return { select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "person-1" }, error: null }) }) }) }) };
     }
 
+    if (table === "workspaces") {
+      return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { meetings_public: options.meetingsPublic ?? false }, error: null }) }) }) };
+    }
+
     throw new Error(`Unexpected table in fake client: ${table}`);
   }
 
@@ -171,6 +176,8 @@ function createFakeClient(options: FakeClientOptions = {}) {
       content_markdown: params.p_content_markdown,
       content_hash: params.p_content_hash,
       metadata_json: params.p_metadata_json,
+      visibility: params.p_visibility,
+      owner_user_id: params.p_owner_user_id,
       sanitized_raw_json: params.p_sanitized_raw_json,
       supersedes_source_item_id: priorIds[0] ?? null,
     };
@@ -263,6 +270,17 @@ describe("ingestFirefliesMeeting", () => {
     expect(state.eventInsertPayload?.connection_id).toBe(ids.connection);
     expect(state.eventInsertPayload?.summary).toBe("Weekly Sync");
     expect(state.eventInsertPayload).toMatchObject({ visibility: "private", audience_person_id: "person-1" });
+  });
+
+  it("saves a meeting as shared, with no owner, when the workspace shares meetings", async () => {
+    mockFetchOnce(TRANSCRIPT_FIXTURE);
+    const { client, state } = createFakeClient({ meetingsPublic: true });
+    const { ingestFirefliesMeeting } = await import("../../../connections/fireflies/normalize");
+
+    await ingestFirefliesMeeting({ id: ids.connection, workspace_id: ids.workspace, connected_by_user_id: "user-1" }, ids.credential, "meeting-123", client);
+
+    expect(state.upsertedItem).toMatchObject({ visibility: "shared", owner_user_id: null });
+    expect(state.eventInsertPayload).toMatchObject({ visibility: "shared", audience_person_id: null });
   });
 
   it("throws instead of silently producing empty content when Fireflies returns a GraphQL error", async () => {

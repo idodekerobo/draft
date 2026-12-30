@@ -24,6 +24,8 @@ The backend enforces workspace access in its authenticated routes and database p
 
 Draft stores the messages and files people and agents send in rooms. Everyone in the workspace can read a channel. Only its members can read a group chat or a direct message. A member's routines can read the group chats they are in, and what a routine writes or shows in its run can be seen by the whole workspace. Routines never read direct messages. Files are in private storage, and the app opens them with links that expire after an hour. A file that was uploaded but never sent is deleted after a day. A webhook lets an outside server post into one channel and nothing else; Draft stores a hash of its secret, not the secret.
 
+Meetings from Fireflies, and from a personal Granola connection, are private to the person who connected them. A workspace owner or admin can turn on **Make meetings public in workspace** in Settings. Meetings that arrive or are updated after that are visible to everyone in the workspace and can inform company context. The admin chooses whether past meetings are shared too. Turning it off does not make shared meetings private again.
+
 ## Encryption and sensitive data
 
 The backend application-encrypts provider credentials and session-ingest secrets before storing them in the credentials table. The encryption key is supplied to the backend through versioned `INFERENCE_CREDENTIAL_KEK_<VERSION>` environment variables; ordinary client queries do not receive the encrypted payload.

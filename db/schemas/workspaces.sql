@@ -9,6 +9,8 @@ create table workspaces (
   access_mode                  text not null default 'team_default'
                                  check (access_mode in ('team_default', 'restricted')),
   timezone                      text not null default 'UTC',
+  -- When true, Fireflies and Granola meetings are saved as shared, so everyone in the workspace can read them.
+  meetings_public              boolean not null default false,
   current_context_version_id  uuid,
   inference_credential_id     uuid,
   -- The AI lab chosen for Draft's own agent. Allowed values live in core/src/model-provider.ts.

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AppearanceRow, ContextExport, InviteLinkRow, ModelProviderPicker, type InviteLink, PrivacyRows, SettingsRow, THEME_STORAGE_KEY, WebhookRows, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
+import { AppearanceRow, ContextExport, InviteLinkRow, MeetingVisibilityRow, ModelProviderPicker, type InviteLink, PrivacyRows, SettingsRow, THEME_STORAGE_KEY, WebhookRows, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
 import { useAnalytics } from "@/lib/analytics/AnalyticsProvider";
 import { apiFetch } from "@/lib/api";
+import { loadMeetingVisibility, saveMeetingVisibility } from "@/lib/meeting-visibility";
 import { loadModelProvider, saveModelProvider } from "@/lib/model-provider";
 import { webhooksApi } from "@/lib/rooms-api";
 import { callTool } from "@/lib/tools";
@@ -100,6 +101,11 @@ export default function SettingsPage() {
       <h2 className="ui-group-label">Team</h2>
       <ul className="ui-rows">
         <InviteLinkRow loadInvite={loadInvite} />
+      </ul>
+
+      <h2 className="ui-group-label">Meetings</h2>
+      <ul className="ui-rows">
+        <MeetingVisibilityRow load={() => loadMeetingVisibility(workspaceId)} save={(change) => saveMeetingVisibility(workspaceId, change)} />
       </ul>
 
       <h2 className="ui-group-label">Webhooks</h2>
