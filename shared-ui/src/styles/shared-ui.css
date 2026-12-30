@@ -1473,11 +1473,17 @@ textarea.ui-input {
 .ui-home-row__tag { align-self: start; padding-top: 2px; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
 .ui-home-row__text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ui-home-row__title { color: var(--color-text-primary); font-size: var(--font-size-body); font-weight: 500; overflow-wrap: anywhere; }
-.ui-home-row__detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: 1.45; white-space: pre-line; }
+.ui-home-row__detail { max-height: 8.7em; overflow-y: auto; overflow-wrap: anywhere; color: var(--color-text-secondary); font-size: var(--font-size-secondary); line-height: 1.45; white-space: pre-line; }
 .ui-home-row__actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-width: 150px; }
 .ui-home-row__actions .ui-link { font-size: var(--font-size-secondary); white-space: nowrap; }
 .ui-home-row__answer { grid-column: 2 / -1; grid-row: 2; display: flex; align-items: flex-end; gap: 12px; margin-top: 10px; }
 .ui-home-row__answer textarea { flex: 1; min-width: 0; resize: vertical; }
+/* A question's text runs to the row's right edge, with its action on the title line. */
+@media (min-width: 721px) {
+  .ui-home-row:has(.ui-home-row__answer) .ui-home-row__text { grid-column: 2 / -1; grid-row: 1; }
+  .ui-home-row:has(.ui-home-row__answer) .ui-home-row__title { padding-right: 96px; }
+  .ui-home-row:has(.ui-home-row__answer) .ui-home-row__actions { grid-column: 3; grid-row: 1; align-self: start; }
+}
 .ui-attach-trigger { display: inline-grid; place-items: center; width: 36px; height: 36px; min-width: 36px; padding: 0; border-radius: 50%; }
 .ui-attach-trigger > span { position: relative; display: block; width: 14px; height: 14px; }
 .ui-attach-trigger > span::before, .ui-attach-trigger > span::after { position: absolute; top: 50%; left: 50%; content: ""; display: block; background: currentColor; transform: translate(-50%, -50%); }
@@ -1501,9 +1507,8 @@ textarea.ui-input {
 }
 @media (prefers-reduced-motion: reduce) { .ui-home-row--leaving { transition: none; transform: none; } }
 
-/* Home panel height caps: 30% of the window, 45% while the Get started checklist shows. */
-.ui-home-panel .ui-home-rows { max-height: 30vh; overflow-y: auto; }
-.ui-home-panel--first-run .ui-home-rows { max-height: 45vh; }
+/* Home panel rows scroll past 45% of the window. */
+.ui-home-panel .ui-home-rows { max-height: 45vh; overflow-y: auto; }
 .ui-home-checklist { margin-top: 12px; }
 .ui-home-checklist--done { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .ui-home-checklist--done .ui-home-panel__toggle { margin-left: auto; }
