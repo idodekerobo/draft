@@ -11,7 +11,6 @@ const MAIN_NAV: MainNavItem[] = [
   { id: "sessions", label: "Sessions" },
   { id: "routines", label: "Routines" },
   { id: "context", label: "Context" },
-  { id: "connections", label: "Connections" },
   { id: "settings", label: "Settings" },
 ];
 

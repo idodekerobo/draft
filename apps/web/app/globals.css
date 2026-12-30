@@ -41,7 +41,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 }
 @media (max-width: 720px) {
   .ui-shell { min-height: 100vh; min-height: 100dvh; }
-  .ui-shell__nav { padding-top: max(8px, env(safe-area-inset-top, 0px)); }
+  .ui-shell > .ui-shell__nav { padding-top: max(8px, env(safe-area-inset-top, 0px)); }
   .ui-page { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 }
 

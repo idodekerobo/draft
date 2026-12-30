@@ -235,6 +235,20 @@ describe("sidebar", () => {
     expect(onSelect).toHaveBeenCalledWith("quiet");
   });
 
+  it("renders the headers before rooms load and only shows loading under open sections", () => {
+    const api = { list: () => new Promise(() => {}), watch: () => () => {} } as unknown as RoomsApi;
+    render(<RoomsProvider api={api} workspaceId="w1" viewerId={ME}><RoomsSidebar selectedId={null} onSelect={() => {}} /></RoomsProvider>);
+
+    const channels = screen.getByRole("button", { name: "Channels" });
+    expect(screen.getByRole("button", { name: "Chats" })).toBeTruthy();
+    expect(screen.getByRole("status", { name: "Loading channels" })).toBeTruthy();
+    expect(screen.getByRole("status", { name: "Loading chats" })).toBeTruthy();
+    fireEvent.click(channels);
+    expect(channels.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("status", { name: "Loading channels" })).toBeNull();
+    expect(screen.getByRole("status", { name: "Loading chats" })).toBeTruthy();
+  });
+
   it("keeps unread rooms in view when a section is closed, and remembers it", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "Channels" }));

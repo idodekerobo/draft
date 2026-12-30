@@ -22,7 +22,7 @@ function ConnectionsBody() {
 export function ConnectionsView({ onBack }: { onBack: () => void }) {
   return (
     <div className="ui-page connections">
-      <nav className="connections__parent" aria-label="Settings pages">
+      <nav className="ui-settings__parent" aria-label="Settings pages">
         <button type="button" className="ui-link" onClick={onBack}><span aria-hidden="true">←</span> Settings</button>
       </nav>
       <h1 className="ui-page__title">Connections</h1>

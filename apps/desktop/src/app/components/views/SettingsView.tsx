@@ -199,7 +199,7 @@ export function SettingsView({ onOpenFeedback, onOpenConnections }: SettingsView
 
       <div className="settings__body">
         <nav className="settings__section" aria-label="Settings pages">
-          <button type="button" className="ui-btn settings__destination" onClick={onOpenConnections}>
+          <button type="button" className="ui-btn ui-settings__destination" onClick={onOpenConnections}>
             Connections <span aria-hidden="true">›</span>
           </button>
         </nav>

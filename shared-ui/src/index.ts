@@ -31,6 +31,7 @@ export * from "./toast";
 
 export * from "./Brand";
 export * from "./shell/nav-items";
+export { MainSidebar } from "./shell/MainSidebar";
 export { SettingsIcon } from "./shell/SettingsIcon";
 export * from "./settings/InviteLinkRow";
 export * from "./settings/WebhookRows";

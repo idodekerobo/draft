@@ -7,13 +7,12 @@
 // Server data lives in the query cache; see hooks/ and queries.ts.
 
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
-import { HomeSkeleton, RoomsScreen, RoomsSidebar } from "draft-shared-ui";
+import { HomeSkeleton, MainSidebar, RoomsScreen, RoomsSidebar } from "draft-shared-ui";
 import { rpc } from "./rpc";
 import { useAnalytics } from "./analytics/AnalyticsContext";
 import { useUserIdentity } from "./identity/UserIdentityContext";
 import { StatusBar } from "./components/StatusBar";
 import type { View } from "./types";
-import { Sidebar } from "./components/Sidebar";
 import { ContextViewer } from "./components/views/ContextViewer";
 import { SettingsView } from "./components/views/SettingsView";
 import { ActivityView } from "./components/views/ActivityView";
@@ -136,13 +135,12 @@ export function App() {
         <StatusBar />
 
         <div className="layout">
-          <Sidebar
+          <MainSidebar
             activeView={activeView}
-            onNavigate={handleNavigate}
-            onOpenFeedback={openFeedback}
-          >
-            {identityHydrated && !showOnboarding && <RoomsSidebar selectedId={activeView === "rooms" ? selectedRoomId : null} onSelect={openRoom} />}
-          </Sidebar>
+            renderLink={({ id, ...props }) => <button type="button" {...props} onClick={() => handleNavigate(id)} />}
+            rooms={showOnboarding ? null : identityHydrated ? <RoomsSidebar selectedId={activeView === "rooms" ? selectedRoomId : null} onSelect={openRoom} /> : undefined}
+            footer={<button type="button" className="sidebar__feedback" onClick={openFeedback}>Questions &amp; Feedback</button>}
+          />
 
           <main className="content">
             {settingsOpen && !showOnboarding && (

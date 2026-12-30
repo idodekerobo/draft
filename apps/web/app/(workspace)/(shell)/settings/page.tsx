@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppearanceRow, ContextExport, InviteLinkRow, ModelProviderPicker, type InviteLink, PrivacyRows, SettingsRow, THEME_STORAGE_KEY, WebhookRows, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
 import { useAnalytics } from "@/lib/analytics/AnalyticsProvider";
@@ -64,7 +65,11 @@ export default function SettingsPage() {
   return (
     <div className="ui-page">
       <h1 className="ui-page__title">Settings</h1>
-      <p className="ui-page__intro">Make Draft feel right for you.</p>
+      <nav className="ui-settings__pages" aria-label="Settings pages">
+        <Link href="/connections" className="ui-btn ui-settings__destination">
+          Connections <span aria-hidden="true">›</span>
+        </Link>
+      </nav>
       {error && <p className="ui-error" role="alert">{error}</p>}
 
       <h2 className="ui-group-label">Account</h2>
