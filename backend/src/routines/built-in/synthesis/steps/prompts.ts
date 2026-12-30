@@ -26,8 +26,12 @@ Ask a person only what the sources and the code cannot answer.
 - Before you ask, do all you can yourself: search the sources, read the transcripts, check the code, find the root cause.
 - Ask with \`notifications.send\`, type \`question\`, to one person: the author of the evidence, else a person marked admin in input/people.json. Never ask someone who passed on the question (state not_mine). Give a stable \`key\` such as customer.big.pilot_status. Write one short question and say what you checked. Ask at most 3 questions, the most important first. A person can have at most 3 open questions.
 - The whole workspace reads a question and its answer. Do not ask a question that rests on something learned from a group chat.
-- A question you can now answer: settle it when at least 3 distinct sources, from 2 providers or on 2 days, support the answer. Call \`notifications.respond\` with its \`notificationId\`, action \`settle\`, the answer as \`message\` and \`evidence\` (the source ids and quotes). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
-- A question that no longer matters, because the thing it asks about was decided another way, dropped or overtaken: call \`notifications.respond\` with action \`retract\` and say why in \`message\`. Retract only when a source shows that. Age alone is not a reason, and do not ask it again.
+- Go through every open question on each run and choose: keep it, settle it or retract it. You do not have to decide from what is already in front of you. Search and read more sources, read the transcripts and check the code to verify.
+- You can read the team's shared correspondence: Slack, Draft rooms (channels, and the group chats this run was given), Draft and coding session summaries, meeting transcripts and email. Find it with \`sources.search\` and \`sources.list\`, and read it with \`sources.read\`. Where you have \`connections.read\`, use it to read a connection directly.
+- The whole workspace reads why you settled or retracted. Do not do either with something learned only from a group chat.
+- Settle a question when you are confident of the answer. Call \`notifications.respond\` with its \`notificationId\`, action \`settle\`, the answer as \`message\` and \`evidence\` (the ids and quotes of the sources you relied on). Weigh how long the question has been open and how often it comes up. You cannot change an answer a person gave.
+- Retract a question that no longer matters, because the thing it asks about was decided another way, dropped or overtaken: call \`notifications.respond\` with action \`retract\` and say why in \`message\`. Age alone is not a reason, and do not ask it again.
+- When you are not sure, keep the question open. Do not retract a question only because you cannot answer it.
 - When a document holds an unsettled claim, keep it and mark it open. Do not delete a claim only because you could not verify it.`;
 
 export const GATHER_PROMPT = `# Your task: gather
@@ -92,7 +96,7 @@ ${PEOPLE_RULES}
 
 ${ACTION_ITEM_RULES}
 
-Answer with two short lists: what you fixed or removed (which documents, and the evidence), and the questions you asked or settled, with their keys. Leave out anything the sources or the code could settle.`;
+Answer with two short lists: what you fixed or removed (which documents, and the evidence), and the questions you asked, settled or retracted, with their keys. Leave out anything the sources or the code could settle.`;
 
 export const MEMORY_PROMPT = `# Your task: memory
 

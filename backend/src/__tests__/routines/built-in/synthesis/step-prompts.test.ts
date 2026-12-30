@@ -70,7 +70,7 @@ describe("the step prompts", () => {
     expect(ORGANIZE_PROMPT).toContain("notifications.send");
     expect(ORGANIZE_PROMPT).toContain("`key`");
     expect(ORGANIZE_PROMPT).toContain("at most 3 questions");
-    expect(ORGANIZE_PROMPT).toContain("at least 3 distinct sources");
+    expect(ORGANIZE_PROMPT).toContain("Settle a question when you are confident of the answer");
     expect(ORGANIZE_PROMPT).toContain("Do not delete a claim only because you could not verify it");
     expect(GATHER_PROMPT).toContain("question_answered");
   });
