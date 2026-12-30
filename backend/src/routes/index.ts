@@ -18,6 +18,7 @@ import * as onboarding from "./onboarding";
 import * as onboardingState from "./onboarding-state";
 import * as organizations from "./organizations";
 import * as userTools from "./user-tools";
+import * as push from "./push";
 import * as rooms from "./rooms";
 import * as runs from "./runs";
 import * as sandboxCallback from "./sandbox-callback";
@@ -70,6 +71,9 @@ export const routes = {
   "/onboarding/:id/cancel": { POST: onboardingState.cancelPOST, OPTIONS },
   "/organizations": { POST: withCors(organizations.POST), OPTIONS },
   "/me/privacy": { PATCH: withCors(mePrivacy.PATCH), OPTIONS },
+  "/me/push-settings": { GET: withCors(push.SETTINGS), PATCH: withCors(push.SETTINGS_UPDATE), OPTIONS },
+  "/me/devices": { POST: withCors(push.DEVICE_REGISTER), OPTIONS },
+  "/me/devices/remove": { POST: withCors(push.DEVICE_REMOVE), OPTIONS },
   "/workspaces/:id/tools": { GET: withCors(userTools.toolsGET), OPTIONS },
   "/workspaces/:id/tools/:name": { POST: withCors(userTools.toolPOST), OPTIONS },
   "/context-exports/:token": { GET: workspaceContextExport.redeemGET },
@@ -112,6 +116,7 @@ export const routes = {
   "/workspaces/:id/rooms/webhooks/:webhookId/revoke": { POST: withCors(rooms.WEBHOOK_REVOKE), OPTIONS },
   "/workspaces/:id/rooms/file-urls": { POST: withCors(rooms.FILE_URLS), OPTIONS },
   "/workspaces/:id/rooms/:roomId": { GET: withCors(rooms.GET), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/notify-level": { PATCH: withCors(rooms.NOTIFY_LEVEL), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages": { GET: withCors(rooms.MESSAGES), POST: withCors(rooms.POST), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages/:messageId": { PATCH: withCors(rooms.EDIT), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages/:messageId/replies": { GET: withCors(rooms.REPLIES), OPTIONS },

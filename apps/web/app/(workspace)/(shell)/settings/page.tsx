@@ -1,8 +1,9 @@
 "use client";
 
+import type { PushSettings } from "draft-core/push";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AppearanceRow, ContextExport, InviteLinkRow, MeetingVisibilityRow, ModelProviderPicker, type InviteLink, PrivacyRows, SettingsRow, THEME_STORAGE_KEY, WebhookRows, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
+import { AppearanceRow, ContextExport, InviteLinkRow, MeetingVisibilityRow, ModelProviderPicker, type InviteLink, PrivacyRows, PushSettingsRows, SettingsRow, THEME_STORAGE_KEY, WebhookRows, applyTheme, isThemePreference, type ThemePreference } from "draft-shared-ui";
 import { useAnalytics } from "@/lib/analytics/AnalyticsProvider";
 import { apiFetch } from "@/lib/api";
 import { loadMeetingVisibility, saveMeetingVisibility } from "@/lib/meeting-visibility";
@@ -39,6 +40,10 @@ async function downloadExport(workspaceId: string): Promise<void> {
   link.click();
   link.remove();
 }
+
+const loadPushSettings = async () => (await apiFetch<{ settings: PushSettings }>("/me/push-settings")).settings;
+const savePushSettings = async (changes: Partial<PushSettings>) =>
+  (await apiFetch<{ settings: PushSettings }>("/me/push-settings", { method: "PATCH", body: JSON.stringify(changes) })).settings;
 
 const loadInvite = (createIfMissing: boolean) => apiFetch<InviteLink>(`/invites/mine${createIfMissing ? "" : "?create=false"}`);
 

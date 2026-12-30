@@ -20,7 +20,7 @@ struct Composer: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var sheet: Sheet?
     @State private var asksForCamera = false
-    @FocusState private var isFocused: Bool
+    @State private var isFocused = false
     private enum Sheet: String, Identifiable { case camera, photos, files; var id: String { rawValue } }
 
     private var engine: RoomsEngine { workspace.rooms }
@@ -34,6 +34,14 @@ struct Composer: View {
     private var canSend: Bool {
         if isTooLong || extraFiles > 0 { return false }
         return editing == nil ? !draft.isEmpty && preparing == 0 : !editText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !engine.isOffline
+    }
+
+    private var mentionable: [RoomPerson] {
+        engine.room(roomId).map { Mentions.mentionable(in: $0, people: engine.people, viewerId: engine.viewerId) } ?? []
+    }
+    private var suggestions: [RoomPerson] {
+        guard isFocused, let typed = Mentions.query(in: text.wrappedValue) else { return [] }
+        return Mentions.matching(mentionable, query: typed)
     }
 
     var body: some View {
@@ -75,8 +83,18 @@ struct Composer: View {
                     Button("Cancel") { stopEditing(forget: true) }.font(.footnote.weight(.semibold)).accessibilityIdentifier("cancel-edit")
                 }.padding(.horizontal, 14).padding(.top, 10)
             }
+            ForEach(suggestions) { person in
+                Button { text.wrappedValue = Mentions.complete(text.wrappedValue, with: person) } label: {
+                    HStack(spacing: 10) { Avatar(id: person.id, name: person.name, size: 24); Text(person.name) }.padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                }.buttonStyle(PressButton()).accessibilityIdentifier("mention-\(person.id)")
+            }
+            if !suggestions.isEmpty { Divider().overlay(Color(.line)) }
             if editing == nil, !draft.files.isEmpty || preparing > 0 { tiles }
-            TextField(prompt, text: text, axis: .vertical).lineLimit(1...8).focused($isFocused).padding(.horizontal, 14).padding(.vertical, 10).accessibilityIdentifier("composer")
+            MentionTextField(prompt: prompt, text: text, isFocused: $isFocused, names: mentionable.map(\.name))
+                .overlay(alignment: .topLeading) {
+                    if text.wrappedValue.isEmpty { Text(prompt).foregroundStyle(Color(.textSecondary)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
             if isTooLong { Text("\(length - RoomLimits.messageCharacters) characters too long").font(.footnote).foregroundStyle(Color(.bad)).padding(.horizontal, 14) }
             if extraFiles > 0 { Text("Send up to 10 files at a time. Take out \(extraFiles).").font(.footnote).foregroundStyle(Color(.bad)).padding(.horizontal, 14) }
             HStack(spacing: 4) {

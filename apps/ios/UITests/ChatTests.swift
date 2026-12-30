@@ -45,6 +45,20 @@ final class ChatTests: DraftTestCase {
         shot("25-read-list")
     }
 
+    func testMentionFromTheList() {
+        signIn()
+        openRoom("general")
+        element("composer").tap(); element("composer").typeText("\(mark) @Sam")
+        let person = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'mention-'")).firstMatch
+        wait(person); person.tap()
+        XCTAssertEqual(element("composer").value as? String, "\(mark) @Sam Reyes ")
+        element("composer").typeText("look")
+        shot("21-mention-typed")
+        app.buttons["send"].tap()
+        XCTAssert(element("pending-message").waitForNonExistence(timeout: 10), "the server takes the mention")
+        shot("22-mention-sent")
+    }
+
     func testDraftSurvivesLeaving() {
         signIn()
         openRoom("general")
@@ -54,7 +68,11 @@ final class ChatTests: DraftTestCase {
         openRoom("general")
         XCTAssertEqual(element("composer").value as? String, "Not finished \(mark)")
         element("composer").tap()
+        element("composer").typeText(" more")
+        XCTAssertEqual(element("composer").value as? String, "Not finished \(mark) more", "typing goes on from the end of the draft")
         element("composer").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
+        XCTAssertEqual(element("composer").value as? String, "")
+        sleep(1)
     }
 
     func testNewGroupAndPicture() {

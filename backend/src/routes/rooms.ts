@@ -1,4 +1,5 @@
-import { MAX_FILES_PER_ROOM_MESSAGE, MAX_ROOM_MESSAGE_CHARS, MAX_ROOM_NAME_CHARS, ROOM_ERRORS, type RoomRead } from "draft-core/rooms";
+import { ROOM_NOTIFY_LEVELS } from "draft-core/push";
+import { MAX_FILES_PER_ROOM_MESSAGE, MAX_MENTIONS_PER_MESSAGE, MAX_ROOM_MESSAGE_CHARS, MAX_ROOM_NAME_CHARS, ROOM_ERRORS, type RoomRead } from "draft-core/rooms";
 import { z } from "zod";
 import { withAuth } from "../auth/withAuth";
 import { assertWorkspaceAccess } from "../auth/workspace-access";
@@ -6,7 +7,7 @@ import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
 import { RoomFileError, completeRoomFile, createRoomFile, roomFileUrls } from "../rooms/files";
 import { createRoomWebhook, listRoomWebhooks, listWebhookChannels, revokeRoomWebhook } from "../rooms/webhooks";
-import { RoomError, assertRoomReader, createRoom, editMessage, getRoom, listRooms, markRead, postMessage, readMessages, readThread } from "../rooms/service";
+import { RoomError, assertRoomReader, createRoom, editMessage, getRoom, listRooms, markRead, postMessage, readMessages, readThread, setRoomNotifyLevel, workspacePeople } from "../rooms/service";
 import { readBody } from "./sessions-live-shared";
 
 type Params<P extends string> = Bun.BunRequest<P>;
@@ -40,17 +41,8 @@ async function parse<S extends z.ZodType>(req: Request, schema: S): Promise<{ ok
 const uuid = z.string().uuid();
 const isId = (value: string) => uuid.safeParse(value).success;
 
-async function workspacePeople(workspaceId: string): Promise<Array<{ id: string; name: string }>> {
-  const { data: workspace, error } = await serviceClient.from("workspaces").select("team_id, organization_id").eq("id", workspaceId).single<{ team_id: string; organization_id: string }>();
-  if (error) throw error;
-  const { data, error: usersError } = await serviceClient.from("users").select("id, display_name, email")
-    .eq("primary_team_id", workspace.team_id).eq("organization_id", workspace.organization_id).neq("status", "disabled");
-  if (usersError) throw usersError;
-  return (data as Array<{ id: string; display_name: string | null; email: string }>).map((user) => ({ id: user.id, name: user.display_name ?? user.email }));
-}
-
 export const LIST = roomRoute<"/workspaces/:id/rooms">("rooms_list_failed", async (_req, workspaceId, userId) => {
-  const [rooms, people] = await Promise.all([listRooms(serviceClient, workspaceId, userId), workspacePeople(workspaceId)]);
+  const [rooms, people] = await Promise.all([listRooms(serviceClient, workspaceId, userId), workspacePeople(serviceClient, workspaceId)]);
   return Response.json({ ok: true, rooms, people });
 });
 
@@ -82,25 +74,26 @@ export const MESSAGES = roomRoute<"/workspaces/:id/rooms/:roomId/messages">("roo
   return Response.json({ ok: true, messages: await readMessages(serviceClient, { workspaceId, userId, roomId, ...(Number.isSafeInteger(before) && before > 0 ? { beforeSeq: before } : {}) }) });
 });
 
-const postBody = z.object({ id: uuid, body: z.string().max(MAX_ROOM_MESSAGE_CHARS), threadRootId: uuid.nullish(), fileIds: z.array(uuid).max(MAX_FILES_PER_ROOM_MESSAGE).default([]) });
+const mentions = z.array(uuid).max(MAX_MENTIONS_PER_MESSAGE);
+const postBody = z.object({ mentionedUserIds: mentions.optional(),  id: uuid, body: z.string().max(MAX_ROOM_MESSAGE_CHARS), threadRootId: uuid.nullish(), fileIds: z.array(uuid).max(MAX_FILES_PER_ROOM_MESSAGE).default([]) });
 export const POST = roomRoute<"/workspaces/:id/rooms/:roomId/messages">("room_post_failed", async (req, workspaceId, userId) => {
   const { roomId } = req.params;
   if (!isId(roomId)) return refuse("room_not_found", 404);
   const body = await parse(req, postBody);
   if (!body.ok) return body.response;
-  const { id, threadRootId, fileIds } = body.input;
-  const message = await postMessage(serviceClient, { id, workspaceId, roomId, authorKind: "person", authorUserId: userId, threadRootId, body: body.input.body, fileIds });
+  const { id, threadRootId, fileIds, mentionedUserIds } = body.input;
+  const message = await postMessage(serviceClient, { id, workspaceId, roomId, authorKind: "person", authorUserId: userId, threadRootId, body: body.input.body, fileIds, mentionedUserIds });
   return Response.json({ ok: true, message }, { status: 201 });
 });
 
-const editBody = z.object({ body: z.string().max(MAX_ROOM_MESSAGE_CHARS) });
+const editBody = z.object({ body: z.string().max(MAX_ROOM_MESSAGE_CHARS), mentionedUserIds: mentions.optional() });
 export const EDIT = roomRoute<"/workspaces/:id/rooms/:roomId/messages/:messageId">("room_edit_failed", async (req, workspaceId, userId) => {
   const { roomId, messageId } = req.params;
   if (!isId(roomId) || !isId(messageId)) return refuse("message_not_found", 404);
   const body = await parse(req, editBody);
   if (!body.ok) return body.response;
   await assertRoomReader(serviceClient, workspaceId, userId, roomId);
-  return Response.json({ ok: true, message: await editMessage(serviceClient, { roomId, messageId, userId, body: body.input.body }) });
+  return Response.json({ ok: true, message: await editMessage(serviceClient, { roomId, messageId, userId, body: body.input.body, mentionedUserIds: body.input.mentionedUserIds }) });
 });
 
 export const REPLIES = roomRoute<"/workspaces/:id/rooms/:roomId/messages/:messageId/replies">("room_replies_failed", async (req, workspaceId, userId) => {
@@ -150,5 +143,15 @@ export const WEBHOOK_CREATE = roomRoute<"/workspaces/:id/rooms/webhooks">("room_
 export const WEBHOOK_REVOKE = roomRoute<"/workspaces/:id/rooms/webhooks/:webhookId/revoke">("room_webhook_revoke_failed", async (req, workspaceId) => {
   if (!isId(req.params.webhookId)) return refuse("webhook_not_found", 404);
   await revokeRoomWebhook(serviceClient, req.params.webhookId, workspaceId);
+  return Response.json({ ok: true });
+});
+
+const notifyLevelBody = z.object({ level: z.enum(ROOM_NOTIFY_LEVELS).nullable() });
+export const NOTIFY_LEVEL = roomRoute<"/workspaces/:id/rooms/:roomId/notify-level">("room_notify_level_failed", async (req, workspaceId, userId) => {
+  const { roomId } = req.params;
+  if (!isId(roomId)) return refuse("room_not_found", 404);
+  const body = await parse(req, notifyLevelBody);
+  if (!body.ok) return body.response;
+  await setRoomNotifyLevel(serviceClient, { workspaceId, userId, roomId, level: body.input.level });
   return Response.json({ ok: true });
 });

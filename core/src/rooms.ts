@@ -1,4 +1,5 @@
 import { ATTACHMENT_EXTENSIONS, ATTACHMENT_IMAGE_TYPES, attachmentExtension } from "./live-sessions";
+import type { RoomNotifyLevel } from "./push";
 
 /** The same number as the `room-files` bucket's `file_size_limit`. */
 export const MAX_ROOM_FILE_BYTES = 50 * 1024 * 1024;
@@ -6,6 +7,7 @@ export const MAX_FILES_PER_ROOM_MESSAGE = 10;
 export const MAX_ROOM_MESSAGE_CHARS = 20_000;
 export const MAX_ROOM_NAME_CHARS = 80;
 export const ROOM_PAGE_SIZE = 40;
+export const MAX_MENTIONS_PER_MESSAGE = 50;
 /** The same number as in `post_room_message`, which refuses a reply after this many. */
 export const MAX_REPLIES_PER_THREAD = 500;
 
@@ -64,6 +66,8 @@ export interface RoomMessage {
   agentRunId: string | null;
   threadRootId: string | null;
   body: string;
+  /** People picked with `@`. Missing from an older backend. */
+  mentionedUserIds?: string[];
   metadata: Record<string, unknown>;
   createdAt: string;
   editedAt: string | null;
@@ -118,6 +122,10 @@ export interface Room {
   seenThroughSeq: number;
   unread: number;
   hasThreadNews: boolean;
+  /** Something unread here mentions the reader. */
+  hasMention?: boolean;
+  /** The reader's push choice for this room. Null follows their settings. */
+  notifyLevel?: RoomNotifyLevel | null;
   /** The newest top-level messages, oldest first. */
   messages: RoomTopMessage[];
 }
@@ -163,4 +171,39 @@ export function roomTitle(room: Pick<Room, "kind" | "name" | "memberIds">, viewe
   if (room.name) return room.name;
   const other = room.memberIds.find((id) => id !== viewerId);
   return other ? nameOf(other) : "Direct message";
+}
+
+/** Who an `@` can pick here: everyone for a channel, the members for a group chat or DM. Never yourself. */
+export const mentionable = (room: Pick<Room, "kind" | "memberIds">, people: readonly RoomPerson[], viewerId: string): RoomPerson[] =>
+  people.filter((person) => person.id !== viewerId && (room.kind === "channel" || room.memberIds.includes(person.id)));
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The people written as `@Full Name` outside code. The server drops anyone who cannot read the room. */
+export function mentionedIds(body: string, people: readonly RoomPerson[]): string[] {
+  let text = body.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ");
+  const found = new Set<string>();
+  // Longest first, so "@Sam Lee" is not also read as "@Sam".
+  for (const name of [...new Set(people.map((person) => person.name))].sort((a, b) => b.length - a.length)) {
+    const written = new RegExp(`(^|[^\\p{L}\\p{N}_])@${escapeRegex(name)}(?![\\p{L}\\p{N}_])`, "giu");
+    if (!written.test(text)) continue;
+    text = text.replace(written, "$1 ");
+    for (const person of people) if (person.name === name) found.add(person.id);
+  }
+  return [...found].slice(0, MAX_MENTIONS_PER_MESSAGE);
+}
+
+/** The `@` being typed just before the caret, or null. One space is allowed, for a first and last name. */
+export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
+  const match = /(^|\s)@([^\s@]*(?: [^\s@]*)?)$/.exec(text.slice(0, caret));
+  return match ? { start: caret - match[2]!.length - 1, query: match[2]! } : null;
+}
+
+/** People whose name, or any part of it, starts with what was typed. */
+export function matchingPeople(people: readonly RoomPerson[], query: string, limit = 6): RoomPerson[] {
+  const typed = query.toLowerCase();
+  return people.filter((person) => {
+    const name = person.name.toLowerCase();
+    return name.startsWith(typed) || name.split(/\s+/).some((part) => part.startsWith(typed));
+  }).sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
 }

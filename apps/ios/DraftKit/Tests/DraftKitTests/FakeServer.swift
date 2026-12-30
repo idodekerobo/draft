@@ -142,11 +142,12 @@ final class FakeAPI: RoomsAPI, @unchecked Sendable {
         sent.append(input)
         return try await answer("send", try server.post(roomId, by: person, input.body, id: input.id, root: input.threadRootId, files: input.fileIds), write: true)
     }
-    func edit(roomId: String, messageId: String, body: String) async throws -> RoomMessage {
+    func edit(roomId: String, messageId: String, body: String, mentionedUserIds: [String]) async throws -> RoomMessage {
         try await reach()
         return try await answer("edit", try server.edit(roomId, messageId, body), write: true)
     }
     func markRead(_ reads: [RoomRead]) async throws { try await reach(); server.markRead(reads, for: person); _ = try await answer("read", (), write: true) }
+    func setNotifyLevel(roomId: String, level: RoomNotifyLevel?) async throws { try await reach(); server.locked { server.rooms[roomId]?.notifyLevel = level?.rawValue } }
     func createUpload(roomId: String, name: String, size: Int) async throws -> (fileId: String, uploadURL: URL) {
         try await reach()
         let id = UUID().uuidString

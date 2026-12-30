@@ -1,9 +1,11 @@
 "use client";
 
 import { attachmentKindOfName } from "draft-core/live-sessions";
-import { MAX_ROOM_MESSAGE_CHARS, ROOM_FILE_EXTENSIONS, type RoomFile } from "draft-core/rooms";
+import { MAX_ROOM_MESSAGE_CHARS, ROOM_FILE_EXTENSIONS, type RoomFile, type RoomPerson } from "draft-core/rooms";
 import { FileIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MentionField } from "./MentionField";
+import { useMentionPicker } from "./MentionPicker";
 import { useRoomUploads } from "./RoomFiles";
 import type { RoomsApi } from "./types";
 
@@ -32,8 +34,10 @@ function FilePreview({ file }: { file: File }) {
 }
 
 /** The message box of a room or a thread. Mount it with a key per place, so each keeps its own draft. */
-export function RoomComposer({ api, workspaceId, roomId, place, label, onSend }: {
+export function RoomComposer({ api, workspaceId, roomId, place, label, people, onSend }: {
   api: RoomsApi; workspaceId: string; roomId: string;
+  /** Who `@` can pick here. */
+  people: readonly RoomPerson[];
   /** The room id, or the thread's root id. The draft is kept under it. */
   place: string;
   label: string;
@@ -63,6 +67,8 @@ export function RoomComposer({ api, workspaceId, roomId, place, label, onSend }:
     setText(next);
     saveDraft(key, next);
   }
+  const mentions = useMentionPicker(box, text, change, people);
+
   function send() {
     if (!canSend) return;
     onSend(text.trim(), ready);
@@ -87,18 +93,23 @@ export function RoomComposer({ api, workspaceId, roomId, place, label, onSend }:
           ))}
         </ul>
       )}
+      {mentions.list}
       <div className="ui-room-composer__row">
         <button type="button" className="ui-btn ui-room-composer__add" aria-label="Add files" title="Add files" onClick={() => picker.current?.click()}>+</button>
         <input ref={picker} type="file" multiple hidden accept={ROOM_FILE_EXTENSIONS.map((extension) => `.${extension}`).join(",")}
           onChange={(event) => { uploads.add(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-        <textarea ref={box} rows={1} value={text} maxLength={MAX_ROOM_MESSAGE_CHARS} aria-label={label} placeholder={label}
-          onChange={(event) => change(event.target.value)}
+        <MentionField text={text} people={people}>
+        <textarea ref={box} {...mentions.boxProps} rows={1} value={text} maxLength={MAX_ROOM_MESSAGE_CHARS} aria-label={label} placeholder={label}
+          onChange={(event) => { change(event.target.value); mentions.track(event.target); }}
+          onSelect={(event) => mentions.track(event.currentTarget)}
           onPaste={(event) => { if (event.clipboardData.files.length) { event.preventDefault(); uploads.add(Array.from(event.clipboardData.files)); } }}
           onKeyDown={(event) => {
+            if (mentions.onKeyDown(event)) return;
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || isTouch()) return;
             event.preventDefault();
             send();
           }} />
+        </MentionField>
         <button type="submit" className="ui-btn ui-btn--primary" disabled={!canSend}>Send</button>
       </div>
     </form>

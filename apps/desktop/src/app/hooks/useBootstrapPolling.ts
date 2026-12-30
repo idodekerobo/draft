@@ -42,7 +42,6 @@ export function useBootstrapPolling(
           if (token.cancelled || workspaceIdRef.current !== startedForWorkspaceId) return;
           if (files.length > 0) {
             setFilesRef.current(files);
-            toastRef.current({ type: "success", msg: "Your workspace context is ready." });
             return;
           }
         }

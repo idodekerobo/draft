@@ -10,6 +10,7 @@ enum ChatRowItem: Identifiable, Equatable {
         var isOwn: Bool
         var showsReplies = true
         var edit: RoomsEngine.EditAttempt?
+        var mentions: [String] = []
     }
     case message(Message)
     case pending(OutboxMessage, progress: Double?)
@@ -56,7 +57,7 @@ enum ChatRowItem: Identifiable, Equatable {
             }
             if !hasLine, let newAfter, message.seq > newAfter, !message.isOwn(engine.viewerId) { rows.append(.new); hasLine = true; isGrouped = false }
             rows.append(.message(.init(message: message, author: authorLabel(message, nameOf: engine.name(of:)), isGrouped: isGrouped, isOwn: message.isOwn(engine.viewerId),
-                                       showsReplies: showsReplies, edit: engine.edits[message.id])))
+                                       showsReplies: showsReplies, edit: engine.edits[message.id], mentions: message.mentionedUserIds.map(engine.name(of:)))))
             previous = message
         }
         return rows.reversed()
@@ -125,9 +126,9 @@ private struct MessageRow: View {
                 }
                 let text = row.edit?.text ?? message.body
                 if text.count > 2_500, !showsAll {
-                    MarkdownView(text).fixedSize(horizontal: false, vertical: true).frame(height: 420, alignment: .top).clipped()
+                    MarkdownView(text, mentions: row.mentions).fixedSize(horizontal: false, vertical: true).frame(height: 420, alignment: .top).clipped()
                     Button("Show more") { showsAll = true }.font(.subheadline.weight(.semibold)).frame(minHeight: 36)
-                } else if !text.isEmpty { MarkdownView(text).opacity(row.edit == nil ? 1 : 0.6) }
+                } else if !text.isEmpty { MarkdownView(text, mentions: row.mentions).opacity(row.edit == nil ? 1 : 0.6) }
                 if let edit = row.edit {
                     if let problem = edit.problem { Button("\(problem) Tap to fix it") { actions.retryEdit(message) }.font(.footnote).foregroundStyle(Color(.bad)) }
                     else { Text("Saving…").font(.caption).foregroundStyle(Color(.textSecondary)) }
@@ -183,7 +184,7 @@ private struct PendingRow: View {
                     Text(workspace.rooms.name(of: workspace.identity.id)).fontWeight(.bold)
                     Text(message.isFailed ? "Not sent" : message.hasArrived ? Words.moment(message.createdAt) : workspace.rooms.isOffline ? "Waiting for a connection" : "Sending…").font(.caption).foregroundStyle(message.isFailed ? Color(.bad) : Color(.textSecondary))
                 }
-                if !message.body.isEmpty { MarkdownView(message.body) }
+                if !message.body.isEmpty { MarkdownView(message.body, mentions: Mentions.ids(in: message.body, people: workspace.rooms.people).map(workspace.rooms.name(of:))) }
                 ForEach(message.files) { LocalFileTile(file: $0) }
                 if let progress, !message.isFailed { ProgressView(value: progress).frame(maxWidth: 260) }
                 if let code = message.failure {

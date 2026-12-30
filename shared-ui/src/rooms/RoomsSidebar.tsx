@@ -37,7 +37,7 @@ export function RoomsSidebar({ selectedId, onSelect }: { selectedId: string | nu
           return <SkeletonRegion label={label}><SkeletonRows rows={2} /></SkeletonRegion>;
         }
         const all = kind === "channel" ? groups.channels : groups.chats;
-        const shown = open ? all : all.filter((room) => room.id === selectedId || room.unread > 0 || room.hasThreadNews);
+        const shown = open ? all : all.filter((room) => room.id === selectedId || room.unread > 0 || room.hasThreadNews || room.hasMention);
         return (
           <ul className="ui-sessions__list">
             {shown.map((room) => <RoomRow key={room.id} room={room} selected={room.id === selectedId} viewerId={viewerId} nameOf={nameOf} onSelect={onSelect} />)}

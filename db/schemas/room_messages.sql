@@ -17,6 +17,8 @@ create table public.room_messages (
   body            text not null check (char_length(body) <= 20000),
   -- Optional extras, read whole. Anything that is filtered on or decides access gets its own column.
   metadata        jsonb not null default '{}'::jsonb,
+  -- Picked in the app, never read from the text. Only people who could read the room when it was saved.
+  mentioned_user_ids uuid[] not null default '{}',
   created_at      timestamptz not null default now(),
   edited_at       timestamptz,
   deleted_at      timestamptz,

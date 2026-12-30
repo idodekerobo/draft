@@ -1,6 +1,7 @@
 -- Every room a person may read, with members, unread count and the newest messages, so opening the app takes one request.
 -- p_room_id limits it to one room. unread counts top-level messages by others since the person joined Draft and last read.
 -- hasThreadNews: a thread the person is in has replies they have not seen.
+-- hasMention: a message or reply they have not seen mentions them.
 create or replace function list_rooms(p_workspace_id uuid, p_user_id uuid, p_messages int default 40, p_room_id uuid default null)
 returns jsonb
 language sql
@@ -36,6 +37,15 @@ as $$
           (root.author_kind = 'person' and root.author_user_id = p_user_id)
           or exists (select 1 from public.room_messages own where own.thread_root_id = root.id and own.author_kind = 'person' and own.author_user_id = p_user_id)
         )
+    ),
+    'notifyLevel', me.notify_level,
+    'hasMention', exists (
+      select 1 from public.room_messages m
+      where m.room_id = r.id and m.deleted_at is null and m.created_at > u.created_at
+        and m.mentioned_user_ids @> array[p_user_id]
+        and m.seq > case when m.thread_root_id is null then coalesce(me.seen_through_seq, 0)
+          else coalesce((me.threads_seen->>m.thread_root_id::text)::bigint, 0) end
+        and not (m.author_kind = 'person' and m.author_user_id is not distinct from p_user_id)
     ),
     'messages', case when p_messages > 0 then public.room_page(r.id, p_user_id, null, p_messages) else '[]'::jsonb end
   ) order by r.created_at), '[]'::jsonb)

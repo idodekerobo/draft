@@ -18,6 +18,7 @@ export function RoomRow({ room, selected, viewerId, nameOf, onSelect }: { room: 
     <li>
       <button type="button" className="ui-sessions__row ui-room-row" aria-current={selected ? "true" : undefined} onClick={() => onSelect(room.id)}>
         <span className={`ui-sessions__row-title${room.unread > 0 ? " ui-sessions__row-title--unread" : ""}`}>{room.kind === "channel" ? `# ${title}` : title}</span>
+        {room.hasMention && <span className="ui-room-row__mention" role="img" aria-label="You were mentioned">@</span>}
         {room.unread > 0 ? <span className="ui-room-row__count" aria-label={`${room.unread} unread`}>{room.unread > 99 ? "99+" : room.unread}</span>
           : room.hasThreadNews ? <span className="ui-room-row__dot" role="img" aria-label="New replies in your thread" /> : null}
       </button>

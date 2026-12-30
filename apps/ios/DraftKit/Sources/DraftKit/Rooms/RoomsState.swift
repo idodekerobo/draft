@@ -58,6 +58,7 @@ public struct RoomsState: Equatable, Sendable {
             held.room.lastSeq = message.seq
             held.room.lastMessageAt = message.createdAt
         }
+        if isNew, !own, message.mentionedUserIds.contains(viewerId) { held.room.hasMention = true }
         if !isNew {
             if let index = held.room.messages.firstIndex(where: { $0.id == message.id }) {
                 held.room.messages[index] = held.room.messages[index].updated(with: message)
@@ -137,6 +138,8 @@ public struct RoomsState: Equatable, Sendable {
     }
 
     /// Takes the whole list. A room the server no longer lists is gone for this person. Returns the ids of removed rooms.
+    mutating func setNotifyLevel(_ level: String?, roomId: String) { rooms[roomId]?.room.notifyLevel = level }
+
     mutating func removeRooms(notIn listed: Set<String>) -> [String] {
         let gone = rooms.keys.filter { !listed.contains($0) }
         gone.forEach { remove($0) }
@@ -214,6 +217,7 @@ public struct RoomsState: Equatable, Sendable {
                 known = false
             }
         }
+        if !held.room.hasThreadNews, held.room.seenThroughSeq >= held.room.lastSeq { held.room.hasMention = false }
         rooms[read.roomId] = held
         return known
     }

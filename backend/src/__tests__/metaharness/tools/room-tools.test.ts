@@ -48,6 +48,7 @@ function client(): SupabaseClient {
       insert: (row: Row) => ((change = () => { const made = { status: "pending", mime: null, message_id: null, ...row }; (tables[table] ??= []).push(made); return [made]; }), query),
       update: (patch: Row) => ((change = (hit) => hit.map((row) => Object.assign(row, patch))), query),
       delete: () => ((change = (hit) => { tables[table] = tables[table]!.filter((row) => !hit.includes(row)); return hit; }), query),
+      neq: (column: string, value: unknown) => (tests.push((row) => row[column] !== value), query),
       eq: (column: string, value: unknown) => (tests.push((row) => row[column] === value), query),
       is: (column: string) => (tests.push((row) => row[column] == null), query),
       in: (column: string, values: unknown[]) => (tests.push((row) => values.includes(row[column])), query),
@@ -95,7 +96,8 @@ beforeEach(() => {
       { id: GROUP, workspace_id: WS, kind: "dm", name: "Founders", dm_key: null }, { id: HIDDEN_GROUP, workspace_id: WS, kind: "dm", name: "Board", dm_key: null },
     ],
     people: [{ id: "person-1", workspace_id: WS, user_id: OWNER }],
-    users: [{ id: OWNER, display_name: "Ada", email: "ada@example.com" }],
+    users: [{ id: OWNER, display_name: "Ada", email: "ada@example.com", primary_team_id: "team-1", organization_id: "org-1", status: "active" }],
+    workspaces: [{ id: WS, team_id: "team-1", organization_id: "org-1" }],
     source_items: [
       { id: SHARED, workspace_id: WS, item_type: "meeting_transcript", visibility: "shared", owner_user_id: null },
       { id: PRIVATE, workspace_id: WS, item_type: "meeting_transcript", visibility: "private", owner_user_id: OWNER },

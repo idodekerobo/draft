@@ -16,7 +16,9 @@ private enum ParsedText {
 
 struct MarkdownView: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    /// Names to mark where they are written as `@Name`.
+    let mentions: [String]
+    init(_ text: String, mentions: [String] = []) { self.text = text; self.mentions = mentions }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -64,6 +66,17 @@ struct MarkdownView: View {
         for run in text.runs where run.inlinePresentationIntent?.contains(.code) == true {
             text[run.range].font = .system(.callout, design: .monospaced)
             text[run.range].backgroundColor = Color(.surface)
+        }
+        for name in mentions {
+            var rest = text.startIndex..<text.endIndex
+            while let found = text[rest].range(of: "@\(name)", options: .caseInsensitive) {
+                if !text[found].runs.contains(where: { $0.inlinePresentationIntent?.contains(.code) == true || $0.link != nil }) {
+                    text[found].foregroundColor = Color.accentColor
+                    text[found].backgroundColor = Color(.selected)
+                    text[found].inlinePresentationIntent = .stronglyEmphasized
+                }
+                rest = found.upperBound..<text.endIndex
+            }
         }
         return text
     }

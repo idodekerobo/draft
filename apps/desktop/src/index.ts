@@ -7,7 +7,8 @@ import { folderOptionsFromBody, syncedFoldersFromBody } from "draft-core/integra
 import { actRefusalMessage, type NeedsYou, type RunDetail, type StepRunTranscript, type SynthesisRunsPage } from "draft-shared-ui";
 import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Utils } from "electrobun/bun";
 import { getAppState } from "draft-core/appState";
-import { getActiveProfile, getWorkspacePath, readDraftConfig, writeDraftConfig, ensureAnalyticsConfig, getInstalledTools, resolveNotificationsEnabled, type AnalyticsConfig } from "draft-core/config";
+import { getActiveProfile, getWorkspacePath, readDraftConfig, writeDraftConfig, ensureAnalyticsConfig, getInstalledTools, type AnalyticsConfig } from "draft-core/config";
+import type { PushSettings } from "draft-core/push";
 import { runMigrations } from "draft-core/migrations/runner";
 import { documentsToEntries } from "draft-shared-ui/context-files";
 import { slackChannelsFromConnections, type ConnectionsListAnswer } from "draft-shared-ui/slack-channels";
@@ -32,7 +33,6 @@ import { basename, extname, join, resolve } from "path";
 import { readLocalConfig, writeLocalConfig } from "draft-core/config";
 import { runInstall, syncExtractedBins, ensureOnPath } from "./main/installer";
 import { removeLegacyDaemon } from "./main/legacyDaemon";
-import { setNotificationsEnabled } from "./main/notifications";
 import { applyLoginItem } from "./main/loginItem";
 import type { Routine, RoutineRun, RoutineRunOutcome, RoutinesResponse } from "draft-shared-ui";
 import type {
@@ -290,13 +290,8 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
         const workspace = getWorkspacePath(getActiveProfile());
         const result = readLocalConfig(workspace);
         const c = result.ok ? result.config : {};
-        const draftResult = readDraftConfig();
-        const config = draftResult.ok ? draftResult.config : { version: "1", tools: {} };
-        const preference = resolveNotificationsEnabled(config.notificationsEnabled, c.notificationsEnabled);
-        if (preference.migrated) writeDraftConfig({ ...config, notificationsEnabled: preference.enabled });
         return {
           launchOnLogin:             c.launchOnLogin             ?? false,
-          notificationsEnabled: preference.enabled,
           disabledContextSections:   c.disabledContextSections   ?? [],
         };
       },
@@ -304,17 +299,9 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
       setLocalConfig: async (patch) => {
         try {
           const workspace = getWorkspacePath(getActiveProfile());
-          const { notificationsEnabled, ...localPatch } = patch;
-          if (Object.keys(localPatch).length > 0) writeLocalConfig(workspace, localPatch);
+          writeLocalConfig(workspace, patch);
           if (patch.launchOnLogin !== undefined) {
             await applyLoginItem(patch.launchOnLogin);
-          }
-          if (notificationsEnabled !== undefined) {
-            const result = readDraftConfig();
-            const config = result.ok ? result.config : { version: "1", tools: {} };
-            writeDraftConfig({ ...config, notificationsEnabled });
-            const { setNotificationsEnabled } = await import("./main/notifications");
-            setNotificationsEnabled(notificationsEnabled);
           }
           return { ok: true };
         } catch (err) {
@@ -379,6 +366,14 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
           body: JSON.stringify(change),
         });
       },
+
+      getPushSettings: async () => (await fetchServerJSON<{ settings: PushSettings }>("me/push-settings")).settings,
+
+      setPushSettings: async (changes) => (await fetchServerJSON<{ settings: PushSettings }>("me/push-settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      })).settings,
 
       getModelProvider: async () => {
         const workspaceId = getCachedWorkspaceId();
@@ -1434,13 +1429,6 @@ setTimeout(async () => {
 
   const profile = getActiveProfile();
   console.log(`[draft-desktop] profile=${profile}`);
-
-  const globalConfigResult = readDraftConfig();
-  const globalConfig = globalConfigResult.ok ? globalConfigResult.config : { version: "1", tools: {} };
-  const localConfig = readLocalConfig(getWorkspacePath(profile));
-  const preference = resolveNotificationsEnabled(globalConfig.notificationsEnabled, localConfig.ok ? localConfig.config.notificationsEnabled : undefined);
-  if (preference.migrated) writeDraftConfig({ ...globalConfig, notificationsEnabled: preference.enabled });
-  setNotificationsEnabled(preference.enabled);
 
   void withDesktopMcp(resumeLiveSessions).catch((err) => console.error("[live-session] resume failed", err));
 

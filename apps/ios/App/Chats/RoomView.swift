@@ -69,6 +69,7 @@ struct RoomView: View {
                     }
                 }.foregroundStyle(Color(.textPrimary)).accessibilityIdentifier("room-title")
             }
+            ToolbarItem(placement: .topBarTrailing) { NotifyLevelMenu(room: room).environment(\.openWorkspace, workspace).environment(toasts) }
         }
         .toolbar(.hidden, for: .tabBar)
         .sheet(item: $menu) { message in

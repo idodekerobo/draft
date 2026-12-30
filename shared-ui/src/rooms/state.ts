@@ -23,6 +23,8 @@ export function applyMessage(overview: RoomsOverview, message: RoomMessage, view
   const own = isOwn(message, viewerId);
   const next: Room = { ...room, lastChangeSeq: message.changeSeq, ...(isNew ? { lastSeq: message.seq, lastMessageAt: message.createdAt } : {}) };
 
+  if (isNew && !own && message.mentionedUserIds?.includes(viewerId)) next.hasMention = true;
+
   if (!isNew) {
     next.messages = room.messages.map((entry) => (entry.id === message.id ? { ...entry, ...message } : entry));
   } else if (message.threadRootId === null) {
@@ -68,11 +70,12 @@ export function applyReads(overview: RoomsOverview, reads: RoomRead[], viewerId:
   return reads.reduce((current, read) => replaceRoom(current, read.roomId, (room) => {
     if (read.threadRootId) {
       const messages = room.messages.map((message) => (message.id === read.threadRootId ? { ...message, newReplies: 0 } : message));
-      return { ...room, messages, hasThreadNews: messages.some((message) => message.inThread && message.newReplies > 0) };
+      const hasThreadNews = messages.some((message) => message.inThread && message.newReplies > 0);
+      return { ...room, messages, hasThreadNews, hasMention: room.hasMention && (hasThreadNews || room.seenThroughSeq < room.lastSeq) };
     }
     if (read.seq <= room.seenThroughSeq) return room;
     const unread = room.messages.filter((message) => message.seq > read.seq && !isOwn(message, viewerId)).length;
-    return { ...room, seenThroughSeq: read.seq, unread: Math.min(room.unread, unread) };
+    return { ...room, seenThroughSeq: read.seq, unread: Math.min(room.unread, unread), hasMention: room.hasMention && (room.hasThreadNews || read.seq < room.lastSeq) };
   }), overview);
 }
 

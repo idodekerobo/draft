@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_FILES_PER_ROOM_MESSAGE, MAX_REPLIES_PER_THREAD, MAX_ROOM_MESSAGE_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
+import { MAX_FILES_PER_ROOM_MESSAGE, MAX_MENTIONS_PER_MESSAGE, MAX_REPLIES_PER_THREAD, MAX_ROOM_MESSAGE_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
 import { ANY_RUN, callerRun, findToolPermission, type DraftToolLimits, type ToolCaller } from "draft-core/tools";
 import { z } from "zod";
 import { loadDisplayNames } from "../../../routes/session-display-names";
 import { RoomFileError, completeRoomFile, createRoomFile } from "../../../rooms/files";
-import { RoomError, assertRoomReader, listRooms, postMessage, readMessages, readThread } from "../../../rooms/service";
+import { RoomError, assertRoomReader, listRooms, postMessage, readMessages, readThread, workspacePeople } from "../../../rooms/service";
 import { personIdOfUser } from "../../../events/tool-events";
 import { countRunToolCalls } from "../../../people/limits";
 import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
@@ -87,14 +87,15 @@ export function createRoomTools(client: SupabaseClient) {
 
   const list = defineTool({
     name: "rooms.list", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
-    description: "The Draft rooms the caller can read: channels (open to the whole workspace), group chats and direct messages, with unread counts. These are Draft's own rooms, not Slack channels. A routine sees channels and the group chats its owner is in, never direct messages.",
+    description: "The Draft rooms the caller can read: channels (open to the whole workspace), group chats and direct messages, with unread counts, and the people you can mention in rooms.post. These are Draft's own rooms, not Slack channels. A routine sees channels and the group chats its owner is in, never direct messages.",
     input: z.object({}),
     handler: async ({ caller }) => {
       const reader = readerOf(caller);
-      if (!reader) return { status: "ok", output: { rooms: [] } };
+      if (!reader) return { status: "ok", output: { rooms: [], people: [] } };
       const rooms = (await listRooms(client, callerWorkspaceId(caller), reader, 0)).filter((room) => !isRoutine(caller) || room.kind === "channel" || room.memberIds.length > 2);
       const names = await namesOf(rooms.flatMap((room) => room.memberIds));
-      return { status: "ok", output: { rooms: rooms.map((room) => roomView(room, reader, names)) } };
+      const people = await workspacePeople(client, callerWorkspaceId(caller));
+      return { status: "ok", output: { rooms: rooms.map((room) => roomView(room, reader, names)), people } };
     },
   });
 
@@ -135,6 +136,7 @@ export function createRoomTools(client: SupabaseClient) {
       roomId: z.string().uuid().describe("A room id from rooms.list."),
       text: z.string().max(MAX_ROOM_MESSAGE_CHARS).optional().describe("Markdown text. Optional when you send files."),
       threadRootId: z.string().uuid().optional().describe("Reply in this message's thread."),
+      mentionedUserIds: z.array(z.string().uuid()).max(MAX_MENTIONS_PER_MESSAGE).optional().describe("People to notify, by their id in rooms.list. Also write @Name in the text."),
       fileIds: z.array(z.string().uuid()).max(MAX_FILES_PER_ROOM_MESSAGE).optional().describe("File ids from files.create, in the order to show them."),
       messageId: z.string().uuid().optional().describe("Your own new id for this message. Repeat it to retry without posting twice."),
     }),
@@ -162,7 +164,7 @@ export function createRoomTools(client: SupabaseClient) {
       await Promise.all(fileIds.map((fileId) => completeRoomFile(client, { workspaceId, roomId: input.roomId, fileId, uploader: { userId: reader, runId } })));
       const message = await postMessage(client, {
         id: input.messageId ?? crypto.randomUUID(), workspaceId, roomId: input.roomId, authorKind: "agent", authorUserId: reader, agentRunId: runId,
-        threadRootId: input.threadRootId, body: input.text ?? "", fileIds,
+        threadRootId: input.threadRootId, body: input.text ?? "", fileIds, mentionedUserIds: input.mentionedUserIds,
       });
       const channel = room.kind === "channel" ? room.name : null;
       const audiencePersonId = channel ? null : await personIdOfUser(client, workspaceId, reader);

@@ -80,6 +80,7 @@ public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
     public var createdAt: Date
     public var editedAt: Date?
     public var files: [RoomFile]
+    public var mentionedUserIds: [String] = []
     public var replyCount: Int
     public var newReplies: Int
     public var lastReplyAt: Date?
@@ -109,6 +110,7 @@ public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
         createdAt = try box.decode(Date.self, forKey: .createdAt)
         editedAt = try box.decodeIfPresent(Date.self, forKey: .editedAt)
         files = try box.decodeIfPresent([RoomFile].self, forKey: .files) ?? []
+        mentionedUserIds = try box.decodeIfPresent([String].self, forKey: .mentionedUserIds) ?? []
         replyCount = try box.decodeIfPresent(Int.self, forKey: .replyCount) ?? 0
         newReplies = try box.decodeIfPresent(Int.self, forKey: .newReplies) ?? 0
         lastReplyAt = try box.decodeIfPresent(Date.self, forKey: .lastReplyAt)
@@ -149,6 +151,10 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     public var seenThroughSeq: Int
     public var unread: Int
     public var hasThreadNews: Bool
+    /// Something unread mentions the reader. Missing from an older backend.
+    public var hasMention: Bool?
+    /// A `RoomNotifyLevel`, or nil for the person's default.
+    public var notifyLevel: String?
     /// The newest top-level messages, oldest first.
     public var messages: [RoomMessage]
 

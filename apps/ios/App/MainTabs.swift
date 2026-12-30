@@ -1,5 +1,6 @@
 import DraftKit
 import SwiftUI
+import UserNotifications
 
 enum Route: Hashable {
     case room(String)
@@ -20,6 +21,14 @@ final class Router {
     func open(_ route: Route, in tab: Tab? = nil) {
         if let tab { self.tab = tab }
         if paths[self.tab]?.last != route { paths[self.tab, default: []].append(route) }
+    }
+
+    var visibleRoom: String? {
+        switch paths[tab]?.last {
+        case .room(let id): id
+        case .thread(let roomId, _): roomId
+        default: nil
+        }
     }
 }
 
@@ -53,6 +62,17 @@ struct MainTabs: View {
     }
 
     private var rooms: RoomsEngine { workspace.rooms }
+    private var push: PushCenter { .shared }
+    private var badge: Int { rooms.state.unreadCount { $0.kind == .dm } + needs.rows.count }
+    private var canOpenPush: Bool { push.opened.map { rooms.room($0.roomId) != nil } ?? false }
+
+    private func openPush() {
+        guard let target = push.opened, target.workspaceId == workspace.id, let room = rooms.room(target.roomId) else { return }
+        push.opened = nil
+        router.isNewChatOpen = false
+        router.tab = room.kind == .channel ? .chats : .dms
+        router.paths[router.tab] = [.room(room.id)] + (target.threadRootId.map { [.thread(roomId: room.id, rootId: $0)] } ?? [])
+    }
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -79,6 +99,22 @@ struct MainTabs: View {
         .environment(toasts)
         .overlay(alignment: .top) { ToastView(toasts: toasts) }
         .task { await needs.keepFresh() }
+        .task { await push.refresh() }
+        // Sent again on each launch, so a token the server lost comes back.
+        .task(id: push.token) {
+            guard let token = push.token, let app = Bundle.main.bundleIdentifier else { return }
+            try? await workspace.api.registerDevice(token: token, appId: app, isSandbox: PushCenter.isSandbox)
+        }
+        .onChange(of: canOpenPush, initial: true) { openPush() }
+        .onChange(of: push.opened, initial: true) { openPush() }
+        .onChange(of: badge, initial: true) { _, count in UNUserNotificationCenter.current().setBadgeCount(count) }
+        .onChange(of: router.visibleRoom, initial: true) { _, roomId in
+            push.visibleRoom = roomId
+            guard let roomId else { return }
+            push.clearDelivered(roomId: roomId)
+            // Asked at the first chat, when a notification has a clear use.
+            Task { await push.refresh(); if push.permission == .notDetermined { await push.ask() } }
+        }
         .onChange(of: router.analyticsView, initial: true) { _, view in Analytics.track(.viewNavigated(view)) }
         .onAppear {
             rooms.onDelivery = { [weak rooms] message, delivery in

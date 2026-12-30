@@ -58,6 +58,7 @@ private struct ChannelRow: View {
             Text(title).fontWeight(isNew ? .bold : .regular).foregroundStyle(isNew || room.hasThreadNews ? Color(.textPrimary) : Color(.textSecondary)).lineLimit(1)
             Spacer(minLength: 8)
             if !workspace.rooms.draft(room.id).isEmpty { Image(systemName: "pencil").font(.footnote).foregroundStyle(Color(.textSecondary)).accessibilityLabel("Draft message") }
+            if room.hasMention == true { Image(systemName: "at").font(.footnote.weight(.bold)).foregroundStyle(Color(.unread)).accessibilityLabel("You were mentioned") }
             if room.hasThreadNews { Image(systemName: "bubble.left.and.text.bubble.right").font(.footnote).foregroundStyle(Color(.unread)).accessibilityLabel("New replies") }
             if isNew { CountBadge(count: room.unread) }
         }

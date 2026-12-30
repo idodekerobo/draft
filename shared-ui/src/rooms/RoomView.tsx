@@ -1,9 +1,10 @@
 "use client";
 
-import { appNameOf, ROOM_PAGE_SIZE, roomTitle, type Room, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
+import { appNameOf, ROOM_PAGE_SIZE, mentionable, roomTitle, type RoomPerson, type Room, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BackButton } from "../controls/BackButton";
 import { Skeleton, SkeletonRegion } from "../loading/Skeleton";
+import { NotifyLevelMenu } from "./NotifyLevelMenu";
 import { RoomComposer } from "./RoomComposer";
 import { OutboxMessageView, RoomMessageView, authorLabel, type NameOf } from "./RoomMessageView";
 import type { OutboxMessage, RoomsApi } from "./types";
@@ -80,22 +81,24 @@ interface Shared {
   nameOf: NameOf;
   actions: RoomsActions;
   outbox: OutboxMessage[];
+  people: RoomPerson[];
 }
 
-function Outbox({ messages, api, workspaceId, viewerId, nameOf, actions }: Omit<Shared, "outbox"> & { messages: OutboxMessage[] }) {
+function Outbox({ messages, api, workspaceId, viewerId, nameOf, actions, people }: Omit<Shared, "outbox"> & { messages: OutboxMessage[] }) {
   return messages.map((message) => (
-    <OutboxMessageView key={message.id} message={message} author={nameOf(viewerId)} api={api} workspaceId={workspaceId} onRetry={() => actions.retry(message.id)} onDiscard={() => actions.discard(message.id)} />
+    <OutboxMessageView key={message.id} message={message} author={nameOf(viewerId)} people={people} api={api} workspaceId={workspaceId} onRetry={() => actions.retry(message.id)} onDiscard={() => actions.discard(message.id)} />
   ));
 }
 
 function ThreadPanel({ room, root, onClose, ...shared }: Shared & { room: Room; root: RoomTopMessage; onClose: () => void }) {
-  const { api, workspaceId, viewerId, nameOf, actions, outbox } = shared;
+  const { api, workspaceId, viewerId, nameOf, actions, outbox, people } = shared;
   const { data: replies, isPending, isError, refetch } = useThread(api, workspaceId, room.id, root.id);
   const pending = outbox.filter((message) => message.threadRootId === root.id && !replies?.some((saved) => saved.id === message.id));
   const last = replies?.at(-1);
   const { scroll, onScroll } = useStickToEnd(`${last?.id}`, pending.at(-1)?.id);
   const visible = useVisible();
   const onEdit = useCallback((message: RoomMessage, body: string) => void actions.edit(message, body), [actions]);
+  const pickable = useMemo(() => mentionable(room, people, viewerId), [people, room.kind, room.memberIds, viewerId]);
 
   useEffect(() => {
     if (visible && last) actions.markRead({ roomId: room.id, threadRootId: root.id, seq: last.seq });
@@ -103,7 +106,7 @@ function ThreadPanel({ room, root, onClose, ...shared }: Shared & { room: Room; 
 
   const view = (message: RoomMessage, previous?: RoomMessage) => (
     <RoomMessageView key={message.id} message={message} grouped={follows(message, previous)} own={message.authorKind === "person" && message.authorUserId === viewerId}
-      author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} onEdit={onEdit} />
+      author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} people={people} mentionable={pickable} onEdit={onEdit} />
   );
   return (
     <aside className="ui-room-thread" aria-label="Thread">
@@ -118,7 +121,7 @@ function ThreadPanel({ room, root, onClose, ...shared }: Shared & { room: Room; 
         {isPending && root.replyCount > 0 && <MessagesSkeleton label="Loading replies" rows={Math.min(root.replyCount, 3)} />}
         {isError && !replies && <p className="ui-error" role="alert">Could not load the replies. <button type="button" className="ui-link" onClick={() => void refetch()}>Retry</button></p>}
       </div>
-      <RoomComposer key={root.id} api={api} workspaceId={workspaceId} roomId={room.id} place={root.id} label="Reply"
+      <RoomComposer key={root.id} api={api} workspaceId={workspaceId} roomId={room.id} place={root.id} label="Reply" people={pickable}
         onSend={(body, files) => actions.send({ roomId: room.id, threadRootId: root.id, body, files })} />
     </aside>
   );
@@ -126,7 +129,7 @@ function ThreadPanel({ room, root, onClose, ...shared }: Shared & { room: Room; 
 
 /** One open room. Mount it with the room id as key. */
 export function RoomView({ room, onBack, ...shared }: Shared & { room: Room; onBack: () => void }) {
-  const { api, workspaceId, viewerId, nameOf, actions, outbox } = shared;
+  const { api, workspaceId, viewerId, nameOf, actions, outbox, people } = shared;
   const [threadId, setThreadId] = useState<string | null>(null);
   const [older, setOlder] = useState<"idle" | "loading" | "failed" | "done">(room.messages.length < ROOM_PAGE_SIZE ? "done" : "idle");
   const pending = outbox.filter((message) => message.roomId === room.id && message.threadRootId === null && !room.messages.some((saved) => saved.id === message.id));
@@ -136,6 +139,7 @@ export function RoomView({ room, onBack, ...shared }: Shared & { room: Room; onB
   const title = roomTitle(room, viewerId, nameOf);
   const thread = threadId ? room.messages.find((message) => message.id === threadId) : undefined;
   const onEdit = useCallback((message: RoomMessage, body: string) => void actions.edit(message, body), [actions]);
+  const pickable = useMemo(() => mentionable(room, people, viewerId), [people, room.kind, room.memberIds, viewerId]);
 
   useEffect(() => {
     if (visible && atEnd && room.lastSeq > room.seenThroughSeq) actions.markRead({ roomId: room.id, seq: room.lastSeq });
@@ -174,6 +178,7 @@ export function RoomView({ room, onBack, ...shared }: Shared & { room: Room; onB
           <span className="ui-room__back"><BackButton label="All rooms" onClick={onBack} /></span>
           <h2>{room.kind === "channel" ? `# ${title}` : title}</h2>
           {room.memberIds.length > 2 && <span className="ui-muted">{room.memberIds.map(nameOf).join(", ")}</span>}
+          <NotifyLevelMenu level={room.notifyLevel ?? null} onChange={(level) => actions.setNotifyLevel(room.id, level)} />
         </header>
         <div ref={scroll} className="ui-room__scroll" onScroll={(event) => { onScroll(); if (event.currentTarget.scrollTop < 200 && older === "idle") void loadOlder(); }}>
           <div>
@@ -186,14 +191,14 @@ export function RoomView({ room, onBack, ...shared }: Shared & { room: Room; onB
               {list.map(({ message, grouped, day }) => [
                 day && <li key={`day-${message.id}`} className="ui-room__day"><span>{day}</span></li>,
                 <RoomMessageView key={message.id} message={message} grouped={grouped} own={message.authorKind === "person" && message.authorUserId === viewerId}
-                  author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} onEdit={onEdit} onOpenThread={setThreadId} />,
+                  author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} people={people} mentionable={pickable} onEdit={onEdit} onOpenThread={setThreadId} />,
               ])}
               <Outbox {...shared} messages={pending} />
             </ol>
           </div>
         </div>
         {!atEnd && room.unread > 0 && <button type="button" className="ui-btn ui-btn--primary ui-room__new" onClick={toEnd}>New messages</button>}
-        <RoomComposer key={room.id} api={api} workspaceId={workspaceId} roomId={room.id} place={room.id} label={`Message ${room.kind === "channel" ? `# ${title}` : title}`}
+        <RoomComposer key={room.id} api={api} workspaceId={workspaceId} roomId={room.id} place={room.id} people={pickable} label={`Message ${room.kind === "channel" ? `# ${title}` : title}`}
           onSend={(body, files) => actions.send({ roomId: room.id, threadRootId: null, body, files })} />
       </section>
       {thread && <ThreadPanel key={thread.id} {...shared} room={room} root={thread} onClose={() => setThreadId(null)} />}

@@ -21,6 +21,7 @@ import { ConnectionsView } from "./components/views/ConnectionsView";
 import { RoutinesView } from "./components/views/RoutinesView";
 import { SessionsView } from "./components/views/SessionsView";
 import { DesktopRoomsProvider } from "./components/views/RoomsView";
+import { PushBanners } from "./components/PushBanners";
 import { DesktopOnboarding } from "./components/views/onboarding/DesktopOnboarding";
 import { FolderImportPrompt } from "./components/views/onboarding/FolderImportPrompt";
 import { SupportPanel } from "./components/SupportPanel";
@@ -92,19 +93,6 @@ export function App() {
 
   const contextEmpty = contextSettled && contextFiles.length === 0;
 
-  // Notify once when an empty workspace gets its first context. The query polls while empty.
-  useEffect(() => {
-    if (!contextSettled) return;
-    if (contextEmpty) {
-      sawEmptyContextRef.current = true;
-      return;
-    }
-    if (sawEmptyContextRef.current) {
-      sawEmptyContextRef.current = false;
-      rpc.send.sendNotification({ title: "Your team's context is ready", subtitle: "", body: "Open Draft to read it." });
-    }
-  }, [contextSettled, contextEmpty]);
-
   useBootstrapPolling(workspaceIdRef, setContextFiles, setSyncToast);
 
   useEffect(() => {
@@ -131,6 +119,7 @@ export function App() {
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <DesktopRoomsProvider signedIn={identity.signedIn}>
+      <PushBanners openRoomId={activeView === "rooms" ? selectedRoomId : null} />
       <div className="app">
         <StatusBar />
 

@@ -25,6 +25,7 @@ struct SettingsView: View {
                 }
                 Button("Open Draft on the web") { openURL(account.environment.webURL) }
             }.listRowBackground(Color(.raised))
+            NotificationSettings()
             Section("Draft's agent") {
                 if let value = provider.value {
                     Picker("Runs on", selection: Binding(get: { value.provider }, set: save)) {

@@ -11,7 +11,7 @@ class DraftTestCase: XCTestCase {
     }
 
     func signIn(_ arguments: [String] = []) {
-        app.launchArguments = arguments
+        app.launchArguments = arguments + ["-noPushPrompt", "YES"]
         app.launch()
         let email = app.textFields["sign-in-email"]
         if app.tabBars.firstMatch.waitForExistence(timeout: 3) { return }
