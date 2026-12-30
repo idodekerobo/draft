@@ -1,7 +1,8 @@
 // SettingsView.tsx — user-configurable settings
 //
 // Sections (top → bottom):
-//   System     — Draft Cloud sign-in, notifications
+//   System     — Draft Cloud sign-in
+//   Notifications — what to notify about, saved on the account
 //   Agents     — Claude Code and Codex, each for sessions and for routines
 //   Privacy    — usage data and session replay, stored on the account
 //   Appearance — Light, Dark, System
@@ -13,7 +14,7 @@ import { useEffect, useState } from "react";
 import type { LocalConfig } from "../../../rpc/schema";
 import { events, rpc } from "../../rpc";
 import { useAnalytics } from "../../analytics/AnalyticsContext";
-import { AppearanceRow, ContextExport, DataBoundary, InviteLinkRow, MeetingVisibilityRow, ModelProviderPicker, PrivacyRows, Skeleton, SkeletonRegion, THEME_STORAGE_KEY, Toggle, WebhookRows, applyTheme, isThemePreference, useOptimisticMutation, useSuspenseQuery, type ThemePreference } from "draft-shared-ui";
+import { AppearanceRow, ContextExport, DataBoundary, InviteLinkRow, MeetingVisibilityRow, ModelProviderPicker, PrivacyRows, PushSettingsRows, Skeleton, SkeletonRegion, THEME_STORAGE_KEY, Toggle, WebhookRows, applyTheme, isThemePreference, useOptimisticMutation, useSuspenseQuery, type ThemePreference } from "draft-shared-ui";
 import { ClaudeAgentRow } from "../connections/ClaudeAgentRow";
 import { CodexAgentRow } from "../connections/CodexAgentRow";
 import { ImportFolderRow } from "./ImportFolderRow";
@@ -29,34 +30,6 @@ async function loadInvite(createIfMissing: boolean) {
 
 // ── Rows that load their own data ─────────────────────────────────────────────
 // Each suspends on its own, so the rest of the page renders immediately.
-
-function NotificationsRow({ onError }: { onError: (message: string) => void }) {
-  const { data: settings } = useSuspenseQuery(localConfigQueryOptions);
-  const patch = useOptimisticMutation<LocalConfig, Partial<LocalConfig>>({
-    queryKey: localConfigQueryOptions.queryKey,
-    mutationFn: async (update) => {
-      const result = await rpc.request.setLocalConfig(update);
-      if (!result.ok) throw new Error(result.error ?? "Save failed.");
-      return { ...settings, ...update };
-    },
-    apply: (current, update) => current && { ...current, ...update },
-    onError: (error) => onError(error.message || "Save failed."),
-  });
-  return (
-    <div className="settings__row">
-      <div className="settings__row-content">
-        <span className="settings__row-label">Enable notifications</span>
-        <span className="settings__row-desc">
-          Show desktop alerts for background activity
-        </span>
-      </div>
-      <Toggle
-        checked={settings.notificationsEnabled}
-        onChange={(v) => patch.mutate({ notificationsEnabled: v })}
-      />
-    </div>
-  );
-}
 
 async function exportContext(): Promise<void | false> {
   const result = await rpc.request.exportContext();
@@ -237,10 +210,15 @@ export function SettingsView({ onOpenFeedback, onOpenConnections }: SettingsView
                     : "Sign in"}
               </button>
             </div>
-            <DataBoundary fallback={<RowSkeleton label="Enable notifications" />} errorFallback={null}>
-              <NotificationsRow onError={setSaveError} />
-            </DataBoundary>
           </div>
+        </section>
+
+        {/* ── Notifications ──────────────────────────────────────────────── */}
+        <section className="settings__section">
+          <h2 className="settings__section-label">Notifications</h2>
+          <ul className="ui-rows">
+            <PushSettingsRows load={() => rpc.request.getPushSettings()} save={(changes) => rpc.request.setPushSettings(changes)} />
+          </ul>
         </section>
 
         {/* ── Agents ─────────────────────────────────────────────────────── */}

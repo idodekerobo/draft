@@ -1,3 +1,4 @@
+import type { PushSettings } from "draft-core/push";
 import type { SessionViewQuery, SessionViewResponse } from "draft-core/live-sessions";
 import type { RoomsRequestParams, RoomsRequestResult } from "../main/rooms-api";
 // desktop/src/rpc/schema.ts — typed IPC contract between Bun main process and renderer
@@ -123,7 +124,6 @@ export interface ActionResult {
 
 export interface LocalConfig {
   launchOnLogin: boolean;
-  notificationsEnabled: boolean;
   disabledContextSections: string[];
 }
 
@@ -296,6 +296,10 @@ export type AppRPCType = {
 
       /** Changes whether meetings are shared. Throws when the caller is not an admin. */
       setMeetingVisibility: { params: { public: boolean; includePast: boolean }; response: void };
+
+      /** What this person is notified about. */
+      getPushSettings: { params: void; response: PushSettings };
+      setPushSettings: { params: Partial<PushSettings>; response: PushSettings };
 
       /** The person's own Home session, made on first use, and whether Draft can reply now. */
       getHomeSession: { params: void; response: { id: string; model: string | null; canReply: boolean } };
