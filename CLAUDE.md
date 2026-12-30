@@ -107,6 +107,16 @@ from the runner:
 The change is not done until the skill's steps are complete. Switching an
 environment to a new image needs my explicit approval.
 
+## iOS app
+
+The app is in `apps/ios`. Read `apps/ios/README.md` first.
+
+- Build and test from the command line (`make run-ios`, `make test-ios`). Do not require the Xcode app.
+- Installed apps update later than the backend. Before you change an API the app uses (routes, tool names,
+  response fields, enum values, sign-in), ask if you need to keep older builds working.
+- When you change such an API, update `DraftKit` in the same change and run `make test-ios`.
+- Upload to TestFlight only when I ask, with `make testflight-ios`.
+
 <!-- draft:begin (managed by Draft — do not edit this block) -->
 ## Draft context
 

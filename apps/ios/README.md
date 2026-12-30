@@ -35,5 +35,21 @@ The return link of each app must be in the redirect list of its Supabase project
 make test-ios
 ```
 
+## Release to TestFlight
+Sign in to your Apple account in Xcode once (Settings, Accounts). Then:
+
+1. Deploy any backend change and database migration that the app needs.
+2. Commit your changes in `apps/ios`.
+3. Run `make testflight-ios`. It builds the production app and uploads it.
+4. In App Store Connect, under TestFlight, wait for Apple to process the build.
+
+The build number is `YYYYMMDDNN`: the date, then the count of uploads that day from `01`. The script sets it, and after an upload it pushes the git tag `ios-build-<number>`, which shows the commit of each build. Uploads made another way are not counted.
+
+The version (`MARKETING_VERSION` in `Config/App.xcconfig`) changes by hand.
+
+`apps/ios/scripts/testflight.sh --no-upload` builds the archive and uploads nothing.
+
+For the App Store, submit a build that is already on TestFlight. External testers need Apple's beta review first: give a description, a feedback email, a privacy policy URL and an email and password sign-in with sample data.
+
 ## Usage data
 Only production builds send events and session replay to PostHog. `scripts/configure.sh production` takes the public key, and every other address, from the desktop app's `apps/desktop/src/build-config.json`. `App/Common/Analytics.swift` is the only file that knows PostHog, and `docs/analytics.md` lists the events.
