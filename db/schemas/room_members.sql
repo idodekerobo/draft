@@ -8,6 +8,8 @@ create table public.room_members (
   seen_through_seq  bigint not null default 0,
   -- How far the person has read each thread they opened: { "<root message id>": seq }.
   threads_seen      jsonb not null default '{}'::jsonb,
+  -- This person's push choice for this room. Null follows their users.push_settings.
+  notify_level      text check (notify_level in ('all', 'mentions', 'mute')),
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
 

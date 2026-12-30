@@ -16,6 +16,7 @@ as $$
     'agentRunId', p_message.agent_run_id,
     'threadRootId', p_message.thread_root_id,
     'body', p_message.body,
+    'mentionedUserIds', to_jsonb(p_message.mentioned_user_ids),
     'metadata', p_message.metadata,
     'createdAt', p_message.created_at,
     'editedAt', p_message.edited_at,

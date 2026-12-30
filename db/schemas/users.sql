@@ -13,6 +13,8 @@ create table users (
   -- Home checklist progress: routine_at, source_at, knowledge_at, completed_at, dismissed_at.
   -- Written only through merge_get_started, where an existing key wins.
   get_started         jsonb not null default '{}'::jsonb,
+  -- Push notification switches the person changed. A missing key uses the default in code (draft-core/push).
+  push_settings       jsonb not null default '{}'::jsonb,
   -- Changed only through PATCH /me/privacy.
   analytics_consent   boolean,
   analytics_consent_at timestamptz,

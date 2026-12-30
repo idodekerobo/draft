@@ -11,7 +11,8 @@ create or replace function post_room_message(
   p_thread_root_id uuid default null,
   p_body text default '',
   p_metadata jsonb default '{}'::jsonb,
-  p_file_ids uuid[] default '{}'
+  p_file_ids uuid[] default '{}',
+  p_mentioned_user_ids uuid[] default '{}'
 )
 returns jsonb
 language plpgsql
@@ -64,8 +65,10 @@ begin
   update public.rooms set last_seq = last_seq + 1, last_change_seq = last_change_seq + 1, updated_at = now()
   where id = p_room_id returning * into v_room;
 
-  insert into public.room_messages (id, room_id, workspace_id, seq, change_seq, author_kind, author_user_id, agent_run_id, thread_root_id, body, metadata)
-  values (p_id, p_room_id, p_workspace_id, v_room.last_seq, v_room.last_change_seq, p_author_kind, p_author_user_id, p_agent_run_id, p_thread_root_id, p_body, coalesce(p_metadata, '{}'::jsonb))
+  insert into public.room_messages (id, room_id, workspace_id, seq, change_seq, author_kind, author_user_id, agent_run_id, thread_root_id, body, metadata, mentioned_user_ids)
+  values (p_id, p_room_id, p_workspace_id, v_room.last_seq, v_room.last_change_seq, p_author_kind, p_author_user_id, p_agent_run_id, p_thread_root_id, p_body, coalesce(p_metadata, '{}'::jsonb),
+    -- A mention of someone who cannot read the room is dropped.
+    array(select r from public.room_reader_ids(p_room_id) r where r = any(p_mentioned_user_ids)))
   returning * into v_message;
 
   if cardinality(p_file_ids) > 0 then
@@ -91,5 +94,5 @@ begin
 end;
 $$;
 
-revoke all on function post_room_message(uuid, uuid, uuid, text, uuid, uuid, uuid, text, jsonb, uuid[]) from public, anon, authenticated;
-grant execute on function post_room_message(uuid, uuid, uuid, text, uuid, uuid, uuid, text, jsonb, uuid[]) to service_role;
+revoke all on function post_room_message(uuid, uuid, uuid, text, uuid, uuid, uuid, text, jsonb, uuid[], uuid[]) from public, anon, authenticated;
+grant execute on function post_room_message(uuid, uuid, uuid, text, uuid, uuid, uuid, text, jsonb, uuid[], uuid[]) to service_role;

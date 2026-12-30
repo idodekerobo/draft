@@ -12,6 +12,7 @@
     "./session-failure": "./src/session-failure.ts",
     "./live-sessions":        "./src/live-sessions.ts",
     "./rooms":                "./src/rooms.ts",
+    "./push":                 "./src/push.ts",
     "./latency-trace":        "./src/latency-trace.ts",
     "./session-condition":    "./src/session-condition.ts",
     "./model-provider":       "./src/model-provider.ts",
