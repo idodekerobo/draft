@@ -34,6 +34,9 @@ export class FakeEmbeddedAgent implements EmbeddedAgentAdapter {
   private commitListeners = new Set<() => void>();
   private liveReaders = new Set<{ queue: LiveTextPart[]; wake: () => void }>();
 
+  /** Every message taken in, as given. */
+  readonly inputs: EmbeddedInput[] = [];
+
   async open(): Promise<void> {
     this.opened = true;
   }
@@ -55,6 +58,7 @@ export class FakeEmbeddedAgent implements EmbeddedAgentAdapter {
     this.assertRunning();
     const receipt = { requestId, duplicate: false };
     this.requests.set(requestId, receipt);
+    this.inputs.push(input);
 
     this.commit(`request:${requestId}`, { kind: "user_message", requestId, text: input.text, authorUserId: input.authorUserId });
     this.runTurn(input.text, requestId);

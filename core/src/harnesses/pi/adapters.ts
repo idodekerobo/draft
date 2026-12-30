@@ -7,7 +7,7 @@ export const piAdapters = [
     harness: "pi",
     kind: "interactive",
     targets: ["backend"],
-    capabilities: { terminal: false, approvals: true, steer: true, rawUpload: false, attachments: { images: false, files: false } },
+    capabilities: { terminal: false, approvals: true, steer: true, rawUpload: false, attachments: { images: true, files: false } },
     eventPath: "events",
     launchable: true,
     nativeTools: [],

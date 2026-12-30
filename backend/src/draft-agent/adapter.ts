@@ -10,9 +10,19 @@ export interface EmbeddedModelRef {
   model: string;
 }
 
+/** An image sent with a message, as the model takes it. */
+export interface EmbeddedImage {
+  type: "image";
+  /** Base64. */
+  data: string;
+  mimeType: string;
+}
+
 /** A person's message, taken in by the agent. `requestId` is stable: the same id never runs twice. */
 export interface EmbeddedInput {
   text: string;
+  /** Seen by the model with the text. The transcript shows the stored files instead. */
+  images?: EmbeddedImage[];
   authorUserId: string;
   /** When the agent is already working: wait for the turn to end (`queue`, the default) or join it (`steer`). */
   whenBusy?: "queue" | "steer";

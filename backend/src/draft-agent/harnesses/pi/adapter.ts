@@ -116,7 +116,7 @@ export class PiEmbeddedAgent implements EmbeddedAgentAdapter {
     await this.#root.submit(
       {
         type: "input",
-        content: input.text,
+        content: input.images?.length ? [...(input.text ? [{ type: "text" as const, text: input.text }] : []), ...input.images] : input.text,
         requestId,
         entry: { kind: INPUT_ENTRY_KIND, data: { requestId, text: input.text, authorUserId: input.authorUserId } },
         ...(input.whenBusy === "steer" ? { whenBusy: "steer" as const } : {}),

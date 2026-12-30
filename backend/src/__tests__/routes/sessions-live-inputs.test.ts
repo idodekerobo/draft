@@ -419,7 +419,7 @@ describe("messages with files", () => {
   });
 
   it("refuses files for a harness that cannot take them", async () => {
-    tables.sessions = [{ ...tables.sessions![0]!, harness: "pi" }];
+    tables.sessions = [{ ...tables.sessions![0]!, harness: "unknown" }];
     const res = await routes.INPUTS_CREATE(request("POST", "/x", { text: "x", attachmentIds: [A1] }));
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe("attachments_unsupported");
