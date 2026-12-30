@@ -12,6 +12,7 @@ public struct SendMessageInput: Codable, Equatable, Sendable {
     public var body: String
     public var threadRootId: String?
     public var fileIds: [String]
+    public var mentionedUserIds: [String]? = nil
 }
 
 /// What the sync layer needs from the server.
@@ -22,8 +23,9 @@ public protocol RoomsAPI: Sendable {
     func older(roomId: String, before: Int) async throws -> [RoomMessage]
     func replies(roomId: String, rootId: String) async throws -> [RoomMessage]
     func send(roomId: String, _ input: SendMessageInput) async throws -> RoomMessage
-    func edit(roomId: String, messageId: String, body: String) async throws -> RoomMessage
+    func edit(roomId: String, messageId: String, body: String, mentionedUserIds: [String]) async throws -> RoomMessage
     func markRead(_ reads: [RoomRead]) async throws
+    func setNotifyLevel(roomId: String, level: RoomNotifyLevel?) async throws
     func createUpload(roomId: String, name: String, size: Int) async throws -> (fileId: String, uploadURL: URL)
     func upload(_ file: URL, to link: URL, progress: @escaping @Sendable (Double) -> Void) async throws
     func completeUpload(roomId: String, fileId: String) async throws -> RoomFile
@@ -44,7 +46,7 @@ public final class HTTPRoomsAPI: RoomsAPI {
     private struct MessagesBody: Decodable { let messages: [RoomMessage] }
     private struct RepliesBody: Decodable { let replies: [RoomMessage] }
     private struct ReadsBody: Encodable { let reads: [RoomRead] }
-    private struct TextBody: Encodable { let body: String }
+    private struct TextBody: Encodable { let body: String; let mentionedUserIds: [String] }
     private struct NewFile: Encodable { let name: String; let size: Int }
     private struct MadeFile: Decodable { struct File: Decodable { let id: String }; let file: File; let uploadUrl: URL }
     private struct FileBody: Decodable { let file: RoomFile }
@@ -63,8 +65,20 @@ public final class HTTPRoomsAPI: RoomsAPI {
     public func send(roomId: String, _ input: SendMessageInput) async throws -> RoomMessage {
         (try await client.call("POST", "\(base)/\(roomId)/messages", body: input) as MessageBody).message
     }
-    public func edit(roomId: String, messageId: String, body: String) async throws -> RoomMessage {
-        (try await client.call("PATCH", "\(base)/\(roomId)/messages/\(messageId)", body: TextBody(body: body)) as MessageBody).message
+    public func edit(roomId: String, messageId: String, body: String, mentionedUserIds: [String]) async throws -> RoomMessage {
+        (try await client.call("PATCH", "\(base)/\(roomId)/messages/\(messageId)", body: TextBody(body: body, mentionedUserIds: mentionedUserIds)) as MessageBody).message
+    }
+    /// The server reads an explicit null as "back to my default".
+    private struct LevelBody: Encodable {
+        let level: String?
+        enum Key: String, CodingKey { case level }
+        func encode(to encoder: Encoder) throws {
+            var box = encoder.container(keyedBy: Key.self)
+            try box.encode(level, forKey: .level)
+        }
+    }
+    public func setNotifyLevel(roomId: String, level: RoomNotifyLevel?) async throws {
+        try await client.run("PATCH", "\(base)/\(roomId)/notify-level", body: LevelBody(level: level?.rawValue))
     }
     public func markRead(_ reads: [RoomRead]) async throws { try await client.run("POST", "\(base)/read", body: ReadsBody(reads: reads)) }
 

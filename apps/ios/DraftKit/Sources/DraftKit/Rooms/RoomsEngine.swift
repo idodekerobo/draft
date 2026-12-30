@@ -611,7 +611,7 @@ public final class RoomsEngine {
         if saved == nil {
             queue.willPost(message.id)
             try persist(message.id)
-            do { saved = try await api.send(roomId: message.roomId, SendMessageInput(id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: fileIds)) }
+            do { saved = try await api.send(roomId: message.roomId, SendMessageInput(id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: fileIds, mentionedUserIds: Mentions.ids(in: message.body, people: people))) }
             catch let error as APIError {
                 if case .refused = error { queue.postRefused(message.id) }
                 throw error
@@ -676,7 +676,7 @@ public final class RoomsEngine {
         guard !stopped else { return false }
         guard maySend else { end("You are offline. Your edit was not saved."); return false }
         do {
-            let saved = try await api.edit(roomId: message.roomId, messageId: message.id, body: body)
+            let saved = try await api.edit(roomId: message.roomId, messageId: message.id, body: body, mentionedUserIds: Mentions.ids(in: body, people: people))
             guard !stopped else { return false }
             receive(saved)
             await repairs[message.roomId]?.value
@@ -710,6 +710,21 @@ public final class RoomsEngine {
     /// An edit on its way may still win, so going back to the old words is an edit too.
     public func isSaving(edit id: String) -> Bool { editing[id] != nil }
     public func forgetEdit(_ id: String) { edits[id] = nil }
+
+    // MARK: Notifications
+
+    /// Shown at once, and put back if the server does not take it.
+    public func setNotifyLevel(_ roomId: String, _ level: RoomNotifyLevel?) async -> Bool {
+        guard !stopped, let before = room(roomId) else { return false }
+        state.setNotifyLevel(level?.rawValue, roomId: roomId)
+        save([roomId])
+        do { try await api.setNotifyLevel(roomId: roomId, level: level); return true } catch {
+            guard !stopped else { return false }
+            state.setNotifyLevel(before.notifyLevel, roomId: roomId)
+            save([roomId])
+            return false
+        }
+    }
 
     // MARK: Read positions
 
