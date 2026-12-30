@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct DraftApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var account = Account(environment: .current)
     @AppStorage("appearance") private var appearance = Appearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -19,6 +20,13 @@ struct DraftApp: App {
         }
     }
 
+    private var isSignedOut: Bool {
+        switch account.phase {
+        case .signedOut, .disabled, .noWorkspace, .joinUnfinished: true
+        case .launching, .unreachable, .open: false
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -28,6 +36,7 @@ struct DraftApp: App {
                 .task { await account.launch() }
                 .task { await watchNetwork() }
                 .onChange(of: usageChoice, initial: true) { _, choice in Analytics.apply(choice) }
+                .onChange(of: isSignedOut) { _, out in if out { PushCenter.shared.signedOut() } }
         }
         .onChange(of: scenePhase) { _, phase in
             PrivacyCover.show(phase != .active && account.workspace != nil)
