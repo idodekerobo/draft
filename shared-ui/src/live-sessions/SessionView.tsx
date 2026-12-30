@@ -302,7 +302,8 @@ function SessionContents({
     track?.("session_viewed", { live_session_id: sessionId, is_owner: session.mine === true, entry });
   }, [session.session_type, session.status, session.mine, sessionId, track, entry]);
   const inputs = useSessionInputs(api, sessionId, waiting, refresh, track, stream.cacheKey);
-  const attachments = useAttachments(api, sessionId);
+  const fileSupport = interactiveAdapterFor(session.harness ?? "claude")?.capabilities.attachments;
+  const attachments = useAttachments(api, sessionId, undefined, fileSupport?.files === false);
   const attachmentLinks = useMemo(() => (api.attachmentUrl ? (attachmentId: string) => api.attachmentUrl!(sessionId, attachmentId) : null), [api, sessionId]);
   const { scrollRef, contentRef, scrollToBottom, stopScroll, isAtBottom, state: scrollState } = useStickToBottom({
     initial: "instant",
@@ -354,7 +355,7 @@ function SessionContents({
   const team = useMemo(() => stream.agents ? agentStripMembers(stream.agents) : teamRoster(events), [events, stream.agents]);
   const ownerName = session.owner_name ?? "the owner";
   const harnessId = session.harness ?? "claude";
-  const takesFiles = Boolean(api.uploadAttachment) && interactiveAdapterFor(harnessId)?.capabilities.attachments.images === true;
+  const takesFiles = Boolean(api.uploadAttachment) && fileSupport?.images === true;
   const agentName = shortName(harnessId);
   // Only Claude runs in a pane the owner can open, and only its hook reads a reason for a denial.
   const hasTerminal = harnessId === "claude";
