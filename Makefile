@@ -23,13 +23,17 @@ stop:
 #   make run-ios env=production        # the app that talks to production
 #   make seed-ios / make unseed-ios    # makes or deletes a test team on staging
 #   make test-ios                      # unit tests, then the app's tests as that team
+#   make testflight-ios                # builds the production app and uploads it to TestFlight
 #
 # Staging needs the local backend: make run-local
 
-.PHONY: run-ios seed-ios unseed-ios test-ios
+.PHONY: run-ios seed-ios unseed-ios test-ios testflight-ios
 
 run-ios:
 	@bash apps/ios/scripts/run.sh $(if $(phone),phone,simulator) $(if $(env),$(env),staging) "$(name)"
+
+testflight-ios:
+	@bash apps/ios/scripts/testflight.sh
 
 seed-ios:
 	@bun --env-file=.env.staging run apps/ios/scripts/seed.ts
