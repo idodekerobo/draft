@@ -5,26 +5,14 @@ import { ROOM_EVENTS, userTopic, type RoomFile, type RoomMessage, type RoomRead,
 import { SIGNAL_EVENTS } from "draft-core/live-sessions";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "../toast";
-import { applyMessage, applyReads, applyReply, mergeOverview, mergeRoom, prependOlder, replaceRoom } from "./state";
+import { applyMessage, applyReads, applyReply, mergeRoom, prependOlder, replaceRoom } from "./state";
+import { roomsKey, roomsQueryOptions, SAFETY_CHECK_MS } from "./query";
 import type { OutboxMessage, RoomsApi } from "./types";
 
-export const roomsKey = (workspaceId: string) => ["ws", workspaceId, "rooms"] as const;
 const threadKey = (workspaceId: string, rootId: string) => ["ws", workspaceId, "rooms", "thread", rootId] as const;
 const outboxKey = (workspaceId: string) => ["ws", workspaceId, "rooms", "outbox"] as const;
 
-/** Live updates carry the data. This check only repairs a room if one was lost without a sign. */
-const SAFETY_CHECK_MS = 120_000;
 const READ_DELAY_MS = 600;
-
-export const roomsQueryOptions = (workspaceId: string, list: () => Promise<RoomsOverview>, client?: QueryClient) => ({
-  queryKey: roomsKey(workspaceId),
-  queryFn: async () => {
-    const fresh = await list();
-    return mergeOverview(client?.getQueryData<RoomsOverview>(roomsKey(workspaceId)), fresh);
-  },
-  staleTime: SAFETY_CHECK_MS,
-  refetchInterval: SAFETY_CHECK_MS,
-});
 
 export interface RoomsActions {
   send(input: { roomId: string; threadRootId: string | null; body: string; files: RoomFile[] }): void;
