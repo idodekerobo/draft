@@ -26,6 +26,7 @@ import { createHostStore } from "./store";
 import { DEFAULT_HOME_MODEL, HOME_ADAPTER_ID } from "./spec";
 import { setHomeWaker } from "./wake";
 import { createSupabaseWakeBus } from "./wake-bus";
+import { loadMessageImages } from "../images";
 
 let host: HomeHost | undefined;
 let pool: Pool | undefined;
@@ -86,6 +87,7 @@ export function startHome(): HomeHost | undefined {
     },
     owner: `home:${hostname()}:${randomUUID()}`,
     instructions: () => homePrompt(),
+    images: (session, inputId) => loadMessageImages(session.workspaceId, session.id, inputId),
     onError: (error, where) => {
       void recordError({ workspaceId: null, operation: "session", code: "home_host_error", message: `Home host failed at ${where}`, error });
     },

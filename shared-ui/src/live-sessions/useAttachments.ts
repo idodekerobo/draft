@@ -7,6 +7,8 @@ import type { LiveSessionsApi } from "./types";
 
 export const ATTACHMENT_LIMIT_NOTICE = `You can attach up to ${MAX_ATTACHMENTS_PER_MESSAGE} files per message.`;
 const LIMIT_TOAST_ID = "attachment-limit";
+export const IMAGES_ONLY_NOTICE = "Draft can only take images here for now.";
+const IMAGES_ONLY_TOAST_ID = "attachment-images-only";
 const MEGABYTE = 1024 * 1024;
 const attachmentDrafts = new Map<string, AttachmentItem[]>();
 const activeUploads = new Set<string>();
@@ -93,7 +95,7 @@ function makeItem(file: File, hold: boolean): AttachmentItem {
  * With no session id yet, as on the new-session screen, files are checked and kept for the app to upload once the session exists.
  * Files are remembered per session id, or per `draftId` before a session exists, so they outlive the view that holds them.
  */
-export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | null, sessionId: string | null, draftId?: string): AttachmentsState {
+export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | null, sessionId: string | null, draftId?: string, imagesOnly = false): AttachmentsState {
   const instanceKey = useRef(crypto.randomUUID());
   const draftKey = sessionId ?? draftId ?? instanceKey.current;
   const [items, setItems] = useState<AttachmentItem[]>(() => attachmentDrafts.get(draftKey) ?? []);
@@ -139,12 +141,14 @@ export function useAttachments(api: Pick<LiveSessionsApi, "uploadAttachment"> | 
   }, [items, api, sessionId, commit, current, draftKey]);
 
   const add = useCallback((files: Iterable<File>) => {
-    const list = [...files];
+    const given = [...files];
+    if (given.length === 0 || (sessionId !== null && !api?.uploadAttachment)) return;
+    const list = imagesOnly ? given.filter((file) => attachmentKindOfName(file.name) === "image") : given;
+    if (list.length < given.length) toast.message(IMAGES_ONLY_NOTICE, { id: IMAGES_ONLY_TOAST_ID });
     const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - current().length);
-    if (list.length === 0 || (sessionId !== null && !api?.uploadAttachment)) return;
     if (list.length > room) toast.message(ATTACHMENT_LIMIT_NOTICE, { id: LIMIT_TOAST_ID });
     if (room > 0) commit([...current(), ...list.slice(0, room).map((file) => makeItem(file, sessionId === null))]);
-  }, [api, sessionId, commit, current]);
+  }, [api, sessionId, commit, current, imagesOnly]);
 
   const remove = useCallback((key: string) => {
     const gone = current().find((item) => item.key === key);

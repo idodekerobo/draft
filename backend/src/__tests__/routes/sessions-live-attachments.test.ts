@@ -159,7 +159,7 @@ describe("asking to upload a file", () => {
     expect(await attempt({ status: "ended" })).toEqual([409, "session_ended"]);
     expect(await attempt({ session_type: "routine" })).toEqual([409, "routine_read_only"]);
     expect(await attempt(null)).toEqual([404, "session_not_found"]);
-    expect(await attempt({ harness: "pi" })).toEqual([400, "attachments_unsupported"]);
+    expect(await attempt({ harness: "unknown" })).toEqual([400, "attachments_unsupported"]);
 
     expect(inserts).toEqual([]);
   });

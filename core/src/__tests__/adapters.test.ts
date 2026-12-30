@@ -48,8 +48,8 @@ describe("adapter registry", () => {
   });
 
   it("takes attachments in the live sessions of the harnesses whose drivers deliver them", () => {
-    expect(ADAPTERS.filter((adapter) => adapter.capabilities.attachments.images).map((adapter) => adapter.id)).toEqual(["claude-terminal", "codex-app-server"]);
-    expect(ADAPTERS.every((adapter) => adapter.capabilities.attachments.images === adapter.capabilities.attachments.files)).toBe(true);
+    expect(ADAPTERS.filter((adapter) => adapter.capabilities.attachments.images).map((adapter) => adapter.id)).toEqual(["claude-terminal", "codex-app-server", "pi-durable-sdk"]);
+    expect(ADAPTERS.filter((adapter) => adapter.capabilities.attachments.files).map((adapter) => adapter.id)).toEqual(["claude-terminal", "codex-app-server"]);
   });
 
   it("gives steer to Codex live sessions only", () => {

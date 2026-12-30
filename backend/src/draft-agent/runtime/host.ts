@@ -1,6 +1,7 @@
 import type { AgentRunSpec } from "draft-core/run-spec";
 import type { EmbeddedAgentAdapter, EmbeddedAgentContext, EmbeddedAgentFactory } from "../adapter";
 import { OwnershipLostError } from "../harnesses/pi/pg-storage";
+import type { MessageImages } from "../images";
 import type { HostStore, PendingInput, RunPort, WakeBus } from "./ports";
 import type { HomeSessionRef } from "./runs";
 
@@ -14,6 +15,8 @@ export interface HomeHostDeps {
   /** This process's owner id, unique for each start. */
   owner: string;
   instructions: () => string;
+  /** The images sent with a message. */
+  images?: (session: HomeSessionRef, inputId: string) => Promise<MessageImages>;
   maxActive?: number;
   idleMs?: number;
   claimTtlSeconds?: number;
@@ -235,8 +238,10 @@ export class HomeHost {
     switch (input.kind) {
       case "message": {
         await this.#runFor(home);
-        const text = typeof input.payload.text === "string" ? input.payload.text : "";
-        await home.adapter.submit({ text, authorUserId: input.authorUserId, whenBusy: input.payload.steer === true ? "steer" : "queue" }, input.id);
+        const sent = typeof input.payload.text === "string" ? input.payload.text : "";
+        const files = await this.#deps.images?.(home.session, input.id);
+        const text = [sent, ...(files?.unreadable ?? []).map((name) => `[An attached image could not be read: ${name}]`)].filter(Boolean).join("\n");
+        await home.adapter.submit({ text, ...(files?.images.length ? { images: files.images } : {}), authorUserId: input.authorUserId, whenBusy: input.payload.steer === true ? "steer" : "queue" }, input.id);
         // The projector settles the input as consumed when the person's message reaches the transcript.
         return;
       }

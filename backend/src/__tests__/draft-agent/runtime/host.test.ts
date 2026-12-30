@@ -81,7 +81,7 @@ class MemoryBus implements WakeBus {
   }
 }
 
-function setup(overrides: { renewMs?: number; maxActive?: number; idleMs?: number } = {}) {
+function setup(overrides: { renewMs?: number; maxActive?: number; idleMs?: number; images?: ConstructorParameters<typeof HomeHost>[0]["images"] } = {}) {
   const store = new MemoryStore();
   const bus = new MemoryBus();
   const agents = new Map<string, FakeEmbeddedAgent>();
@@ -119,6 +119,7 @@ function setup(overrides: { renewMs?: number; maxActive?: number; idleMs?: numbe
       return log.slice(from).flatMap((event) => (event.body.kind === "turn_settled" ? [{ requestId: event.body.requestId, outcome: event.body.outcome }] : []));
     },
     renewMs: overrides.renewMs ?? 60_000,
+    images: overrides.images,
     maxActive: overrides.maxActive,
     idleMs: overrides.idleMs,
   });
@@ -134,6 +135,16 @@ afterEach(async () => {
 });
 
 describe("the Home host", () => {
+  it("sends a message's images to the agent with its text", async () => {
+    const image = { type: "image" as const, data: "aGk=", mimeType: "image/png" };
+    const t = setup({ images: async () => ({ images: [image], unreadable: ["bad.png"] }) });
+    host = t.host;
+    const id = t.store.addSession(1);
+    t.store.addInput(id, "message", { text: "look" });
+    await t.host.deliver(id);
+    expect(t.agents.get(id)!.inputs).toEqual([expect.objectContaining({ text: "look\n[An attached image could not be read: bad.png]", images: [image] })]);
+  });
+
   it("submits a saved message to the agent it owns, once, and marks the input delivering", async () => {
     const t = setup();
     host = t.host;
