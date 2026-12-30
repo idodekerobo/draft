@@ -167,3 +167,5 @@ When you add a concept, add it here first.
 - **Digest**: a batched email of notifications, on a schedule the person sets.
 - **Delivery**: one attempt to send a notification on one channel (Slack or email), with its status. Table
   `notification_deliveries`. One notification can have several deliveries. Not a Digest.
+- **Push notification**: an alert on a phone or desktop, such as for a room message. It is not a `notifications` row.
+- **Device**: an iPhone registered to receive push notifications. Table `devices`.
