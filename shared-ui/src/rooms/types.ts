@@ -1,3 +1,4 @@
+import type { RoomNotifyLevel } from "draft-core/push";
 import type { Room, RoomFile, RoomKind, RoomMessage, RoomRead, RoomTopMessage, RoomsOverview } from "draft-core/rooms";
 import type { WatchSignals } from "../live-sessions/signals";
 
@@ -14,9 +15,10 @@ export interface RoomsApi {
   create(input: { kind: RoomKind; name: string | null; memberIds: string[] }): Promise<Room>;
   older(roomId: string, beforeSeq: number): Promise<RoomTopMessage[]>;
   replies(roomId: string, rootId: string): Promise<RoomMessage[]>;
-  send(roomId: string, message: { id: string; body: string; threadRootId: string | null; fileIds: string[] }): Promise<RoomMessage>;
-  edit(roomId: string, messageId: string, body: string): Promise<RoomMessage>;
+  send(roomId: string, message: { id: string; body: string; threadRootId: string | null; fileIds: string[]; mentionedUserIds?: string[] }): Promise<RoomMessage>;
+  edit(roomId: string, messageId: string, body: string, mentionedUserIds?: string[]): Promise<RoomMessage>;
   markRead(reads: RoomRead[]): Promise<void>;
+  setNotifyLevel(roomId: string, level: RoomNotifyLevel | null): Promise<void>;
   upload(roomId: string, file: File): Promise<RoomFile>;
   fileUrls(fileIds: string[]): Promise<Record<string, RoomFileUrls>>;
   watch: WatchSignals;

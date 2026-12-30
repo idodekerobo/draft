@@ -30,6 +30,8 @@ This document records the approved redesign for web and desktop. It supersedes p
 
 Inputs and meaningful control boundaries use the stronger border token. Decorative dividers use the subtle border token. The unread dot on a session row has its own token, `--color-unread`, so it can change without touching status colors. Success, warning, and error always pair color with text or an icon. Toggle thumbs use elevated surface colors rather than action label colors.
 
+A mention (`@Name`) uses the link color on the selected background, in sent messages and while typing.
+
 ## Type and layout
 
 Use the system UI font stack and system monospace stack. Interface text is 14px, supporting text 13px, document text 16px with 1.75 line height, page titles 30px, and document titles 34px. Reader text is at most 650px wide; standard pages are at most 900px. Navigation is approximately 208px wide and document lists approximately 210px. Controls use 7–8px radii and floating notices use 10px. Keep surfaces smooth, without texture.
@@ -86,6 +88,7 @@ The app in `apps/ios` follows this document with native SwiftUI parts. Colors, w
 
 ## Decision log
 
+- Mentions use the link color so they stand out in both themes, including while the message is typed.
 - Require a content-shaped loading skeleton for every component that waits for data.
 - Keep native type sizes and rounder corners on iPhone, and share everything else.
 - Adopt warm paper and charcoal surfaces with restrained orange accents across shared components.

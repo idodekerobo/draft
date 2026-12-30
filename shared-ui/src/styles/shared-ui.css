@@ -1610,6 +1610,14 @@ textarea.ui-input {
 .ui-room__header h2 { flex: none; max-width: 70%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-body); font-weight: 600; }
 .ui-room__header .ui-muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-small); }
 .ui-room__back { display: none; }
+.ui-notify { position: relative; flex: none; margin-left: auto; }
+.ui-notify__trigger { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ui-notify__menu { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 20; width: 260px; padding: var(--space-1); border: 1px solid var(--color-border-strong); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }
+.ui-notify__menu button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; min-height: 44px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ui-notify__menu small { display: block; color: var(--color-text-secondary); font-size: var(--font-size-small); }
+.ui-notify__menu button[aria-checked="true"] { background: var(--color-selected-bg); }
+.ui-notify__menu button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) { .ui-notify__menu button:hover { background: var(--color-bg-hover); } }
 .ui-room__scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-4); }
 .ui-room__messages { list-style: none; margin: 0; padding: 0; }
 .ui-room__empty { margin: 0; padding: var(--space-6) var(--space-4); }
@@ -1648,6 +1656,24 @@ textarea.ui-input {
 .ui-room-composer { flex: none; padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom)); }
 .ui-room-composer__row { display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }
 .ui-room-composer__row:focus-within { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.ui-mentions { list-style: none; margin: 0 0 var(--space-1); padding: var(--space-1); border: 1px solid var(--color-border-strong); border-radius: var(--radius-notice); background: var(--color-bg-elevated); }
+.ui-mentions li { display: flex; align-items: center; min-height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-md); cursor: pointer; touch-action: manipulation; transition: transform 120ms var(--motion-ease); }
+.ui-mentions li:active { transform: scale(.98); }
+.ui-mentions li[aria-selected="true"] { background: var(--color-selected-bg); color: var(--color-selected-text); }
+.ui-mention { background: var(--color-selected-bg); color: var(--color-accent-text); }
+.ui-mentions li[aria-selected="true"] { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.ui-mention { padding: 0 2px; border-radius: var(--radius-sm); font-weight: 600; }
+@media (hover: hover) and (pointer: fine) { .ui-mentions li:not([aria-selected="true"]):hover { background: var(--color-bg-hover); } }
+@media (pointer: coarse) { .ui-mentions li { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .ui-mentions li { transition: none; } .ui-mentions li:active { transform: none; } }
+.ui-room-row__mention { flex: none; margin-left: auto; color: var(--color-unread); font-weight: 700; }
+.ui-mention-field { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+.ui-mention-field__behind { position: absolute; inset: 0; overflow: hidden; padding: 6px 4px; font-size: 16px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; }
+.ui-room-edit .ui-mention-field__behind { padding: var(--space-2); border: 1px solid transparent; }
+/* Padding or weight would move the words away from the ones typed in the box. */
+.ui-mention-field__behind .ui-mention { padding: 0; font-weight: inherit; }
+.ui-mention-field textarea { position: relative; width: 100%; overflow-wrap: break-word; }
+.ui-room-composer .ui-mention-field--marked textarea, .ui-room-edit .ui-mention-field--marked textarea { background: transparent; color: transparent; caret-color: var(--color-text-primary); }
 .ui-room-composer__add { width: 34px; padding: 0; justify-content: center; border-color: transparent; background: none; font-size: 18px; }
 .ui-room-composer textarea, .ui-room-edit textarea { flex: 1 1 auto; min-width: 0; padding: 6px 4px; border: 0; background: none; color: inherit; font: inherit; font-size: 16px; line-height: 1.4; resize: none; outline: none; }
 .ui-room-composer__files { list-style: none; display: flex; flex-direction: column; gap: var(--space-1); margin: 0 0 var(--space-2); padding: 0; font-size: var(--font-size-secondary); }

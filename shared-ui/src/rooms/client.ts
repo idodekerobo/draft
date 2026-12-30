@@ -1,3 +1,4 @@
+import type { RoomNotifyLevel } from "draft-core/push";
 import type { Room, RoomFile, RoomMessage, RoomTopMessage, RoomsOverview } from "draft-core/rooms";
 import type { WatchSignals } from "../live-sessions/signals";
 import type { RoomFileUrls, RoomsApi } from "./types";
@@ -14,7 +15,8 @@ export function createRoomsApi(request: RoomsRequest, watch: WatchSignals): Room
     older: async (roomId, beforeSeq) => (await request<{ messages: RoomTopMessage[] }>("GET", `/${roomId}/messages?before=${beforeSeq}`)).messages,
     replies: async (roomId, rootId) => (await request<{ replies: RoomMessage[] }>("GET", `/${roomId}/messages/${rootId}/replies`)).replies,
     send: async (roomId, message) => (await request<{ message: RoomMessage }>("POST", `/${roomId}/messages`, message)).message,
-    edit: async (roomId, messageId, body) => (await request<{ message: RoomMessage }>("PATCH", `/${roomId}/messages/${messageId}`, { body })).message,
+    edit: async (roomId, messageId, body, mentionedUserIds) => (await request<{ message: RoomMessage }>("PATCH", `/${roomId}/messages/${messageId}`, { body, mentionedUserIds })).message,
+    setNotifyLevel: async (roomId, level: RoomNotifyLevel | null) => { await request("PATCH", `/${roomId}/notify-level`, { level }); },
     markRead: async (reads) => { await request("POST", "/read", { reads }); },
     fileUrls: async (fileIds) => (await request<{ urls: Record<string, RoomFileUrls> }>("POST", "/file-urls", { fileIds })).urls,
     upload: async (roomId, file) => {

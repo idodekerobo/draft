@@ -1,10 +1,13 @@
 "use client";
 
-import { appNameOf, type RoomFile, type RoomMessage, type RoomTopMessage } from "draft-core/rooms";
-import { memo, useState } from "react";
+import { appNameOf, mentionedIds, type RoomFile, type RoomMessage, type RoomPerson, type RoomTopMessage } from "draft-core/rooms";
+import { memo, useRef, useState } from "react";
 import { cachedMarkdown } from "../live-sessions/markdown-cache";
 import { Prose } from "../live-sessions/Prose";
 import { relativeTime } from "../relative-time";
+import { highlightMentions } from "./highlight";
+import { MentionField } from "./MentionField";
+import { useMentionPicker } from "./MentionPicker";
 import { RoomFiles } from "./RoomFiles";
 import type { OutboxMessage, RoomsApi } from "./types";
 
@@ -19,26 +22,32 @@ export function authorLabel(message: Pick<RoomMessage, "authorKind" | "authorUse
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
-function Body({ body, files, api, workspaceId }: { body: string; files: RoomFile[]; api: RoomsApi; workspaceId: string }) {
+function Body({ body, files, api, workspaceId, mentioned = [] }: { body: string; files: RoomFile[]; api: RoomsApi; workspaceId: string; mentioned?: string[] }) {
   return (
     <>
-      {body && <Prose html={cachedMarkdown(body)} className="ui-prose ui-room-message__body" />}
+      {body && <Prose html={highlightMentions(cachedMarkdown(body), mentioned)} className="ui-prose ui-room-message__body" />}
       <RoomFiles files={files} api={api} workspaceId={workspaceId} />
     </>
   );
 }
 
-function EditBox({ message, onSave, onCancel }: { message: RoomMessage; onSave: (body: string) => void; onCancel: () => void }) {
+function EditBox({ message, people, onSave, onCancel }: { message: RoomMessage; people: readonly RoomPerson[]; onSave: (body: string) => void; onCancel: () => void }) {
   const [text, setText] = useState(message.body);
   const empty = !text.trim() && message.files.length === 0;
   const save = () => { if (!empty) onSave(text.trim()); };
+  const box = useRef<HTMLTextAreaElement>(null);
+  const mentions = useMentionPicker(box, text, setText, people);
   return (
     <form className="ui-room-edit" onSubmit={(event) => { event.preventDefault(); save(); }}>
-      <textarea autoFocus aria-label="Edit message" rows={Math.min(8, text.split("\n").length + 1)} value={text} onChange={(event) => setText(event.target.value)}
+      {mentions.list}
+      <MentionField text={text} people={people}>
+      <textarea ref={box} {...mentions.boxProps} autoFocus aria-label="Edit message" rows={Math.min(8, text.split("\n").length + 1)} value={text} onChange={(event) => { setText(event.target.value); mentions.track(event.target); }} onSelect={(event) => mentions.track(event.currentTarget)}
         onKeyDown={(event) => {
+          if (mentions.onKeyDown(event)) return;
           if (event.key === "Escape") onCancel();
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); save(); }
         }} />
+      </MentionField>
       <span>
         <button type="submit" className="ui-btn ui-btn--primary" disabled={empty}>Save</button>
         <button type="button" className="ui-btn" onClick={onCancel}>Cancel</button>
@@ -49,7 +58,7 @@ function EditBox({ message, onSave, onCancel }: { message: RoomMessage; onSave: 
 
 const replyText = (count: number, fresh: number) => (fresh > 0 ? `${fresh} new ${fresh === 1 ? "reply" : "replies"}` : `${count} ${count === 1 ? "reply" : "replies"}`);
 
-export const RoomMessageView = memo(function RoomMessageView({ message, grouped, own, author, api, workspaceId, onEdit, onOpenThread }: {
+export const RoomMessageView = memo(function RoomMessageView({ message, grouped, own, author, api, workspaceId, people, mentionable, onEdit, onOpenThread }: {
   message: RoomMessage | RoomTopMessage;
   /** Follows a message by the same author closely, so the name is not repeated. */
   grouped: boolean;
@@ -57,6 +66,9 @@ export const RoomMessageView = memo(function RoomMessageView({ message, grouped,
   author: string;
   api: RoomsApi;
   workspaceId: string;
+  /** Everyone, to name who was mentioned. */
+  people: readonly RoomPerson[];
+  mentionable: readonly RoomPerson[];
   onEdit: (message: RoomMessage, body: string) => void;
   /** Left out inside a thread, where replies cannot have replies. */
   onOpenThread?: (rootId: string) => void;
@@ -73,8 +85,9 @@ export const RoomMessageView = memo(function RoomMessageView({ message, grouped,
           <time className="ui-muted" dateTime={message.createdAt}>{clock(message.createdAt)}</time>
         </div>
       )}
-      {editing ? <EditBox message={message} onCancel={() => setEditing(false)} onSave={(body) => { setEditing(false); if (body !== message.body) onEdit(message, body); }} />
-        : <Body body={message.body} files={message.files} api={api} workspaceId={workspaceId} />}
+      {editing ? <EditBox message={message} people={mentionable} onCancel={() => setEditing(false)} onSave={(body) => { setEditing(false); if (body !== message.body) onEdit(message, body); }} />
+        : <Body body={message.body} files={message.files} api={api} workspaceId={workspaceId}
+          mentioned={people.filter((person) => message.mentionedUserIds?.includes(person.id)).map((person) => person.name)} />}
       {message.editedAt && !editing && <span className="ui-muted ui-room-message__edited">edited</span>}
       {onOpenThread && replies > 0 && (
         <button type="button" className={`ui-link ui-room-message__replies${fresh > 0 ? " ui-room-message__replies--new" : ""}`} onClick={() => onOpenThread(message.id)}>
@@ -93,11 +106,12 @@ export const RoomMessageView = memo(function RoomMessageView({ message, grouped,
 });
 
 /** A message on its way. A failed one stays where it is, with a way to send it again. */
-export function OutboxMessageView({ message, author, api, workspaceId, onRetry, onDiscard }: { message: OutboxMessage; author: string; api: RoomsApi; workspaceId: string; onRetry: () => void; onDiscard: () => void }) {
+export function OutboxMessageView({ message, author, people, api, workspaceId, onRetry, onDiscard }: { message: OutboxMessage; author: string; people: readonly RoomPerson[]; api: RoomsApi; workspaceId: string; onRetry: () => void; onDiscard: () => void }) {
   return (
     <li className={`ui-room-message ui-room-message--${message.failed ? "failed" : "sending"}`}>
       <div className="ui-room-message__top"><strong>{author}</strong><span className="ui-muted">{message.failed ? "" : clock(message.createdAt)}</span></div>
-      <Body body={message.body} files={message.files} api={api} workspaceId={workspaceId} />
+      <Body body={message.body} files={message.files} api={api} workspaceId={workspaceId}
+        mentioned={people.filter((person) => mentionedIds(message.body, people).includes(person.id)).map((person) => person.name)} />
       {message.failed && (
         <span className="ui-error" role="alert">
           Not sent. <button type="button" className="ui-link" onClick={onRetry}>Retry</button> <button type="button" className="ui-link" onClick={onDiscard}>Delete</button>

@@ -35,7 +35,7 @@ export function RoomsScreen({ selectedId, onSelect }: ScreenProps) {
         </div>
       </aside>
       <div className="ui-sessions__main">
-        {room && viewerId ? <RoomView key={room.id} room={room} onBack={() => onSelect(null)} api={api} workspaceId={workspaceId} viewerId={viewerId} nameOf={nameOf} actions={actions} outbox={outbox} />
+        {room && viewerId ? <RoomView key={room.id} room={room} onBack={() => onSelect(null)} api={api} workspaceId={workspaceId} viewerId={viewerId} nameOf={nameOf} actions={actions} outbox={outbox} people={overview?.people ?? []} />
           : selectedId && overview ? (
             <p className="ui-muted ui-room__empty" role="status">This room isn't available. <button type="button" className="ui-link" onClick={() => onSelect(null)}>All rooms</button></p>
           ) : overview ? <p className="ui-muted ui-room__empty">Choose a room, or start a new chat.</p>

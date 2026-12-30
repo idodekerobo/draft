@@ -1,7 +1,8 @@
 "use client";
 
 import { notifyManager, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { ROOM_EVENTS, userTopic, type RoomFile, type RoomMessage, type RoomRead, type RoomsOverview } from "draft-core/rooms";
+import { ROOM_EVENTS, mentionedIds, userTopic, type RoomFile, type RoomMessage, type RoomRead, type RoomsOverview } from "draft-core/rooms";
+import type { RoomNotifyLevel } from "draft-core/push";
 import { SIGNAL_EVENTS } from "draft-core/live-sessions";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "../toast";
@@ -20,6 +21,7 @@ export interface RoomsActions {
   discard(id: string): void;
   edit(message: RoomMessage, body: string): Promise<boolean>;
   markRead(read: RoomRead): void;
+  setNotifyLevel(roomId: string, level: RoomNotifyLevel | null): void;
   loadOlder(roomId: string, beforeSeq: number): Promise<number>;
 }
 
@@ -80,13 +82,16 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
     else if (event === SIGNAL_EVENTS.catchUp) void client.invalidateQueries({ queryKey: ["ws", workspaceId, "rooms"], predicate: (entry) => entry.queryKey[3] !== "outbox" });
   }), [api, client, receive, refetchRoom, setOverview, signedInId, viewerId, workspaceId]);
 
+  // Read from the text when it is sent, so drafts, retries and edits keep their mentions.
+  const mentionsIn = useCallback((body: string) => mentionedIds(body, client.getQueryData<RoomsOverview>(roomsKey(workspaceId))?.people ?? []), [client, workspaceId]);
+
   const deliver = useCallback(async (message: OutboxMessage) => {
     try {
-      receive(await api.send(message.roomId, { id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: message.files.map((file) => file.id) }));
+      receive(await api.send(message.roomId, { id: message.id, body: message.body, threadRootId: message.threadRootId, fileIds: message.files.map((file) => file.id), mentionedUserIds: mentionsIn(message.body) }));
     } catch {
       setOutbox((held) => held.map((entry) => (entry.id === message.id ? { ...entry, failed: true } : entry)));
     }
-  }, [api, receive, setOutbox]);
+  }, [api, mentionsIn, receive, setOutbox]);
 
   // Reads are collected and saved together, so scrolling through rooms does not send a request each time.
   const reads = useRef(new Map<string, RoomRead>());
@@ -124,13 +129,22 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
       };
       show(body);
       try {
-        receive(await api.edit(message.roomId, message.id, body));
+        receive(await api.edit(message.roomId, message.id, body, mentionsIn(body)));
         return true;
       } catch {
         show(message.body);
         toast.error("Could not save your edit. Try again.");
         return false;
       }
+    },
+    setNotifyLevel(roomId, level) {
+      const before = client.getQueryData<RoomsOverview>(roomsKey(workspaceId))?.rooms.find((room) => room.id === roomId)?.notifyLevel ?? null;
+      const show = (next: RoomNotifyLevel | null) => setOverview((held) => replaceRoom(held, roomId, (room) => ({ ...room, notifyLevel: next })));
+      show(level);
+      void api.setNotifyLevel(roomId, level).catch(() => {
+        show(before);
+        toast.error("Could not save your notification choice. Try again.");
+      });
     },
     markRead(read) {
       const key = read.threadRootId ?? read.roomId;
@@ -144,7 +158,7 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
       setOverview((held) => prependOlder(held, roomId, page));
       return page.length;
     },
-  }), [api, client, deliver, flushReads, receive, setOutbox, setOverview, viewerId, workspaceId]);
+  }), [api, client, deliver, flushReads, mentionsIn, receive, setOutbox, setOverview, viewerId, workspaceId]);
 
   return { overview: query.data, isPending: query.isPending, isError: query.isError, refetch: query.refetch, outbox: outbox.data, actions, refetchRoom, setOverview };
 }
