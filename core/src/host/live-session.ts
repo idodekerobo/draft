@@ -15,6 +15,7 @@ import { gitRemote } from "./git-remote";
 import { hostFailureAction } from "./host-failure";
 import { startHeartbeat } from "./heartbeat";
 import { InputWake } from "./input-wake";
+import { FailureStreaks } from "./failure-streaks";
 import { trace } from "../latency-trace";
 import { SessionTopics } from "./session-topics";
 import { LaunchError, type HarnessDriver, type HostInput } from "./drivers/harness-driver";
@@ -49,6 +50,8 @@ export interface SessionActivity {
 const running = new Map<string, SessionHost>();
 /** A heartbeat or input poll that takes longer fails, so the next one starts on a fresh connection. */
 const HOST_REQUEST_TIMEOUT_MS = 15_000;
+/** Work the host tries again by itself. A short failure here fixes itself, so only a lasting one is reported. */
+const SELF_RETRYING = new Set(["heartbeat", "fetching inputs", "forwarding", "posting codex lines"]);
 const lifecycle = new Map<string, Promise<unknown>>();
 const finalizations = new Map<string, Promise<unknown>>();
 
@@ -69,6 +72,7 @@ class SessionHost {
   private terminalFailure: SessionFailureCode = "host_exited";
   private terminalError: unknown;
   private readonly reportedFailures = new Set<SessionFailureCode>();
+  private readonly streaks = new FailureStreaks();
   private uploading = false;
   private uploadWanted = false;
   private watcher: ReturnType<typeof setTimeout> | null = null;
@@ -103,6 +107,8 @@ class SessionHost {
           body: JSON.stringify({ hostId: this.state.hostId, nativeSessionId: this.state.nativeSessionId, lines }),
         });
         this.reportedFailures.delete("forwarding_failed");
+        this.streaks.succeeded("forwarding");
+        this.streaks.succeeded("posting codex lines");
       },
       postHostEvents: (events) => this.postHostEvents(events),
       setInputState: this.setInputState,
@@ -210,6 +216,7 @@ class SessionHost {
       });
       this.topics.open();
       this.reportedFailures.delete("heartbeat_failed");
+      this.streaks.succeeded("heartbeat");
       void flushSessionFailures();
       return true;
     } catch (error) {
@@ -249,6 +256,7 @@ class SessionHost {
     if (this.finished) return;
     console.warn("[live-session] paused: no login can reach session", this.state.sessionId);
     this.finished = true;
+    this.streaks.dispose();
     this.stopWatching();
     this.stopHeartbeat?.();
     this.driver.dispose();
@@ -260,6 +268,7 @@ class SessionHost {
   private abandon(): void {
     const owned = this.ownsSession();
     this.finished = true;
+    this.streaks.dispose();
     this.stopWatching();
     this.stopHeartbeat?.();
     this.driver.dispose();
@@ -303,6 +312,7 @@ class SessionHost {
       this.inputWake.asking();
       try {
         this.pending = await this.fetchInputs();
+        this.streaks.succeeded("fetching inputs");
       } catch (error) {
         if (hostFailureAction(error) === "retry") {
           this.inputWake.failed();
@@ -339,6 +349,7 @@ class SessionHost {
     else if (action === "stop" && error instanceof ServerError && (error.code === "session_ended" || error.code === "session_not_found")) this.abandon();
     else if (action === "retry") {
       console.error(`[live-session] ${what} failed`, error);
+      if (SELF_RETRYING.has(what) && !this.streaks.failed(what)) return;
       this.diagnostic(what === "heartbeat" ? "heartbeat_failed" : what === "raw upload" ? "upload_failed" : "forwarding_failed", false, error);
     }
   }

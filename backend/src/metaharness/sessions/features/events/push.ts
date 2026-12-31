@@ -32,7 +32,7 @@ export async function pushEvents(workspaceId: string, sessionId: string, fromSeq
     const root = ((data ?? []) as unknown as LiveSessionEvent[]).filter((row) => !(row.payload as { agent_id?: unknown } | null)?.agent_id);
     const events = await enrichEvents(workspaceId, sessionId, root, null);
     await realtimeHttpSend(sessionSignalTopic(sessionId), "events", eventsMessage(fromSeq, toSeq, events));
-  } catch {
-    void recordError({ workspaceId, sessionId, operation: "session", message: "Event push failed", code: "event_push_failed" });
+  } catch (error) {
+    void recordError({ workspaceId, sessionId, operation: "session", message: "Event push failed", code: "event_push_failed", error, detail: { from_seq: fromSeq, to_seq: toSeq } });
   }
 }

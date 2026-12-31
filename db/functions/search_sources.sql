@@ -55,7 +55,7 @@ as $$
       si.sanitized_raw_json,
       si.captured_session_id,
       (case when p_query is null then 0 else ts_rank_cd(
-        to_tsvector('english', coalesce(si.content_markdown, '')),
+        si.search_vector,
         websearch_to_tsquery('english', p_query)
       ) end)::real as rank
     from source_items si
@@ -69,8 +69,7 @@ as $$
       and (p_types is null or si.item_type = any(p_types))
       and (p_since is null or coalesce(si.source_time_end, si.source_time_start, si.occurred_at) >= p_since)
       and (p_until is null or coalesce(si.source_time_start, si.source_time_end, si.occurred_at) < p_until)
-      and (p_query is null or to_tsvector('english', coalesce(si.content_markdown, ''))
-        @@ websearch_to_tsquery('english', p_query))
+      and (p_query is null or si.search_vector @@ websearch_to_tsquery('english', p_query))
       -- A person's identity ids (email, Slack, Linear...) as whole words in the text or the metadata.
       and (p_person_terms is null or exists (
         select 1

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { personSearchTerms } from "../people/search-terms";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { recordError } from "../errors/record-error";
 import {
   SOURCE_FULL_SUMMARY_MAX_BYTES,
   SOURCE_LIST_DEFAULT_LIMIT,
@@ -289,7 +290,10 @@ export async function searchSources(
     p_limit: limit + 1,
     p_person_terms: personTerms,
   });
-  if (error) return failure("search_failed", "Source search failed.");
+  if (error) {
+    void recordError({ workspaceId, operation: "read", message: "Source search failed", code: "source_search_failed", error });
+    return failure("search_failed", "Source search failed.");
+  }
 
   const candidates = (data ?? []) as SearchRow[];
   const results: SourceSearchResponse["results"] = [];
