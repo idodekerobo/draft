@@ -16,6 +16,8 @@ create table source_items (
   received_at                  timestamptz not null default now(),
   normalized_at                timestamptz,
   content_markdown             text,
+  -- Stored so search does not rebuild it for every row on every call.
+  search_vector                tsvector generated always as (to_tsvector('english', coalesce(content_markdown, ''))) stored,
   content_hash                 text check (content_hash is null or content_hash ~ '^[0-9a-f]{64}$'),
   metadata_json                jsonb not null default '{}',
   sanitized_raw_json           jsonb,
@@ -49,6 +51,9 @@ create table source_items (
 
 create index source_items_content_markdown_gin_idx
   on source_items using gin (to_tsvector('english', content_markdown));
+
+create index source_items_search_vector_gin_idx
+  on source_items using gin (search_vector);
 
 create index source_items_captured_session_idx
   on source_items (workspace_id, captured_session_id)
