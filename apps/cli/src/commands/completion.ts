@@ -47,6 +47,7 @@ _draft_completion() {
       notifications:*) flags="--json --help" ;;
       home:needs-you) flags="--json --help" ;;
       rooms:list) flags="--json --help" ;;
+      rooms:create) flags="--channel --member --name --json --help" ;;
       rooms:read) flags="--thread --before --limit --json --help" ;;
       rooms:post) flags="--text --thread --file-id --message-id --json --help" ;;
       webhooks:list|webhooks:revoke) flags="--json --help" ;;
@@ -191,7 +192,7 @@ _draft() {
         'auth:Authenticate with the Draft control plane'
         'context:Read workspace context'
         'people:Find, add and message the people in the workspace'
-        'rooms:Read and post in Draft rooms'
+        'rooms:Create, read and post in Draft rooms'
         'files:Upload a file to post in a room'
         'webhooks:Let an outside server post into a channel'
         'routines:Manage routines'
@@ -226,7 +227,7 @@ _draft() {
           _describe 'subcommand' subcmds
           ;;
         rooms)
-          local subcmds=('list:List your rooms' 'read:Read the messages of a room' 'post:Post in a room')
+          local subcmds=('list:List your rooms' 'read:Read the messages of a room' 'post:Post in a room' 'create:Create a channel or chat')
           _describe 'subcommand' subcmds
           ;;
         webhooks)

@@ -1,4 +1,4 @@
-// commands/rooms.ts — draft rooms list | read | post, and draft files create
+// commands/rooms.ts — draft rooms list | read | post | create, and draft files create
 //
 // Draft's own channels, group chats and direct messages. Each command is one Draft tool, called as the signed-in
 // person. `files create` also uploads the file, because the tool only returns the link to send it to.
@@ -13,8 +13,14 @@ const ROOMS_USAGE = `Usage:
   draft rooms list [--json]
   draft rooms read <room id> [--thread <message id>] [--before <seq>] [--limit <n>] [--json]
   draft rooms post <room id> [--text <markdown>] [--thread <message id>] [--file-id <id>]... [--message-id <id>] [--json]
+  draft rooms create --channel <name> [--json]
+  draft rooms create --member <user id>... [--name <name>] [--json]
 
 A room is a channel, a group chat or a direct message in Draft. These are not Slack channels.
+create: A channel is open to the whole workspace, and its name must be unique. One --member makes a DM, and an existing
+one is returned. Two or more make a group chat, which needs --name; running it again makes a second one. You are added
+automatically. The ids are under People in draft rooms list, not from draft people find. Prints the room id
+(--json: room, created). A room cannot be renamed or removed yet.
 A message you post is shown as written by your agent. Pass --message-id again to retry without posting twice.`;
 const FILES_USAGE = `Usage:
   draft files create --room <room id> --file <path> [--metadata-file <json>] [--cover <jpg>] [--json]
@@ -53,12 +59,14 @@ function fail(command: string, json: boolean, code: string, message: string, exi
   return exitCode;
 }
 
-async function call<T>(command: string, json: boolean, tool: string, input: Record<string, unknown>): Promise<{ output: T } | number> {
+/** `unanswered` replaces the retry advice for a call that may have worked although no answer came back. */
+async function call<T>(command: string, json: boolean, tool: string, input: Record<string, unknown>, unanswered?: string): Promise<{ output: T } | number> {
   const result = await callPersonTool(tool, input);
   if (result.ok) return { output: result.output as T };
   if (result.toolStatus) return fail(command, json, result.refusal ?? result.code, result.message ?? "The request did not work.");
   if (result.code === "not_authenticated") return fail(command, json, result.code, "Not signed in.", EXIT_OPERATIONAL_ERROR, "draft auth login");
-  return fail(command, json, result.code, runModeErrorMessage(result.code) ?? "Could not reach Draft right now. Retry shortly.");
+  const mayHaveWorked = ["session_refresh_transient", "request_failed", "malformed_response"].includes(result.code);
+  return fail(command, json, result.code, runModeErrorMessage(result.code) ?? (mayHaveWorked ? unanswered : undefined) ?? "Could not reach Draft right now. Retry shortly.");
 }
 
 const wholeNumber = (value: string | undefined) => (value === undefined ? undefined : /^[1-9]\d*$/.test(value) ? Number(value) : null);
@@ -70,15 +78,40 @@ interface MessageRow {
   files: Array<{ id: string; name: string }>;
 }
 
+const roomLabel = (room: RoomRow) => (room.kind === "channel" ? `# ${room.name}` : room.name);
+
 async function list(args: string[]): Promise<number> {
   const command = "draft rooms list";
   const flags = parse(args, []);
   if (flags.error || flags.positionals.length) return fail(command, flags.json, "invalid_usage", flags.error ?? `unexpected argument: ${flags.positionals[0]}`, EXIT_USAGE_ERROR);
-  const result = await call<{ rooms: RoomRow[] }>(command, flags.json, "rooms.list", {});
+  const result = await call<{ rooms: RoomRow[]; people: Array<{ id: string; name: string }> }>(command, flags.json, "rooms.list", {});
+  if (typeof result === "number") return result;
+  if (flags.json) { printJsonLine(result.output); return EXIT_SUCCESS; }
+  if (result.output.rooms.length === 0) console.log("No rooms yet. Make one with: draft rooms create --channel <name>");
+  for (const room of result.output.rooms) console.log(`${bold(roomLabel(room))}${room.unread ? ` (${room.unread} unread)` : ""}  ${dim(`${room.kind} ${room.id}`)}`);
+  if (result.output.people?.length) {
+    console.log(`\n${bold("People")}`);
+    for (const person of result.output.people) console.log(`${person.name}  ${dim(person.id)}`);
+  }
+  return EXIT_SUCCESS;
+}
+
+async function create(args: string[]): Promise<number> {
+  const command = "draft rooms create";
+  const flags = parse(args, ["channel", "name", "member"], ["member"]);
+  const channel = flags.values.channel?.[0];
+  const name = flags.values.name?.[0];
+  const memberIds = flags.values.member;
+  const problem = flags.error ?? (flags.positionals.length ? `unexpected argument: ${flags.positionals[0]}`
+    : !channel === !memberIds ? "give --channel <name>, or --member <user id>"
+    : channel && name ? "--channel already takes the name" : undefined);
+  if (problem) return fail(command, flags.json, "invalid_usage", problem, EXIT_USAGE_ERROR);
+  const result = await call<{ room: RoomRow; created: boolean }>(command, flags.json, "rooms.create",
+    channel ? { kind: "channel", name: channel } : { kind: "dm", memberIds, ...(name ? { name } : {}) },
+    "Draft did not answer, so the room may or may not exist. Check draft rooms list before you try again.");
   if (typeof result === "number") return result;
   if (flags.json) printJsonLine(result.output);
-  else if (result.output.rooms.length === 0) console.log("No rooms yet. Create one in the Draft app.");
-  else for (const room of result.output.rooms) console.log(`${bold(room.kind === "channel" ? `# ${room.name}` : room.name)}${room.unread ? ` (${room.unread} unread)` : ""}  ${dim(`${room.kind} ${room.id}`)}`);
+  else console.log(`${result.output.created ? "Created" : "Already exists:"} ${bold(roomLabel(result.output.room))}  ${dim(result.output.room.id)}`);
   return EXIT_SUCCESS;
 }
 
@@ -161,7 +194,8 @@ export async function runRooms(args: string[]): Promise<number> {
   if (verb === "list") return list(rest);
   if (verb === "read") return read(rest);
   if (verb === "post") return post(rest);
-  return fail("draft rooms", rest.includes("--json"), "invalid_usage", `unknown command: ${verb}. Use list, read or post.`, EXIT_USAGE_ERROR);
+  if (verb === "create") return create(rest);
+  return fail("draft rooms", rest.includes("--json"), "invalid_usage", `unknown command: ${verb}. Use list, read, post or create.`, EXIT_USAGE_ERROR);
 }
 
 export async function runFiles(args: string[]): Promise<number> {

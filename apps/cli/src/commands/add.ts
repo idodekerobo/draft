@@ -93,6 +93,7 @@ const MANAGED_BLOCK_BODY = [
   "Rooms are Draft's own channels, group chats and direct messages. They are not Slack channels.",
   "",
   "- `draft rooms list` / `draft rooms read <room id>` — find and read a room.",
+  "- `draft rooms create --channel <name>` or `--member <user id>` — make a channel or chat, only when the person asks.",
   "- `draft rooms post <room id> --text \"<message>\"` — post, only when the person asks. Your message is labeled as written by their agent.",
   "- `draft files create --room <room id> --file <path>` — upload a file, then post it with `--file-id`.",
   "",
