@@ -51,6 +51,7 @@ export function printHelp(): void {
     ["notifications status <id>", "Check whether a notification was delivered"],
     ["rooms list|read <room>",    "Draft's own channels, group chats and direct messages"],
     ["rooms post <room> --text <message>", "Post in a room, or in a thread with --thread"],
+    ["rooms create --channel <name> | --member <id>", "Create a channel, DM or group chat"],
     ["webhooks list|create|revoke",    "Let an outside server post into a channel"],
     ["files create --room <room> --file <path>", "Upload a file or a short to post in a room"],
     ["sources list",              "Browse ingested source evidence"],

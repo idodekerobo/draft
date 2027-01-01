@@ -1,13 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MAX_FILES_PER_ROOM_MESSAGE, MAX_MENTIONS_PER_MESSAGE, MAX_REPLIES_PER_THREAD, MAX_ROOM_MESSAGE_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
+import { MAX_FILES_PER_ROOM_MESSAGE, MAX_MENTIONS_PER_MESSAGE, MAX_REPLIES_PER_THREAD, MAX_ROOM_MESSAGE_CHARS, MAX_ROOM_NAME_CHARS, appNameOf, roomTitle, type Room } from "draft-core/rooms";
 import { ANY_RUN, callerRun, findToolPermission, type DraftToolLimits, type ToolCaller } from "draft-core/tools";
 import { z } from "zod";
 import { loadDisplayNames } from "../../../routes/session-display-names";
 import { RoomFileError, completeRoomFile, createRoomFile } from "../../../rooms/files";
-import { RoomError, assertRoomReader, listRooms, postMessage, readMessages, readThread, workspacePeople } from "../../../rooms/service";
+import { RoomError, assertRoomReader, createRoom, listRooms, postMessage, readMessages, readThread, workspacePeople } from "../../../rooms/service";
 import { personIdOfUser } from "../../../events/tool-events";
 import { countRunToolCalls } from "../../../people/limits";
-import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
+import { ToolUserError, defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
+import { recordError } from "../../../errors/record-error";
 import { callerWorkspaceId } from "./shared";
 
 const REFUSALS: Record<string, string> = {
@@ -21,6 +22,10 @@ const REFUSALS: Record<string, string> = {
   message_empty: "Give text, files, or both.",
   too_many_files: `A message takes up to ${MAX_FILES_PER_ROOM_MESSAGE} files.`,
   room_archived: "That room is archived.",
+  name_required: "A channel and a group chat need a name.",
+  name_taken: "A channel with that name exists. Call rooms.list and use it, or give another name.",
+  members_required: "A DM or group chat needs at least one other person in memberIds.",
+  member_not_found: "A memberIds value is not a teammate. Use the ids in people from rooms.list, not ids from people.find.",
   thread_full: `That thread has ${MAX_REPLIES_PER_THREAD} replies and takes no more. Post in the room instead.`,
 };
 
@@ -87,7 +92,7 @@ export function createRoomTools(client: SupabaseClient) {
 
   const list = defineTool({
     name: "rooms.list", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
-    description: "The Draft rooms the caller can read: channels (open to the whole workspace), group chats and direct messages, with unread counts, and the people you can mention in rooms.post. These are Draft's own rooms, not Slack channels. A routine sees channels and the group chats its owner is in, never direct messages.",
+    description: "The Draft rooms the caller can read: channels (open to the whole workspace), group chats and direct messages, with unread counts, and the people you can mention in rooms.post or add with rooms.create. These are Draft's own rooms, not Slack channels. A routine sees channels and the group chats its owner is in, never direct messages.",
     input: z.object({}),
     handler: async ({ caller }) => {
       const reader = readerOf(caller);
@@ -172,6 +177,39 @@ export function createRoomTools(client: SupabaseClient) {
     }),
   });
 
+  const create = defineTool({
+    name: "rooms.create", mcp: true, allowedOrigins: ["person"],
+    description:
+      "Create a Draft room: a channel (the whole workspace reads it), a DM with one person, or a group chat with two or more. " +
+      "Create one only when the person you act for asks. A room cannot be renamed, archived or have its members changed, so call rooms.list first: it shows the rooms that exist and, in people, the ids for memberIds. " +
+      "A channel name must be unique. A DM that already exists is returned with created: false. Every group chat call makes a new group chat, so do not repeat a call that may have worked: check rooms.list first. Returns room (with its id) and created.",
+    input: z.object({
+      kind: z.enum(["channel", "dm"]).describe("channel, or dm for a DM and a group chat."),
+      name: z.string().trim().max(MAX_ROOM_NAME_CHARS).optional().describe("Required for a channel and a group chat. Ignored for a DM with one person."),
+      memberIds: z.array(z.string().uuid()).max(50).optional().describe("For dm only: the other people, by their id in people from rooms.list. Ids from people.find do not work here. You are added."),
+    }),
+    // A group chat's name is private.
+    auditArguments: ({ name, memberIds, kind }) => ({ kind, memberCount: memberIds?.length ?? 0, ...(kind === "channel" ? { name } : {}) }),
+    eventExempt: "an empty room holds nothing to report, and its first message records the event",
+    handler: ({ caller, input }) => refusing(async () => {
+      const reader = readerOf(caller);
+      if (!reader) throw new RoomError("room_not_found");
+      // A channel ignores members, so taking them would look like it limits who can read.
+      if (input.kind === "channel" && input.memberIds?.length) return refuse("members_not_allowed", "Everyone reads a channel. Leave memberIds out, or use kind dm to choose who can read.");
+      const workspaceId = callerWorkspaceId(caller);
+      try {
+        const { room, created } = await createRoom(client, { workspaceId, userId: reader, kind: input.kind, name: input.name ?? null, memberIds: input.memberIds ?? [] });
+        const view = roomView(room, reader, await namesOf(room.memberIds));
+        return { status: "ok", output: { room: view, created }, summary: created ? "Created a room" : "That DM already exists" };
+      } catch (error) {
+        if (error instanceof RoomError) throw error;
+        // The room may be saved already, and the usual "try again" would make a second group chat.
+        await recordError({ client, workspaceId, operation: "execution", code: "room_create_failed", message: "Creating a room failed", error });
+        throw new ToolUserError("Creating the room failed, but it may exist. Call rooms.list before you try again.");
+      }
+    }),
+  });
+
   const createFile = defineTool({
     name: "files.create", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
     description:
@@ -215,5 +253,5 @@ export function createRoomTools(client: SupabaseClient) {
     }),
   });
 
-  return [list, read, post, createFile];
+  return [list, read, post, create, createFile];
 }

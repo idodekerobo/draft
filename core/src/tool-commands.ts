@@ -62,6 +62,7 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "rooms.list": "rooms list",
   "rooms.read": "rooms read",
   "rooms.post": "rooms post",
+  "rooms.create": "rooms create",
   "files.create": "files create",
   "webhooks.list": "webhooks list",
   "webhooks.create": "webhooks create",

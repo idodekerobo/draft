@@ -64,6 +64,7 @@ function client(): SupabaseClient {
     if (name === "post_room_message") return { data: { id: args.p_id, seq: 7 }, error: null };
     if (name === "list_rooms") return { data: tables.rooms!.filter((room) => !HIDDEN.includes(room.id as string)).map((room) => ({ ...room, memberIds: room.id === GROUP ? [OWNER, "u2", "u3"] : room.kind === "dm" ? [OWNER, "u2"] : [], unread: 0, lastMessageAt: null })), error: null };
     if (name === "room_page") return { data: [], error: null };
+    if (name === "create_room") return { data: { id: args.p_kind === "channel" ? CHANNEL : GROUP, created: true }, error: null };
     throw new Error(`unexpected rpc ${name}`);
   };
   return { from, rpc } as unknown as SupabaseClient;
@@ -110,6 +111,32 @@ beforeEach(() => {
     downloadUrl: async (key) => `https://down/${key}`,
     remove: async (keys) => { removed.push(...keys); },
   };
+});
+
+describe("rooms.create", () => {
+  it("creates a room as the person, through MCP or Home", async () => {
+    for (const caller of [person, home]) {
+      expect(await use("rooms.create", caller, { kind: "channel", name: " launch " })).toMatchObject({ status: "ok", output: { created: true, room: { id: CHANNEL, kind: "channel" } } });
+    }
+    expect(rpcs.find((call) => call.name === "create_room")!.args).toMatchObject({ p_name: "launch", p_created_by: OWNER, p_member_ids: [] });
+  });
+
+  it("refuses members on a channel, so nobody thinks it is private", async () => {
+    expect(await use("rooms.create", person, { kind: "channel", name: "board", memberIds: [OWNER] })).toMatchObject({ code: "members_not_allowed" });
+    expect(rpcs.some((call) => call.name === "create_room")).toBe(false);
+  });
+
+  it("does not tell the agent to retry when the room may already be saved", async () => {
+    const broken = client();
+    const rpc = broken.rpc.bind(broken);
+    broken.rpc = (async (name: string, args: Row) => (name === "list_rooms" ? { data: null, error: { message: "boom" } } : rpc(name, args))) as never;
+    const tool = createRoomTools(broken).find((entry) => entry.name === "rooms.create")!;
+    await expect(tool.run(person, { kind: "channel", name: "launch" })).rejects.toThrow("it may exist");
+  });
+
+  it("is closed to runs that call as themselves, such as routines", () => {
+    expect(createRoomTools(client()).find((tool) => tool.name === "rooms.create")!.allowedOrigins).toEqual(["person"]);
+  });
 });
 
 describe("rooms.post", () => {

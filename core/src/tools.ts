@@ -62,6 +62,7 @@ export const DRAFT_TOOLS = [
   { name: "rooms.list", access: "read" },
   { name: "rooms.read", access: "read" },
   { name: "rooms.post", access: "write" },
+  { name: "rooms.create", access: "write" },
   { name: "files.create", access: "write" },
   { name: "webhooks.list", access: "read" },
   { name: "webhooks.create", access: "write", needsApproval: true },
@@ -136,6 +137,7 @@ export interface DraftToolLimits {
   "notifications.status": Record<string, never>;
   "rooms.list": Record<string, never>;
   "rooms.read": Record<string, never>;
+  "rooms.create": Record<string, never>;
   /** `rooms` is the ids of the Draft channels the run may post to. */
   "rooms.post": { rooms: ReadonlyArray<string>; maxPerRun?: number };
   "files.create": { rooms: ReadonlyArray<string>; maxPerRun?: number };

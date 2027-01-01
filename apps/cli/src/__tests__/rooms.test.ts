@@ -6,6 +6,7 @@ import { makeHome, runCli, seedCliAuth } from "./helpers/cli-runner.ts";
 let server: ReturnType<typeof Bun.serve>;
 let calls: Array<{ method: string; path: string; body: string }> = [];
 let answers: Record<string, unknown> = {};
+let failures: Record<string, { status: number; body: Record<string, unknown> }> = {};
 const ROOM = "11111111-1111-4111-8111-111111111111";
 
 beforeAll(() => {
@@ -17,12 +18,13 @@ beforeAll(() => {
       if (path === "/whoami") return Response.json({ organization_id: null, primary_team_id: null, workspace_id: "ws-1", onboarding_completed_at: null });
       if (path.startsWith("/upload")) return new Response("", { status: path === "/upload-broken" ? 500 : 200 });
       const tool = path.split("/tools/")[1] ?? "";
+      if (failures[tool]) return Response.json(failures[tool].body, { status: failures[tool].status });
       return Response.json({ status: "ok", output: answers[tool] ?? {} });
     },
   });
 });
 afterAll(() => server.stop(true));
-beforeEach(() => { calls = []; answers = {}; });
+beforeEach(() => { calls = []; answers = {}; failures = {}; });
 
 function run(args: string[]) {
   const home = makeHome();
@@ -70,4 +72,39 @@ it("refuses an empty post without calling Draft", async () => {
   const result = await run(["rooms", "post", ROOM]);
   expect(result.exitCode).toBe(2);
   expect(toolInput("rooms.post")).toBeUndefined();
+});
+
+it("creates a channel", async () => {
+  answers["rooms.create"] = { room: { id: ROOM, kind: "channel", name: "launch" }, created: true };
+  const result = await run(["rooms", "create", "--channel", "launch"]);
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout).toContain("# launch");
+  expect(toolInput("rooms.create")).toEqual({ kind: "channel", name: "launch" });
+});
+
+it("creates a group chat from repeated --member", async () => {
+  answers["rooms.create"] = { room: { id: ROOM, kind: "group_chat", name: "Crew" }, created: true };
+  await run(["rooms", "create", "--member", "u1", "--member", "u2", "--name", "Crew", "--json"]);
+  expect(toolInput("rooms.create")).toEqual({ kind: "dm", memberIds: ["u1", "u2"], name: "Crew" });
+});
+
+it("refuses a channel that names members without calling Draft", async () => {
+  const result = await run(["rooms", "create", "--channel", "launch", "--member", "u1"]);
+  expect(result.exitCode).toBe(2);
+  expect(toolInput("rooms.create")).toBeUndefined();
+});
+
+it("passes a refusal and its reason to the caller", async () => {
+  failures["rooms.create"] = { status: 200, body: { status: "refused", code: "name_taken", message: "A channel with that name exists." } };
+  const result = await run(["rooms", "create", "--channel", "launch", "--json"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.stdout).toContain("name_taken");
+  expect(result.stdout).toContain("A channel with that name exists.");
+});
+
+it("does not advise a blind retry when create gets no answer", async () => {
+  failures["rooms.create"] = { status: 502, body: {} };
+  const result = await run(["rooms", "create", "--member", "u1", "--member", "u2", "--name", "Crew"]);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain("may or may not exist");
 });

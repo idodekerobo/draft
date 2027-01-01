@@ -50,7 +50,7 @@ const createBody = z.object({ kind: z.enum(["channel", "dm"]), name: z.string().
 export const CREATE = roomRoute<"/workspaces/:id/rooms">("room_create_failed", async (req, workspaceId, userId) => {
   const body = await parse(req, createBody);
   if (!body.ok) return body.response;
-  const room = await createRoom(serviceClient, { workspaceId, userId, kind: body.input.kind, name: body.input.name ?? null, memberIds: body.input.memberIds });
+  const { room } = await createRoom(serviceClient, { workspaceId, userId, kind: body.input.kind, name: body.input.name ?? null, memberIds: body.input.memberIds });
   return Response.json({ ok: true, room }, { status: 201 });
 });
 

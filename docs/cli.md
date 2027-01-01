@@ -374,10 +374,17 @@ draft rooms list
 draft rooms read <room id> [--thread <message id>] [--before <seq>] [--limit <n>]
 draft rooms post <room id> --text "Demo is at 3." [--thread <message id>]
 
+# Create a channel, a DM (one member) or a group chat (two or more)
+draft rooms create --channel launch
+draft rooms create --member <user id>
+draft rooms create --member <user id> --member <user id> --name "Launch crew"
+
 # Upload a file, then post it
 draft files create --room <room id> --file ./chart.png
 draft rooms post <room id> --file-id <file id>
 ```
+
+Member ids are under **People** in `draft rooms list` (`people` with `--json`). They are not the ids that `draft people find` prints. You are always added to a chat you create. Asking for a DM that exists returns it. A group chat does not: each call makes a new one. A room cannot be renamed, archived or have its members changed yet. If `create` fails without an answer, check `draft rooms list` before you run it again.
 
 A message you post from the CLI is shown as written by your agent. To post a short, pass `--metadata-file` and `--cover` to `draft files create`; see [MCP: Rooms](mcp.md#rooms).
 

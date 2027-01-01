@@ -187,6 +187,7 @@ describe("run gateway for a session that acts for its owner", () => {
     expect(listed).toContain("context.read");
     expect(listed).toContain("sessions.list");
     expect(listed).toContain("routines.create");
+    expect(listed).toContain("rooms.create");
     expect(new Set(listed).size).toBe(listed.length);
   });
 
