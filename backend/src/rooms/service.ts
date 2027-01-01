@@ -43,11 +43,11 @@ export async function assertRoomReader(client: SupabaseClient, workspaceId: stri
   if (!room.data || !((readers.data ?? []) as string[]).includes(userId)) throw new RoomError("room_not_found");
 }
 
-export async function createRoom(client: SupabaseClient, input: { workspaceId: string; userId: string; kind: RoomKind; name: string | null; memberIds: string[] }): Promise<Room> {
-  const made = await call<{ id: string }>(client, "create_room", {
+export async function createRoom(client: SupabaseClient, input: { workspaceId: string; userId: string; kind: RoomKind; name: string | null; memberIds: string[] }): Promise<{ room: Room; created: boolean }> {
+  const made = await call<{ id: string; created: boolean }>(client, "create_room", {
     p_workspace_id: input.workspaceId, p_kind: input.kind, p_name: input.name, p_created_by: input.userId, p_member_ids: input.memberIds,
   });
-  return getRoom(client, input.workspaceId, input.userId, made.id);
+  return { room: await getRoom(client, input.workspaceId, input.userId, made.id), created: made.created };
 }
 
 export async function readMessages(client: SupabaseClient, input: { workspaceId: string; userId: string; roomId: string; beforeSeq?: number; limit?: number }): Promise<RoomTopMessage[]> {
