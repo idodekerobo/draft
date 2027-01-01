@@ -23,11 +23,12 @@ export function claudeDefaultsFrom(settings: unknown): AgentDefaults {
   if (!settings || typeof settings !== "object") return EMPTY;
   const { model, effortLevel, modelSettings } = settings as { model?: unknown; effortLevel?: unknown; modelSettings?: Record<string, { effortLevel?: unknown } | undefined> };
   if (typeof model !== "string" || !model) return EMPTY;
-  // The saved effort is kept per full model id. The newest id that contains the alias is the one the alias means.
-  const id = Object.keys(modelSettings ?? {}).filter((key) => key.includes(model)).sort().at(-1);
-  const saved = id ? modelSettings?.[id]?.effortLevel : undefined;
+  // Settings name an alias such as "sonnet". Draft's model list says which version that is, not the saved history.
+  const label = claudeModelName(model) ?? modelLabel("claude", model)!;
+  const id = model.startsWith("claude-") ? model : `claude-${label.toLowerCase().replace(/[ .]/g, "-")}`;
+  const saved = modelSettings?.[id]?.effortLevel;
   const effort = typeof saved === "string" ? saved : typeof effortLevel === "string" ? effortLevel : null;
-  return { model, modelLabel: (id && claudeModelName(id)) ?? modelLabel("claude", model), effort };
+  return { model, modelLabel: label, effort };
 }
 
 /** Reads the top-level `model` and `model_reasoning_effort` of a Codex config.toml. */

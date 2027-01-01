@@ -5,11 +5,20 @@ describe("claudeDefaultsFrom", () => {
   const settings = {
     model: "sonnet",
     effortLevel: "medium",
-    modelSettings: { "claude-sonnet-5": { effortLevel: "medium" }, "claude-sonnet-5-5": { effortLevel: "low" }, "claude-haiku-5-5": { effortLevel: "high" } },
+    modelSettings: { "claude-sonnet-5-5": { effortLevel: "high" }, "claude-sonnet-5-6": { effortLevel: "low" } },
   };
 
-  it("names the saved model and the effort saved for its newest version", () => {
-    expect(claudeDefaultsFrom(settings)).toEqual({ model: "sonnet", modelLabel: "Sonnet 5.5", effort: "low" });
+  it("names the version in Draft's model list and the effort saved for it", () => {
+    expect(claudeDefaultsFrom(settings)).toEqual({ model: "sonnet", modelLabel: "Sonnet 5.6", effort: "low" });
+  });
+
+  it("ignores what was saved for an older version", () => {
+    const older = { ...settings, modelSettings: { "claude-sonnet-5-5": { effortLevel: "high" } } };
+    expect(claudeDefaultsFrom(older)).toEqual({ model: "sonnet", modelLabel: "Sonnet 5.6", effort: "medium" });
+  });
+
+  it("keeps the version when the settings name a full model id", () => {
+    expect(claudeDefaultsFrom({ ...settings, model: "claude-sonnet-5-5" })).toEqual({ model: "claude-sonnet-5-5", modelLabel: "Sonnet 5.5", effort: "high" });
   });
 
   it("falls back to the top-level effort, then to the alias label", () => {
