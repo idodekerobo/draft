@@ -41,10 +41,13 @@ Rooms are Draft's own chats: channels, which everyone in the workspace can read,
 
 | Tool | Input | What it does |
 |---|---|---|
-| `rooms.list` | `{}` | The rooms you can read, with unread counts. A routine sees channels and the group chats its owner is in, never direct messages. |
+| `rooms.list` | `{}` | The rooms you can read, with unread counts, and `people`: the teammates and their ids. A routine sees channels and the group chats its owner is in, never direct messages. |
 | `rooms.read` | `{ roomId, threadRootId?, before?, limit? }` | Messages in a room, or the replies in one thread. |
 | `rooms.post` | `{ roomId, text?, threadRootId?, fileIds?, messageId? }` | Post a message, or reply in a thread. The message shows that an agent wrote it, and for whom. Repeat `messageId` to retry without posting twice. |
+| `rooms.create` | `{ kind, name?, memberIds? }` | Create a channel (`kind: "channel"`), or a DM or group chat (`kind: "dm"`). Not open to routines. Returns `room` and `created`. |
 | `files.create` | `{ roomId, name, sizeBytes, metadata? }` | Start adding an image, PDF, text file or MP4, up to 50 MB. `PUT` the bytes to `uploadUrl`, then pass `fileId` to `rooms.post`. |
+
+**Finding people to add.** `memberIds` takes the ids in `people` from `rooms.list`. The ids from `people.find` are different and are refused with `member_not_found`. One other person makes a DM, and asking again returns the same one. Two or more make a group chat, which needs a `name`; each call makes a new one. A channel takes no `memberIds`, because everyone can read it. A room cannot be renamed, archived or have its members changed yet. Your cloud sessions create rooms as you, like your own MCP client. Routines cannot create rooms.
 
 A **short** is a vertical video update. Send it as an `.mp4` with `metadata`: `type: "short"`, `title`, `summary`, `script`, `durationSeconds` and `sources` (source item ids you can read). You also get `coverUploadUrl` for its cover JPEG.
 
