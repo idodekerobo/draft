@@ -8,7 +8,7 @@ import { storageSnapshotStore, type SnapshotStore } from "./snapshot-seed";
 /** A start attempt of a session that has slept before gets this long, and a silent host this long is lost. */
 export const RECONCILE_AFTER_MS = 10 * 60 * 1000;
 /** A first start that has not got going this long after it began is ended. */
-export const FIRST_START_TIMEOUT_MS = 3 * 60 * 1000;
+export const FIRST_START_TIMEOUT_MS = 5 * 60 * 1000;
 const RECONCILE_BATCH = 50;
 const STUCK_STATUSES = ["starting", "host_offline"];
 export const HOST_LOST = "host_lost";
@@ -109,7 +109,7 @@ async function reconcileStaleSeeds(deps: ReconcileCloudSessionsDeps): Promise<{ 
 
 /**
  * Settles start attempts (a first start or a wake) that never got going. An attempt is timed from
- * sessions.attempt_started_at, never from the session's first start: 3 minutes for a session that never slept, 10 for
+ * sessions.attempt_started_at, never from the session's first start: 5 minutes for a session that never slept, 10 for
  * one that has. A machine that still runs is left to its host unless the host has been silent for 10 minutes. The
  * decision is made under the row lock (recover_stuck_cloud_start), which skips a session whose attempt changed.
  */

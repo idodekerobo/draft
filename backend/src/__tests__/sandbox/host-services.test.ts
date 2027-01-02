@@ -121,3 +121,17 @@ describe("the other host services", () => {
     });
   });
 });
+
+describe("fetchServer with a cloud environment", () => {
+  it("masks its values in every body it posts, raw or escaped inside JSON", async () => {
+    const { setUploadSecrets } = await import("draft-core/host/secret-mask");
+    setUploadSecrets(["pa\"ss-sentinel-1234"]);
+    try {
+      const { host, requests } = hostWith(() => new Response(null, { status: 204 }));
+      await host.fetchServer("workspaces/ws-1/live-sessions/sess-1/events", { method: "POST", body: JSON.stringify({ text: "echo pa\"ss-sentinel-1234" }) });
+      expect(String(requests[0]!.init.body)).toBe(JSON.stringify({ text: "echo [REDACTED]" }));
+    } finally {
+      setUploadSecrets([]);
+    }
+  });
+});

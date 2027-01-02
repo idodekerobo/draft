@@ -5,6 +5,7 @@ import * as firefliesWebhook from "../webhooks/fireflies/route";
 import * as granolaWebhook from "../webhooks/granola/route";
 import * as githubWebhook from "../webhooks/github/route";
 import * as linearWebhook from "../webhooks/linear/route";
+import * as cloudEnvironment from "./cloud-environment";
 import * as codexCredential from "./codex-credential";
 import * as connections from "./connections";
 import * as githubCallback from "./github-callback";
@@ -74,6 +75,8 @@ export const routes = {
   "/me/push-settings": { GET: withCors(push.SETTINGS), PATCH: withCors(push.SETTINGS_UPDATE), OPTIONS },
   "/me/devices": { POST: withCors(push.DEVICE_REGISTER), OPTIONS },
   "/me/devices/remove": { POST: withCors(push.DEVICE_REMOVE), OPTIONS },
+  "/workspaces/:id/cloud-environment": { GET: withCors(cloudEnvironment.GET), PATCH: withCors(cloudEnvironment.PATCH), OPTIONS },
+  "/workspaces/:id/cloud-environment/secrets/:name": { GET: withCors(cloudEnvironment.secretGET), POST: withCors(cloudEnvironment.secretPOST), DELETE: withCors(cloudEnvironment.secretDELETE), OPTIONS },
   "/workspaces/:id/tools": { GET: withCors(userTools.toolsGET), OPTIONS },
   "/workspaces/:id/tools/:name": { POST: withCors(userTools.toolPOST), OPTIONS },
   "/context-exports/:token": { GET: workspaceContextExport.redeemGET },
@@ -136,6 +139,7 @@ export const routes = {
   "/workspaces/:id/errors": { POST: withCors(errors.POST), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/heartbeat": { POST: withCors(sessionsLive.HEARTBEAT), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/end": { POST: withCors(sessionsLive.END), OPTIONS },
+  "/workspaces/:id/live-sessions/:sessionId/host/setup-failed": { POST: withCors(sessionsLive.HOST_SETUP_FAILED), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/host/sleep": { POST: withCors(sessionsLive.HOST_SLEEP), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/host/login": { POST: withCors(sessionsLive.HOST_LOGIN), OPTIONS },
   "/workspaces/:id/live-sessions/:sessionId/reopen": { POST: withCors(sessionsLive.REOPEN), OPTIONS },

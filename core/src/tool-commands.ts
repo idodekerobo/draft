@@ -67,6 +67,10 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "webhooks.list": "webhooks list",
   "webhooks.create": "webhooks create",
   "webhooks.revoke": "webhooks revoke",
+  "cloud.read_environment": "cloud env show",
+  "cloud.update_environment": "cloud env update",
+  "cloud.set_secrets": "cloud secrets set",
+  "cloud.unset_secrets": "cloud secrets unset",
 };
 
 /**

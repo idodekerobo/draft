@@ -14,6 +14,9 @@ const ALLOWED_MODULES = [
   /^core\/src\/run-manifest\.ts$/,
   /^core\/src\/run-spec\.ts$/,
   /^core\/src\/run-usage\.ts$/,
+  // The setup script and secret masking run inside the sandbox too.
+  /^core\/src\/host\/(?:setup-script|secret-mask)\.ts$/,
+  /^backend\/src\/sandbox\/host\/config\.ts$/,
 ];
 const FORBIDDEN_TEXT = ["@supabase", "serviceClient", "zod", "SUPABASE_SERVICE_ROLE_KEY"];
 

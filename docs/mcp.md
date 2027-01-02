@@ -358,6 +358,18 @@ A Granola workspace key is not a substitute for the person's own key. Granola's 
 | `transcript_unavailable` | A Granola admin has turned this access off. |
 | `rate_limited` | The provider is limiting requests. Try again in a minute. |
 
+### Cloud environment
+
+A workspace's one cloud environment sets up the sandboxes of every cloud session, Home computer and routine run. See
+[the CLI reference](./cli.md#cloud-environment-draft-cloud) for how the setup script, allowed hosts and secrets work.
+
+| Tool | Input | Purpose |
+| --- | --- | --- |
+| `cloud.read_environment` | `{}` | The setup script, system packages, allowed hosts, secret names and what is built in. Never a value. |
+| `cloud.update_environment` | `{ setup_script?, system_packages?, allowed_destinations? }` | Replace the script, the `apt` package list or the `host:port` entries. Read first, and send the whole new value. Cloud sessions and routines can use it. |
+| `cloud.set_secrets` | `{ secrets: { NAME: value } }` | Add or replace secrets. Only for a person's own agent, never one in a sandbox. A value passed here goes through the model and its transcript, so `draft cloud secrets set NAME` is safer. |
+| `cloud.unset_secrets` | `{ names }` | Remove secrets. Only for a person's own agent. |
+
 ### Skills and people
 
 | Tool | Purpose |

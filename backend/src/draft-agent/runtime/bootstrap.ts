@@ -1,4 +1,6 @@
 import { notifyWatches } from "../../metaharness/sessions/production";
+import { recordSetupFailure } from "../../cloud-environments/setup-failure";
+import { loadSandboxEnvironment } from "../../cloud-environments/store";
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { Pool } from "pg";
@@ -57,8 +59,15 @@ export function startHome(): HomeHost | undefined {
   } catch (error) {
     console.warn(`Home has no computer: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const computerFor = (sessionId: string, stillOwner: () => Promise<boolean>) =>
-    new HomeComputer({ provider: sandbox!, store: pgBindingStore(pool!, sessionId), sessionId, stillOwner, image });
+  const computerFor = (sessionId: string, stillOwner: () => Promise<boolean>, workspaceId?: string) =>
+    new HomeComputer({
+      provider: sandbox!, store: pgBindingStore(pool!, sessionId), sessionId, stillOwner, image,
+      // Only a computer that may make a machine needs the workspace; stopping and expiring one do not.
+      ...(workspaceId ? {
+        environment: () => loadSandboxEnvironment(serviceClient, workspaceId),
+        onSetupFailed: (failure) => recordSetupFailure({ workspaceId, sessionId, where: "home_computer", ...failure }),
+      } : {}),
+    });
   const factory = createPiAgentFactory((context) => ({
     pool: pool!,
     models: homeModels(serviceClient, context.workspaceId),
@@ -66,7 +75,7 @@ export function startHome(): HomeHost | undefined {
     tools: (toolContext, gate, lifecycle) => {
       const draft = createHomeTools({ tools: registry.listForUser(), invoke, context: toolContext, gate });
       if (!sandbox) return draft;
-      const computer = computerFor(toolContext.sessionId, toolContext.stillOwner);
+      const computer = computerFor(toolContext.sessionId, toolContext.stillOwner, toolContext.workspaceId);
       const githubToken = () =>
         homeGithubToken(serviceClient, { workspaceId: context.workspaceId, userId: context.ownerUserId }).catch(async (error) => {
           await recordError({ client: serviceClient, workspaceId: context.workspaceId, sessionId: toolContext.sessionId, operation: "execution", code: "home_github_token_failed", message: "Could not get a GitHub token for Home's computer", error });

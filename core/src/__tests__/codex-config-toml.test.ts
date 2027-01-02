@@ -24,7 +24,8 @@ describe("a Codex cloud session's config", () => {
 
   it("keeps secret-looking variables out of the commands' environment, and turns apps off", () => {
     const toml = codexSessionConfigToml(base);
-    expect(toml).toContain('exclude = ["*TOKEN*", "*SECRET*", "*KEY*"]');
+    expect(toml).toContain('exclude = ["DRAFT_*TOKEN*", "DRAFT_SEED", "DRAFT_CLOUD_ENV_VARS", "CODEX_AUTH_JSON", "CLAUDE_CODE_OAUTH_TOKEN"]');
+    expect(toml).not.toContain('"*KEY*"');
     expect(toml).toContain("apps = false");
   });
 

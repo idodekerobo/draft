@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { hasUploadSecrets, maskSecrets } from "draft-core/host/secret-mask";
 import { readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -95,7 +96,7 @@ export async function keepSessionFile(input: KeepSessionFileInput): Promise<bool
       runnerLog("session_file_skipped", { run_id: runId, reason: "too_large", bytes, max_bytes: maxBytes });
       return false;
     }
-    const gzipped = gzipSync(readFileSync(path));
+    const gzipped = gzipSync(hasUploadSecrets() ? Buffer.from(maskSecrets(readFileSync(path, "utf8"))) : readFileSync(path));
     try {
       await put(upload.fileUrl, gzipped, "application/gzip");
     } catch (error) {

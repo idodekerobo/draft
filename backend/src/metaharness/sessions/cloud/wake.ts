@@ -14,6 +14,7 @@ import { START_FAILED, cloudRunEnv, cloudRunSpec, endCloudSession, failRun, host
 import { parseGitHubRemote } from "./parse-start";
 import { failUndeliveredInputs } from "./undelivered-inputs";
 import { hasActiveGithubConnection } from "../../tools/definitions/github";
+import { loadSandboxEnvironment, type SandboxEnvironment } from "../../../cloud-environments/store";
 import type { SeedSpec } from "../../../sandbox/host/config";
 
 /**
@@ -228,9 +229,17 @@ async function launchClaimedCloudSession(input: WakeCloudSessionInput, deps: Clo
     return abandon({ operation: "execution", code: "sandbox_replace_failed", message: "Removing the old machine of a sleeping session failed", cause });
   }
 
+  // Read again on every wake, so changed secrets, hosts and setup apply.
+  let environment: SandboxEnvironment | null;
+  try {
+    environment = await loadSandboxEnvironment(client, workspaceId);
+  } catch (cause) {
+    return abandon({ operation: "session", code: "cloud_environment_unreadable", message: "Reading the cloud environment of a waking session failed", cause });
+  }
+
   let machine: SandboxRef;
   try {
-    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network }, deps);
+    const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network, environment }, deps);
     machine = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { existing: volume } });
   } catch (cause) {
     return abandon({ operation: "execution", code: isTransientProviderFailure(cause) ? SANDBOX_UNAVAILABLE : "sandbox_create_failed", message: "Creating the machine of a woken cloud session failed", cause });

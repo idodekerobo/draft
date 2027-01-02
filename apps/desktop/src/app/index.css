@@ -1687,9 +1687,9 @@ button {
 }
 
 .settings__section-label {
-  font-size: var(--font-size-secondary);
-  font-weight: 500;
-  color: var(--color-text-secondary);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--color-text-primary);
   padding: 0 20px 8px;
 }
 

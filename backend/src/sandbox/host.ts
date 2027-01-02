@@ -1,4 +1,5 @@
 // The session host of a cloud session. It runs in a sandbox on Bun, drives the harness, and sleeps the session when idle.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_HARNESS_ID, isHarnessId, requireInteractiveAdapter, type HarnessId } from "draft-core/harnesses";
 import { registrationFor } from "draft-core/host/drivers/drivers";
@@ -6,8 +7,11 @@ import { loadStates, type HostSessionState } from "draft-core/host/cursor-store"
 import { attachLiveSession, type AttachedSession } from "draft-core/host/live-session";
 import { installHostServices, ServerError, SessionExpiredError, type HostServices } from "draft-core/host/services";
 import type { LiveSession, LiveSessionEventsPage } from "draft-core/live-sessions";
+import { runSetupScript, withPackagesError } from "draft-core/host/setup-script";
+import { makeUndumpable } from "draft-core/host/undumpable";
 import { buildHostServices, loginLeaseUnsafe } from "./host/cloud-services";
-import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecrets, type HostConfig } from "./host/config";
+import { cloudHostId, isVolumeHome, parseHostConfig, scrubPaneSecrets, seedSecrets, takeCloudEnvironment, type HostConfig } from "./host/config";
+import { setUploadSecrets } from "draft-core/host/secret-mask";
 import { canSleep } from "./host/idle";
 import { hostLog, messageOf, setRedactions } from "./host/log";
 import { hostHooksFor } from "./host/harnesses";
@@ -19,6 +23,7 @@ import { liveSeedDeps, prepareWorkspace } from "./host/seed";
 /** The workspace on the sandbox volume. HOME is on the same volume, so a sleeping session keeps its conversation. */
 const WORKSPACE_PATH = "/data/workspace";
 const LOOP_MS = 2_000;
+const SETUP_HEARTBEAT_MS = 10_000;
 
 type SessionRow = LiveSession & { native_session_id?: string | null };
 type Outcome = "idle" | "terminated" | "ended" | "login_lease_lost";
@@ -41,7 +46,18 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
     hostLog("error", "home_not_on_volume", { home: config.home, expected: "/data" });
     return 1;
   }
-  setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed)]);
+  if (process.platform === "linux" && !makeUndumpable()) hostLog("error", "undumpable_failed");
+  let cloudSecrets: string[];
+  let secretEnv: Record<string, string>;
+  try {
+    secretEnv = takeCloudEnvironment(env);
+    cloudSecrets = Object.values(secretEnv);
+  } catch (error) {
+    hostLog("error", "config_invalid", { reason: messageOf(error) });
+    return 2;
+  }
+  setUploadSecrets(cloudSecrets);
+  setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...cloudSecrets]);
   scrubPaneSecrets(env);
   const services = buildHostServices(config);
   installHostServices(services);
@@ -97,10 +113,31 @@ export async function runHost(env: Record<string, string | undefined>): Promise<
     return 1;
   }
 
+  const setupScript = env.DRAFT_SETUP_SCRIPT ?? "";
+  delete env.DRAFT_SETUP_SCRIPT;
+  env.DRAFT_SECRET_NAMES = Object.keys(secretEnv).join(",");
+  // Setup can take minutes, and a host that sends no heartbeat is taken for dead.
+  const beat = setInterval(() => void services.fetchServer(`${base}/heartbeat`, { method: "POST", body: JSON.stringify({ hostId }) }).catch(() => {}), SETUP_HEARTBEAT_MS);
+  try {
+    const setup = withPackagesError(await runSetupScript({ script: setupScript, home: config.home, secrets: secretEnv, remember: true }), env);
+    hostLog("info", "setup_script", { status: setup.status });
+    if (setup.status === "failed") {
+      env.DRAFT_SETUP_FAILED = "1";
+      writeSetupLog(config.home, setup.tail);
+      await services.fetchServer(`${base}/host/setup-failed`, { method: "POST", body: JSON.stringify({ hostId, exitCode: setup.exitCode, timedOut: setup.timedOut, tail: setup.tail }) });
+    }
+  } catch (error) {
+    // The session starts without the tools rather than not at all.
+    env.DRAFT_SETUP_FAILED = "1";
+    hostLog("error", "setup_failed", { reason: messageOf(error) });
+  } finally {
+    clearInterval(beat);
+  }
+
   // The harness's files are written on every start, since each run has its own MCP URL and the login may have been refreshed.
   try {
     const prepared = hooks.prepare({ config, env });
-    setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...prepared.redactions]);
+    setRedactions([config.runToken, ...(config.mcp ? [config.mcp.token] : []), ...seedSecrets(config.seed), ...cloudSecrets, ...prepared.redactions]);
   } catch (error) {
     hostLog("error", "harness_prepare_failed", { reason: messageOf(error) });
     await endSession(services, base, hostId, "launch_failed");
@@ -178,6 +215,15 @@ async function restoreSessionFiles(hooks: HarnessHostHooks, services: HostServic
   } catch (error) {
     hostLog("error", "session_restore_failed", { reason: messageOf(error) });
     return false;
+  }
+}
+
+function writeSetupLog(home: string, tail: string): void {
+  try {
+    mkdirSync(join(home, ".draft"), { recursive: true });
+    writeFileSync(join(home, ".draft", "setup.log"), tail);
+  } catch (error) {
+    hostLog("error", "setup_log_failed", { reason: messageOf(error) });
   }
 }
 

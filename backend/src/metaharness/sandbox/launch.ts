@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AgentRunSpec } from "draft-core/run-spec";
+import { sandboxEnvironmentVars, type SandboxEnvironment } from "../../cloud-environments/store";
 import { createAgentRunToken } from "../runs/run-token";
 import { createSandboxCallbackToken } from "./callback-token";
 import { uploadRunBundle, type UploadedBundle } from "./bundle-storage";
@@ -36,6 +37,8 @@ export interface LaunchSandboxRunInput {
   config: SandboxDeploymentConfig;
   /** Runner wall-clock limit. Defaults to the shared sandbox timeout. */
   timeoutSeconds?: number;
+  /** The workspace's cloud environment. Only a routine run gets one. It holds secrets. */
+  environment?: SandboxEnvironment | null;
   /** Signed links for the harness's session file. Only a routine run keeps one. */
   sessionUpload?: RunnerManifest["sessionUpload"];
 }
@@ -150,6 +153,7 @@ export async function buildSandboxSpec(
     DRAFT_BUNDLE_HASH: input.bundle.bundleHash,
     DRAFT_BUNDLE_URL: uploaded.signedUrl,
     DRAFT_EGRESS_HOSTS: storageHost,
+    ...sandboxEnvironmentVars(input.environment ?? null),
     DRAFT_CALLBACK_URL: config.callbackUrl,
     DRAFT_CALLBACK_TOKEN: callbackToken,
     DRAFT_TIMEOUT_SECONDS: String(manifest.timeoutSeconds),

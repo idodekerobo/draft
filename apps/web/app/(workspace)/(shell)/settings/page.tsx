@@ -75,6 +75,9 @@ export default function SettingsPage() {
         <Link href="/connections" className="ui-btn ui-settings__destination">
           Connections <span aria-hidden="true">›</span>
         </Link>
+        <Link href="/cloud-environment" className="ui-btn ui-settings__destination">
+          Cloud environment <span aria-hidden="true">›</span>
+        </Link>
       </nav>
       {error && <p className="ui-error" role="alert">{error}</p>}
 

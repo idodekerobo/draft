@@ -347,6 +347,7 @@ export interface SessionRow {
   seed: unknown | null;
   /** The session whose agent started this one for its owner. */
   parent_session_id?: string | null;
+  team_name?: string | null;
   requested_by_run_id?: string | null;
   /** 'session_control' for a session another session's agent started. */
   started_via?: string | null;

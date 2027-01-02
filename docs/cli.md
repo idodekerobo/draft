@@ -458,6 +458,67 @@ draft sessions answer <session> "main" [--question <request-id>] [--decline]
 
 A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. A long reply comes in pages of 8,000 characters (`--reply-limit` up to 20,000): `last_reply_next_offset` says where the next page starts, and `--reply-offset` reads on from there. `--reply-seq` reads the exact reply a "Cut" note names. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` and `sessions.watch`. `answer` replies to a question a session asked a person, only when the person has told you what to say. Approving a tool or a plan stays with a person. `watch` and `send --watch` work only inside a Draft session, and a Draft session is told automatically when a session it started finishes a reply or stops for a person's approval or answer.
 
+## Cloud environment: `draft cloud`
+
+A workspace has one cloud environment. It sets up the sandboxes Draft runs your agents on: cloud sessions, Home's
+computer and routine runs. It does not apply to context updates or summaries. Every member can change it, in the CLI, over
+MCP or in Settings in the web and desktop apps.
+
+```bash
+draft cloud env show
+draft cloud env update --package ffmpeg --package jq
+draft cloud env update --setup-file setup.sh
+draft cloud secrets set SUPABASE_ACCESS_TOKEN            # hidden prompt
+printf '%s' "$VALUE" | draft cloud secrets set API_KEY --stdin
+draft cloud secrets set --from-file .env.cloud
+draft cloud secrets unset API_KEY
+```
+
+`draft cloud --help` explains each option. [Sandboxes](./sandbox.md) says what every machine already has.
+
+### System packages
+
+`apt` packages (Debian bookworm) that Draft installs as root when a sandbox starts, before anything of yours runs. Use them
+for what needs root, such as `ffmpeg` or `libpq-dev`. Give names only. `--package` replaces the whole list. A fresh
+machine installs them again, so each one adds to start time, and the install stops after 2 minutes. An unknown name or a
+failed install never stops the sandbox: the agent is told. Every sandbox already has `git`, `gh`, Node 22, Bun,
+`python3`, `psql`, `ripgrep`, `curl`, `unzip`, `tmux`, `claude` and `codex`.
+
+### Setup script
+
+Bash that runs in each sandbox before the agent starts. Use it to install your CLIs and tools. It is not a Dockerfile:
+
+- It runs as a normal user with no root, so `apt-get` does not work here (use system packages). Install into `$HOME/.local/bin`, which is on `PATH`.
+- It has 5 minutes and gets the secrets as env vars.
+- It must be safe to run twice. Cloud sessions and Home's computer keep `$HOME`, and run it again only when it changes.
+  Routine runs run it every time.
+- If it fails, the sandbox still starts. The agent is told, and the failure is saved.
+
+```bash
+set -euo pipefail
+mkdir -p "$HOME/.local/bin"
+if [ "$(supabase --version 2>/dev/null || true)" != "2.111.0" ]; then
+  curl -fsSL https://github.com/supabase/cli/releases/download/v2.111.0/supabase_linux_amd64.tar.gz \
+    | tar -xz -C "$HOME/.local/bin" supabase
+fi
+```
+
+### Allowed hosts
+
+Extra `host:port` pairs that a cloud session on the restricted network may reach, for example your database. These are
+already allowed: GitHub (including release downloads), npm, PyPI, Anthropic, OpenAI, Draft's API and the host the
+session's code came from. `--host` replaces your whole list. Routine runs and Home's computer use the open network.
+
+### Secrets and safety
+
+- Secrets are stored encrypted. No CLI or MCP command returns a value. A member can show a value in Settings.
+- Agents in cloud sessions and routines can read and change the packages, script and hosts. They see secret names, and cannot change
+  secrets.
+- **Code in a sandbox can read every secret as an env var.** An agent there, or anything it runs, can use or send a value.
+  Use keys with the least access that does the job.
+- Every change is kept in the history in Settings. A change by a cloud session or a routine also notifies the team.
+- A running session gets a change the next time it wakes. Home's computer gets it after it stops.
+
 ## Sources
 
 Context is Draft's maintained business map. Sources are ingested evidence across providers, including captured coding sessions. List sources to browse the catalog, search to find matching content, and read an item to inspect its captured representation.

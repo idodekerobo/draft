@@ -2,12 +2,14 @@
 import { chmodSync, chownSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseAgentIds } from "draft-core/harnesses/codex/runner";
 import { runBatch } from "./runner/batch";
 import { fetchAndWriteBundle, readOutputSchema, secureInputTree } from "./runner/bundle";
-import { callback, CallbackDeliveryError, reportAndExit, reportRunnerFailure, type RunnerContext } from "./runner/callback";
+import { callback, CallbackDeliveryError, reportAndExit, reportRunnerFailure, setSetupFailure, type RunnerContext } from "./runner/callback";
 import { runnerLog, sanitizeReason } from "./runner/log";
+import { prepareRoutineEnvironment } from "./runner/environment";
 import { loadRunnerManifest } from "./runner/manifest";
-import { prepareHarness } from "./runner/process";
+import { prepareHarness, setHarnessSecrets } from "./runner/process";
 import { keepSessionFile } from "./runner/session-file";
 import { runnerSideFor } from "./runner/sides";
 import { runStream } from "./runner/stream";
@@ -110,6 +112,14 @@ async function runMainBody(ctx: RunnerContext): Promise<void> {
 
   prepareHarness(manifest, process.env);
   delete process.env.CODEX_AUTH_JSON;
+
+  // The base image gives id 1000 to `node`, so the agent's ids are read, not assumed.
+  const agent = parseAgentIds(readFileSync("/etc/passwd", "utf8"));
+  if (!agent) throw new Error("the image has no agent user");
+  const environment = await prepareRoutineEnvironment(process.env, agent);
+  setHarnessSecrets(environment.secrets);
+  if (environment.failure) setSetupFailure(environment.failure);
+  if (prompt) prompt += environment.note;
 
   if (manifest.output.kind === "stream") {
     let nativeSessionId: string | null = null;

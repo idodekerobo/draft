@@ -32,6 +32,8 @@ export function routinePermissions(
     { tool: "routines.update" }, { tool: "routines.delete" }, { tool: "routines.list" }, { tool: "routines.run" }, { tool: "routines.runs" },
     { tool: "rooms.list" }, { tool: "rooms.read" }, { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
   ];
+  // Every routine reads and may fix the workspace's setup script and allowed hosts. None may touch its secrets.
+  permissions.push({ tool: "cloud.read_environment" }, { tool: "cloud.update_environment" });
   if (routine.canNotify) permissions.push({ tool: "notifications.send", limits: { recipients: "members", maxPerRun: ROUTINE_NOTIFY_MAX_PER_RUN } }, { tool: "notifications.respond", limits: { actions: ["settle"] } }, { tool: "notifications.status" });
   if (routine.postChannels) permissions.push(
     { tool: "connections.list", provider: "slack" }, { tool: "connections.read", provider: "slack" },

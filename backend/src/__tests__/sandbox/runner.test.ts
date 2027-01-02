@@ -60,6 +60,8 @@ test("structured output cannot start without a schema", () => {
   expect(() => claudeArgs(manifestOf({ output: structured }), "go", null)).toThrow("needs a schema");
 });
 
+const SHELL_POLICY = '[shell_environment_policy]\ninherit = "all"\nignore_default_excludes = true\n';
+
 describe("parseStreamJsonTranscript", () => {
   test("collects every valid JSON line into an array", () => {
     const raw = [
@@ -708,8 +710,8 @@ describe("built-in tools of a run", () => {
     const toml = codexConfigToml({ mcpUrl: MCP_URL, webSearch: true });
     expect(toml.indexOf('web_search = "live"')).toBeGreaterThanOrEqual(0);
     expect(toml.indexOf('web_search = "live"')).toBeLessThan(toml.indexOf("[mcp_servers.draft]"));
-    expect(codexConfigToml({ mcpUrl: null, webSearch: true })).toBe('web_search = "live"\n[features]\napps = false\n');
-    expect(codexConfigToml({ mcpUrl: null, webSearch: false })).toBe("[features]\napps = false\n");
+    expect(codexConfigToml({ mcpUrl: null, webSearch: true })).toBe(`web_search = "live"\n[features]\napps = false\n\n${SHELL_POLICY}`);
+    expect(codexConfigToml({ mcpUrl: null, webSearch: false })).toBe(`[features]\napps = false\n\n${SHELL_POLICY}`);
   });
 
   test("Codex runs without ChatGPT apps, so only Draft's own tool server answers", () => {

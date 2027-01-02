@@ -1,4 +1,4 @@
-export type MainNavId = "home" | "rooms" | "context" | "sessions" | "activity" | "routines" | "connections" | "settings";
+export type MainNavId = "home" | "rooms" | "context" | "sessions" | "activity" | "routines" | "connections" | "cloud-environment" | "settings";
 
 export interface MainNavItem {
   id: MainNavId;

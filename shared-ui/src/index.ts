@@ -41,3 +41,5 @@ export * from "./settings/webhooks-api";
 export * from "./controls/SectionedPicker";
 export * from "./controls/Select";
 export * from "./controls/BackButton";
+export * from "./settings/cloud-environment-api";
+export { CloudEnvironmentSections } from "./settings/CloudEnvironmentSections";

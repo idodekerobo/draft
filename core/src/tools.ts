@@ -67,6 +67,11 @@ export const DRAFT_TOOLS = [
   { name: "webhooks.list", access: "read" },
   { name: "webhooks.create", access: "write", needsApproval: true },
   { name: "webhooks.revoke", access: "write", needsApproval: true },
+  { name: "cloud.read_environment", access: "read" },
+  { name: "cloud.update_environment", access: "write" },
+  // Changing the secrets a sandbox gets is always a person's decision.
+  { name: "cloud.set_secrets", access: "write", needsApproval: true },
+  { name: "cloud.unset_secrets", access: "write", needsApproval: true },
 ] as const;
 export type DraftToolName = (typeof DRAFT_TOOLS)[number]["name"];
 export type DraftToolAccess = (typeof DRAFT_TOOLS)[number]["access"];
@@ -144,6 +149,10 @@ export interface DraftToolLimits {
   "webhooks.list": Record<string, never>;
   "webhooks.create": Record<string, never>;
   "webhooks.revoke": Record<string, never>;
+  "cloud.read_environment": Record<string, never>;
+  "cloud.update_environment": Record<string, never>;
+  "cloud.set_secrets": Record<string, never>;
+  "cloud.unset_secrets": Record<string, never>;
 }
 
 export interface DraftToolPermission<T extends DraftToolName = DraftToolName> {

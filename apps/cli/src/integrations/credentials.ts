@@ -286,7 +286,66 @@ export class PosixCredentialReader implements CredentialReader {
     }
   }
 
-  private async readFromTty<P extends CredentialProvider>(provider: P): Promise<ProviderCredentials[P]> {
+  private readFromTty<P extends CredentialProvider>(provider: P): Promise<ProviderCredentials[P]> {
+    return this.withHiddenTty(async (prompt, writeGuidance) => {
+      if (provider === "fireflies") {
+        writeGuidance([
+          "Get your Fireflies API key: https://app.fireflies.ai/settings/developer-settings",
+          "This is a secure, hidden prompt -- your key won't be echoed to the screen.",
+          "Press Ctrl+C to cancel.",
+        ]);
+        return { api_token: await prompt("Fireflies API token:") } as ProviderCredentials[P];
+      }
+      if (provider === "granola") {
+        writeGuidance([
+          "Get your Granola API key: open the Granola desktop app -> Settings -> Connectors -> API keys.",
+          "Requires a Granola Business or Enterprise plan.",
+          "This is a secure, hidden prompt -- your key won't be echoed to the screen.",
+          "Press Ctrl+C to cancel.",
+        ]);
+        return { api_token: await prompt("Granola API key:") } as ProviderCredentials[P];
+      }
+      if (provider === "linear") {
+        writeGuidance([
+          "Get your Linear API key: https://linear.app/settings/api",
+          "This is a secure, hidden prompt -- your key won't be echoed to the screen.",
+          "Press Ctrl+C to cancel.",
+        ]);
+        return { api_key: await prompt("Linear API key:") } as ProviderCredentials[P];
+      }
+      if (provider === "slack") {
+        writeGuidance([
+          "In the Slack app page just opened: install the app to your workspace, then find --",
+          "  Bot token -- OAuth & Permissions -> OAuth Tokens (starts with xoxb-)",
+          "  App token -- Basic Information -> App-Level Tokens, with the connections:write scope (starts with xapp-)",
+          "These are secure, hidden prompts -- tokens won't be echoed to the screen.",
+          "Press Ctrl+C to cancel.",
+        ]);
+        const botToken = await prompt("Slack bot token (xoxb-):");
+        const appToken = await prompt("Slack app token (xapp-):");
+        return { bot_token: botToken, app_token: appToken } as ProviderCredentials[P];
+      }
+      writeGuidance([
+        "Install the Claude Code CLI (https://code.claude.com/docs/en/quickstart), then run",
+        "'claude setup-token' in your terminal and paste the result below.",
+        "This is a secure, hidden prompt -- the token won't be echoed to the screen.",
+        "Press Ctrl+C to cancel.",
+      ]);
+      return { setup_token: await prompt("Claude Code setup token:") } as ProviderCredentials[P];
+    });
+  }
+
+  /** Asks for each value on the terminal with echo off. Values are never printed. */
+  readHiddenValues(labels: readonly string[], guidance: readonly string[]): Promise<string[]> {
+    return this.withHiddenTty(async (prompt, writeGuidance) => {
+      writeGuidance([...guidance]);
+      const values: string[] = [];
+      for (const label of labels) values.push(await prompt(label));
+      return values;
+    });
+  }
+
+  private async withHiddenTty<T>(body: (prompt: (label: string) => Promise<string>, writeGuidance: (lines: string[]) => void) => Promise<T>): Promise<T> {
     let fd: number;
     try {
       fd = this.ops.openTty();
@@ -392,50 +451,7 @@ export class PosixCredentialReader implements CredentialReader {
         this.ops.write(fd, "\n");
       };
 
-      if (provider === "fireflies") {
-        writeGuidance([
-          "Get your Fireflies API key: https://app.fireflies.ai/settings/developer-settings",
-          "This is a secure, hidden prompt -- your key won't be echoed to the screen.",
-          "Press Ctrl+C to cancel.",
-        ]);
-        return { api_token: await prompt("Fireflies API token:") } as ProviderCredentials[P];
-      }
-      if (provider === "granola") {
-        writeGuidance([
-          "Get your Granola API key: open the Granola desktop app -> Settings -> Connectors -> API keys.",
-          "Requires a Granola Business or Enterprise plan.",
-          "This is a secure, hidden prompt -- your key won't be echoed to the screen.",
-          "Press Ctrl+C to cancel.",
-        ]);
-        return { api_token: await prompt("Granola API key:") } as ProviderCredentials[P];
-      }
-      if (provider === "linear") {
-        writeGuidance([
-          "Get your Linear API key: https://linear.app/settings/api",
-          "This is a secure, hidden prompt -- your key won't be echoed to the screen.",
-          "Press Ctrl+C to cancel.",
-        ]);
-        return { api_key: await prompt("Linear API key:") } as ProviderCredentials[P];
-      }
-      if (provider === "slack") {
-        writeGuidance([
-          "In the Slack app page just opened: install the app to your workspace, then find --",
-          "  Bot token -- OAuth & Permissions -> OAuth Tokens (starts with xoxb-)",
-          "  App token -- Basic Information -> App-Level Tokens, with the connections:write scope (starts with xapp-)",
-          "These are secure, hidden prompts -- tokens won't be echoed to the screen.",
-          "Press Ctrl+C to cancel.",
-        ]);
-        const botToken = await prompt("Slack bot token (xoxb-):");
-        const appToken = await prompt("Slack app token (xapp-):");
-        return { bot_token: botToken, app_token: appToken } as ProviderCredentials[P];
-      }
-      writeGuidance([
-        "Install the Claude Code CLI (https://code.claude.com/docs/en/quickstart), then run",
-        "'claude setup-token' in your terminal and paste the result below.",
-        "This is a secure, hidden prompt -- the token won't be echoed to the screen.",
-        "Press Ctrl+C to cancel.",
-      ]);
-      return { setup_token: await prompt("Claude Code setup token:") } as ProviderCredentials[P];
+      return await body(prompt, writeGuidance);
     } finally {
       try { session?.cancel(); } catch {}
       await restore();

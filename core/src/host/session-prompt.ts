@@ -14,7 +14,22 @@ const GITHUB_ACCESS_PROMPT = `GitHub access in this sandbox:
 - The GitHub connection in \`connections_list\` shows what Draft reads in. It does not show whether you can push.
 - Commits need an author. If \`git commit\` says the author is unknown, ask the person which name and email to use.`;
 
+/** What the agent is told about its workspace's cloud environment. The names are set by the sandbox host. */
+function cloudEnvironmentPrompt(env: Record<string, string | undefined>): string {
+  const names = env.DRAFT_SECRET_NAMES;
+  return [
+    "Your workspace's cloud environment:",
+    names ? `- These secrets are set as env vars: ${names}. Use them in commands and code. Never print a value.` : "- No secrets are set.",
+    "- A setup script installs the workspace's tools before you start. Read and change it, and the hosts the sandbox may reach, with the Draft tools cloud.read_environment and cloud.update_environment. You cannot change secrets; ask a person to.",
+    ...(env.DRAFT_SETUP_FAILED ? ["- The setup script FAILED in this sandbox, so a tool you expect may be missing. Its output is in $HOME/.draft/setup.log. Tell the person, and offer to fix the script."] : []),
+  ].join("\n");
+}
+
 /** The prompt for a Draft session. A cloud session with GitHub connected also learns how its GitHub access works. */
 export function draftSessionPrompt(env: Record<string, string | undefined> = process.env): string {
-  return env.DRAFT_GITHUB_ACCESS === "1" ? `${DRAFT_SESSION_PROMPT}\n\n${GITHUB_ACCESS_PROMPT}` : DRAFT_SESSION_PROMPT;
+  return [
+    DRAFT_SESSION_PROMPT,
+    ...(env.DRAFT_GITHUB_ACCESS === "1" ? [GITHUB_ACCESS_PROMPT] : []),
+    ...(env.DRAFT_MODE === "host" ? [cloudEnvironmentPrompt(env)] : []),
+  ].join("\n\n");
 }

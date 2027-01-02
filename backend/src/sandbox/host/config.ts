@@ -75,6 +75,30 @@ export function scrubPaneSecrets(env: Record<string, string | undefined>): void 
   delete env.DRAFT_SEED;
 }
 
+/**
+ * Moves the workspace's secrets from their one JSON value into the environment the harness inherits, and returns them.
+ * The host must never log or upload a value. Draft's own names are never replaced.
+ */
+export function takeCloudEnvironment(env: Record<string, string | undefined>): Record<string, string> {
+  const raw = env.DRAFT_CLOUD_ENV_VARS;
+  delete env.DRAFT_CLOUD_ENV_VARS;
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new HostConfigError("DRAFT_CLOUD_ENV_VARS is not JSON");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new HostConfigError("DRAFT_CLOUD_ENV_VARS is not an object");
+  const secrets: Record<string, string> = {};
+  for (const [name, value] of Object.entries(parsed)) {
+    if (typeof value !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name.startsWith("DRAFT_")) continue;
+    env[name] = value;
+    secrets[name] = value;
+  }
+  return secrets;
+}
+
 /** Values the logs must hide: the seed holds a remote that may embed a token, or a signed URL. */
 export function seedSecrets(seed: SeedSpec): string[] {
   if (seed.kind === "routine_run") return [];

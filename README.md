@@ -174,6 +174,10 @@ MCP is workspace-scoped: it never accepts a workspace ID from the agent, and acc
 
 Use `draft workspace invite-link` to get a reusable invite link for a teammate the person has approved.
 
+## Cloud environment
+
+Each workspace has one cloud environment for the sandboxes its agents run on: cloud sessions, Home's computer and routine runs. It holds a setup script (bash that installs your CLIs and tools), `apt` packages, the extra hosts a restricted sandbox may reach, and secrets that become env vars. Change it in Settings, with `draft cloud`, or with the `cloud.*` MCP tools. Code in a sandbox can read the secrets, so use keys with the least access that does the job. See [docs/sandbox.md](./docs/sandbox.md).
+
 ## CLI
 
 Install a released CLI binary without cloning the repository:
@@ -211,6 +215,7 @@ See [docs/cli.md](./docs/cli.md) for the current CLI surface.
 - [MCP and agent connections](./docs/mcp.md)
 - [How context reaches agents](./docs/how-context-injection-works.md)
 - [CLI reference](./docs/cli.md)
+- [Sandboxes: what is on them and how to add tools](./docs/sandbox.md)
 - [Room webhooks](./docs/webhooks.md)
 - [Synthesis and proposals](./docs/proposals.md)
 

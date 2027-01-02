@@ -1,4 +1,6 @@
 import { canReadParent } from "../metaharness/sessions/access";
+import { cloudHostId } from "../sandbox/host/config";
+import { recordSetupFailure } from "../cloud-environments/setup-failure";
 import { trace } from "draft-core/latency-trace";
 import { validateSessionMessage } from "draft-core/live-sessions";
 import { createSessionAndQueueFirstMessage, startFingerprint, isStartId } from "../metaharness/sessions/cloud/session-start";
@@ -653,6 +655,22 @@ async function checkpointFromHost(workspaceId: string, sessionId: string, harnes
     return "skipped";
   }
 }
+
+/** The cloud host says the workspace's setup script failed. The session runs on; the failure is kept so someone can fix it. */
+export const HOST_SETUP_FAILED = withHostAuth<HostSleepRequest>(async (req, caller) => {
+  const { id: workspaceId, sessionId } = req.params;
+  if (caller.kind !== "cloud_host") return errorResponse("cloud_host_only", 403);
+  const owned = await authorizeHostSession(workspaceId, sessionId, caller);
+  if (!owned.ok) return owned.response;
+  const parsed = await readBody(req);
+  if (!parsed.ok) return parsed.response;
+  await recordSetupFailure({ workspaceId, sessionId, agentRunId: caller.runId, where: "cloud_session", ...parsed.body });
+  await serviceClient.rpc("append_session_events", {
+    p_session_id: sessionId, p_workspace_id: workspaceId, p_host_id: cloudHostId(sessionId),
+    p_events: [{ source_id: `setup-failed:${caller.runId}`, kind: "session_note", payload: { text: "Setup failed, so a tool may be missing. Ask the agent to check the setup script." } }],
+  });
+  return Response.json({ ok: true });
+});
 
 /** The cloud host sends its harness's refreshed login while it runs, so a crash after a refresh does not lose it. */
 export const HOST_LOGIN = withHostAuth<HostSleepRequest>(async (req, caller) => {

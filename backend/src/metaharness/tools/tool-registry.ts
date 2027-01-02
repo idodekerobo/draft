@@ -39,6 +39,8 @@ export interface ToolSpec<N extends DraftToolName, S extends z.ZodType> {
   allowedOrigins?: ReadonlyArray<AllowedOrigin>;
   /** True when the person-facing MCP server offers this tool. */
   mcp?: boolean;
+  /** True for a tool only a person's own agent may call over MCP: never an agent in a sandbox acting for them. */
+  ownAgentOnly?: boolean;
   /** False for credentials and other HTTP-only tools that are not for model discovery. */
   modelVisible?: boolean;
   /** True when the tool removes something, so a client should ask before calling it. */
@@ -80,6 +82,8 @@ export interface RegisteredTool {
   allowedOrigins: ReadonlyArray<AllowedOrigin>;
   /** True when the person-facing MCP server offers this tool. */
   mcp: boolean;
+  /** See ToolSpec.ownAgentOnly. */
+  ownAgentOnly: boolean;
   modelVisible: boolean;
   destructive: boolean;
   inputSchema: z.ZodType;
@@ -107,6 +111,7 @@ export function defineTool<N extends DraftToolName, S extends z.ZodType>(spec: T
     description: spec.description,
     allowedOrigins: spec.allowedOrigins ?? ["person", ...ANY_RUN],
     mcp: spec.mcp ?? false,
+    ownAgentOnly: spec.ownAgentOnly ?? false,
     modelVisible: spec.modelVisible ?? true,
     destructive: spec.destructive ?? false,
     inputSchema: spec.input,

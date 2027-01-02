@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     gosu \
     iptables \
+    postgresql-client \
     python3 \
     ripgrep \
     tini \
@@ -74,6 +75,7 @@ COPY host.mjs /opt/draft/host.mjs
 COPY computer.mjs /opt/draft/computer.mjs
 COPY configure-egress.sh /usr/local/sbin/configure-egress.sh
 COPY configure-open-egress.sh /usr/local/sbin/configure-open-egress.sh
+COPY install-packages.sh /usr/local/sbin/install-packages.sh
 COPY entrypoint.sh /usr/local/bin/draft-entrypoint
 COPY draft-github-token /usr/local/bin/draft-github-token
 COPY git-credential-draft /usr/local/bin/git-credential-draft
@@ -85,6 +87,7 @@ RUN chmod 0755 \
     /usr/local/bin/draft-entrypoint \
     /usr/local/sbin/configure-egress.sh \
     /usr/local/sbin/configure-open-egress.sh \
+    /usr/local/sbin/install-packages.sh \
     /usr/local/bin/draft-github-token \
     /usr/local/bin/git-credential-draft \
     /usr/local/bin/gh \

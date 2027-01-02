@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
+import { sandboxEnvironmentVars, type SandboxEnvironment } from "../../cloud-environments/store";
 import { CURRENT_CREDENTIAL_KEY_VERSION, decryptCredentialPayload, encryptCredentialPayload } from "../../credentials/crypto";
 import { OwnershipLostError } from "../harnesses/pi/pg-storage";
 import type { SandboxProvider, SandboxRef } from "../../metaharness/sandbox/providers/index";
@@ -20,6 +21,8 @@ export interface ComputerBinding {
   generation: string | null;
   /** The machine image it was made from. Absent on a computer made before this was kept. */
   image?: string;
+  /** A digest of the cloud environment the machine was made with. Absent when it was made with none. */
+  environmentHash?: string;
   createdAt: string;
   lastUsedAt: string;
 }
@@ -72,6 +75,10 @@ export interface HomeComputerDeps {
   stillOwner: () => Promise<boolean>;
   /** The image new machines are made from. A stopped machine from another image is remade on the same volume. */
   image?: string;
+  /** The workspace's cloud environment, given to a machine when it is made. */
+  environment?: () => Promise<SandboxEnvironment | null>;
+  /** Called once per environment when the computer reports that its setup script failed. */
+  onSetupFailed?: (failure: { exitCode?: number | null; timedOut?: boolean; tail?: string }) => Promise<void>;
   now?: () => number;
   fetch?: typeof fetch;
   /** How long to wait for a started machine to answer. */
@@ -92,6 +99,8 @@ const volumeRunId = (sessionId: string): string => {
  */
 export class HomeComputer {
   readonly #deps: HomeComputerDeps;
+  #reportedFailure: string | undefined;
+  #installsPackages = false;
   #ensuring: Promise<{ client: ComputerClient; generation: string }> | undefined;
 
   constructor(deps: HomeComputerDeps) {
@@ -120,8 +129,9 @@ export class HomeComputer {
       // The machine is gone. Its volume, when it is still there, keeps the files and the job records.
       binding = await this.#replace(binding);
     } else if (status === "stopped") {
+      // A stopped machine keeps the image and environment it was made with, so a change to either needs a new machine.
       // Only a stopped machine is remade, so no running command is lost.
-      if (this.#deps.image && binding.image !== this.#deps.image) {
+      if ((this.#deps.image && binding.image !== this.#deps.image) || binding.environmentHash !== (await this.#environment()).hash) {
         await provider.destroyMachine(ref());
         binding = await this.#replace(binding);
       } else {
@@ -136,12 +146,29 @@ export class HomeComputer {
       retryDelaysMs: this.#deps.retryDelaysMs,
     });
     const generation = await this.#waitUntilReady(client);
+    await this.#reportSetupFailure(client, binding.environmentHash ?? "");
     await store.save({ ...binding, generation, lastUsedAt: new Date(this.#now()).toISOString() });
     return { client, generation };
   }
 
+  async #environment(): Promise<{ vars: Record<string, string>; hash: string | undefined }> {
+    const vars = sandboxEnvironmentVars((await this.#deps.environment?.()) ?? null);
+    this.#installsPackages = "DRAFT_SYSTEM_PACKAGES" in vars;
+    const names = Object.keys(vars).sort();
+    return { vars, hash: names.length ? createHash("sha256").update(JSON.stringify(names.map((name) => [name, vars[name]]))).digest("hex") : undefined };
+  }
+
+  async #reportSetupFailure(client: ComputerClient, hash: string): Promise<void> {
+    if (!this.#deps.onSetupFailed || this.#reportedFailure === hash) return;
+    const { setup } = await client.health();
+    if (setup?.status !== "failed") return;
+    this.#reportedFailure = hash;
+    await this.#deps.onSetupFailed(setup);
+  }
+
   async #waitUntilReady(client: ComputerClient): Promise<string> {
-    const deadline = this.#now() + (this.#deps.bootWaitMs ?? 90_000);
+    // A machine with system packages installs them before its server listens.
+    const deadline = this.#now() + (this.#deps.bootWaitMs ?? 90_000 + (this.#installsPackages ? 120_000 : 0));
     let last: unknown;
     while (this.#now() < deadline) {
       try {
@@ -165,18 +192,19 @@ export class HomeComputer {
 
     // A machine made before a crash carries the mark, so it is found, not made twice.
     const found = await provider.find?.({ key: "home_session", value: sessionId });
-    const ref = found ?? (await this.#create(binding.token, null));
-    const ready: ComputerBinding = { ...binding, state: "ready", provider: ref.provider, machine: ref.machine, volume: ref.volume, image: this.#deps.image };
+    const environment = await this.#environment();
+    const ref = found ?? (await this.#create(binding.token, null, environment.vars));
+    const ready: ComputerBinding = { ...binding, state: "ready", provider: ref.provider, machine: ref.machine, volume: ref.volume, image: this.#deps.image, environmentHash: environment.hash };
     await store.save(ready);
     await provider.start(ref);
     return ready;
   }
 
-  #create(token: string, existing: SandboxRef["volume"]): Promise<SandboxRef> {
+  #create(token: string, existing: SandboxRef["volume"], vars: Record<string, string>): Promise<SandboxRef> {
     const { provider, sessionId } = this.#deps;
     return provider.create({
       runId: volumeRunId(sessionId),
-      env: { DRAFT_MODE: "computer", DRAFT_COMPUTER_TOKEN: token },
+      env: { ...vars, DRAFT_MODE: "computer", DRAFT_COMPUTER_TOKEN: token },
       metadata: { home_session: sessionId, kind: "home_computer" },
       volume: existing ? { existing } : { sizeGb: SIZE_GB },
       expose: { port: COMPUTER_PORT },
@@ -186,14 +214,15 @@ export class HomeComputer {
   async #replace(binding: ComputerBinding): Promise<ComputerBinding> {
     const { provider, store } = this.#deps;
     if (!(await this.#deps.stillOwner())) throw new OwnershipLostError();
+    const environment = await this.#environment();
     let ref: SandboxRef;
     try {
-      ref = await this.#create(binding.token, binding.volume);
+      ref = await this.#create(binding.token, binding.volume, environment.vars);
     } catch {
       // The volume is gone too, so this is a new computer with new files.
-      ref = await this.#create(binding.token, null);
+      ref = await this.#create(binding.token, null, environment.vars);
     }
-    const replaced: ComputerBinding = { ...binding, provider: ref.provider, machine: ref.machine, volume: ref.volume, image: this.#deps.image, generation: binding.volume?.id === ref.volume?.id ? binding.generation : null };
+    const replaced: ComputerBinding = { ...binding, provider: ref.provider, machine: ref.machine, volume: ref.volume, image: this.#deps.image, environmentHash: environment.hash, generation: binding.volume?.id === ref.volume?.id ? binding.generation : null };
     await store.save(replaced);
     await provider.start(ref);
     return replaced;

@@ -220,6 +220,7 @@ function buildRemoteTool(client: SupabaseClient, connection: McpConnectionRow, s
     description: `[${connection.display_name ?? slug}] ${remote.description}`.trim(),
     allowedOrigins: ANY_RUN,
     mcp: false,
+    ownAgentOnly: false,
     modelVisible: true,
     destructive: false,
     inputSchema: input,

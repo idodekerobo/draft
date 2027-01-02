@@ -21,7 +21,7 @@ export function MainSidebar({ activeView, renderLink, rooms, brand, footer, hasU
   footer?: ReactNode;
   hasUnseenContext?: boolean;
 }) {
-  const settingsCurrent = activeView === "settings" ? "page" : activeView === "connections" ? "location" : undefined;
+  const settingsCurrent = activeView === "settings" ? "page" : activeView === "connections" || activeView === "cloud-environment" ? "location" : undefined;
   return (
     <nav className="ui-shell__nav" aria-label="Main">
       <div className="ui-wordmark">{brand ?? <Brand />}</div>

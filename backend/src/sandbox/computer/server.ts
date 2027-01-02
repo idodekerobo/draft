@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, stat, writeFile, appendFile, open } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { maskSecrets } from "draft-core/host/secret-mask";
 
 /**
  * Home's computer: a small server inside a sandbox machine that runs commands and reads and writes files for the backend.
@@ -9,9 +10,14 @@ import { dirname, join, resolve, sep } from "node:path";
  * server restart, and a record with no process behind it reports that it was lost.
  */
 
+/** How the workspace's setup script went. `tail` is the masked end of a failed script's output. */
+export type SetupState = { status: "running" | "ok" } | { status: "failed"; exitCode: number | null; timedOut: boolean; tail: string };
+
 export interface ComputerConfig {
   /** The per-machine secret every request must carry. */
   token: string;
+  /** Settles when the setup script has run. Commands wait for it. */
+  setup?: Promise<SetupState>;
   /** Files and commands stay under this directory. */
   root: string;
   /** Job records, output and operation keys. Outside `root` so a command cannot rewrite them. */
@@ -50,6 +56,15 @@ export function createComputerServer(input: ComputerConfig) {
   const tokenDigest = createHash("sha256").update(config.token).digest();
   const live = new Map<string, { kill: (signal?: number) => void; timer: ReturnType<typeof setTimeout> }>();
   let generation: string | undefined;
+  let setupState: SetupState = { status: input.setup ? "running" : "ok" };
+  const settled = (input.setup ?? Promise.resolve<SetupState>({ status: "ok" })).then(async (state) => {
+    setupState = state;
+    if (state.status !== "failed") return;
+    await mkdir(config.stateDir, { recursive: true });
+    await writeFile(join(config.stateDir, "setup.log"), state.tail);
+  }).catch((error: unknown) => {
+    setupState = { status: "failed", exitCode: null, timedOut: false, tail: error instanceof Error ? error.message : String(error) };
+  });
 
   const recordPath = (id: string) => join(jobsDir, `${id}.json`);
   const outputPath = (id: string) => join(jobsDir, `${id}.out`);
@@ -119,8 +134,10 @@ export function createComputerServer(input: ComputerConfig) {
       await out.write(piece);
       if (chunk.length > room) await out.write("\n[output cut: limit reached]\n");
     };
-    const child = Bun.spawn(["bash", "-lc", command], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", detached: true, env: { ...process.env, ...GIT_IDENTITY, ...env, DRAFT_COMPUTER_JOB: record.id } });
+    // A login shell resets PATH, so what the setup script installed is put back on it.
+    const child = Bun.spawn(["bash", "-lc", `export PATH="$HOME/.local/bin:$PATH"\n${command}`], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", detached: true, env: { ...process.env, ...GIT_IDENTITY, ...env, DRAFT_COMPUTER_JOB: record.id } });
     await saveRecord({ ...record, pid: child.pid });
+    if (setupState.status === "failed") await append(new TextEncoder().encode(`[the workspace's setup script failed, so a tool may be missing: see ${join(config.stateDir, "setup.log")}]\n`));
     const pump = async (stream: ReadableStream<Uint8Array>) => {
       for await (const chunk of stream) await append(chunk);
     };
@@ -196,7 +213,7 @@ export function createComputerServer(input: ComputerConfig) {
     const url = new URL(request.url);
     const { pathname } = url;
 
-    if (pathname === "/health" && request.method === "GET") return json({ ok: true, generation });
+    if (pathname === "/health" && request.method === "GET") return json({ ok: true, generation, setup: setupState });
 
     if (pathname === "/jobs" && request.method === "POST") {
       const body = (await request.json().catch(() => null)) as { id?: string; command?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, unknown> } | null;
@@ -208,6 +225,7 @@ export function createComputerServer(input: ComputerConfig) {
         if (existing.commandHash !== hash) return refuse("job_id_reused", 409);
         return json({ ok: true, attached: true, job: await view(existing) });
       }
+      await settled;
       const cwd = await inside(body.cwd ?? ".");
       if (!cwd) return refuse("outside_root", 400);
       await mkdir(cwd, { recursive: true });
@@ -243,7 +261,8 @@ export function createComputerServer(input: ComputerConfig) {
           try {
             const buffer = Buffer.alloc(Math.min(limit, size - from));
             const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-            output = buffer.subarray(0, bytesRead).toString("utf8");
+            // Command output goes to Home's transcript, so the workspace's secrets are masked in it.
+            output = maskSecrets(buffer.subarray(0, bytesRead).toString("utf8"));
             next = from + bytesRead;
           } finally {
             await handle.close();

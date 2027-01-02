@@ -1,4 +1,5 @@
-// Re-encrypts credentials.encrypted_payload from one KEK version to another. Run:
+// Re-encrypts every value under the credential key (credentials.encrypted_payload and
+// workspace_cloud_secrets.encrypted_value) from one KEK version to another. Run:
 //   bun --env-file=.env.staging run backend/src/credentials/rotate-credential-kek.ts \
 //     --from=v1 --to=v2 [--dry-run]
 //
@@ -32,32 +33,39 @@ function parseArguments(): Arguments {
   return { from, to, dryRun };
 }
 
-async function main(): Promise<void> {
-  const { from, to, dryRun } = parseArguments();
+/** Every table that holds values encrypted with the credential key, and the column that holds them. */
+const ENCRYPTED_TABLES = [
+  { table: "credentials", column: "encrypted_payload" },
+  { table: "workspace_cloud_secrets", column: "encrypted_value" },
+] as const;
 
+async function rotateTable(target: (typeof ENCRYPTED_TABLES)[number], from: string, to: string, dryRun: boolean) {
   let lastId: string | null = null;
   let scanned = 0;
   let rotated = 0;
   const failedIds: string[] = [];
+  const changedIds: string[] = [];
 
   for (;;) {
     let query = serviceClient
-      .from("credentials")
-      .select("id, encrypted_payload")
+      .from(target.table)
+      .select(`id, ${target.column}`)
       .eq("encryption_key_version", from)
       .order("id", { ascending: true })
       .limit(BATCH_SIZE);
     if (lastId) query = query.gt("id", lastId);
 
-    const { data: rows, error } = await query;
+    const { data, error } = await query;
     if (error) throw error;
-    if (!rows || rows.length === 0) break;
+    const rows = (data ?? []) as unknown as Array<Record<string, unknown> & { id: string }>;
+    if (rows.length === 0) break;
 
     for (const row of rows) {
       scanned += 1;
       lastId = row.id;
       try {
-        const plaintext = decryptCredentialPayload(row.encrypted_payload, from);
+        const original = row[target.column];
+        const plaintext = decryptCredentialPayload(original, from);
         const reencrypted = encryptCredentialPayload(plaintext, to);
         if (decryptCredentialPayload(reencrypted, to) !== plaintext) {
           throw new Error("round-trip mismatch");
@@ -66,26 +74,41 @@ async function main(): Promise<void> {
           rotated += 1;
           continue;
         }
+        // Matching the ciphertext that was read means a value replaced meanwhile is left alone, not overwritten.
         const { data: updated, error: updateError } = await serviceClient
-          .from("credentials")
-          .update({ encrypted_payload: reencrypted, encryption_key_version: to })
+          .from(target.table)
+          .update({ [target.column]: reencrypted, encryption_key_version: to })
           .eq("id", row.id)
           .eq("encryption_key_version", from)
+          .eq(target.column, original as string)
           .select("id");
         if (updateError) throw updateError;
         if (updated && updated.length > 0) rotated += 1;
+        else changedIds.push(row.id);
       } catch {
         failedIds.push(row.id);
       }
     }
   }
+  return { scanned, rotated, failedIds, changedIds };
+}
 
+async function main(): Promise<void> {
+  const { from, to, dryRun } = parseArguments();
   const verb = dryRun ? "would rotate" : "rotated";
-  console.log(`${verb} ${rotated}/${scanned} credentials from ${from} to ${to}`);
-  if (failedIds.length > 0) {
-    console.error(`failed ${failedIds.length} rows: ${failedIds.join(", ")}`);
-    process.exit(1);
+  const failed: string[] = [];
+  const changed: string[] = [];
+  for (const target of ENCRYPTED_TABLES) {
+    const result = await rotateTable(target, from, to, dryRun);
+    console.log(`${verb} ${result.rotated}/${result.scanned} ${target.table} rows from ${from} to ${to}`);
+    failed.push(...result.failedIds.map((id) => `${target.table}:${id}`));
+    changed.push(...result.changedIds.map((id) => `${target.table}:${id}`));
   }
+  if (changed.length > 0) {
+    console.error(`skipped ${changed.length} rows another write changed meanwhile: ${changed.join(", ")}. Run the rotation again to finish them.`);
+  }
+  if (failed.length > 0) console.error(`failed ${failed.length} rows: ${failed.join(", ")}`);
+  if (changed.length > 0 || failed.length > 0) process.exit(1);
 }
 
 main().catch((error) => {
