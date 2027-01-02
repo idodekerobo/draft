@@ -1,198 +1,193 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ALWAYS_ALLOWED_HOSTS, BUILT_IN_TOOLS } from "./built-ins";
 import { CURRENT_CREDENTIAL_KEY_VERSION, decryptCredentialPayload, encryptCredentialPayload } from "../credentials/crypto";
-import { CloudEnvironmentError, MAX_VARIABLES, checkDestinations, checkDockerfile, checkEnvironmentName, checkVariableName, checkVariableValue } from "./validate";
+import { recordError } from "../errors/record-error";
+import { CloudEnvironmentError, MAX_SECRETS, checkDestinations, checkPackages, checkSecretName, checkSecretValue, checkSetupScript } from "./validate";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COLUMNS = "id, workspace_id, name, allowed_destinations, image_dockerfile, image_ref, image_build_status, image_build_error, created_at, updated_at, deleted_at";
+const ENVIRONMENTS = "workspace_cloud_environments";
+const SECRETS = "workspace_cloud_secrets";
+const CHANGES = "workspace_cloud_environment_changes";
 
-interface EnvironmentRow {
-  id: string;
-  workspace_id: string;
-  name: string;
-  allowed_destinations: string[];
-  image_dockerfile: string | null;
-  image_ref: string | null;
-  image_build_status: string | null;
-  image_build_error: string | null;
+/** Who is changing the environment. `byAgent` is true for a change an agent made for them. */
+export interface CloudActor {
+  workspaceId: string;
+  userId: string;
+  byAgent: boolean;
+}
+
+export interface CloudEnvironmentChange {
+  changed_by_user_id: string | null;
+  by_agent: boolean;
+  summary: string;
+  previous_setup_script: string | null;
+  previous_destinations: string[] | null;
+  previous_packages: string[] | null;
   created_at: string;
-  updated_at: string;
-  deleted_at: string | null;
 }
 
-/** What a tool returns about an environment. It never holds a variable's value. */
+/** What a tool or page reads. It never holds a secret's value. */
 export interface CloudEnvironmentView {
-  id: string;
-  name: string;
+  setup_script: string;
   allowed_destinations: string[];
-  variables: Array<{ name: string; updated_at: string }>;
-  image: { dockerfile: string | null; ref: string | null; build_status: string | null; build_error: string | null };
-  updated_at: string;
+  system_packages: string[];
+  /** What every sandbox has already, so nobody adds it again. */
+  built_in: { tools: readonly string[]; hosts: readonly string[] };
+  secrets: Array<{ name: string; updated_at: string }>;
+  updated_at: string | null;
 }
 
-/** What a cloud session's sandbox gets. It holds secrets, so callers must never log it. */
-export interface ResolvedCloudEnvironment {
-  id: string;
-  name: string;
+/** What a sandbox gets. It holds secrets, so callers must never log it. */
+export interface SandboxEnvironment {
+  setupScript: string;
   destinations: string[];
-  variables: Record<string, string>;
+  packages: string[];
+  secrets: Record<string, string>;
 }
 
-type Actor = { workspaceId: string; userId: string };
-
-async function findRow(client: SupabaseClient, workspaceId: string, nameOrId: string): Promise<EnvironmentRow> {
-  const query = client.from("workspace_cloud_environments").select(COLUMNS).eq("workspace_id", workspaceId).is("deleted_at", null);
-  const { data, error } = await (UUID.test(nameOrId) ? query.eq("id", nameOrId) : query.eq("name", nameOrId)).maybeSingle();
+async function environmentRow(client: SupabaseClient, workspaceId: string) {
+  const { data, error } = await client.from(ENVIRONMENTS).select("setup_script, allowed_destinations, system_packages, updated_at").eq("workspace_id", workspaceId).maybeSingle();
   if (error) throw error;
-  if (!data) throw new CloudEnvironmentError("not_found", `No cloud environment named "${nameOrId.slice(0, 60)}" in this workspace.`);
-  return data as EnvironmentRow;
+  return data as { setup_script: string; allowed_destinations: string[]; system_packages: string[] | null; updated_at: string } | null;
 }
 
-async function variableNames(client: SupabaseClient, environmentIds: string[]): Promise<Map<string, Array<{ name: string; updated_at: string }>>> {
-  const byEnvironment = new Map<string, Array<{ name: string; updated_at: string }>>();
-  if (environmentIds.length === 0) return byEnvironment;
-  const { data, error } = await client.from("workspace_cloud_environment_variables").select("cloud_environment_id, name, updated_at").in("cloud_environment_id", environmentIds).order("name");
+async function secretNames(client: SupabaseClient, workspaceId: string) {
+  const { data, error } = await client.from(SECRETS).select("name, updated_at").eq("workspace_id", workspaceId).order("name");
   if (error) throw error;
-  for (const row of (data ?? []) as Array<{ cloud_environment_id: string; name: string; updated_at: string }>) {
-    const list = byEnvironment.get(row.cloud_environment_id) ?? [];
-    list.push({ name: row.name, updated_at: row.updated_at });
-    byEnvironment.set(row.cloud_environment_id, list);
-  }
-  return byEnvironment;
+  return (data ?? []) as Array<{ name: string; updated_at: string }>;
 }
 
-const view = (row: EnvironmentRow, variables: Array<{ name: string; updated_at: string }>): CloudEnvironmentView => ({
-  id: row.id,
-  name: row.name,
-  allowed_destinations: row.allowed_destinations,
-  variables,
-  image: { dockerfile: row.image_dockerfile, ref: row.image_ref, build_status: row.image_build_status, build_error: row.image_build_error },
-  updated_at: row.updated_at,
-});
-
-const isUniqueViolation = (error: unknown) => typeof error === "object" && error !== null && "code" in error && (error as { code: unknown }).code === "23505";
-
-export async function listCloudEnvironments(client: SupabaseClient, workspaceId: string): Promise<CloudEnvironmentView[]> {
-  const { data, error } = await client.from("workspace_cloud_environments").select(COLUMNS).eq("workspace_id", workspaceId).is("deleted_at", null).order("name");
-  if (error) throw error;
-  const rows = (data ?? []) as EnvironmentRow[];
-  const names = await variableNames(client, rows.map((row) => row.id));
-  return rows.map((row) => view(row, names.get(row.id) ?? []));
+export async function readCloudEnvironment(client: SupabaseClient, workspaceId: string): Promise<CloudEnvironmentView> {
+  const [row, secrets] = await Promise.all([environmentRow(client, workspaceId), secretNames(client, workspaceId)]);
+  return {
+    setup_script: row?.setup_script ?? "",
+    allowed_destinations: row?.allowed_destinations ?? [],
+    system_packages: row?.system_packages ?? [],
+    built_in: { tools: BUILT_IN_TOOLS, hosts: ALWAYS_ALLOWED_HOSTS },
+    secrets: secrets.map(({ name, updated_at }) => ({ name, updated_at })),
+    updated_at: row?.updated_at ?? null,
+  };
 }
 
-export async function readCloudEnvironment(client: SupabaseClient, workspaceId: string, nameOrId: string): Promise<CloudEnvironmentView> {
-  const row = await findRow(client, workspaceId, nameOrId);
-  return view(row, (await variableNames(client, [row.id])).get(row.id) ?? []);
-}
-
-export async function createCloudEnvironment(client: SupabaseClient, actor: Actor, input: { name: string; destinations?: string[]; dockerfile?: string | null }): Promise<CloudEnvironmentView> {
+export async function listCloudEnvironmentChanges(client: SupabaseClient, workspaceId: string, limit = 20): Promise<CloudEnvironmentChange[]> {
   const { data, error } = await client
-    .from("workspace_cloud_environments")
-    .insert({
-      workspace_id: actor.workspaceId,
-      name: checkEnvironmentName(input.name),
-      allowed_destinations: checkDestinations(input.destinations ?? []),
-      image_dockerfile: checkDockerfile(input.dockerfile ?? null),
-      created_by_user_id: actor.userId,
-      updated_by_user_id: actor.userId,
-    })
-    .select(COLUMNS)
-    .single();
-  if (error) {
-    if (isUniqueViolation(error)) throw new CloudEnvironmentError("name_taken", `This workspace already has a cloud environment named "${input.name}".`);
-    throw error;
-  }
-  return view(data as EnvironmentRow, []);
-}
-
-/** Changes only the fields given. A Dockerfile of null clears it. */
-export async function updateCloudEnvironment(
-  client: SupabaseClient,
-  actor: Actor,
-  nameOrId: string,
-  input: { name?: string; destinations?: string[]; dockerfile?: string | null },
-): Promise<CloudEnvironmentView> {
-  const row = await findRow(client, actor.workspaceId, nameOrId);
-  const changes: Record<string, unknown> = { updated_by_user_id: actor.userId, updated_at: new Date().toISOString() };
-  if (input.name !== undefined) changes.name = checkEnvironmentName(input.name);
-  if (input.destinations !== undefined) changes.allowed_destinations = checkDestinations(input.destinations);
-  if (input.dockerfile !== undefined) changes.image_dockerfile = checkDockerfile(input.dockerfile);
-  const { data, error } = await client.from("workspace_cloud_environments").update(changes).eq("id", row.id).is("deleted_at", null).select(COLUMNS).maybeSingle();
-  if (error) {
-    if (isUniqueViolation(error)) throw new CloudEnvironmentError("name_taken", `This workspace already has a cloud environment named "${input.name}".`);
-    throw error;
-  }
-  if (!data) throw new CloudEnvironmentError("not_found", "The cloud environment was deleted.");
-  return readCloudEnvironment(client, actor.workspaceId, row.id);
-}
-
-/** Keeps the row, so a session that used it fails clearly on wake, and removes its values. */
-export async function deleteCloudEnvironment(client: SupabaseClient, actor: Actor, nameOrId: string): Promise<{ id: string; name: string }> {
-  const row = await findRow(client, actor.workspaceId, nameOrId);
-  const { error: variablesError } = await client.from("workspace_cloud_environment_variables").delete().eq("cloud_environment_id", row.id);
-  if (variablesError) throw variablesError;
-  const now = new Date().toISOString();
-  const { error } = await client.from("workspace_cloud_environments").update({ deleted_at: now, updated_at: now, updated_by_user_id: actor.userId }).eq("id", row.id);
+    .from(CHANGES)
+    .select("changed_by_user_id, by_agent, summary, previous_setup_script, previous_destinations, previous_packages, created_at")
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
   if (error) throw error;
-  return { id: row.id, name: row.name };
+  return (data ?? []) as CloudEnvironmentChange[];
 }
 
-/** Adds or replaces variables. Returns the names set, never their values. */
-export async function setCloudEnvironmentVariables(client: SupabaseClient, actor: Actor, nameOrId: string, values: Record<string, string>): Promise<{ id: string; name: string; set: string[] }> {
-  const row = await findRow(client, actor.workspaceId, nameOrId);
-  const entries = Object.entries(values).map(([name, value]) => [checkVariableName(name), checkVariableValue(name, value)] as const);
-  if (entries.length === 0) throw new CloudEnvironmentError("no_variables", "Give at least one variable to set.");
-  const existing = new Set(((await variableNames(client, [row.id])).get(row.id) ?? []).map((v) => v.name));
-  const total = new Set([...existing, ...entries.map(([name]) => name)]).size;
-  if (total > MAX_VARIABLES) throw new CloudEnvironmentError("too_many_variables", `A cloud environment holds up to ${MAX_VARIABLES} variables.`);
+async function recordChange(client: SupabaseClient, actor: CloudActor, summary: string, previous?: { setup_script: string; allowed_destinations: string[]; system_packages: string[] }): Promise<void> {
+  const { error } = await client.from(CHANGES).insert({
+    workspace_id: actor.workspaceId,
+    changed_by_user_id: actor.userId,
+    by_agent: actor.byAgent,
+    summary,
+    previous_setup_script: previous?.setup_script ?? null,
+    previous_destinations: previous?.allowed_destinations ?? null,
+    previous_packages: previous?.system_packages ?? null,
+  });
+  // The change itself is made, so a lost history row must not turn it into a failure.
+  if (error) await recordError({ client, workspaceId: actor.workspaceId, operation: "session", code: "cloud_environment_history_failed", message: "Writing the history of a cloud environment change failed", error });
+}
+
+/** Changes only the fields given. */
+export async function updateCloudEnvironment(client: SupabaseClient, actor: CloudActor, input: { setupScript?: string; destinations?: string[]; packages?: string[] }): Promise<CloudEnvironmentView> {
+  const before = await environmentRow(client, actor.workspaceId);
+  const previous = { setup_script: before?.setup_script ?? "", allowed_destinations: before?.allowed_destinations ?? [], system_packages: before?.system_packages ?? [] };
+  const next = {
+    setup_script: input.setupScript === undefined ? previous.setup_script : checkSetupScript(input.setupScript),
+    allowed_destinations: input.destinations === undefined ? previous.allowed_destinations : checkDestinations(input.destinations),
+    system_packages: input.packages === undefined ? previous.system_packages : checkPackages(input.packages),
+  };
+  const changed = [
+    ...(next.setup_script !== previous.setup_script ? ["setup script"] : []),
+    ...(next.allowed_destinations.join() !== previous.allowed_destinations.join() ? ["allowed hosts"] : []),
+    ...(next.system_packages.join() !== previous.system_packages.join() ? ["system packages"] : []),
+  ];
+  if (changed.length === 0) return readCloudEnvironment(client, actor.workspaceId);
+  const { error } = await client.from(ENVIRONMENTS).upsert({ workspace_id: actor.workspaceId, ...next, updated_by_user_id: actor.userId, updated_at: new Date().toISOString() }, { onConflict: "workspace_id" });
+  if (error) throw error;
+  await recordChange(client, actor, `Changed the ${changed.join(" and ")}`, previous);
+  return readCloudEnvironment(client, actor.workspaceId);
+}
+
+/** Adds or replaces secrets. Returns the names set, never their values. */
+export async function setCloudSecrets(client: SupabaseClient, actor: CloudActor, values: Record<string, string>): Promise<{ set: string[] }> {
+  const entries = Object.entries(values).map(([name, value]) => [checkSecretName(name), checkSecretValue(name, value)] as const);
+  if (entries.length === 0) throw new CloudEnvironmentError("no_secrets", "Give at least one secret to set.");
+  const names = entries.map(([name]) => name);
+  const existing = (await secretNames(client, actor.workspaceId)).map((secret) => secret.name);
+  if (new Set([...existing, ...names]).size > MAX_SECRETS) throw new CloudEnvironmentError("too_many_secrets", `A cloud environment holds up to ${MAX_SECRETS} secrets.`);
   const now = new Date().toISOString();
-  const { error } = await client.from("workspace_cloud_environment_variables").upsert(
+  const { error } = await client.from(SECRETS).upsert(
     entries.map(([name, value]) => ({
       workspace_id: actor.workspaceId,
-      cloud_environment_id: row.id,
       name,
       encrypted_value: encryptCredentialPayload(value, CURRENT_CREDENTIAL_KEY_VERSION),
       encryption_key_version: CURRENT_CREDENTIAL_KEY_VERSION,
       updated_by_user_id: actor.userId,
       updated_at: now,
     })),
-    { onConflict: "cloud_environment_id,name" },
+    { onConflict: "workspace_id,name" },
   );
   if (error) throw error;
-  return { id: row.id, name: row.name, set: entries.map(([name]) => name) };
+  await recordChange(client, actor, `Set ${names.join(", ")}`);
+  return { set: names };
 }
 
-export async function unsetCloudEnvironmentVariables(client: SupabaseClient, actor: Actor, nameOrId: string, names: string[]): Promise<{ id: string; name: string; unset: string[] }> {
-  const row = await findRow(client, actor.workspaceId, nameOrId);
-  if (names.length === 0) throw new CloudEnvironmentError("no_variables", "Give at least one variable to unset.");
-  const { data, error } = await client.from("workspace_cloud_environment_variables").delete().eq("cloud_environment_id", row.id).in("name", names).select("name");
+export async function unsetCloudSecrets(client: SupabaseClient, actor: CloudActor, names: string[]): Promise<{ unset: string[] }> {
+  if (names.length === 0) throw new CloudEnvironmentError("no_secrets", "Give at least one secret to remove.");
+  const { data, error } = await client.from(SECRETS).delete().eq("workspace_id", actor.workspaceId).in("name", names).select("name");
   if (error) throw error;
-  return { id: row.id, name: row.name, unset: ((data ?? []) as Array<{ name: string }>).map((v) => v.name) };
+  const unset = ((data ?? []) as Array<{ name: string }>).map((secret) => secret.name);
+  if (unset.length) await recordChange(client, actor, `Removed ${unset.join(", ")}`);
+  return { unset };
 }
 
-/** The id of a live environment, for a session's start to pin. */
-export async function resolveCloudEnvironmentId(client: SupabaseClient, workspaceId: string, nameOrId: string): Promise<string> {
-  return (await findRow(client, workspaceId, nameOrId)).id;
-}
+type EncryptedSecret = { name: string; encrypted_value: unknown; encryption_key_version: string };
 
-/**
- * The destinations and decrypted variables of the environment a session pinned. A deleted environment is an error,
- * never a fallback to none. The result holds secrets: never log it.
- */
-export async function loadCloudEnvironmentForRun(client: SupabaseClient, workspaceId: string, id: string): Promise<ResolvedCloudEnvironment> {
-  const { data, error } = await client.from("workspace_cloud_environments").select(COLUMNS).eq("workspace_id", workspaceId).eq("id", id).maybeSingle();
+/** One secret's value, for a member to see in Settings. No agent tool calls this. */
+export async function revealCloudSecret(client: SupabaseClient, workspaceId: string, name: string): Promise<string> {
+  const { data, error } = await client.from(SECRETS).select("name, encrypted_value, encryption_key_version").eq("workspace_id", workspaceId).eq("name", name).maybeSingle();
   if (error) throw error;
-  const row = data as EnvironmentRow | null;
-  if (!row || row.deleted_at) throw new CloudEnvironmentError("not_found", "The session's cloud environment was deleted.");
-  const { data: variables, error: variablesError } = await client.from("workspace_cloud_environment_variables").select("name, encrypted_value, encryption_key_version").eq("cloud_environment_id", id);
-  if (variablesError) throw variablesError;
-  const values: Record<string, string> = {};
-  for (const variable of (variables ?? []) as Array<{ name: string; encrypted_value: unknown; encryption_key_version: string }>) {
-    try {
-      values[variable.name] = decryptCredentialPayload(variable.encrypted_value, variable.encryption_key_version);
-    } catch {
-      // The decryption error can carry key details, so only the variable's name leaves here.
-      throw new CloudEnvironmentError("variable_unreadable", `The value of ${variable.name} could not be read.`);
-    }
+  if (!data) throw new CloudEnvironmentError("not_found", `No secret named "${name.slice(0, 60)}".`);
+  return decrypt(data as EncryptedSecret);
+}
+
+function decrypt(secret: EncryptedSecret): string {
+  try {
+    return decryptCredentialPayload(secret.encrypted_value, secret.encryption_key_version);
+  } catch {
+    // The decryption error can carry key details, so only the secret's name leaves here.
+    throw new CloudEnvironmentError("secret_unreadable", `The value of ${secret.name} could not be read.`);
   }
-  return { id: row.id, name: row.name, destinations: row.allowed_destinations, variables: values };
+}
+
+/** What a workspace's sandboxes get, or null when it has configured nothing. The result holds secrets: never log it. */
+export async function loadSandboxEnvironment(client: SupabaseClient, workspaceId: string): Promise<SandboxEnvironment | null> {
+  const [row, encrypted] = await Promise.all([
+    environmentRow(client, workspaceId),
+    client.from(SECRETS).select("name, encrypted_value, encryption_key_version").eq("workspace_id", workspaceId),
+  ]);
+  if (encrypted.error) throw encrypted.error;
+  const packages = row?.system_packages ?? [];
+  const secrets = Object.fromEntries(((encrypted.data ?? []) as EncryptedSecret[]).map((secret) => [secret.name, decrypt(secret)]));
+  const setupScript = row?.setup_script ?? "";
+  const destinations = row?.allowed_destinations ?? [];
+  if (!setupScript.trim() && destinations.length === 0 && packages.length === 0 && Object.keys(secrets).length === 0) return null;
+  return { setupScript, destinations, packages, secrets };
+}
+
+/** The variables a sandbox's environment carries a cloud environment in. The values are secrets. */
+export function sandboxEnvironmentVars(environment: SandboxEnvironment | null): Record<string, string> {
+  if (!environment) return {};
+  return {
+    ...(Object.keys(environment.secrets).length ? { DRAFT_CLOUD_ENV_VARS: JSON.stringify(environment.secrets) } : {}),
+    ...(environment.destinations.length ? { DRAFT_EGRESS_DESTINATIONS: environment.destinations.join(",") } : {}),
+    ...(environment.packages.length ? { DRAFT_SYSTEM_PACKAGES: environment.packages.join(",") } : {}),
+    ...(environment.setupScript.trim() ? { DRAFT_SETUP_SCRIPT: environment.setupScript } : {}),
+  };
 }

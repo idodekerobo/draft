@@ -1,5 +1,5 @@
 // Re-encrypts every value under the credential key (credentials.encrypted_payload and
-// workspace_cloud_environment_variables.encrypted_value) from one KEK version to another. Run:
+// workspace_cloud_secrets.encrypted_value) from one KEK version to another. Run:
 //   bun --env-file=.env.staging run backend/src/credentials/rotate-credential-kek.ts \
 //     --from=v1 --to=v2 [--dry-run]
 //
@@ -36,7 +36,7 @@ function parseArguments(): Arguments {
 /** Every table that holds values encrypted with the credential key, and the column that holds them. */
 const ENCRYPTED_TABLES = [
   { table: "credentials", column: "encrypted_payload" },
-  { table: "workspace_cloud_environment_variables", column: "encrypted_value" },
+  { table: "workspace_cloud_secrets", column: "encrypted_value" },
 ] as const;
 
 async function rotateTable(target: (typeof ENCRYPTED_TABLES)[number], from: string, to: string, dryRun: boolean) {

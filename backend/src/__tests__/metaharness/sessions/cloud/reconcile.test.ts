@@ -141,8 +141,8 @@ describe("reconcileCloudSessions: stuck start attempts", () => {
     expect(db.rpcCalls.map((call) => call.name)).not.toContain("recover_stuck_cloud_start");
   });
 
-  it("ends a first start that has not got going after three minutes, fails its message and records an error", async () => {
-    const db = stuckDb({ sessions: [session("s1", { status: "starting", sandbox_volume: null, attempt_started_at: "2026-11-18T09:56:00.000Z" })], session_inputs: [input("s1", "queued")] });
+  it("ends a first start that has not got going after five minutes, fails its message and records an error", async () => {
+    const db = stuckDb({ sessions: [session("s1", { status: "starting", sandbox_volume: null, attempt_started_at: "2026-11-18T09:54:00.000Z" })], session_inputs: [input("s1", "queued")] });
     const { provider } = fakeProvider();
 
     const result = await reconcileCloudSessions(deps(db, provider));
@@ -153,7 +153,7 @@ describe("reconcileCloudSessions: stuck start attempts", () => {
     expect(errorCodes(db)).toEqual(["cloud_start_timed_out"]);
   });
 
-  it("leaves a first start younger than three minutes", async () => {
+  it("leaves a first start younger than five minutes", async () => {
     const db = stuckDb({ sessions: [session("s1", { status: "starting", attempt_started_at: "2026-11-18T09:58:00.000Z" })] });
     const { provider } = fakeProvider();
 

@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ToolCaller } from "draft-core/tools";
-import { CloudEnvironmentError, checkDestination, checkVariableName } from "../../cloud-environments/validate";
-import { createCloudEnvironment, deleteCloudEnvironment, loadCloudEnvironmentForRun, resolveCloudEnvironmentId, setCloudEnvironmentVariables } from "../../cloud-environments/store";
+import { loadSandboxEnvironment, revealCloudSecret, sandboxEnvironmentVars, setCloudSecrets, unsetCloudSecrets, updateCloudEnvironment } from "../../cloud-environments/store";
+import { CloudEnvironmentError, checkDestination, checkPackages, checkSecretName } from "../../cloud-environments/validate";
 import { createCloudTools } from "../../metaharness/tools/definitions/cloud";
 
 beforeAll(() => {
@@ -18,41 +18,35 @@ function memoryClient() {
   const rows = (name: string) => tables.get(name) ?? tables.set(name, []).get(name)!;
   const from = (table: string) => {
     const filters: Array<(row: Row) => boolean> = [];
-    let op: { kind: "select" } | { kind: "insert"; rows: Row[] } | { kind: "update"; changes: Row } | { kind: "upsert"; rows: Row[]; keys: string[] } | { kind: "delete" } = { kind: "select" };
-    let single: "one" | "maybe" | null = null;
+    let op: "select" | "delete" | "write" = "select";
+    let written: Row[] = [];
+    let maybe = false;
     const run = () => {
-      const all = rows(table);
-      let result: Row[] = [];
-      if (op.kind === "insert" || op.kind === "upsert") {
-        for (const row of op.rows) {
-          const keys = op.kind === "upsert" ? op.keys : ["workspace_id", "name"];
-          const clash = all.find((existing) => keys.every((key) => existing[key] === row[key]) && !existing.deleted_at);
-          if (clash && op.kind === "insert") return { data: null, error: { code: "23505", message: "duplicate" } };
-          if (clash) Object.assign(clash, row);
-          else all.push({ id: randomUUID(), created_at: "t0", updated_at: "t0", deleted_at: null, image_ref: null, image_build_status: null, image_build_error: null, image_dockerfile: null, ...row });
-          result.push(clash ?? all.at(-1)!);
-        }
-      } else {
-        result = all.filter((row) => filters.every((f) => f(row)));
-        if (op.kind === "update") for (const row of result) Object.assign(row, op.changes);
-        if (op.kind === "delete") tables.set(table, all.filter((row) => !result.includes(row)));
-      }
-      const data = single ? result[0] ?? null : result;
-      if (single === "one" && !data) return { data: null, error: { message: "no rows" } };
-      return { data: structuredClone(data), error: null };
+      const result = op === "write" ? written : rows(table).filter((row) => filters.every((f) => f(row)));
+      if (op === "delete") tables.set(table, rows(table).filter((row) => !result.includes(row)));
+      return { data: structuredClone(maybe ? result[0] ?? null : result), error: null };
     };
     const query = {
       select: () => query,
-      insert: (row: Row | Row[]) => ((op = { kind: "insert", rows: [row].flat() }), query),
-      update: (changes: Row) => ((op = { kind: "update", changes }), query),
-      upsert: (input: Row[], options: { onConflict: string }) => ((op = { kind: "upsert", rows: input, keys: options.onConflict.split(",") }), query),
-      delete: () => ((op = { kind: "delete" }), query),
+      insert: (input: Row) => {
+        rows(table).push({ created_at: new Date().toISOString(), ...input });
+        return ((op = "write"), (written = [input]), query);
+      },
+      upsert: (input: Row | Row[], options: { onConflict: string }) => {
+        const keys = options.onConflict.split(",");
+        for (const row of [input].flat()) {
+          const existing = rows(table).find((other) => keys.every((key) => other[key] === row[key]));
+          if (existing) Object.assign(existing, row);
+          else rows(table).push({ ...row });
+        }
+        return ((op = "write"), (written = [input].flat()), query);
+      },
+      delete: () => ((op = "delete"), query),
       eq: (column: string, value: unknown) => (filters.push((row) => row[column] === value), query),
-      is: (column: string, value: unknown) => (filters.push((row) => (row[column] ?? null) === value), query),
       in: (column: string, values: unknown[]) => (filters.push((row) => values.includes(row[column])), query),
       order: () => query,
-      single: () => ((single = "one"), query),
-      maybeSingle: () => ((single = "maybe"), query),
+      limit: () => query,
+      maybeSingle: () => ((maybe = true), query),
       then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve().then(run).then(resolve, reject),
     };
     return query;
@@ -61,8 +55,8 @@ function memoryClient() {
 }
 
 const SECRET = "postgres://reader:sentinel-value-9f3a@db.example.com:5432/app";
-const actor = { workspaceId: "ws-1", userId: "user-1" };
-const person: ToolCaller = { workspaceId: "ws-1", origin: { kind: "person", userId: "user-1", via: "cli" } } as ToolCaller;
+const actor = { workspaceId: "ws-1", userId: "user-1", byAgent: false };
+const person = { workspaceId: "ws-1", onBehalfOf: "user-1", origin: { kind: "person", userId: "user-1", via: "cli" } } as unknown as ToolCaller;
 
 describe("cloud environment validation", () => {
   it("accepts host:port and refuses IPs, wildcards and bad ports", () => {
@@ -72,59 +66,78 @@ describe("cloud environment validation", () => {
     }
   });
 
+  it("takes apt package names and nothing apt would read as something else", () => {
+    expect(checkPackages(["ffmpeg", "libpq-dev", "g++", "python3.11", "ffmpeg"])).toEqual(["ffmpeg", "libpq-dev", "g++", "python3.11"]);
+    for (const bad of ["ffmpeg-", "-o", "a b", "pkg=1.0", "lib*", "$(id)", "FFmpeg", ""]) expect(() => checkPackages([bad])).toThrow(CloudEnvironmentError);
+  });
+
   it("refuses names Draft or the sandbox sets", () => {
-    for (const name of ["DRAFT_RUN_TOKEN", "PATH", "LD_PRELOAD", "CLAUDE_CODE_OAUTH_TOKEN", "1BAD"]) expect(() => checkVariableName(name)).toThrow(CloudEnvironmentError);
-    expect(checkVariableName("DATABASE_URL")).toBe("DATABASE_URL");
+    for (const name of ["DRAFT_RUN_TOKEN", "PATH", "HOME", "LD_PRELOAD", "CLAUDE_CODE_OAUTH_TOKEN", "1BAD"]) expect(() => checkSecretName(name)).toThrow(CloudEnvironmentError);
+    expect(checkSecretName("DATABASE_URL")).toBe("DATABASE_URL");
   });
 });
 
 describe("cloud environment store", () => {
-  it("stores a value encrypted and gives it back only to a run", async () => {
+  it("stores a secret encrypted, reveals it on request and gives it to a sandbox", async () => {
     const { client, tables } = memoryClient();
-    const env = await createCloudEnvironment(client, actor, { name: "prod-ro", destinations: ["db.example.com:5432"] });
-    await setCloudEnvironmentVariables(client, actor, "prod-ro", { DATABASE_URL: SECRET });
-    expect(JSON.stringify(tables.get("workspace_cloud_environment_variables"))).not.toContain("sentinel-value");
-    const resolved = await loadCloudEnvironmentForRun(client, "ws-1", env.id);
-    expect(resolved).toEqual({ id: env.id, name: "prod-ro", destinations: ["db.example.com:5432"], variables: { DATABASE_URL: SECRET } });
+    await updateCloudEnvironment(client, actor, { setupScript: "echo hi", packages: ["ffmpeg"], destinations: ["db.example.com:5432"] });
+    await setCloudSecrets(client, actor, { DATABASE_URL: SECRET });
+    expect(JSON.stringify(tables.get("workspace_cloud_secrets"))).not.toContain("sentinel-value");
+    expect(await revealCloudSecret(client, "ws-1", "DATABASE_URL")).toBe(SECRET);
+    const environment = await loadSandboxEnvironment(client, "ws-1");
+    expect(environment).toEqual({ setupScript: "echo hi", destinations: ["db.example.com:5432"], packages: ["ffmpeg"], secrets: { DATABASE_URL: SECRET } });
+    expect(sandboxEnvironmentVars(environment)).toEqual({ DRAFT_CLOUD_ENV_VARS: JSON.stringify({ DATABASE_URL: SECRET }), DRAFT_EGRESS_DESTINATIONS: "db.example.com:5432", DRAFT_SYSTEM_PACKAGES: "ffmpeg", DRAFT_SETUP_SCRIPT: "echo hi" });
   });
 
-  it("refuses a duplicate name, another workspace's id and a deleted environment", async () => {
+  it("gives a sandbox nothing when nothing is configured, and keeps one workspace's secrets from another", async () => {
     const { client } = memoryClient();
-    const env = await createCloudEnvironment(client, actor, { name: "prod-ro" });
-    await expect(createCloudEnvironment(client, actor, { name: "prod-ro" })).rejects.toMatchObject({ code: "name_taken" });
-    await expect(resolveCloudEnvironmentId(client, "ws-2", env.id)).rejects.toMatchObject({ code: "not_found" });
-    await deleteCloudEnvironment(client, actor, "prod-ro");
-    await expect(resolveCloudEnvironmentId(client, "ws-1", "prod-ro")).rejects.toMatchObject({ code: "not_found" });
-    await expect(loadCloudEnvironmentForRun(client, "ws-1", env.id)).rejects.toMatchObject({ code: "not_found" });
+    await setCloudSecrets(client, actor, { DATABASE_URL: SECRET });
+    expect(await loadSandboxEnvironment(client, "ws-2")).toBeNull();
+    await expect(revealCloudSecret(client, "ws-2", "DATABASE_URL")).rejects.toMatchObject({ code: "not_found" });
+    expect(await unsetCloudSecrets(client, actor, ["DATABASE_URL"])).toEqual({ unset: ["DATABASE_URL"] });
+    expect(await loadSandboxEnvironment(client, "ws-1")).toBeNull();
+  });
+
+  it("keeps the script that a change replaced, and records no change that changes nothing", async () => {
+    const { client, tables } = memoryClient();
+    await updateCloudEnvironment(client, actor, { setupScript: "echo one" });
+    await updateCloudEnvironment(client, actor, { setupScript: "echo two" });
+    await updateCloudEnvironment(client, actor, { setupScript: "echo two" });
+    expect(tables.get("workspace_cloud_environment_changes")!.map((change) => change.previous_setup_script)).toEqual(["", "echo one"]);
   });
 });
 
 describe("cloud tools", () => {
   const byName = (client: SupabaseClient) => new Map(createCloudTools(client).map((tool) => [tool.name, tool]));
 
-  it("offers reads over MCP and never offers a change", () => {
+  it("lets runs read and edit the script and hosts, and only a person's own agent change secrets", () => {
     const tools = byName(memoryClient().client);
-    expect([...tools.values()].filter((tool) => tool.mcp).map((tool) => tool.name).sort()).toEqual(["cloud.list_environments", "cloud.read_environment"]);
-    for (const tool of tools.values()) expect(tool.allowedOrigins).toEqual(["person"]);
+    for (const name of ["cloud.set_secrets", "cloud.unset_secrets"]) {
+      expect(tools.get(name)!.allowedOrigins).toEqual(["person"]);
+      expect(tools.get(name)!.ownAgentOnly).toBe(true);
+    }
+    for (const name of ["cloud.read_environment", "cloud.update_environment"]) {
+      expect(tools.get(name)!.allowedOrigins.length).toBeGreaterThan(1);
+      expect(tools.get(name)!.ownAgentOnly).toBeFalsy();
+    }
   });
 
-  it("never returns or audits a value", async () => {
-    const { client } = memoryClient();
-    const tools = byName(client);
-    await tools.get("cloud.create_environment")!.run(person, { name: "prod-ro" });
-    const input = tools.get("cloud.set_variables")!.parse({ environment: "prod-ro", variables: { DATABASE_URL: SECRET } });
+  it("never returns or audits a secret's value", async () => {
+    const tools = byName(memoryClient().client);
+    const input = tools.get("cloud.set_secrets")!.parse({ secrets: { DATABASE_URL: SECRET } });
     if (!input.ok) throw new Error("invalid input");
-    const set = await tools.get("cloud.set_variables")!.run(person, input.value);
-    const read = await tools.get("cloud.read_environment")!.run(person, { environment: "prod-ro" });
-    const list = await tools.get("cloud.list_environments")!.run(person, {});
-    const audit = tools.get("cloud.set_variables")!.auditArguments(input.value);
-    for (const shown of [set, read, list, audit]) expect(JSON.stringify(shown)).not.toContain("sentinel-value");
-    expect(audit).toEqual({ environment: "prod-ro", names: ["DATABASE_URL"] });
-    expect(read).toMatchObject({ status: "ok", output: { variables: [{ name: "DATABASE_URL" }] } });
+    const set = await tools.get("cloud.set_secrets")!.run(person, input.value);
+    const read = await tools.get("cloud.read_environment")!.run(person, {});
+    const audit = tools.get("cloud.set_secrets")!.auditArguments(input.value);
+    for (const shown of [set, read, audit]) expect(JSON.stringify(shown)).not.toContain("sentinel-value");
+    expect(audit).toEqual({ names: ["DATABASE_URL"] });
+    expect(read).toMatchObject({ status: "ok", output: { secrets: [{ name: "DATABASE_URL" }] } });
   });
 
   it("turns a store refusal into a tool refusal", async () => {
     const tools = byName(memoryClient().client);
-    expect(await tools.get("cloud.read_environment")!.run(person, { environment: "missing" })).toMatchObject({ status: "refused", code: "not_found" });
+    const input = tools.get("cloud.set_secrets")!.parse({ secrets: { PATH: "x" } });
+    if (!input.ok) throw new Error("invalid input");
+    expect(await tools.get("cloud.set_secrets")!.run(person, input.value)).toMatchObject({ status: "refused" });
   });
 });

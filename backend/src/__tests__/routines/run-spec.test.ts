@@ -48,6 +48,7 @@ describe("routine permissions", () => {
     { tool: "routines.create", limits: { maxPerRun: 5 } }, { tool: "routines.update" }, { tool: "routines.delete" },
     { tool: "routines.list" }, { tool: "routines.run" }, { tool: "routines.runs" },
     { tool: "rooms.list" }, { tool: "rooms.read" }, { tool: "people.find" }, { tool: "sessions.list" }, { tool: "sessions.read" }, { tool: "sessions.start" }, { tool: "sessions.inspect" }, { tool: "sessions.send" },
+    { tool: "cloud.read_environment" }, { tool: "cloud.update_environment" },
   ];
 
   it("lets a routine post and add files only in the Draft channels it names", () => {

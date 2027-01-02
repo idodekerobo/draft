@@ -15,8 +15,7 @@ import type { CloudSeed, CloudStartInput } from "./parse-start";
 import { loadRoutineRunSource, type RoutineRunSource } from "./routine-seed";
 import { discardSnapshot } from "./snapshot-seed";
 import { hasActiveGithubConnection } from "../../tools/definitions/github";
-import { loadCloudEnvironmentForRun, resolveCloudEnvironmentId, type ResolvedCloudEnvironment } from "../../../cloud-environments/store";
-import { CloudEnvironmentError } from "../../../cloud-environments/validate";
+import { loadSandboxEnvironment, type SandboxEnvironment } from "../../../cloud-environments/store";
 import type { SeedSpec } from "../../../sandbox/host/config";
 
 /** The volume that holds the workspace and HOME, so a sleeping session keeps its files. */
@@ -67,7 +66,7 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
   // A snapshot's session id is its object key's, so the upload sits under the session that starts from it.
   const sessionId = deps.admittedSessionId ?? (seed.kind === "snapshot" ? seed.sessionId : input.startRequestId ?? newId());
   const runId = newId();
-  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}), network: input.network, runtime: "cloud", ...(input.cloudEnvironment ? { cloudEnvironment: input.cloudEnvironment } : {}) }, input.firstMessage ?? "");
+  const fingerprint = startFingerprint({ seed, harness: input.harness, model: input.model, effort: input.reasoningEffort, permissionMode: input.permissionMode ?? null, ...(input.approvalMode ? { approvalMode: input.approvalMode } : {}), network: input.network, runtime: "cloud" }, input.firstMessage ?? "");
   if (input.firstMessage !== undefined) {
     if (input.startRequestId !== sessionId) return { ok: false, status: 409, error: "start_request_conflict" };
     try {
@@ -108,18 +107,6 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
     routineSource = loaded.source;
   }
 
-  // Pinned to an id before any row exists, so a renamed or deleted environment cannot change what the session gets.
-  let cloudEnvironmentId: string | null = null;
-  if (input.cloudEnvironment) {
-    try {
-      cloudEnvironmentId = await resolveCloudEnvironmentId(client, workspaceId, input.cloudEnvironment);
-    } catch (cause) {
-      if (cause instanceof CloudEnvironmentError) return { ok: false, status: 404, error: "cloud_environment_not_found" };
-      await recordError({ client, workspaceId, operation: "session", code: "cloud_environment_lookup_failed", message: "Reading the cloud environment of a new session failed", error: cause });
-      return { ok: false, status: 502, error: START_FAILED };
-    }
-  }
-
   // Checked before any row exists, so a workspace without a login for the harness gets no empty, ended session.
   const reserved = await reserveCloudCredential(client, workspaceId, input.harness, runId, ownerUserId, resolveCredential);
   if (!reserved.ok) {
@@ -149,7 +136,6 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       execution_target: "sandbox",
       adapter_id: requireInteractiveAdapter(input.harness).id,
       status: "starting",
-      ...(cloudEnvironmentId ? { cloud_environment_id: cloudEnvironmentId } : {}),
     };
   if (deps.admittedSessionId) {
     // Its row and first message were stored when it was admitted.
@@ -245,19 +231,16 @@ export async function beginCloudSession(input: CloudStartInput, deps: StartCloud
       return abandon({ status: 502, response: START_FAILED, code: "snapshot_link_failed", operation: "session", message: "Creating the download link of the folder snapshot failed", cause });
     }
 
-    let cloudEnvironment: ResolvedCloudEnvironment | null = null;
-    if (cloudEnvironmentId) {
-      try {
-        cloudEnvironment = await loadCloudEnvironmentForRun(client, workspaceId, cloudEnvironmentId);
-      } catch (cause) {
-        const known = cause instanceof CloudEnvironmentError;
-        return abandon({ status: known ? 409 : 502, response: known ? "cloud_environment_unavailable" : START_FAILED, code: "cloud_environment_unavailable", operation: "session", message: known ? cause.message : "Reading the cloud environment of a new session failed", cause: known ? undefined : cause, refusal: known });
-      }
+    let environment: SandboxEnvironment | null;
+    try {
+      environment = await loadSandboxEnvironment(client, workspaceId);
+    } catch (cause) {
+      return abandon({ status: 502, response: START_FAILED, code: "cloud_environment_unreadable", operation: "session", message: "Reading the cloud environment of a new session failed", cause });
     }
 
     let created: SandboxRef;
     try {
-      const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network: input.network, cloudEnvironment }, deps);
+      const env = cloudRunEnv({ sessionId, workspaceId, runId, credential, seed: hostSeed, githubConnected: await hasActiveGithubConnection(deps.client, workspaceId), network: input.network, environment }, deps);
       created = await provider.create({ runId, env, metadata: { session_id: sessionId, run_id: runId, kind: "cloud_session" }, volume: { sizeGb: CLOUD_VOLUME_GB } });
     } catch (cause) {
       return abandon({ status: 502, response: START_FAILED, code: "sandbox_create_failed", operation: "execution", message: "Creating the sandbox of a cloud session failed", cause });

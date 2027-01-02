@@ -32,8 +32,6 @@ export interface CloudStartInput {
   approvalMode?: string;
   network: "restricted" | "open";
   seed: CloudSeed;
-  /** The Workspace Cloud Environment the start names, by name or id. Resolved and pinned to an id when the session is created. */
-  cloudEnvironment?: string;
 }
 
 export type CloudStartParse = { ok: true; input: CloudStartInput } | { ok: false; error: string };
@@ -72,14 +70,11 @@ export function parseCloudStart(body: Record<string, unknown>, owner: { workspac
   const network = body.network ?? "restricted";
   if (network !== "restricted" && network !== "open") return refuse("invalid_network");
 
-  const cloudEnvironment = body.cloudEnvironment;
-  if (cloudEnvironment !== undefined && cloudEnvironment !== null && (typeof cloudEnvironment !== "string" || cloudEnvironment.length === 0 || cloudEnvironment.length > 100)) return refuse("invalid_cloud_environment");
-
   const seed = parseSeed(body.seed, body.sessionId, owner.workspaceId);
   if (!seed.ok) return seed;
   return {
     ok: true,
-    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, deferFirstMessage: body.deferFirstMessage === true, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), ...(typeof approvalMode === "string" ? { approvalMode } : {}), network, seed: seed.seed, ...(typeof cloudEnvironment === "string" ? { cloudEnvironment } : {}) },
+    input: { workspaceId: owner.workspaceId, ownerUserId: owner.ownerUserId, harness, model, reasoningEffort, ...(first?.ok ? { firstMessage: first.text, deferFirstMessage: body.deferFirstMessage === true, startRequestId: body.startRequestId as string } : {}), ...(typeof permissionMode === "string" ? { permissionMode } : {}), ...(typeof approvalMode === "string" ? { approvalMode } : {}), network, seed: seed.seed },
   };
 }
 

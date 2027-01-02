@@ -137,6 +137,7 @@ export type WorkspaceEventType =
   | "person_rejected"
   | "person_updated"
   | "skill_added"
+  | "cloud_environment_changed"
   | "skill_updated"
   | "skill_deleted"
   | "connection_requested"

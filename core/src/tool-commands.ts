@@ -67,23 +67,14 @@ export const TOOL_COMMANDS: Record<DraftToolName, string | null> = {
   "webhooks.list": "webhooks list",
   "webhooks.create": "webhooks create",
   "webhooks.revoke": "webhooks revoke",
-  "cloud.list_environments": "cloud env list",
   "cloud.read_environment": "cloud env show",
-  "cloud.create_environment": "cloud env create",
   "cloud.update_environment": "cloud env update",
-  "cloud.delete_environment": "cloud env delete",
-  "cloud.set_variables": "cloud env vars set",
-  "cloud.unset_variables": "cloud env vars unset",
+  "cloud.set_secrets": "cloud secrets set",
+  "cloud.unset_secrets": "cloud secrets unset",
 };
 
 /**
  * Where the MCP and the CLI disagree today. Each entry is a gap to close or a decision to make. The parity test
  * fails when a tool disagrees and is not listed here, and when a listed tool no longer disagrees.
  */
-export const PARITY_GAPS: Partial<Record<DraftToolName, string>> = {
-  "cloud.create_environment": "By decision, a cloud environment changes only from the CLI or Home (with approval), never over MCP.",
-  "cloud.update_environment": "By decision, a cloud environment changes only from the CLI or Home (with approval), never over MCP.",
-  "cloud.delete_environment": "By decision, a cloud environment changes only from the CLI or Home (with approval), never over MCP.",
-  "cloud.set_variables": "By decision, secrets are set only from the CLI or Home (with approval), never over MCP.",
-  "cloud.unset_variables": "By decision, secrets are changed only from the CLI or Home (with approval), never over MCP.",
-};
+export const PARITY_GAPS: Partial<Record<DraftToolName, string>> = {};

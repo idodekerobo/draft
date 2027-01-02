@@ -1,14 +1,14 @@
-/** The checks a Workspace Cloud Environment's fields pass before they are stored. */
+/** The checks a cloud environment's fields pass before they are stored. */
 
-export const ENVIRONMENT_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
-export const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
-export const MAX_VARIABLES = 100;
+export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+export const MAX_SECRETS = 100;
 export const MAX_VALUE_BYTES = 32 * 1024;
 export const MAX_DESTINATIONS = 50;
-export const MAX_DOCKERFILE_BYTES = 64 * 1024;
+export const MAX_SCRIPT_BYTES = 64 * 1024;
+export const MAX_PACKAGES = 50;
 
-/** Names Draft or the sandbox sets itself. A variable may not replace them. */
-const RESERVED_NAMES = new Set(["PATH", "HOME", "USER", "SHELL", "NODE_OPTIONS", "BUN_OPTIONS", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_AUTH_JSON", "CODEX_HOME"]);
+/** Names Draft or the sandbox sets itself. A secret may not replace them. */
+const RESERVED_NAMES = new Set(["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TZ", "NODE_OPTIONS", "BUN_OPTIONS", "BASH_ENV", "ENV", "CLAUDE_CODE_OAUTH_TOKEN", "CODEX_AUTH_JSON", "CODEX_HOME"]);
 const RESERVED_PREFIXES = ["DRAFT_", "LD_"];
 
 export class CloudEnvironmentError extends Error {
@@ -20,21 +20,17 @@ export class CloudEnvironmentError extends Error {
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 
-export function checkEnvironmentName(name: string): string {
-  if (!ENVIRONMENT_NAME.test(name)) throw new CloudEnvironmentError("invalid_name", "A cloud environment name is up to 40 lowercase letters, digits, - or _.");
-  return name;
-}
-
-export function checkVariableName(name: string): string {
-  if (!VARIABLE_NAME.test(name)) throw new CloudEnvironmentError("invalid_variable", `"${name.slice(0, 40)}" is not a variable name: letters, digits and _, not starting with a digit.`);
+export function checkSecretName(name: string): string {
+  if (!SECRET_NAME.test(name)) throw new CloudEnvironmentError("invalid_secret", `"${name.slice(0, 40)}" is not a secret name: letters, digits and _, not starting with a digit.`);
   if (RESERVED_NAMES.has(name) || RESERVED_PREFIXES.some((prefix) => name.startsWith(prefix))) {
-    throw new CloudEnvironmentError("reserved_variable", `${name} is set by Draft or the sandbox, so it cannot be a cloud environment variable.`);
+    throw new CloudEnvironmentError("reserved_secret", `${name} is set by Draft or the sandbox, so it cannot be a secret.`);
   }
   return name;
 }
 
-/** A value is never echoed in an error, so the message names only the variable. */
-export function checkVariableValue(name: string, value: string): string {
+/** A value is never echoed in an error, so the message names only the secret. */
+export function checkSecretValue(name: string, value: string): string {
+  if (value.length === 0) throw new CloudEnvironmentError("invalid_value", `The value of ${name} is empty.`);
   if (value.includes("\u0000")) throw new CloudEnvironmentError("invalid_value", `The value of ${name} contains a NUL character.`);
   if (bytes(value) > MAX_VALUE_BYTES) throw new CloudEnvironmentError("value_too_large", `The value of ${name} is over ${MAX_VALUE_BYTES / 1024} KB.`);
   return value;
@@ -57,9 +53,21 @@ export function checkDestinations(entries: readonly string[]): string[] {
   return [...new Set(entries.map(checkDestination))];
 }
 
-export function checkDockerfile(text: string | null): string | null {
-  if (text === null) return null;
-  if (text.includes("\u0000")) throw new CloudEnvironmentError("invalid_dockerfile", "The Dockerfile contains a NUL character.");
-  if (bytes(text) > MAX_DOCKERFILE_BYTES) throw new CloudEnvironmentError("dockerfile_too_large", `The Dockerfile is over ${MAX_DOCKERFILE_BYTES / 1024} KB.`);
-  return text;
+// A Debian package name. A trailing "-" would tell apt to remove the package instead.
+const PACKAGE = /^[a-z0-9][a-z0-9+.-]{0,99}(?<!-)$/;
+
+export function checkPackages(entries: readonly string[]): string[] {
+  if (entries.length > MAX_PACKAGES) throw new CloudEnvironmentError("too_many_packages", `A cloud environment installs up to ${MAX_PACKAGES} packages.`);
+  return [...new Set(entries.map((entry) => {
+    const name = entry.trim();
+    if (!PACKAGE.test(name)) throw new CloudEnvironmentError("invalid_package", `"${entry.slice(0, 80)}" is not a package name. Use the apt name, for example ffmpeg.`);
+    return name;
+  }))];
+}
+
+export function checkSetupScript(text: string): string {
+  const script = text.replace(/\r\n/g, "\n");
+  if (script.includes("\u0000")) throw new CloudEnvironmentError("invalid_script", "The setup script contains a NUL character.");
+  if (bytes(script) > MAX_SCRIPT_BYTES) throw new CloudEnvironmentError("script_too_large", `The setup script is over ${MAX_SCRIPT_BYTES / 1024} KB.`);
+  return script;
 }

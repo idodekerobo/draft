@@ -54,7 +54,7 @@ export function createRunGateway(deps: RunGatewayDeps) {
     return {
       deps: { ...userInvokeDeps(deps.client, deps.registry, sessionId ?? undefined), now: deps.now },
       caller: { ...personCaller({ userId: run.onBehalfOf, workspaceId: run.workspaceId, via: "mcp" }), requestingRun, ...(sessionId ? { sessionId } : {}) },
-      tools: deps.registry.listForUser().filter((tool) => tool.mcp && !runTools.has(tool.name)),
+      tools: deps.registry.listForUser().filter((tool) => tool.mcp && !tool.ownAgentOnly && !runTools.has(tool.name)),
     };
   }
 

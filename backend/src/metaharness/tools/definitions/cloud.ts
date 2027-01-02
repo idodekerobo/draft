@@ -1,22 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import {
-  createCloudEnvironment,
-  deleteCloudEnvironment,
-  listCloudEnvironments,
-  readCloudEnvironment,
-  setCloudEnvironmentVariables,
-  unsetCloudEnvironmentVariables,
-  updateCloudEnvironment,
-} from "../../../cloud-environments/store";
+import { ANY_RUN, callerRun, requestingRunOf, type ToolCaller } from "draft-core/tools";
+import { noticeAgentChange } from "../../../cloud-environments/notice";
+import { readCloudEnvironment, setCloudSecrets, unsetCloudSecrets, updateCloudEnvironment, type CloudActor } from "../../../cloud-environments/store";
 import { CloudEnvironmentError } from "../../../cloud-environments/validate";
-import { defineTool, refuse, type ToolHandlerResult } from "../tool-registry";
-import { requireUser } from "./shared";
+import { defineTool, refuse, type ToolEvent, type ToolHandlerResult } from "../tool-registry";
 
-const EXEMPT = "A cloud environment is workspace configuration with its own updated_at and updated_by; it adds no workspace event";
-const environment = z.string().min(1).max(100).describe("The cloud environment's name or id.");
-const destinations = z.array(z.string().max(300)).max(50).describe("host:port entries a cloud session using it may reach on the restricted network, for example db.example.com:5432.");
-const dockerfile = z.string().max(65_536).nullable().describe("Dockerfile text for a custom image. Saved only: sessions still boot Draft's image. null clears it.");
+const setupScript = z.string().max(65_536).describe(
+  "The whole setup script, replacing the old one (empty clears it). Bash. It runs in each sandbox before the agent starts, as a normal user with no root, so apt-get does not work here (use system_packages): install into $HOME/.local/bin. It has 5 minutes, gets the secrets as env vars, and must be safe to run twice.",
+);
+const destinations = z.array(z.string().max(300)).max(50).describe(
+  "The whole list of host:port entries, replacing the old one, that sandboxes on the restricted network may also reach, for example db.example.com:5432. Add the hosts the setup script downloads from. Common hosts such as GitHub, npm and PyPI are already allowed: cloud.read_environment lists them.",
+);
+
+const packages = z.array(z.string().max(100)).max(50).describe(
+  "The whole list of apt packages, replacing the old one, that Draft installs as root when a sandbox starts, for example [\"ffmpeg\", \"jq\"]. The image is Debian bookworm. Package names only.",
+);
 
 async function handled(run: () => Promise<unknown>): Promise<ToolHandlerResult> {
   try {
@@ -27,63 +26,68 @@ async function handled(run: () => Promise<unknown>): Promise<ToolHandlerResult> 
   }
 }
 
+/** A person's own click in the web or desktop app is theirs. Every other call was made by an agent. */
+function actorOf(caller: ToolCaller): CloudActor {
+  if (!caller.onBehalfOf) throw new CloudEnvironmentError("no_person", "This run acts for no person, so it cannot change the cloud environment.");
+  const { origin } = caller;
+  const inApp = origin.kind === "person" && !requestingRunOf(caller) && (origin.via === "web_app" || origin.via === "desktop_app");
+  return { workspaceId: caller.workspaceId, userId: caller.onBehalfOf, byAgent: !inApp };
+}
+
+const changeEvent = (summary: string): ToolEvent => ({ type: "cloud_environment_changed", summary });
+
 /**
- * Workspace Cloud Environments: what a cloud session may reach and the env vars it gets. Reads go everywhere a person's
- * tools go. Changes are person-only, never over MCP, and Home asks the person first. No tool ever returns a value.
+ * The workspace's cloud environment: the setup script, allowed hosts and secrets of every sandbox that works for it.
+ * Any agent reads it and edits the script and hosts. Secrets are changed only by a person's own agent, never by one
+ * running in a sandbox, and no tool ever returns a value.
  */
 export function createCloudTools(client: SupabaseClient) {
-  const list = defineTool({
-    name: "cloud.list_environments", mcp: true, allowedOrigins: ["person"],
-    input: z.object({}),
-    description: "List the workspace's cloud environments: their names, the destinations they allow and the names of their variables. Values are never shown. Start a cloud session with one by passing its name as cloud_environment to sessions.start.",
-    handler: ({ caller }) => handled(() => listCloudEnvironments(client, requireUser(caller, "cloud.list_environments").workspaceId)),
-  });
-
   const read = defineTool({
-    name: "cloud.read_environment", mcp: true, allowedOrigins: ["person"],
-    input: z.object({ environment }),
-    description: "Read one cloud environment: its destinations, variable names (never values) and saved image Dockerfile.",
-    handler: ({ input, caller }) => handled(() => readCloudEnvironment(client, requireUser(caller, "cloud.read_environment").workspaceId, input.environment)),
-  });
-
-  const create = defineTool({
-    name: "cloud.create_environment", eventExempt: EXEMPT, mcp: false, allowedOrigins: ["person"],
-    input: z.object({ name: z.string().max(40).describe("A short name: lowercase letters, digits, - and _."), destinations: destinations.optional(), dockerfile: dockerfile.optional() }),
-    description: "Create a cloud environment for the workspace. Add its variables with cloud.set_variables.",
-    auditArguments: (input) => ({ name: input.name, destinations: input.destinations ?? [], dockerfile_bytes: input.dockerfile?.length ?? 0 }),
-    handler: ({ input, caller }) => handled(() => createCloudEnvironment(client, requireUser(caller, "cloud.create_environment"), { name: input.name, destinations: input.destinations, dockerfile: input.dockerfile })),
+    name: "cloud.read_environment", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
+    input: z.object({}),
+    description: "Read the workspace's cloud environment: the setup script, the system packages, the allowed hosts, the names of the secrets (never their values) and what every sandbox already has (built_in). It applies to every cloud session, Home's computer and routine run. Each secret is an env var of that name inside those sandboxes.",
+    handler: ({ caller }) => handled(() => readCloudEnvironment(client, caller.workspaceId)),
   });
 
   const update = defineTool({
-    name: "cloud.update_environment", eventExempt: EXEMPT, mcp: false, allowedOrigins: ["person"],
-    input: z.object({ environment, name: z.string().max(40).optional().describe("A new name."), destinations: destinations.optional(), dockerfile: dockerfile.optional() }),
-    description: "Change a cloud environment's name, destinations or saved Dockerfile. Only the fields given change. Sessions that use it pick up the change when they next wake.",
-    auditArguments: (input) => ({ environment: input.environment, name: input.name, destinations: input.destinations, dockerfile_bytes: input.dockerfile === undefined ? undefined : (input.dockerfile?.length ?? 0) }),
-    handler: ({ input, caller }) => handled(() => updateCloudEnvironment(client, requireUser(caller, "cloud.update_environment"), input.environment, { name: input.name, destinations: input.destinations, dockerfile: input.dockerfile })),
+    name: "cloud.update_environment", mcp: true, allowedOrigins: ["person", ...ANY_RUN],
+    input: z.object({ setup_script: setupScript.optional(), system_packages: packages.optional(), allowed_destinations: destinations.optional() }),
+    description: "Change the setup script, system packages or allowed hosts of the workspace's cloud environment. Read it first with cloud.read_environment and send the whole new value of what you change. It affects every teammate's sandboxes. A running session gets the change the next time it wakes. It cannot set secrets.",
+    auditArguments: (input) => ({ setup_script_bytes: input.setup_script?.length, system_packages: input.system_packages, allowed_destinations: input.allowed_destinations }),
+    event: (input) => changeEvent(`Changed the cloud environment's ${[input.setup_script !== undefined ? "setup script" : "", input.system_packages !== undefined ? "system packages" : "", input.allowed_destinations !== undefined ? "allowed hosts" : ""].filter(Boolean).join(" and ")}`),
+    handler: ({ input, caller }) => handled(async () => {
+      const actor = actorOf(caller);
+      const before = await readCloudEnvironment(client, actor.workspaceId);
+      const after = await updateCloudEnvironment(client, actor, { setupScript: input.setup_script, packages: input.system_packages, destinations: input.allowed_destinations });
+      // A cloud session or a routine has nobody watching it, so the team is told. Home asks in front of a person.
+      const unattended = callerRun(caller)?.kind === "routine" ? callerRun(caller)!.id : caller.requestingRun?.id;
+      const changed = [
+        ...(after.setup_script !== before.setup_script ? ["setup script"] : []),
+        ...(after.allowed_destinations.join() !== before.allowed_destinations.join() ? ["allowed hosts"] : []),
+        ...(after.system_packages.join() !== before.system_packages.join() ? ["system packages"] : []),
+      ].join(" and ");
+      if (unattended && changed) await noticeAgentChange(client, { ...actor, runId: unattended, changed });
+      return after;
+    }),
   });
 
-  const remove = defineTool({
-    name: "cloud.delete_environment", eventExempt: EXEMPT, mcp: false, allowedOrigins: ["person"], destructive: true,
-    input: z.object({ environment }),
-    description: "Delete a cloud environment and its variables. A sleeping session that used it can no longer wake.",
-    handler: ({ input, caller }) => handled(() => deleteCloudEnvironment(client, requireUser(caller, "cloud.delete_environment"), input.environment)),
-  });
-
-  const setVariables = defineTool({
-    name: "cloud.set_variables", eventExempt: EXEMPT, mcp: false, allowedOrigins: ["person"],
-    input: z.object({ environment, variables: z.record(z.string(), z.string()).describe("Names and values to add or replace.") }),
-    description: "Add or replace env vars of a cloud environment. Values are encrypted and never shown again. Cloud sessions that use it get them when they next start or wake.",
+  const setSecrets = defineTool({
+    name: "cloud.set_secrets", mcp: true, ownAgentOnly: true, allowedOrigins: ["person"],
+    input: z.object({ secrets: z.record(z.string(), z.string()).describe("Env var names and values to add or replace, for example {\"SUPABASE_ACCESS_TOKEN\": \"…\"}.") }),
+    description: "Add or replace secrets of the workspace's cloud environment. Values are encrypted and no tool returns them. A value passed here goes through the model and the local transcript, so prefer asking the person to run `draft cloud secrets set NAME`, which takes the value at a hidden prompt.",
     // The audit row keeps the names only: a value never leaves this call.
-    auditArguments: (input) => ({ environment: input.environment, names: Object.keys(input.variables) }),
-    handler: ({ input, caller }) => handled(() => setCloudEnvironmentVariables(client, requireUser(caller, "cloud.set_variables"), input.environment, input.variables)),
+    auditArguments: (input) => ({ names: Object.keys(input.secrets) }),
+    event: (input) => changeEvent(`Set the cloud secrets ${Object.keys(input.secrets).join(", ")}`),
+    handler: ({ input, caller }) => handled(() => setCloudSecrets(client, actorOf(caller), input.secrets)),
   });
 
-  const unsetVariables = defineTool({
-    name: "cloud.unset_variables", eventExempt: EXEMPT, mcp: false, allowedOrigins: ["person"], destructive: true,
-    input: z.object({ environment, names: z.array(z.string().max(128)).min(1).max(100) }),
-    description: "Remove env vars from a cloud environment.",
-    handler: ({ input, caller }) => handled(() => unsetCloudEnvironmentVariables(client, requireUser(caller, "cloud.unset_variables"), input.environment, input.names)),
+  const unsetSecrets = defineTool({
+    name: "cloud.unset_secrets", mcp: true, ownAgentOnly: true, allowedOrigins: ["person"], destructive: true,
+    input: z.object({ names: z.array(z.string().max(128)).min(1).max(100) }),
+    description: "Remove secrets from the workspace's cloud environment.",
+    event: (input) => changeEvent(`Removed the cloud secrets ${input.names.join(", ")}`),
+    handler: ({ input, caller }) => handled(() => unsetCloudSecrets(client, actorOf(caller), input.names)),
   });
 
-  return [list, read, create, update, remove, setVariables, unsetVariables];
+  return [read, update, setSecrets, unsetSecrets];
 }

@@ -27,12 +27,11 @@ async function lead(): Promise<{ workspaceId: string; ownerId: string; leadId: s
   return { workspaceId, ownerId, leadId: row.id };
 }
 
-async function admit(f: { workspaceId: string; ownerId: string; leadId: string }, input: { requestId: string; team?: string | null; source?: unknown; summary?: string; cloudEnvironmentId?: string }) {
+async function admit(f: { workspaceId: string; ownerId: string; leadId: string }, input: { requestId: string; team?: string | null; source?: unknown; summary?: string }) {
   const id = randomUUID();
   const session = {
     id, harness: "claude", model: null, reasoning_effort: null, host_id: `cloud:${id}`, git_remote: null, folder_name: null,
     title: "t", seed: { kind: "empty" }, execution_target: "sandbox", adapter_id: "claude-terminal", task_summary: input.summary ?? "Do it",
-    ...(input.cloudEnvironmentId ? { cloud_environment_id: input.cloudEnvironmentId } : {}),
   };
   const [row] = await db()<[{ result: { session_id: string; input_id: string; existing: boolean; team: string | null } }]>`
     select admit_delegated_session(
@@ -71,52 +70,5 @@ describeWithDatabase("admit_delegated_session teams and sources", () => {
     expect(again).toMatchObject({ session_id: first.session_id, existing: true });
     await expect(admit(f, { requestId: "r1", team: "other" })).rejects.toThrow(/request_conflict/);
     await expect(admit(f, { requestId: "r1", team: "memo", summary: "Something else" })).rejects.toThrow(/request_conflict/);
-  });
-});
-
-async function failure(run: () => Promise<unknown>): Promise<string> {
-  try {
-    await run();
-  } catch (error) {
-    return String(error);
-  }
-  return "no error";
-}
-
-async function cloudEnvironment(workspaceId: string, name = "prod-ro"): Promise<string> {
-  const [row] = await db()<[{ id: string }]>`insert into workspace_cloud_environments (workspace_id, name) values (${workspaceId}, ${name}) returning id`;
-  return row.id;
-}
-
-describeWithDatabase("workspace cloud environments", () => {
-  test("keeps names unique among live environments only, and checks names", async () => {
-    const f = await lead();
-    const first = await cloudEnvironment(f.workspaceId);
-    expect(await failure(() => cloudEnvironment(f.workspaceId))).toMatch(/duplicate key/);
-    await db()`update workspace_cloud_environments set deleted_at = now() where id = ${first}`;
-    expect(await cloudEnvironment(f.workspaceId)).toBeString();
-    expect(await failure(() => cloudEnvironment(f.workspaceId, "Bad Name"))).toMatch(/check constraint/);
-    expect(await failure(async () => db()`insert into workspace_cloud_environment_variables (workspace_id, cloud_environment_id, name, encrypted_value, encryption_key_version) values (${f.workspaceId}, ${first}, '1BAD', decode('00', 'hex'), 'v2')`)).toMatch(/check constraint/);
-  });
-
-  test("a delegated session pins its environment, and a retry naming another one is a conflict", async () => {
-    const f = await lead();
-    const env = await cloudEnvironment(f.workspaceId);
-    const other = await cloudEnvironment(f.workspaceId, "other");
-    const admitted = await admit(f, { requestId: "r1", cloudEnvironmentId: env });
-    const [session] = await db()<[{ cloud_environment_id: string | null }]>`select cloud_environment_id from sessions where id = ${admitted.session_id}`;
-    expect(session.cloud_environment_id).toBe(env);
-    expect(await admit(f, { requestId: "r1", cloudEnvironmentId: env })).toMatchObject({ session_id: admitted.session_id, existing: true });
-    await expect(admit(f, { requestId: "r1", cloudEnvironmentId: other })).rejects.toThrow(/request_conflict/);
-  });
-
-  test("a person's cloud session pins its environment", async () => {
-    const f = await lead();
-    const env = await cloudEnvironment(f.workspaceId);
-    const id = randomUUID();
-    const fields = { id, workspace_id: f.workspaceId, owner_user_id: f.ownerId, host_id: `cloud:${id}`, harness: "claude", execution_target: "sandbox", adapter_id: "claude-terminal", seed: { kind: "empty" }, cloud_environment_id: env };
-    await db()`select create_interactive_session(${JSON.stringify(fields)}::text::jsonb, null, ${"f".repeat(64)})`;
-    const [session] = await db()<[{ cloud_environment_id: string | null }]>`select cloud_environment_id from sessions where id = ${id}`;
-    expect(session.cloud_environment_id).toBe(env);
   });
 });
