@@ -22,7 +22,7 @@ const CODEX_WORK_DIR = "/home/agent/work";
  */
 export function codexConfigToml(options: { mcpUrl: string | null; webSearch: boolean }): string {
   // A top-level key must come before any table.
-  return [...(options.webSearch ? ['web_search = "live"'] : []), "[features]\napps = false\n", ...(options.mcpUrl ? [codexMcpConfigToml(options.mcpUrl)] : [])].join("\n");
+  return [...(options.webSearch ? ['web_search = "live"'] : []), "[features]\napps = false\n", '[shell_environment_policy]\ninherit = "all"\nignore_default_excludes = true\n', ...(options.mcpUrl ? [codexMcpConfigToml(options.mcpUrl)] : [])].join("\n");
 }
 
 export function codexMcpConfigToml(mcpUrl: string): string {

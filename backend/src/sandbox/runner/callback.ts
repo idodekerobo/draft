@@ -2,6 +2,7 @@ import { chmodSync, chownSync, closeSync, fsyncSync, mkdirSync, openSync, rename
 import { dirname } from "node:path";
 import type { RunnerFailureCode } from "draft-core/harnesses/types";
 import type { RunUsage } from "draft-core/run-usage";
+import { maskSecrets } from "draft-core/host/secret-mask";
 import { runnerLog, sanitizeReason } from "./log";
 
 const OUTPUT_PATH = "/run/output/result.json";
@@ -30,6 +31,13 @@ function atomicWriteJson(path: string, value: unknown): void {
   renameSync(temp, path);
 }
 
+let setupFailure: { exitCode: number | null; timedOut: boolean; tail: string } | null = null;
+
+/** Sent with the run's result, so the backend can keep the failure. */
+export function setSetupFailure(failure: NonNullable<typeof setupFailure>): void {
+  setupFailure = failure;
+}
+
 export async function callback(
   url: string,
   token: string,
@@ -55,14 +63,16 @@ export async function callback(
           "x-draft-run-id": runId,
           "x-draft-bundle-hash": bundleHash,
         },
-        body: JSON.stringify({
+        // Masked here, so no result or transcript line carries a secret back.
+        body: maskSecrets(JSON.stringify({
           run_id: runId,
           bundle_hash: bundleHash,
           result: body,
           ...(transcript !== undefined ? { transcript } : {}),
           ...(authJson ? { auth_json: authJson } : {}),
           ...(usage ? { usage } : {}),
-        }),
+          ...(setupFailure ? { setup_failure: setupFailure } : {}),
+        })),
         signal: AbortSignal.timeout(15_000),
       });
       response.body?.cancel().catch(() => undefined);

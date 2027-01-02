@@ -36,6 +36,8 @@ export function codexSessionConfigToml(config: CodexSessionConfig): string {
     "",
     "[shell_environment_policy]",
     'inherit = "all"',
+    // The workspace's secrets are often named *KEY* or *TOKEN*, which Codex would otherwise leave out.
+    "ignore_default_excludes = true",
     // Draft's own secrets, by name. A broad pattern such as *KEY* would also hide the workspace's cloud environment
     // variables, which are there for the commands to use.
     'exclude = ["DRAFT_*TOKEN*", "DRAFT_SEED", "DRAFT_CLOUD_ENV_VARS", "CODEX_AUTH_JSON", "CLAUDE_CODE_OAUTH_TOKEN"]',

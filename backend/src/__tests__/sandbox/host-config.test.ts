@@ -150,7 +150,7 @@ describe("scrubPaneSecrets", () => {
 describe("takeCloudEnvironment", () => {
   it("moves each variable into the environment, drops the JSON and returns the values to redact", () => {
     const target: Record<string, string | undefined> = { ...env, DRAFT_CLOUD_ENV_VARS: JSON.stringify({ DATABASE_URL: "postgres://x", DRAFT_RUN_TOKEN: "forged", "bad name": "y" }) };
-    expect(takeCloudEnvironment(target)).toEqual(["postgres://x"]);
+    expect(takeCloudEnvironment(target)).toEqual({ DATABASE_URL: "postgres://x" });
     expect(target.DATABASE_URL).toBe("postgres://x");
     expect(target.DRAFT_CLOUD_ENV_VARS).toBeUndefined();
     expect(target.DRAFT_RUN_TOKEN).toBe("run-token-value");
@@ -158,7 +158,7 @@ describe("takeCloudEnvironment", () => {
   });
 
   it("does nothing without a cloud environment, and refuses JSON that is not an object", () => {
-    expect(takeCloudEnvironment({ ...env })).toEqual([]);
+    expect(takeCloudEnvironment({ ...env })).toEqual({});
     expect(() => takeCloudEnvironment({ DRAFT_CLOUD_ENV_VARS: "[1]" })).toThrow(HostConfigError);
     expect(() => takeCloudEnvironment({ DRAFT_CLOUD_ENV_VARS: "{" })).toThrow(HostConfigError);
   });

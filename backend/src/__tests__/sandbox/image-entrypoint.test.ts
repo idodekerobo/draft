@@ -165,12 +165,10 @@ describe("the image shell scripts", () => {
 });
 
 describe("Dockerfile", () => {
-  it("installs psql and the Supabase and Vercel CLIs at pinned versions", () => {
+  it("installs psql and no tools that a workspace's setup script can install", () => {
     const dockerfile = read("Dockerfile");
     expect(dockerfile).toContain("postgresql-client");
-    expect(dockerfile).toMatch(/ARG SUPABASE_CLI_VERSION=\d+\.\d+\.\d+/);
-    expect(dockerfile).toMatch(/ARG VERCEL_CLI_VERSION=\d+\.\d+\.\d+/);
-    expect(dockerfile).toContain('"vercel@${VERCEL_CLI_VERSION}"');
+    expect(dockerfile).not.toMatch(/supabase|vercel/i);
   });
 
   it("installs Bun at a pinned version and checks the zip against its SHA-256", () => {

@@ -173,7 +173,7 @@ function parseBody(
   // "transcript" is optional -- batch/summarization callbacks don't send
   // one -- everything else about this shape stays exact-match strict.
   const required = new Set(["run_id", "bundle_hash", "result"]);
-  const optional = new Set(["transcript", "auth_json", "usage"]);
+  const optional = new Set(["transcript", "auth_json", "usage", "setup_failure"]);
   const keys = topLevelKeys(source);
   const seen = new Set(keys);
   if (

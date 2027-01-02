@@ -25,7 +25,8 @@ export interface JobPage {
 }
 
 export interface ComputerClient {
-  health(): Promise<{ generation: string }>;
+  /** `setup` is absent on a machine from an older image. */
+  health(): Promise<{ generation: string; setup?: { status: string; exitCode?: number | null; timedOut?: boolean; tail?: string } }>;
   exec(input: { id: string; command: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string> }): Promise<{ attached: boolean; job: JobView }>;
   job(id: string, from: number): Promise<JobPage>;
   cancel(id: string): Promise<JobView>;

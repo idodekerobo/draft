@@ -3,10 +3,6 @@ FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.358
 ARG CODEX_VERSION=0.177.4
 ARG BUN_VERSION=1.3.13
-# CLIs a cloud session's agent can use with a Workspace Cloud Environment's variables. Supabase matches the version the
-# repository's own tooling uses.
-ARG SUPABASE_CLI_VERSION=2.111.0
-ARG VERCEL_CLI_VERSION=68.9.0
 # SHA-256 of bun-linux-x64.zip, from the release's SHASUMS256.txt.
 ARG BUN_SHA256=79c0771fa8b92c33aae41e15a0e0d307ea99d0e2f00317c71c6c53237a78e25a
 
@@ -31,11 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && mkdir -p /usr/local/lib/gh \
   && tar -xzf /tmp/gh.tar.gz --strip-components=2 -C /usr/local/lib/gh "gh_${GH_VERSION}_linux_amd64/bin/gh" \
   && rm /tmp/gh.tar.gz \
-  && curl -fsSL "https://github.com/supabase/cli/releases/download/v${SUPABASE_CLI_VERSION}/supabase_linux_amd64.tar.gz" -o /tmp/supabase.tar.gz \
-  && tar -xzf /tmp/supabase.tar.gz -C /usr/local/bin supabase \
-  && rm /tmp/supabase.tar.gz \
-  && test "$(/usr/local/bin/supabase --version)" = "${SUPABASE_CLI_VERSION}" \
-  && npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" "vercel@${VERCEL_CLI_VERSION}" \
+  && npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
   && npm cache clean --force \
   && useradd --create-home --shell /bin/bash agent
 
@@ -83,6 +75,7 @@ COPY host.mjs /opt/draft/host.mjs
 COPY computer.mjs /opt/draft/computer.mjs
 COPY configure-egress.sh /usr/local/sbin/configure-egress.sh
 COPY configure-open-egress.sh /usr/local/sbin/configure-open-egress.sh
+COPY install-packages.sh /usr/local/sbin/install-packages.sh
 COPY entrypoint.sh /usr/local/bin/draft-entrypoint
 COPY draft-github-token /usr/local/bin/draft-github-token
 COPY git-credential-draft /usr/local/bin/git-credential-draft
@@ -94,6 +87,7 @@ RUN chmod 0755 \
     /usr/local/bin/draft-entrypoint \
     /usr/local/sbin/configure-egress.sh \
     /usr/local/sbin/configure-open-egress.sh \
+    /usr/local/sbin/install-packages.sh \
     /usr/local/bin/draft-github-token \
     /usr/local/bin/git-credential-draft \
     /usr/local/bin/gh \

@@ -2,6 +2,7 @@ import { recordError } from "../../errors/record-error";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CODEX_CREDENTIAL_PROVIDER, acquireCodexLease, releaseCodexLease, resolveCodexCredential, saveRefreshedCodexLogin } from "../../credentials/codex-credential";
 import { resolveInferenceCredential } from "./resolve-credential";
+import { loadSandboxEnvironment } from "../../cloud-environments/store";
 import { launchSandboxRun, type LaunchSandboxRunInput } from "./launch";
 
 export class RoutineLeaseBusyError extends Error {
@@ -19,6 +20,8 @@ export async function reserveCodexRunLogin(client: SupabaseClient, workspaceId: 
 
 export async function launchWithCredentials(input: Omit<LaunchSandboxRunInput, "credentials">, client: SupabaseClient, leaseId: string = input.spec.id) {
   const { spec } = input;
+  // Synthesis and summaries read a lot of outside text and need none of the workspace's tools or secrets.
+  if (spec.kind === "routine") input = { ...input, environment: await loadSandboxEnvironment(client, spec.workspaceId) };
   if (spec.harness === "claude") {
     return launchSandboxRun({ ...input, credentials: { claudeCodeOAuthToken: await resolveInferenceCredential(spec.workspaceId, client) } });
   }

@@ -18,7 +18,8 @@ policy, and then run as the unprivileged `agent` user.
 - `host.mjs`: the cloud-session host, bundled from `backend/src/sandbox/host.ts`
   and `backend/src/sandbox/host/*`, with the `core/src/host` modules it imports.
   It is not in git. `bun run build:host` (from `backend`) writes it here.
-- `entrypoint.sh`: the root bootstrap for both modes.
+- `entrypoint.sh`: the root bootstrap for every mode.
+- `install-packages.sh`: installs the workspace's `apt` packages as root.
 - `configure-egress.sh`: the restricted policy (an allowlist).
 - `configure-open-egress.sh`: the open policy (private ranges blocked).
 - Bun, pinned by `BUN_VERSION` and checked against `BUN_SHA256`. It runs the
@@ -70,14 +71,8 @@ Set by the backend for a host machine. `DRAFT_MODE=host` selects this mode.
 - `DRAFT_NETWORK`: `restricted` (the default) or `open`.
 - `DRAFT_EGRESS_HOSTS`: extra hosts for `restricted`, comma or space separated.
 - The harness login: `CLAUDE_CODE_OAUTH_TOKEN` or `CODEX_AUTH_JSON`.
-- `DRAFT_CLOUD_ENV_VARS`: JSON object, set only when the session's start named a
-  Workspace Cloud Environment. The host moves each entry into the environment the
-  harness inherits and removes the JSON. It masks every value of 8 or more
-  characters in what it logs and uploads (events, live text, raw transcript
-  files). Codex's commands see these variables; only Draft's own secrets are
-  excluded by name.
-- `DRAFT_EGRESS_DESTINATIONS`: `host:port` entries of the session's cloud
-  environment, comma separated. See the restricted policy below.
+- `DRAFT_CLOUD_ENV_VARS`, `DRAFT_SETUP_SCRIPT`, `DRAFT_EGRESS_DESTINATIONS`:
+  the workspace's cloud environment. See the section below.
 
 A Codex session also gets these from the host, which never names a harness (the
 per-harness hooks are in `backend/src/sandbox/host/harnesses/`):
@@ -106,6 +101,33 @@ It asks the backend's `github.credential` tool with `DRAFT_MCP_TOKEN` (or
 private seed repo clones.
 The helper tries up to three times, 3 s and then 8 s apart, when Draft cannot be reached or
 answers 5xx or 429. It writes each retry to stderr so the agent sees it. A refusal is not retried.
+
+## The workspace's cloud environment
+
+One per workspace, saved in Draft and given to every sandbox that works for it:
+cloud sessions, routine runs and Home's computer. The image has no
+workspace-specific tools. The setup script installs them.
+
+- `DRAFT_CLOUD_ENV_VARS`: a JSON object of the secrets. The process moves each
+  entry into the environment its commands inherit and removes the JSON. It masks
+  every value of 8 or more characters in what it logs and uploads. An agent in
+  the sandbox can still read and use the values.
+- `DRAFT_SYSTEM_PACKAGES`: apt package names, comma separated. `entrypoint.sh`
+  gives them to `install-packages.sh`, which runs as root before the network
+  policy, with a clean environment, for at most 2 minutes. A problem is passed on
+  in `DRAFT_PACKAGES_ERROR` and reported as a failed setup. The root filesystem
+  is new on each start, so they are installed each time.
+- `DRAFT_SETUP_SCRIPT`: Bash. It runs as `agent` with no root, in `$HOME`, with
+  `HOME`, `PATH` (`$HOME/.local/bin` first), `USER`, `LANG` and the secrets. No
+  Draft or model token is in its environment. It has 5 minutes.
+- `DRAFT_EGRESS_DESTINATIONS`: `host:port` entries, comma separated, for the
+  restricted policy.
+
+A script that fails never stops the sandbox. The failure is saved to the
+`errors` table and the agent is told. Cloud sessions and Home's computer keep
+`$HOME` on a volume, so a script that succeeded is not run again until it
+changes. A routine runs it every time. A stopped Home computer is remade when
+the environment changes.
 
 ## What the host branch does
 
@@ -173,12 +195,13 @@ ends the session with `host_failed`.
 
 ## Build and validate (from `backend`)
 
-Both bundles must exist before the image builds. The Dockerfile copies both.
+All three bundles must exist before the image builds. The Dockerfile copies them.
 
 ```sh
 bun test src/__tests__/sandbox src/__tests__/metaharness/sandbox
 bun run build:runner
 bun run build:host
+bun run build:computer
 sh -n src/sandbox/image/entrypoint.sh src/sandbox/image/configure-egress.sh src/sandbox/image/configure-open-egress.sh
 docker build src/sandbox/image
 ```

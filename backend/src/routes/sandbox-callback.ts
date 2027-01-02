@@ -1,4 +1,6 @@
 import { SandboxCallbackRequestError } from "../metaharness/sandbox/callback-request";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { recordSetupFailure } from "../cloud-environments/setup-failure";
 import { loadSandboxDeploymentConfig } from "../metaharness/sandbox/config";
 import { completeSynthesisRunCallback } from "../routines/built-in/synthesis/orchestrate-run";
 import { completeSummarizationRunCallback } from "../routines/built-in/summarization/complete-summarization-callback";
@@ -31,7 +33,13 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const { serviceClient } = await import("../db/client");
     const kind = await callbackKind(runIdHeader, serviceClient);
-    if (kind === "routine") return await completeRoutineRunCallback(request, callbackSecret);
+    if (kind === "routine") {
+      const copy = request.clone();
+      const response = await completeRoutineRunCallback(request, callbackSecret);
+      // Only a callback whose token was accepted is believed.
+      if (response.ok) await keepSetupFailure(copy, runIdHeader, serviceClient);
+      return response;
+    }
     if (kind === "summarization") return await completeSummarizationRunCallback(request, callbackSecret);
     if (kind === "step") return await completeStepRunCallback(request, sandboxConfig);
     return await completeSynthesisRunCallback(request, callbackSecret);
@@ -43,4 +51,12 @@ export async function POST(request: Request): Promise<Response> {
     // stage-aware error recording.
     return new Response(null, { status: 500 });
   }
+}
+
+async function keepSetupFailure(request: Request, runId: string, client: SupabaseClient): Promise<void> {
+  const body = (await request.json().catch(() => null)) as { setup_failure?: Record<string, unknown> } | null;
+  if (!body?.setup_failure) return;
+  const { data } = await client.from("agent_runs").select("workspace_id").eq("id", runId).maybeSingle();
+  if (!data) return;
+  await recordSetupFailure({ workspaceId: (data as { workspace_id: string }).workspace_id, agentRunId: runId, where: "routine", exitCode: body.setup_failure.exitCode, timedOut: body.setup_failure.timedOut, tail: body.setup_failure.tail });
 }

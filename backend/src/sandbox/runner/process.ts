@@ -12,6 +12,13 @@ export function prepareHarness(manifest: RunnerManifest, env: NodeJS.ProcessEnv)
   runnerSideFor(manifest.harness).prepare(manifest, env);
 }
 
+let harnessSecrets: Record<string, string> = {};
+
+/** The workspace's secrets, given to the harness as env vars beside its own. */
+export function setHarnessSecrets(secrets: Record<string, string>): void {
+  harnessSecrets = secrets;
+}
+
 async function stopChild(child: ReturnType<typeof import("node:child_process")["spawn"]>): Promise<void> {
   if (child.exitCode !== null || child.pid === undefined) return;
   try { process.kill(-child.pid, "SIGTERM"); } catch { return; }
@@ -40,7 +47,9 @@ export interface HarnessRun {
 export async function runHarness(input: HarnessRun): Promise<{ exit: { code: number | null; signal: NodeJS.Signals | null }; timedOut: boolean }> {
   const { spawn } = await import("node:child_process");
   const command = harnessCommand(input.manifest, input.prompt, input.schemaText, process.env);
-  const envArgs = Object.entries(command.env).map(([key, value]) => `${key}=${value}`);
+  // The harness's own variables win, and tools the setup script installed are on PATH.
+  const harnessEnv = { ...harnessSecrets, ...command.env, ...(command.env.PATH ? { PATH: `${command.env.HOME}/.local/bin:${command.env.PATH}` } : {}) };
+  const envArgs = Object.entries(harnessEnv).map(([key, value]) => `${key}=${value}`);
   const [program, ...args] = command.argv;
   const child = spawn("gosu", ["agent", "env", "-i", ...envArgs, program!, ...args], {
     cwd: command.cwd,

@@ -7,6 +7,13 @@ set -eu
   exit 1
 }
 
+# The workspace's apt packages go in first, while nothing of the workspace's can run. A problem is passed on, not fatal.
+if [ -n "${DRAFT_SYSTEM_PACKAGES:-}" ]; then
+  DRAFT_PACKAGES_ERROR="$(/usr/local/sbin/install-packages.sh)"
+  export DRAFT_PACKAGES_ERROR
+  unset DRAFT_SYSTEM_PACKAGES
+fi
+
 # Cloud-session host: a long-lived process that keeps HOME, the workspace and the
 # harness login on the /data volume. Unset or "routine" runs the routine path below.
 case "${DRAFT_MODE:-routine}" in

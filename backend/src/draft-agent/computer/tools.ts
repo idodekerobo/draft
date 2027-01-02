@@ -45,7 +45,7 @@ export function createComputerTools(input: {
     name: "computer_run",
     description:
       "Run a shell command on your computer: a Linux machine with a persistent workspace folder, git, python and node, and open internet access. " +
-      "It runs in the background and you get its output when it ends. Long commands are fine, up to the time limit. Files you create stay between commands and conversations.",
+      "It runs in the background and you get its output when it ends. Long commands are fine, up to the time limit. Files you create stay between commands and conversations. The workspace's secrets are env vars here and its setup script has installed its tools: cloud_read_environment shows both.",
     parameters: obj({ command: str(), cwd: opt(str()), timeoutSeconds: opt(num()) }),
     replay: "safe",
     async execute(args, api, callContext) {
