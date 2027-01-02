@@ -24,6 +24,7 @@ public protocol RoomsAPI: Sendable {
     func replies(roomId: String, rootId: String) async throws -> [RoomMessage]
     func send(roomId: String, _ input: SendMessageInput) async throws -> RoomMessage
     func edit(roomId: String, messageId: String, body: String, mentionedUserIds: [String]) async throws -> RoomMessage
+    func react(roomId: String, messageId: String, emoji: String, on: Bool) async throws -> RoomMessage
     func markRead(_ reads: [RoomRead]) async throws
     func setNotifyLevel(roomId: String, level: RoomNotifyLevel?) async throws
     func createUpload(roomId: String, name: String, size: Int) async throws -> (fileId: String, uploadURL: URL)
@@ -47,6 +48,7 @@ public final class HTTPRoomsAPI: RoomsAPI {
     private struct RepliesBody: Decodable { let replies: [RoomMessage] }
     private struct ReadsBody: Encodable { let reads: [RoomRead] }
     private struct TextBody: Encodable { let body: String; let mentionedUserIds: [String] }
+    private struct ReactionBody: Encodable { let emoji: String; let on: Bool }
     private struct NewFile: Encodable { let name: String; let size: Int }
     private struct MadeFile: Decodable { struct File: Decodable { let id: String }; let file: File; let uploadUrl: URL }
     private struct FileBody: Decodable { let file: RoomFile }
@@ -67,6 +69,9 @@ public final class HTTPRoomsAPI: RoomsAPI {
     }
     public func edit(roomId: String, messageId: String, body: String, mentionedUserIds: [String]) async throws -> RoomMessage {
         (try await client.call("PATCH", "\(base)/\(roomId)/messages/\(messageId)", body: TextBody(body: body, mentionedUserIds: mentionedUserIds)) as MessageBody).message
+    }
+    public func react(roomId: String, messageId: String, emoji: String, on: Bool) async throws -> RoomMessage {
+        (try await client.call("POST", "\(base)/\(roomId)/messages/\(messageId)/reactions", body: ReactionBody(emoji: emoji, on: on)) as MessageBody).message
     }
     /// The server reads an explicit null as "back to my default".
     private struct LevelBody: Encodable {

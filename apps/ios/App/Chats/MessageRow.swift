@@ -11,6 +11,9 @@ enum ChatRowItem: Identifiable, Equatable {
         var showsReplies = true
         var edit: RoomsEngine.EditAttempt?
         var mentions: [String] = []
+        var viewerId = ""
+        /// Who added each reaction, in order.
+        var reactors: [String] = []
     }
     case message(Message)
     case pending(OutboxMessage, progress: Double?)
@@ -57,7 +60,8 @@ enum ChatRowItem: Identifiable, Equatable {
             }
             if !hasLine, let newAfter, message.seq > newAfter, !message.isOwn(engine.viewerId) { rows.append(.new); hasLine = true; isGrouped = false }
             rows.append(.message(.init(message: message, author: authorLabel(message, nameOf: engine.name(of:)), isGrouped: isGrouped, isOwn: message.isOwn(engine.viewerId),
-                                       showsReplies: showsReplies, edit: engine.edits[message.id], mentions: message.mentionedUserIds.map(engine.name(of:)))))
+                                       showsReplies: showsReplies, edit: engine.edits[message.id], mentions: message.mentionedUserIds.map(engine.name(of:)),
+                                       viewerId: engine.viewerId, reactors: message.reactions.map { $0.names(viewerId: engine.viewerId, nameOf: engine.name(of:)) })))
             previous = message
         }
         return rows.reversed()
@@ -77,6 +81,9 @@ struct MessageActions {
     var openThread: ((RoomMessage) -> Void)?
     var showMenu: (RoomMessage) -> Void
     var retryEdit: (RoomMessage) -> Void
+    var react: (RoomMessage, String, Bool) -> Void
+    var showReactions: (RoomMessage) -> Void
+    var addReaction: (RoomMessage) -> Void
 }
 
 struct ChatRowView: View {
@@ -134,6 +141,10 @@ private struct MessageRow: View {
                     else { Text("Saving…").font(.caption).foregroundStyle(Color(.textSecondary)) }
                 } else if message.editedAt != nil { Text("(edited)").font(.caption).foregroundStyle(Color(.textSecondary)) }
                 if !message.files.isEmpty { FilesView(files: message.files, roomId: message.roomId) }
+                if !message.reactions.isEmpty {
+                    ReactionPills(message: message, viewerId: row.viewerId, names: row.reactors, react: { actions.react(message, $0, $1) },
+                                  showNames: { actions.showReactions(message) }, add: { actions.addReaction(message) })
+                }
                 if row.showsReplies, message.replyCount > 0 { replies }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

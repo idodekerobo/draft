@@ -31,6 +31,26 @@ struct ModelTests {
         #expect(authorLabel(RoomMessage(id: "1", roomId: "r", seq: 1, changeSeq: 1), nameOf: name) == "Former teammate")
     }
 
+    @Test func reactionsDecodeAndAnOlderAnswerHasNone() throws {
+        let older = #"{"id":"1","roomId":"r","seq":1,"changeSeq":1,"authorKind":"person","body":"x","createdAt":"2026-12-28T09:00:00Z"}"#
+        #expect(try DraftJSON.decoder.decode(RoomMessage.self, from: Data(older.utf8)).reactions.isEmpty)
+        let newer = older.dropLast() + #","reactions":[{"emoji":"👍","userIds":["a","b"],"agentUserIds":["a"]}]}"#
+        let message = try DraftJSON.decoder.decode(RoomMessage.self, from: Data(newer.utf8))
+        #expect(message.reactions.first?.count == 3)
+        #expect(message.reactions.first?.names(viewerId: "a", nameOf: { $0 == "b" ? "Bo" : "?" }) == "You, Bo, Your agent")
+        #expect(try DraftJSON.decoder.decode(RoomMessage.self, from: DraftJSON.encoder.encode(message)).reactions == message.reactions)
+    }
+
+    @Test func theEmojiListLoadsAndHidesWhatCannotBeDrawn() {
+        let groups = EmojiList.groups
+        #expect(groups.count == 9)
+        #expect(groups.flatMap(\.emojis).contains { $0.emoji == "👍️" || $0.emoji == "👍" })
+        #expect(groups.flatMap(\.emojis).contains { $0.emoji == "❤️" })
+        #expect(EmojiList.canDraw("🇺🇸"))
+        #expect(!EmojiList.canDraw("\u{1FAFF}"))
+        #expect(EmojiList.search("thumbs up").contains { $0.emoji == "👍️" || $0.emoji == "👍" })
+    }
+
     @Test func aWebhookPostHasTheNameOfItsApp() throws {
         let json = #"{"id":"1","roomId":"r","seq":1,"changeSeq":1,"authorKind":"agent","authorUserId":null,"agentRunId":null,"threadRootId":null,"body":"New order","metadata":{"appName":"Orders","webhookId":"w"},"createdAt":"2026-12-28T09:00:00Z","editedAt":null,"files":[]}"#
         let message = try DraftJSON.decoder.decode(RoomMessage.self, from: Data(json.utf8))

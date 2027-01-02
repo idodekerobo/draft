@@ -23,7 +23,7 @@ struct RoomView: View {
     /// Where the person had read to when the chat opened. The "New" line stays there while they read.
     @State private var newAfter: Int?
     @State private var hasOpened = false
-    @State private var menu: RoomMessage?
+    @State private var sheet: MessageSheet?
     @State private var editing: RoomMessage?
     @State private var showsMembers = false
     private enum Older { case idle, loading, failed }
@@ -72,9 +72,7 @@ struct RoomView: View {
             ToolbarItem(placement: .topBarTrailing) { NotifyLevelMenu(room: room).environment(\.openWorkspace, workspace).environment(toasts) }
         }
         .toolbar(.hidden, for: .tabBar)
-        .sheet(item: $menu) { message in
-            MessageMenu(message: message, isOwn: message.isOwn(engine.viewerId), reply: { openThread(message) }, edit: { editing = message }).presentationDetents([.height(260)])
-        }
+        .messageSheets($sheet, engine: engine, toasts: toasts, reply: openThread, edit: { editing = $0 })
         .sheet(isPresented: $showsMembers) { MembersView(room: room).environment(\.openWorkspace, workspace) }
         .onAppear {
             if !hasOpened { hasOpened = true; Analytics.track(.roomOpened(kind: room.analyticsKind)); if room.unread > 0 { newAfter = room.seenThroughSeq; if reachesUnread(room) { target = ChatRowItem.new.id } } }
@@ -85,7 +83,8 @@ struct RoomView: View {
     }
 
     private var actions: MessageActions {
-        MessageActions(openThread: openThread, showMenu: { menu = $0 }, retryEdit: { editing = $0 })
+        MessageActions(openThread: openThread, showMenu: { sheet = .menu($0) }, retryEdit: { editing = $0 }, react: { engine.react($0, $1, on: $2, toasts: toasts) },
+                       showReactions: { sheet = .names($0) }, addReaction: { sheet = .picker($0) })
     }
 
     private func openThread(_ message: RoomMessage) { router.open(.thread(roomId: roomId, rootId: message.id)) }
@@ -145,11 +144,19 @@ struct MessageMenu: View {
     let isOwn: Bool
     let reply: (() -> Void)?
     let edit: () -> Void
+    let react: (String) -> Void
+    let more: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(Toasts.self) private var toasts
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(RoomReaction.quick, id: \.self) { emoji in
+                    quick(Text(emoji).font(.title2)) { dismiss(); react(emoji) }.accessibilityIdentifier("quick-\(emoji)")
+                }
+                quick(Image(systemName: "plus").foregroundStyle(Color(.textSecondary)), action: more).accessibilityLabel("More emoji").accessibilityIdentifier("more-emoji")
+            }.padding(.horizontal, 12).padding(.bottom, 10)
             if let reply { item("Reply in thread", "bubble.left.and.text.bubble.right", reply) }
             if isOwn { item("Edit message", "pencil", edit) }
             if !message.body.isEmpty { item("Copy text", "doc.on.doc") { UIPasteboard.general.string = message.body; toasts.show("Copied") } }
@@ -159,10 +166,32 @@ struct MessageMenu: View {
         .padding(.top, 24).frame(maxWidth: .infinity, alignment: .leading).background(Color(.background)).presentationDragIndicator(.visible)
     }
 
+    private func quick(_ label: some View, action: @escaping () -> Void) -> some View {
+        Button(action: action) { label.frame(width: 44, height: 44).background(Color(.surface), in: .circle).frame(maxWidth: .infinity) }.buttonStyle(PressButton())
+    }
+
     private func item(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
         Button { dismiss(); action() } label: {
             Label { Text(title) } icon: { Image(systemName: icon).frame(width: 28) }.font(.body).foregroundStyle(Color(.textPrimary)).padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(.rect)
         }.buttonStyle(PressButton()).accessibilityIdentifier("menu-\(title)")
+    }
+}
+
+private extension View {
+    /// The menu of a message, its emoji picker and who reacted, as one sheet.
+    func messageSheets(_ sheet: Binding<MessageSheet?>, engine: RoomsEngine, toasts: Toasts, reply: ((RoomMessage) -> Void)?, edit: @escaping (RoomMessage) -> Void) -> some View {
+        self.sheet(item: sheet) { shown in
+            switch shown {
+            case .menu(let message):
+                MessageMenu(message: message, isOwn: message.isOwn(engine.viewerId), reply: reply.map { open in { open(message) } }, edit: { edit(message) },
+                            react: { engine.react(message, $0, on: true, toasts: toasts) }, more: { sheet.wrappedValue = .picker(message) })
+                    .environment(toasts).presentationDetents([.height(reply == nil ? 280 : 330)])
+            case .picker(let message):
+                EmojiPickerSheet { engine.react(message, $0, on: true, toasts: toasts) }
+            case .names(let message):
+                ReactionNames(message: message, viewerId: engine.viewerId, nameOf: engine.name(of:))
+            }
+        }
     }
 }
 
@@ -195,7 +224,7 @@ struct ThreadView: View {
     @State private var failed = false
     @State private var isAtEnd: Bool?
     @State private var toEnd = 0
-    @State private var menu: RoomMessage?
+    @State private var sheet: MessageSheet?
     @State private var editing: RoomMessage?
     private var engine: RoomsEngine { workspace.rooms }
     private var cells: CellEnvironment { CellEnvironment(workspace: workspace, files: files, toasts: toasts, openURL: openURL) }
@@ -207,7 +236,8 @@ struct ThreadView: View {
             OfflineLine(isOffline: engine.isOffline)
             if let root = engine.root(rootId, in: roomId), let room = engine.room(roomId) {
                 MessageList(rows: rows(root, thread), toEnd: toEnd, onNearStart: {}, onAtEnd: { isAtEnd = $0; markRead() }) { row in
-                    ChatRowView(row: row, actions: MessageActions(showMenu: { menu = $0 }, retryEdit: { editing = $0 }), retryOlder: {}).modifier(cells)
+                    ChatRowView(row: row, actions: MessageActions(showMenu: { sheet = .menu($0) }, retryEdit: { editing = $0 }, react: { engine.react($0, $1, on: $2, toasts: toasts) },
+                                                          showReactions: { sheet = .names($0) }, addReaction: { sheet = .picker($0) }), retryOlder: {}).modifier(cells)
                 }
                 if editing == nil, engine.threadIsTooLong(rootId) {
                     Text("This thread is too long to show in full, so you can't reply here.").font(.footnote).foregroundStyle(Color(.textSecondary)).padding(12).accessibilityIdentifier("thread-too-long")
@@ -233,9 +263,7 @@ struct ThreadView: View {
             } else { ContentUnavailableView("This thread isn't available", systemImage: "bubble.left") }
         }
         .background(Color(.background)).navigationBarTitleDisplayMode(.inline).toolbar(.hidden, for: .tabBar)
-        .sheet(item: $menu) { message in
-            MessageMenu(message: message, isOwn: message.isOwn(engine.viewerId), reply: nil, edit: { editing = message }).presentationDetents([.height(210)])
-        }
+        .messageSheets($sheet, engine: engine, toasts: toasts, reply: nil, edit: { editing = $0 })
         .task { await load() }
         .onDisappear { engine.closeThread(rootId: rootId) }
         .onChange(of: thread?.replies.last?.seq) { markRead() }

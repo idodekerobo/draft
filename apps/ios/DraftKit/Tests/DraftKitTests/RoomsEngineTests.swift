@@ -51,6 +51,39 @@ struct RoomsEngineTests {
         #expect(phone.engine.room("r")?.hasThreadNews == true)
     }
 
+    @Test func aReactionShowsAtOnceAndReachesTheOtherPhone() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let ada = try Phone(server), sam = try Phone(server, "sam")
+        ada.engine.start(); sam.engine.start()
+        try await until("load") { ada.engine.load == .ready && sam.engine.load == .ready && server.listeners.count == 2 }
+        let message = try server.post("r", by: "sam", "ship it")
+        try await until("message") { ada.engine.room("r")?.lastSeq == 1 && sam.engine.room("r")?.lastSeq == 1 }
+
+        try await ada.engine.react(message, emoji: "👍", on: true)
+        try await until("reaction") { sam.engine.room("r")?.messages.first?.reactions == [RoomReaction(emoji: "👍", userIds: ["ada"])] }
+        try matches(ada, "r")
+        #expect(sam.engine.room("r")?.unread == 0)
+
+        try await ada.engine.react(message, emoji: "👍", on: false)
+        try await until("removed") { sam.engine.room("r")?.messages.first?.reactions == [] }
+        try matches(ada, "r")
+    }
+
+    @Test func aReactionThatFailsIsPutBack() async throws {
+        let server = FakeServer(); server.addRoom("r")
+        let ada = try Phone(server)
+        ada.engine.start()
+        try await until("load") { ada.engine.load == .ready && server.listeners["ada"] != nil }
+        let message = try server.post("r", by: "sam", "ship it")
+        try await until("message") { ada.engine.room("r")?.lastSeq == 1 }
+        try await ada.engine.react(message, emoji: "🎉", on: true)
+        ada.api.offline = true
+        await #expect(throws: APIError.self) { try await ada.engine.react(message, emoji: "👍", on: true) }
+        // Asking for what is already there sends nothing, so nothing can be taken away.
+        try await ada.engine.react(message, emoji: "🎉", on: true)
+        #expect(ada.engine.room("r")?.messages.first?.reactions == [RoomReaction(emoji: "🎉", userIds: ["ada"])])
+    }
+
     @Test func aMissedChangeIsRepairedAtTheNextOne() async throws {
         let server = FakeServer(); server.addRoom("r")
         let phone = try Phone(server)
