@@ -1637,11 +1637,67 @@ textarea.ui-input {
 .ui-room-message__body > :last-child { margin-bottom: 0; }
 .ui-room-message__replies { display: block; min-height: 28px; font-size: var(--font-size-secondary); }
 .ui-room-message__replies--new { font-weight: 600; }
-.ui-room-message__actions { position: absolute; top: -14px; right: var(--space-2); display: flex; gap: var(--space-1); opacity: 0; }
-.ui-room-message__actions .ui-btn { min-height: 28px; padding: 0 10px; background: var(--color-bg-elevated); font-size: var(--font-size-small); }
-.ui-room-message:focus-within > .ui-room-message__actions { opacity: 1; }
-@media (hover: hover) and (pointer: fine) { .ui-room-message:hover { background: var(--color-bg-hover); } .ui-room-message:hover > .ui-room-message__actions { opacity: 1; } }
-@media (hover: none) { .ui-room-message__actions { position: static; opacity: 1; margin-top: var(--space-1); } .ui-room-message__actions .ui-btn { min-height: 32px; border-color: transparent; background: none; color: var(--color-text-secondary); padding: 0 var(--space-2) 0 0; } }
+.ui-room-message__actions { position: absolute; top: -18px; right: var(--space-2); z-index: 2; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--color-border); border-radius: var(--radius-notice); background: var(--color-bg-elevated); box-shadow: 0 2px 8px rgba(0,0,0,.18); opacity: 0; pointer-events: none; }
+.ui-room-message__actions button { position: relative; display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-secondary); font: inherit; font-size: 16px; cursor: pointer; transition: transform 120ms var(--motion-ease); }
+.ui-room-message:has(:focus-visible) > .ui-room-message__actions, .ui-room-message--active > .ui-room-message__actions { opacity: 1; pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) { .ui-room-message:hover { background: var(--color-bg-hover); } .ui-room-message:hover > .ui-room-message__actions { opacity: 1; pointer-events: auto; } .ui-room-message__actions button:hover { background: var(--color-bg-hover); color: var(--color-text-primary); } }
+/* A phone has no hover: press and hold opens the menu, and the toolbar stays for screen readers only. */
+@media (hover: none) and (pointer: coarse) { .ui-room-message { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } .ui-room-message__actions { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); } .ui-room-edit textarea { -webkit-user-select: text; user-select: text; } }
+.ui-reactions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.ui-reaction { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-width: 40px; height: 28px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: 999px; background: var(--color-bg-surface); color: var(--color-text-secondary); font: inherit; font-size: var(--font-size-small); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; transition: transform 120ms var(--motion-ease); }
+.ui-reaction[aria-pressed="true"] { border-color: var(--color-focus); background: var(--color-selected-bg); color: var(--color-selected-text); font-weight: 600; }
+.ui-reaction__emoji { font-size: 15px; line-height: 1; }
+@media (pointer: coarse) { .ui-reaction { min-width: 48px; height: 34px; } }
+@media (hover: hover) and (pointer: fine) {
+  .ui-reaction:hover { border-color: var(--color-border-strong); }
+  .ui-reaction[data-tip]:hover::after, .ui-room-message__actions button:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); z-index: 3; width: max-content; max-width: 240px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); color: var(--color-text-primary); font-size: var(--font-size-small); font-weight: 400; line-height: 1.4; pointer-events: none; }
+  .ui-reaction[data-tip]:hover::after { left: 0; }
+  .ui-room-message__actions button:hover::after { right: 0; }
+}
+.ui-reaction[data-tip]:focus-visible::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 3; width: max-content; max-width: 240px; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); color: var(--color-text-primary); font-size: var(--font-size-small); line-height: 1.4; }
+.ui-reaction:focus-visible, .ui-room-message__actions button:focus-visible, .ui-emoji button:focus-visible, .ui-message-menu__quick button:focus-visible, .ui-message-menu__items button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.ui-reaction:active, .ui-room-message__actions button:active, .ui-message-menu__quick button:active { transform: scale(.94); }
+.ui-reaction-names { list-style: none; margin: 0; padding: var(--space-2) var(--space-4) var(--space-4); }
+.ui-reaction-names li { display: flex; align-items: baseline; gap: var(--space-3); min-height: 32px; font-size: var(--font-size-body); }
+
+.ui-overlay { position: fixed; inset: 0; z-index: 50; }
+.ui-overlay__panel { position: fixed; display: flex; flex-direction: column; max-width: calc(100vw - 12px); max-height: calc(100dvh - 12px); overflow: hidden; border: 1px solid var(--color-border-strong); border-radius: var(--radius-notice); background: var(--color-bg-elevated); color: var(--color-text-primary); box-shadow: 0 10px 30px rgba(0,0,0,.28); animation: ui-fade-in 200ms var(--motion-ease) both; }
+.ui-overlay__panel:focus { outline: none; }
+.ui-overlay--sheet { background: rgba(0,0,0,.4); }
+.ui-overlay--sheet .ui-overlay__panel { left: 0; right: 0; bottom: 0; max-width: none; max-height: 80dvh; padding-bottom: env(safe-area-inset-bottom); border-width: 1px 0 0; border-radius: var(--radius-notice) var(--radius-notice) 0 0; animation: ui-sheet-in 200ms var(--motion-ease); }
+.ui-overlay__grip { flex: none; display: grid; place-items: center; height: 24px; touch-action: none; cursor: grab; }
+.ui-overlay__grip::before { content: ""; width: 36px; height: 5px; border-radius: 999px; background: var(--color-border-strong); }
+@keyframes ui-sheet-in { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .ui-overlay--sheet .ui-overlay__panel { animation: ui-fade-in 200ms linear both; } .ui-reaction:active, .ui-room-message__actions button:active, .ui-message-menu__quick button:active { transform: none; } }
+
+.ui-emoji { display: flex; flex-direction: column; min-height: 0; width: 336px; height: 420px; }
+.ui-overlay--sheet .ui-emoji { width: 100%; height: 66dvh; }
+.ui-emoji__top { display: flex; gap: var(--space-2); padding: var(--space-2); }
+.ui-emoji__search { flex: 1; min-width: 0; }
+.ui-emoji__tone, .ui-emoji__cell, .ui-emoji__categories button { display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--color-text-secondary); font: inherit; cursor: pointer; }
+.ui-emoji__tone { flex: none; width: 34px; font-size: 18px; }
+.ui-emoji__heading { display: block; padding: var(--space-2) var(--space-2) var(--space-1); background: var(--color-bg-elevated); color: var(--color-text-secondary); font-size: var(--font-size-small); font-weight: 600; }
+.ui-emoji__frequent { flex: none; padding: 0 var(--space-2); }
+.ui-emoji__frequent > div { display: grid; }
+.ui-emoji__frequent .ui-emoji__heading { padding-left: 0; }
+.ui-emoji__viewport { position: relative; flex: 1; min-height: 0; outline: none; }
+.ui-emoji__list { padding-bottom: var(--space-2); user-select: none; }
+.ui-emoji__row { padding: 0 var(--space-2); }
+.ui-emoji__cell { height: 36px; min-width: 0; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 22px; line-height: 1; }
+.ui-emoji__row .ui-emoji__cell { flex: 1; }
+.ui-overlay--sheet .ui-emoji__cell { height: 44px; font-size: 28px; }
+.ui-emoji__cell[data-active] { background: var(--color-selected-bg); box-shadow: inset 0 0 0 2px var(--color-focus); }
+@media (hover: hover) and (pointer: fine) { .ui-emoji__tone:hover, .ui-emoji__cell:hover, .ui-emoji__categories button:hover { background: var(--color-bg-hover); } }
+.ui-emoji__skeleton { display: flex; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3); }
+.ui-emoji__note { position: absolute; inset: 0; display: grid; place-items: center; color: var(--color-text-secondary); font-size: var(--font-size-secondary); }
+.ui-emoji__categories { display: flex; flex: none; padding: var(--space-1); border-top: 1px solid var(--color-border); }
+.ui-emoji__categories button { flex: 1; height: 32px; }
+.ui-emoji__categories button[aria-pressed="true"] { background: var(--color-selected-bg); color: var(--color-selected-text); }
+
+.ui-message-menu__quick { display: flex; justify-content: space-between; gap: var(--space-1); padding: var(--space-1) var(--space-4) var(--space-3); }
+.ui-message-menu__quick button { display: grid; place-items: center; flex: 1; max-width: 48px; aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: var(--color-bg-hover); color: var(--color-text-secondary); font: inherit; font-size: 24px; cursor: pointer; }
+.ui-message-menu__items { display: flex; flex-direction: column; padding: 0 var(--space-2) var(--space-3); }
+.ui-message-menu__items button { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 .ui-room-files { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .ui-room-file { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-elevated); color: inherit; font-size: var(--font-size-secondary); text-decoration: none; overflow-wrap: anywhere; }
 .ui-room-image { display: block; width: min(360px, 100%); }

@@ -17,6 +17,7 @@ export interface RoomsApi {
   replies(roomId: string, rootId: string): Promise<RoomMessage[]>;
   send(roomId: string, message: { id: string; body: string; threadRootId: string | null; fileIds: string[]; mentionedUserIds?: string[] }): Promise<RoomMessage>;
   edit(roomId: string, messageId: string, body: string, mentionedUserIds?: string[]): Promise<RoomMessage>;
+  react(roomId: string, messageId: string, emoji: string, on: boolean): Promise<RoomMessage>;
   markRead(reads: RoomRead[]): Promise<void>;
   setNotifyLevel(roomId: string, level: RoomNotifyLevel | null): Promise<void>;
   upload(roomId: string, file: File): Promise<RoomFile>;

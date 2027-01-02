@@ -16,6 +16,7 @@ export function createRoomsApi(request: RoomsRequest, watch: WatchSignals): Room
     replies: async (roomId, rootId) => (await request<{ replies: RoomMessage[] }>("GET", `/${roomId}/messages/${rootId}/replies`)).replies,
     send: async (roomId, message) => (await request<{ message: RoomMessage }>("POST", `/${roomId}/messages`, message)).message,
     edit: async (roomId, messageId, body, mentionedUserIds) => (await request<{ message: RoomMessage }>("PATCH", `/${roomId}/messages/${messageId}`, { body, mentionedUserIds })).message,
+    react: async (roomId, messageId, emoji, on) => (await request<{ message: RoomMessage }>("POST", `/${roomId}/messages/${messageId}/reactions`, { emoji, on })).message,
     setNotifyLevel: async (roomId, level: RoomNotifyLevel | null) => { await request("PATCH", `/${roomId}/notify-level`, { level }); },
     markRead: async (reads) => { await request("POST", "/read", { reads }); },
     fileUrls: async (fileIds) => (await request<{ urls: Record<string, RoomFileUrls> }>("POST", "/file-urls", { fileIds })).urls,

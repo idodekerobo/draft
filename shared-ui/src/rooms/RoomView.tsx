@@ -98,6 +98,7 @@ function ThreadPanel({ room, root, onClose, ...shared }: Shared & { room: Room; 
   const { scroll, onScroll } = useStickToEnd(`${last?.id}`, pending.at(-1)?.id);
   const visible = useVisible();
   const onEdit = useCallback((message: RoomMessage, body: string) => void actions.edit(message, body), [actions]);
+  const onReact = useCallback((message: RoomMessage, emoji: string, on: boolean) => actions.react(message, emoji, on), [actions]);
   const pickable = useMemo(() => mentionable(room, people, viewerId), [people, room.kind, room.memberIds, viewerId]);
 
   useEffect(() => {
@@ -106,7 +107,7 @@ function ThreadPanel({ room, root, onClose, ...shared }: Shared & { room: Room; 
 
   const view = (message: RoomMessage, previous?: RoomMessage) => (
     <RoomMessageView key={message.id} message={message} grouped={follows(message, previous)} own={message.authorKind === "person" && message.authorUserId === viewerId}
-      author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} people={people} mentionable={pickable} onEdit={onEdit} />
+      author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} people={people} mentionable={pickable} viewerId={viewerId} nameOf={nameOf} onEdit={onEdit} onReact={onReact} />
   );
   return (
     <aside className="ui-room-thread" aria-label="Thread">
@@ -139,6 +140,7 @@ export function RoomView({ room, onBack, ...shared }: Shared & { room: Room; onB
   const title = roomTitle(room, viewerId, nameOf);
   const thread = threadId ? room.messages.find((message) => message.id === threadId) : undefined;
   const onEdit = useCallback((message: RoomMessage, body: string) => void actions.edit(message, body), [actions]);
+  const onReact = useCallback((message: RoomMessage, emoji: string, on: boolean) => actions.react(message, emoji, on), [actions]);
   const pickable = useMemo(() => mentionable(room, people, viewerId), [people, room.kind, room.memberIds, viewerId]);
 
   useEffect(() => {
@@ -191,7 +193,7 @@ export function RoomView({ room, onBack, ...shared }: Shared & { room: Room; onB
               {list.map(({ message, grouped, day }) => [
                 day && <li key={`day-${message.id}`} className="ui-room__day"><span>{day}</span></li>,
                 <RoomMessageView key={message.id} message={message} grouped={grouped} own={message.authorKind === "person" && message.authorUserId === viewerId}
-                  author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} people={people} mentionable={pickable} onEdit={onEdit} onOpenThread={setThreadId} />,
+                  author={authorLabel(message, nameOf)} api={api} workspaceId={workspaceId} people={people} mentionable={pickable} viewerId={viewerId} nameOf={nameOf} onEdit={onEdit} onReact={onReact} onOpenThread={setThreadId} />,
               ])}
               <Outbox {...shared} messages={pending} />
             </ol>
