@@ -569,7 +569,7 @@ Shows each provider: its status, what it brings into Draft, the routine triggers
 - `needs_reconnect`: it stopped working and needs to be connected again.
 - `not_connected`
 
-It also lists what you can do with each provider: for Slack, `read`, `post`, `join` and `leave`. For Slack it lists the channels the bot has joined, with their ids. For GitHub it lists the connected repositories as `owner/name`.
+It also lists what you can do with each provider: for Slack, `read`, `post`, `join` and `leave`. For Slack it lists the channels the bot has joined, with their ids. With `--provider github` it also lists the connected repositories as `owner/name`.
 
 `--json` prints the same answer as the MCP tool `connections.list`.
 

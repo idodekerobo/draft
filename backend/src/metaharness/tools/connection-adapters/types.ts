@@ -17,6 +17,8 @@ export interface ProviderAction {
 export interface AdapterContext {
   client: SupabaseClient;
   caller: ToolCaller;
+  /** connections.list only: the caller asked for this provider by name. */
+  named?: boolean;
 }
 
 /** Every field `connections.read` takes. Each is for one provider, and that provider refuses a call that lacks what it needs. */
