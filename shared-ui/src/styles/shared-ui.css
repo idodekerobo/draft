@@ -1631,7 +1631,7 @@ textarea.ui-input {
 .ui-room-message__top { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--font-size-body); }
 .ui-room-message__tag { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-bg-surface); color: var(--color-text-secondary); font-size: var(--font-size-micro); font-weight: 600; line-height: 16px; text-transform: uppercase; }
 .ui-room-message__top time, .ui-room-message__top .ui-muted, .ui-room-message__edited { font-size: var(--font-size-small); }
-.ui-room-message__body { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.ui-room-message__body { padding-top: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .ui-room-message__body > :first-child { margin-top: 0; }
 .ui-room-message__body > :last-child { margin-bottom: 0; }
 .ui-room-message__replies { display: block; min-height: 28px; font-size: var(--font-size-secondary); }
