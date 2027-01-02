@@ -121,7 +121,7 @@ async function offerConnections(
         return redirect(installPageUrl(state));
       }
       const message = "GitHub shows no installation of Draft that you can connect.";
-      resolveInstallSession(state, { status: "error", errorMessage: message });
+      resolveInstallSession(state, { status: "error", errorCode: "github_no_installation", errorMessage: message });
       return failedPage(message);
     }
     const { workspace, requester } = await deps.describeRequest(session);
@@ -166,7 +166,7 @@ export async function handleGithubCallback(
   if (settings && !setupAction) {
     if (oauthCode) return offerConnections(code, oauthCode, session, settings, deps);
     const message = "GitHub access was not granted.";
-    resolveInstallSession(code, { status: "error", errorMessage: message });
+    resolveInstallSession(code, { status: "error", errorCode: "github_access_denied", errorMessage: message });
     return failedPage(message);
   }
 
@@ -174,7 +174,7 @@ export async function handleGithubCallback(
     // "update" is GitHub's redirect when the App is already installed.
     // "request" (pending owner approval) has no durable installation_id to
     // bind, so v1 does not support auto-completing it.
-    resolveInstallSession(code, { status: "error", errorMessage: OWNER_APPROVAL_MESSAGE });
+    resolveInstallSession(code, { status: "error", errorCode: "github_owner_approval_required", errorMessage: OWNER_APPROVAL_MESSAGE });
     return failedPage(OWNER_APPROVAL_MESSAGE);
   }
 
@@ -265,7 +265,7 @@ async function attachInstallation(code: string, installationId: string, session:
       return installationConflict(code);
     }
     if (isUniqueViolation(error, INSTALLATION_GITHUB_INDEX)) {
-      resolveInstallSession(code, { status: "error", errorMessage: CLAIMED_MESSAGE });
+      resolveInstallSession(code, { status: "error", errorCode: "github_installation_claimed", errorMessage: CLAIMED_MESSAGE });
       return failedPage(CLAIMED_MESSAGE);
     }
     const message =

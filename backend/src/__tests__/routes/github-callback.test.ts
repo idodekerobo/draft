@@ -320,6 +320,7 @@ describe("GET /workspaces/github/callback", () => {
     expect(getInstallSession(code)).toEqual({
       status: "error",
       workspaceId: "ws-1",
+      errorCode: "github_installation_claimed",
       errorMessage: "This GitHub account is already connected to another Draft workspace. Disconnect it there first.",
     });
   });
