@@ -207,6 +207,10 @@ Run rows include `routineKind` (`once`, `rule` or `null`) and `createdRoutines`,
 | `connections.create` | `{ provider, type, title, folderId, content?, values? }` | Create a file. Google Drive only: a Doc (`content` is markdown) or a Sheet (`values` is rows of cells) in a synced folder. |
 | `connections.edit` | `{ provider, fileId, oldText?, newText?, appendText?, suggest?, range?, values?, expected?, append? }` | Change a file. Google Drive only: a Doc or a Sheet. See [Google Drive](#google-drive). |
 
+For GitHub, the page's Connect button takes you to GitHub to authorize Draft, then lets you pick an account. An app
+that is already installed connects without reinstalling. You can connect your own account, or an organization where
+you are an admin.
+
 Your agent never sees your keys: you enter them on the Draft page the link opens. Every refusal names what would have worked, such as the channels the bot has joined.
 
 ### Google Calendar

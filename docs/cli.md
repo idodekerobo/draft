@@ -637,9 +637,19 @@ If the provider is already connected, `connect` says so and prints no link:
 A connection that is saved and waiting for its first event answers
 `{"status":"pending",...}` the same way.
 
+#### GitHub
+
+`connect` opens GitHub, where you sign in and authorize Draft. Draft then shows the accounts you can connect. If the
+Draft app is already installed on one, pick it: there is nothing to reinstall. If it is not installed anywhere, GitHub
+asks you to install it first. Finish within 5 minutes.
+
+You can connect your own account, or an organization where you are an admin. One GitHub account connects to one
+Draft workspace. A self-hosted Draft server without `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` opens the
+install page instead, and cannot connect an app that is already installed.
+
 ```bash
-draft connections connect --provider github                        # prints install-app guidance, then waits for install
-draft connections connect --provider github --no-open --json      # print the install URL instead of opening a browser
+draft connections connect --provider github                        # opens GitHub, then waits until you finish
+draft connections connect --provider github --no-open --json      # print the URL instead of opening a browser
 
 draft connections connect --provider linear                        # prompts for a Linear API key on the terminal
 echo '{"api_key":"..."}' | draft connections connect --provider linear --credential-stdin --json
@@ -901,7 +911,7 @@ A `connect` flow that needs a browser or local handoff prints one or more
 progress lines first, then a terminal line:
 
 ```json
-{"schema_version":1,"status":"browser_required","provider":"github","url":"https://github.com/apps/.../installations/new?state=...","expires_in_seconds":300}
+{"schema_version":1,"status":"browser_required","provider":"github","url":"https://github.com/login/oauth/authorize?client_id=...&state=...","expires_in_seconds":300}
 {"schema_version":1,"status":"awaiting_install","provider":"github"}
 {"schema_version":1,"status":"connected","provider":"github"}
 ```
@@ -931,6 +941,11 @@ retries automatically.
 (`connect` called with no provider or an unrecognized one, exit `2`),
 `credential_input_required`
 (no TTY and no `--credential-stdin`/`--credential-fd`, exit `2`),
+`github_access_denied` (you did not authorize Draft on GitHub),
+`github_installation_claimed` (that account is connected to another workspace),
+`github_installation_conflict` (this workspace already has a different GitHub account),
+`github_no_installation` (GitHub shows no installation you can connect),
+`github_owner_approval_required` (an organization owner must approve the app),
 `invalid_credential_input` (malformed hidden-input JSON or a token that
 fails a provider's own format check, exit `2`), `cancelled` (declined a
 confirmation prompt, exit `1`), `workspace_changed` (the signed-in workspace
