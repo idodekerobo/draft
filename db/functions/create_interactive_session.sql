@@ -13,7 +13,7 @@ begin
   insert into sessions (
     id, workspace_id, owner_user_id, host_id, host_name, folder_name, git_remote,
     harness, harness_version, model, reasoning_effort, native_session_id, previous_session_id,
-    permission_mode, approval_mode, execution_target, adapter_id, status, seed, title, start_request, cloud_environment_id
+    permission_mode, approval_mode, execution_target, adapter_id, status, seed, title, start_request
   ) values (
     v_id, v_workspace, v_owner, p_session->>'host_id', p_session->>'host_name',
     p_session->>'folder_name', p_session->>'git_remote', p_session->>'harness',
@@ -21,8 +21,7 @@ begin
     p_session->>'native_session_id', (p_session->>'previous_session_id')::uuid,
     p_session->>'permission_mode', p_session->>'approval_mode', p_session->>'execution_target',
     p_session->>'adapter_id', 'starting', p_session->'seed', p_session->>'title',
-    jsonb_build_object('fingerprint', p_fingerprint, 'first_input_id', v_first_input_id),
-    (p_session->>'cloud_environment_id')::uuid
+    jsonb_build_object('fingerprint', p_fingerprint, 'first_input_id', v_first_input_id)
   ) on conflict (id) do nothing returning * into v_session;
   if not found then
     select * into v_session from sessions where id = v_id for update;

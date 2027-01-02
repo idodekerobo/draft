@@ -87,8 +87,6 @@ create table sessions (
   task_summary       text,
   -- The team a delegated session joined under its parent. Null for a solo session: it has a lead but no teammates.
   team_name          text,
-  -- The Workspace Cloud Environment the session's start named. Its variables and destinations are read again on each wake.
-  cloud_environment_id uuid references workspace_cloud_environments(id),
   -- The scheduled retry of a sleeping session with a message waiting: when it may next try, and how many times it has tried.
   wake_retry_at      timestamptz,
   wake_retry_attempts integer not null default 0,
