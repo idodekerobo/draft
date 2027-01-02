@@ -454,29 +454,70 @@ draft sessions watch <session>
 draft sessions answer <session> "main" [--question <request-id>] [--decline]
 ~~~
 
-`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--harness` (only `claude` today; `codex` and `pi` are refused with an explanation, so commands keep working when more are added), `--name` (a short handle, unique among the sessions you start), `--team`, `--title`, `--model`, `--network open` (default restricted), `--cloud-env` (a cloud environment's variables and destinations, see below) and `--request-id`. A session works alone and reports back to you. Give sessions the same `--team` to have them work together: each is told who its teammates are and what they are doing, and can message them. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. `<session>` is a session id. Inside a Draft session it can also be a name, or `parent` for the session that started you. You can start, message and stop your own sessions, and message your lead and teammates; messages show who sent them.
+`start` begins a Claude cloud session for you. Give the full task, because the new session sees nothing else. Without `--repo` it starts in an empty workspace. Options: `--harness` (only `claude` today; `codex` and `pi` are refused with an explanation, so commands keep working when more are added), `--name` (a short handle, unique among the sessions you start), `--team`, `--title`, `--model`, `--network open` (default restricted) and `--request-id`. A session works alone and reports back to you. Give sessions the same `--team` to have them work together: each is told who its teammates are and what they are doing, and can message them. The session is visible to your team. `send` delivers after the current reply unless `--steer` puts it into the reply that is running. `interrupt --children` also stops the sessions it started. `<session>` is a session id. Inside a Draft session it can also be a name, or `parent` for the session that started you. You can start, message and stop your own sessions, and message your lead and teammates; messages show who sent them.
 
 A terminal is not told when work finishes, so poll `draft sessions inspect <id>`: `turn` is `running` or `idle`, and `last_reply` and `last_reply_url` hold the answer. A long reply comes in pages of 8,000 characters (`--reply-limit` up to 20,000): `last_reply_next_offset` says where the next page starts, and `--reply-offset` reads on from there. `--reply-seq` reads the exact reply a "Cut" note names. Reuse `--request-id` to retry without starting or sending twice; one is made for you when you leave it out. `--json` prints the tool's answer. These commands match the MCP tools `sessions.start`, `sessions.send`, `sessions.inspect`, `sessions.interrupt` and `sessions.watch`. `answer` replies to a question a session asked a person, only when the person has told you what to say. Approving a tool or a plan stays with a person. `watch` and `send --watch` work only inside a Draft session, and a Draft session is told automatically when a session it started finishes a reply or stops for a person's approval or answer.
 
-### Cloud environments: `draft cloud env`
+## Cloud environment: `draft cloud`
 
-~~~bash
-draft cloud env create prod-ro --destination db.example.com:5432
-draft cloud env vars set prod-ro DATABASE_URL          # hidden prompt
-printf '%s' "$VALUE" | draft cloud env vars set prod-ro API_KEY --stdin
-draft cloud env vars set prod-ro --from-file .env.cloud
-draft cloud env list | show <env> | delete <env>
-draft cloud env update <env> [--name <new>] [--destination <host:port>]... [--no-destinations] [--dockerfile-file <path> | --no-dockerfile]
-draft cloud env vars unset <env> KEY...
-draft sessions start "Check last night's errors" --cloud-env prod-ro
-~~~
+A workspace has one cloud environment. It sets up the sandboxes Draft runs your agents on: cloud sessions, Home's
+computer and routine runs. It does not apply to context updates or summaries. Every member can change it, in the CLI, over
+MCP or in Settings in the web and desktop apps.
 
-A cloud environment is a workspace's env vars and allowed destinations for its cloud sessions. Every workspace member can see and change it. A session's start names one with `--cloud-env`; the session keeps it, and gets its current variables and destinations each time it starts or wakes. A deleted environment stops its sessions from waking.
+```bash
+draft cloud env show
+draft cloud env update --package ffmpeg --package jq
+draft cloud env update --setup-file setup.sh
+draft cloud secrets set SUPABASE_ACCESS_TOKEN            # hidden prompt
+printf '%s' "$VALUE" | draft cloud secrets set API_KEY --stdin
+draft cloud secrets set --from-file .env.cloud
+draft cloud secrets unset API_KEY
+```
 
-- Values are write-only. They never go on the command line, and `show`, `list` and every tool answer give names only. In the session, the host masks each value of 8 or more characters in what it sends back to Draft.
-- `--destination` is a `host:port` the session may reach on the restricted network, on that port only. Use a hostname, not an IP. An address in a private, loopback or metadata range is refused when the session starts. On `update`, the list given replaces the old one.
-- `--dockerfile-file` saves Dockerfile text for a custom image. It is saved only: sessions still boot Draft's image, which includes `psql`, `supabase` and `vercel`.
-- `list` and `show` match the MCP tools `cloud.list_environments` and `cloud.read_environment`. Changes go through this CLI or Home, which asks you to approve each one. They are never offered over MCP, so a cloud session or an outside agent cannot make them.
+`draft cloud --help` explains each option. [Sandboxes](./sandbox.md) says what every machine already has.
+
+### System packages
+
+`apt` packages (Debian bookworm) that Draft installs as root when a sandbox starts, before anything of yours runs. Use them
+for what needs root, such as `ffmpeg` or `libpq-dev`. Give names only. `--package` replaces the whole list. A fresh
+machine installs them again, so each one adds to start time, and the install stops after 2 minutes. An unknown name or a
+failed install never stops the sandbox: the agent is told. Every sandbox already has `git`, `gh`, Node 22, Bun,
+`python3`, `psql`, `ripgrep`, `curl`, `unzip`, `tmux`, `claude` and `codex`.
+
+### Setup script
+
+Bash that runs in each sandbox before the agent starts. Use it to install your CLIs and tools. It is not a Dockerfile:
+
+- It runs as a normal user with no root, so `apt-get` does not work here (use system packages). Install into `$HOME/.local/bin`, which is on `PATH`.
+- It has 5 minutes and gets the secrets as env vars.
+- It must be safe to run twice. Cloud sessions and Home's computer keep `$HOME`, and run it again only when it changes.
+  Routine runs run it every time.
+- If it fails, the sandbox still starts. The agent is told, and the failure is saved.
+
+```bash
+set -euo pipefail
+mkdir -p "$HOME/.local/bin"
+if [ "$(supabase --version 2>/dev/null || true)" != "2.111.0" ]; then
+  curl -fsSL https://github.com/supabase/cli/releases/download/v2.111.0/supabase_linux_amd64.tar.gz \
+    | tar -xz -C "$HOME/.local/bin" supabase
+fi
+```
+
+### Allowed hosts
+
+Extra `host:port` pairs that a cloud session on the restricted network may reach, for example your database. These are
+already allowed: GitHub (including release downloads), npm, PyPI, Anthropic, OpenAI, Draft's API and the host the
+session's code came from. `--host` replaces your whole list. Routine runs and Home's computer use the open network.
+
+### Secrets and safety
+
+- Secrets are stored encrypted. No CLI or MCP command returns a value. A member can show a value in Settings.
+- Agents in cloud sessions and routines can read and change the packages, script and hosts. They see secret names, and cannot change
+  secrets.
+- **Code in a sandbox can read every secret as an env var.** An agent there, or anything it runs, can use or send a value.
+  Use keys with the least access that does the job.
+- Every change is kept in the history in Settings. A change by a cloud session or a routine also notifies the team.
+- A running session gets a change the next time it wakes. Home's computer gets it after it stops.
 
 ## Sources
 

@@ -58,11 +58,12 @@ When you add a concept, add it here first.
   the agent reads the run's history with `routines.runs`. The routine run keeps its own session.
 - **Session file**: the harness's own transcript file for one run (Claude's `.jsonl` under `~/.claude/projects/`, a
   Codex rollout). A routine run uploads it, gzipped, to the session's raw folder (`sessions.raw_storage_path`).
-- **Workspace Cloud Environment**: a workspace's env vars, allowed destinations (`host:port`) and saved image definition
-  for its cloud sessions. A session's start names one, and its id is pinned on `sessions.cloud_environment_id`; the
-  variables and destinations are read again on each wake. Tables `workspace_cloud_environments` and
-  `workspace_cloud_environment_variables`; `backend/src/cloud-environments/`. Short form "cloud environment", never
-  "environment". Not: a Dev Environment or a credential (a provider login in `credentials`).
+- **Workspace Cloud Environment**: the one setup of the sandboxes that work for a workspace (cloud sessions, Home's
+  computer, routine runs): a setup script, allowed hosts (`host:port`) and secrets that become env vars. Any member
+  changes it; an agent in a sandbox changes the script and hosts, never secrets. Tables `workspace_cloud_environments`,
+  `workspace_cloud_secrets` and `workspace_cloud_environment_changes`; `backend/src/cloud-environments/`. Short form
+  "cloud environment", never "environment". Not: a Dev Environment, a Dockerfile, or a credential (a provider login in
+  `credentials`).
 - **Dev Environment**: staging or production, the Supabase project and deploy Draft's own code runs against. Only that.
 
 ## Agents
