@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 
+# Home's computer has no Draft token to ask with: the backend sends the GitHub token with each command.
+if [ -n "${DRAFT_GITHUB_TOKEN:-}" ]; then printf '%s' "$DRAFT_GITHUB_TOKEN"; exit 0; fi
+if [ -n "${DRAFT_COMPUTER_JOB:-}" ]; then
+  echo "GitHub credentials unavailable: GitHub is not connected to this Draft workspace, or Draft could not get a token. A workspace owner can connect it in Draft, under Connections > GitHub. Logging in with gh auth login does not work here." >&2
+  exit 1
+fi
+
 node -e '
   const fail = (why) => { process.stderr.write(`GitHub credentials unavailable: ${why}\n`); process.exit(1); };
   const REASONS = {

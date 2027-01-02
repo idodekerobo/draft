@@ -80,7 +80,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       cursor: z.string().min(1).optional().describe("With available: the nextCursor of the previous page."),
     }),
     providerOf: (input) => input.provider,
-    description: "The workspace's connections (GitHub, Slack, Linear, Fireflies, Granola, Claude Code): whether each is connected, what it brings in, which routine triggers and abilities it unlocks, how to connect it, and what you may do with it. `actions` lists each verb you may call with the fields it takes. For GitHub, `repositories` lists the connected repositories as owner/name. For Slack, `channels` lists the channels the bot has joined. For Google Drive, available: true lists the folders and shared drives you could sync (id, name, synced), and the plain list shows the folders you sync. To see every public channel, pass provider \"slack\" and available: true: each channel has id, name, memberCount and joined, biggest first, and `nextCursor` (pass it as cursor for the next page) is null on the last page. Add query to search by name. Then connections.join, connections.read and connections.post take an id or #name.",
+    description: "The workspace's connections (GitHub, Slack, Linear, Fireflies, Granola, Claude Code): whether each is connected, what it brings in, which routine triggers and abilities it unlocks, how to connect it, and what you may do with it. `actions` lists each verb you may call with the fields it takes. With provider \"github\", `repositories` lists the connected repositories as owner/name. For Slack, `channels` lists the channels the bot has joined. For Google Drive, available: true lists the folders and shared drives you could sync (id, name, synced), and the plain list shows the folders you sync. To see every public channel, pass provider \"slack\" and available: true: each channel has id, name, memberCount and joined, biggest first, and `nextCursor` (pass it as cursor for the next page) is null on the last page. Add query to search by name. Then connections.join, connections.read and connections.post take an id or #name.",
     handler: async ({ caller, input }) => {
       const browsing = input.available === true;
       if (!browsing && (input.query !== undefined || input.limit !== undefined || input.cursor !== undefined)) {
@@ -110,7 +110,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
           if (browseTarget) row.availableError = browseTarget.notConnectedMessage;
           return row;
         }
-        const context = { client, caller };
+        const context = { client, caller, named: input.provider === item.provider };
         for (const adapter of mine) if (adapter.describe) Object.assign(row, await adapter.describe(context));
         if (browseTarget?.browse) {
           const page = await browseTarget.browse(context, { query: input.query, limit: input.limit ?? 50, cursor: input.cursor });

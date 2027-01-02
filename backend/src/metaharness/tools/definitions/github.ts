@@ -32,6 +32,29 @@ export async function hasActiveGithubConnection(client: SupabaseClient, workspac
   }
 }
 
+/** A token is reused while it has this long left, so a long command does not outlive it. */
+const HOME_TOKEN_MIN_MS = 30 * 60_000;
+const homeTokens = new Map<string, { token: string; expiresAt: string }>();
+
+/**
+ * The read and write token Home's computer gets with a command, for the repositories the workspace connected. Null when the
+ * person lost access to the workspace or GitHub is not connected, and then the command runs without GitHub.
+ */
+export async function homeGithubToken(
+  client: SupabaseClient,
+  owner: { workspaceId: string; userId: string },
+  deps = { access: assertWorkspaceAccess, mint: (installationId: string) => githubClient.mintConnectedInstallationToken(installationId) },
+): Promise<string | null> {
+  if (await deps.access(owner.workspaceId, owner.userId)) return null;
+  const connection = await activeGithubConnection(client, owner.workspaceId);
+  if (!connection) return null;
+  const cached = homeTokens.get(connection.connection_key);
+  if (cached && Date.parse(cached.expiresAt) - Date.now() > HOME_TOKEN_MIN_MS) return cached.token;
+  const minted = await deps.mint(connection.connection_key);
+  homeTokens.set(connection.connection_key, minted);
+  return minted.token;
+}
+
 export async function listWorkspaceGithubRepos(client: SupabaseClient, workspaceId: string): Promise<string[]> {
   const connection = await activeGithubConnection(client, workspaceId);
   if (!connection) return [];

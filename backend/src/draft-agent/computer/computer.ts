@@ -18,6 +18,8 @@ export interface ComputerBinding {
   volume: SandboxRef["volume"];
   /** The computer's own id for its volume's contents. A new one means the files and job records are gone. */
   generation: string | null;
+  /** The machine image it was made from. Absent on a computer made before this was kept. */
+  image?: string;
   createdAt: string;
   lastUsedAt: string;
 }
@@ -68,6 +70,8 @@ export interface HomeComputerDeps {
   sessionId: string;
   /** Whether this process still owns Home at its epoch. Allocation and starting are effects, so they ask first. */
   stillOwner: () => Promise<boolean>;
+  /** The image new machines are made from. A stopped machine from another image is remade on the same volume. */
+  image?: string;
   now?: () => number;
   fetch?: typeof fetch;
   /** How long to wait for a started machine to answer. */
@@ -116,7 +120,13 @@ export class HomeComputer {
       // The machine is gone. Its volume, when it is still there, keeps the files and the job records.
       binding = await this.#replace(binding);
     } else if (status === "stopped") {
-      await provider.start(ref());
+      // Only a stopped machine is remade, so no running command is lost.
+      if (this.#deps.image && binding.image !== this.#deps.image) {
+        await provider.destroyMachine(ref());
+        binding = await this.#replace(binding);
+      } else {
+        await provider.start(ref());
+      }
     }
 
     const client = createComputerClient({
@@ -156,7 +166,7 @@ export class HomeComputer {
     // A machine made before a crash carries the mark, so it is found, not made twice.
     const found = await provider.find?.({ key: "home_session", value: sessionId });
     const ref = found ?? (await this.#create(binding.token, null));
-    const ready: ComputerBinding = { ...binding, state: "ready", provider: ref.provider, machine: ref.machine, volume: ref.volume };
+    const ready: ComputerBinding = { ...binding, state: "ready", provider: ref.provider, machine: ref.machine, volume: ref.volume, image: this.#deps.image };
     await store.save(ready);
     await provider.start(ref);
     return ready;
@@ -183,7 +193,7 @@ export class HomeComputer {
       // The volume is gone too, so this is a new computer with new files.
       ref = await this.#create(binding.token, null);
     }
-    const replaced: ComputerBinding = { ...binding, provider: ref.provider, machine: ref.machine, volume: ref.volume, generation: binding.volume?.id === ref.volume?.id ? binding.generation : null };
+    const replaced: ComputerBinding = { ...binding, provider: ref.provider, machine: ref.machine, volume: ref.volume, image: this.#deps.image, generation: binding.volume?.id === ref.volume?.id ? binding.generation : null };
     await store.save(replaced);
     await provider.start(ref);
     return replaced;

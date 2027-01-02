@@ -15,6 +15,7 @@ import { reportCredentialFailure } from "../../notify/senders/product/credential
 import { HomeComputer, pgBindingStore } from "../computer/computer";
 import { idleComputerSessions, sweepComputers } from "../computer/lifecycle";
 import { createComputerTools } from "../computer/tools";
+import { homeGithubToken } from "../../metaharness/tools/definitions/github";
 import { homeModels } from "../models";
 import { homePrompt } from "../prompt";
 import { createHomeTools } from "../tools";
@@ -48,13 +49,16 @@ export function startHome(): HomeHost | undefined {
   const invoke = userInvokeDeps(serviceClient, registry);
   // Home's computer is a sandbox machine. Without sandbox settings Home still runs, with no computer tools.
   let sandbox: ReturnType<typeof providerFor> | undefined;
+  let image: string | undefined;
   try {
-    sandbox = providerFor(loadSandboxDeploymentConfig().provider);
+    const { provider } = loadSandboxDeploymentConfig();
+    sandbox = providerFor(provider);
+    image = provider.image;
   } catch (error) {
     console.warn(`Home has no computer: ${error instanceof Error ? error.message : String(error)}`);
   }
   const computerFor = (sessionId: string, stillOwner: () => Promise<boolean>) =>
-    new HomeComputer({ provider: sandbox!, store: pgBindingStore(pool!, sessionId), sessionId, stillOwner });
+    new HomeComputer({ provider: sandbox!, store: pgBindingStore(pool!, sessionId), sessionId, stillOwner, image });
   const factory = createPiAgentFactory((context) => ({
     pool: pool!,
     models: homeModels(serviceClient, context.workspaceId),
@@ -63,7 +67,12 @@ export function startHome(): HomeHost | undefined {
       const draft = createHomeTools({ tools: registry.listForUser(), invoke, context: toolContext, gate });
       if (!sandbox) return draft;
       const computer = computerFor(toolContext.sessionId, toolContext.stillOwner);
-      return [...draft, ...createComputerTools({ computer: () => computer, context: toolContext, lifecycle })];
+      const githubToken = () =>
+        homeGithubToken(serviceClient, { workspaceId: context.workspaceId, userId: context.ownerUserId }).catch(async (error) => {
+          await recordError({ client: serviceClient, workspaceId: context.workspaceId, sessionId: toolContext.sessionId, operation: "execution", code: "home_github_token_failed", message: "Could not get a GitHub token for Home's computer", error });
+          return null;
+        });
+      return [...draft, ...createComputerTools({ computer: () => computer, context: toolContext, lifecycle, githubToken })];
     },
     onReport: (error) => {
       // pi wraps a login that cannot be read as an auth error. The login's owner is told once per failure.

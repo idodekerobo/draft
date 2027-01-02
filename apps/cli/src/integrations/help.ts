@@ -113,8 +113,8 @@ function baseSubcommandHelp(subcommand: string, provider?: string): string | nul
 
 Shows every provider: whether it is connected and whether you connected it,
 what it brings in, the routine triggers and abilities it unlocks, what you can
-do with it, and the command that connects it. For GitHub it also lists the
-connected repositories. For Slack it also lists the
+do with it, and the command that connects it. With --provider github it also
+lists the connected repositories. For Slack it also lists the
 channels the bot has joined. Start here to learn what to pass to join, read and post.
 
 Providers: ${PROVIDERS}

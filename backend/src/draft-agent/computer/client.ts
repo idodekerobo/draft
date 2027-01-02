@@ -26,7 +26,7 @@ export interface JobPage {
 
 export interface ComputerClient {
   health(): Promise<{ generation: string }>;
-  exec(input: { id: string; command: string; cwd?: string; timeoutSeconds?: number }): Promise<{ attached: boolean; job: JobView }>;
+  exec(input: { id: string; command: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string> }): Promise<{ attached: boolean; job: JobView }>;
   job(id: string, from: number): Promise<JobPage>;
   cancel(id: string): Promise<JobView>;
   readFile(path: string): Promise<{ content: string; size: number; truncated: boolean }>;
