@@ -711,6 +711,37 @@ public final class RoomsEngine {
     public func isSaving(edit id: String) -> Bool { editing[id] != nil }
     public func forgetEdit(_ id: String) { edits[id] = nil }
 
+    // MARK: Reactions
+
+    /// Shown at once, and put back if the server does not take it. Taps on one emoji are sent in order.
+    public func react(_ message: RoomMessage, emoji: String, on: Bool) async throws {
+        guard !stopped, maySend else { throw APIError.offline }
+        // Already so: a failed request must not then take away what was there before.
+        let current = (state.held(message) ?? message).reactions
+        guard current.setting(emoji, by: viewerId, on: on) != current else { return }
+        show(emoji, on: on, of: message)
+        let key = message.id + emoji, before = reacting[key]
+        let task = Task { [self] in
+            _ = await before?.result
+            let saved = try await api.react(roomId: message.roomId, messageId: message.id, emoji: emoji, on: on)
+            guard !stopped else { return }
+            receive(saved)
+        }
+        reacting[key] = task
+        defer { if reacting[key] == task { reacting[key] = nil } }
+        do { try await task.value } catch {
+            if !stopped { show(emoji, on: !on, of: message) }
+            throw error
+        }
+    }
+    @ObservationIgnored private var reacting: [String: Task<Void, Error>] = [:]
+
+    private func show(_ emoji: String, on: Bool, of message: RoomMessage) {
+        state.react(emoji, on: on, by: viewerId, to: message)
+        save([message.roomId])
+        saveThread(message.threadRootId ?? message.id)
+    }
+
     // MARK: Notifications
 
     /// Shown at once, and put back if the server does not take it.
@@ -784,7 +815,8 @@ public final class RoomsEngine {
         case "thread_not_found": "This thread isn't available any more."
         case "thread_full_unsure": "This thread is full. The reply may have been sent."
         case "thread_full": "This thread is full. Send it in the chat instead."
-        case "message_not_found": "This message can't be edited."
+        case "message_not_found": "This message isn't available any more."
+        case "reaction_limit": "This message has too many different emoji."
         case "message_empty": "Write something first."
         case "too_many_files": "Send up to 10 files at a time."
         case "file_too_large": "Files can be up to 50 MB."

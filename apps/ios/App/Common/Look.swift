@@ -19,6 +19,27 @@ struct PressButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.7 : 1).modifier(Press(isPressed: configuration.isPressed)) }
 }
 
+/// Press and hold that shows it is being held: the view lights up and draws in until the action runs.
+struct HoldAction: ViewModifier {
+    var fill = Color.clear
+    var scale = 0.97
+    let action: () -> Void
+    @State private var isHeld = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .background(isHeld ? fill : .clear, in: .rect(cornerRadius: 10))
+            .scaleEffect(isHeld && !reduceMotion ? scale : 1)
+            // The short wait keeps a tap or the start of a scroll from flashing.
+            .animation(isHeld ? .easeOut(duration: 0.22).delay(0.08) : .easeOut(duration: 0.12), value: isHeld)
+            .onLongPressGesture(minimumDuration: 0.35) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                action()
+            } onPressingChanged: { isHeld = $0 }
+    }
+}
+
 struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {

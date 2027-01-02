@@ -15,7 +15,7 @@ as $$
       select array_agg(distinct (root.created_at at time zone 'UTC')::date order by (root.created_at at time zone 'UTC')::date)
       from public.room_messages m
       join public.room_messages root on root.id = coalesce(m.thread_root_id, m.id)
-      where m.room_id = r.id and m.change_seq > r.sourced_through_change_seq and m.change_seq <= r.last_change_seq
+      where m.room_id = r.id and m.content_change_seq > r.sourced_through_change_seq and m.content_change_seq <= r.last_change_seq
         and m.author_kind = 'person' and m.deleted_at is null and root.deleted_at is null
     ), '{}'::date[])
   from public.rooms r

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RoomNotifyLevel } from "draft-core/push";
-import { MAX_REPLIES_PER_THREAD, ROOM_ERRORS, ROOM_PAGE_SIZE, type Room, type RoomErrorCode, type RoomKind, type RoomMessage, type RoomRead, type RoomTopMessage } from "draft-core/rooms";
+import { MAX_REPLIES_PER_THREAD, ROOM_ERRORS, ROOM_PAGE_SIZE, type Room, type RoomErrorCode, type RoomKind, type RoomMessage, type RoomReaction, type RoomRead, type RoomTopMessage } from "draft-core/rooms";
 import { queueRoomPush } from "../notify/senders/product/room-push/schedule";
 
 /** A refusal the person or agent can act on, such as a room they may not read. */
@@ -56,11 +56,11 @@ export async function readMessages(client: SupabaseClient, input: { workspaceId:
 }
 
 const MESSAGE_COLUMNS =
-  "id, room_id, seq, change_seq, author_kind, author_user_id, agent_run_id, thread_root_id, body, mentioned_user_ids, metadata, created_at, edited_at, room_files(id, name, mime, size_bytes, metadata, position)";
+  "id, room_id, seq, change_seq, author_kind, author_user_id, agent_run_id, thread_root_id, body, mentioned_user_ids, reactions, metadata, created_at, edited_at, room_files(id, name, mime, size_bytes, metadata, position)";
 
 interface MessageRow {
   id: string; room_id: string; seq: number; change_seq: number; author_kind: "person" | "agent"; author_user_id: string | null; agent_run_id: string | null;
-  thread_root_id: string | null; body: string; mentioned_user_ids: string[]; metadata: Record<string, unknown>; created_at: string; edited_at: string | null;
+  thread_root_id: string | null; body: string; mentioned_user_ids: string[]; reactions: RoomReaction[]; metadata: Record<string, unknown>; created_at: string; edited_at: string | null;
   room_files: Array<{ id: string; name: string; mime: string | null; size_bytes: number; metadata: Record<string, unknown>; position: number }>;
 }
 
@@ -71,7 +71,7 @@ export function publicFileMetadata({ coverPath, ...metadata }: Record<string, un
 
 const toMessage = (row: MessageRow): RoomMessage => ({
   id: row.id, roomId: row.room_id, seq: row.seq, changeSeq: row.change_seq, authorKind: row.author_kind, authorUserId: row.author_user_id,
-  agentRunId: row.agent_run_id, threadRootId: row.thread_root_id, body: row.body, mentionedUserIds: row.mentioned_user_ids, metadata: row.metadata, createdAt: row.created_at, editedAt: row.edited_at,
+  agentRunId: row.agent_run_id, threadRootId: row.thread_root_id, body: row.body, mentionedUserIds: row.mentioned_user_ids, reactions: row.reactions, metadata: row.metadata, createdAt: row.created_at, editedAt: row.edited_at,
   files: [...row.room_files].sort((a, b) => a.position - b.position)
     .map((file) => ({ id: file.id, name: file.name, mime: file.mime, sizeBytes: file.size_bytes, metadata: publicFileMetadata(file.metadata) })),
 });
@@ -103,6 +103,12 @@ export const editMessage = (client: SupabaseClient, input: { roomId: string; mes
   call(client, "edit_room_message", {
     p_message_id: input.messageId, p_room_id: input.roomId, p_user_id: input.userId, p_body: input.body,
     ...(input.mentionedUserIds ? { p_mentioned_user_ids: input.mentionedUserIds } : {}),
+  });
+
+/** Adds or removes an emoji for a person, or for the agent that acts for them. No push and no unread mark. */
+export const setReaction = (client: SupabaseClient, input: { roomId: string; messageId: string; userId: string; actorKind: "person" | "agent"; emoji: string; on: boolean }): Promise<RoomMessage> =>
+  call(client, "set_room_message_reaction", {
+    p_message_id: input.messageId, p_room_id: input.roomId, p_user_id: input.userId, p_emoji: input.emoji, p_on: input.on, p_actor_kind: input.actorKind,
   });
 
 export const setRoomNotifyLevel = (client: SupabaseClient, input: { workspaceId: string; userId: string; roomId: string; level: RoomNotifyLevel | null }): Promise<void> =>

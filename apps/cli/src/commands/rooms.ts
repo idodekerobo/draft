@@ -13,6 +13,7 @@ const ROOMS_USAGE = `Usage:
   draft rooms list [--json]
   draft rooms read <room id> [--thread <message id>] [--before <seq>] [--limit <n>] [--json]
   draft rooms post <room id> [--text <markdown>] [--thread <message id>] [--file-id <id>]... [--message-id <id>] [--json]
+  draft rooms post <room id> --react-to <message id> --emoji <emoji> [--remove] [--json]
   draft rooms create --channel <name> [--json]
   draft rooms create --member <user id>... [--name <name>] [--json]
 
@@ -21,7 +22,9 @@ create: A channel is open to the whole workspace, and its name must be unique. O
 one is returned. Two or more make a group chat, which needs --name; running it again makes a second one. You are added
 automatically. The ids are under People in draft rooms list, not from draft people find. Prints the room id
 (--json: room, created). A room cannot be renamed or removed yet.
-A message you post is shown as written by your agent. Pass --message-id again to retry without posting twice.`;
+post: --thread says where a new message goes. --react-to says which message gets the reaction, and --remove takes it back.
+read shows each message's reactions and who added them.
+A message or reaction you post is shown as written by your agent. Pass --message-id again to retry without posting twice.`;
 const FILES_USAGE = `Usage:
   draft files create --room <room id> --file <path> [--metadata-file <json>] [--cover <jpg>] [--json]
 
@@ -36,7 +39,7 @@ interface Parsed {
   error?: string;
 }
 
-function parse(args: string[], names: readonly string[], repeatable: readonly string[] = []): Parsed {
+function parse(args: string[], names: readonly string[], repeatable: readonly string[] = [], switches: readonly string[] = []): Parsed {
   const parsed: Parsed = { positionals: [], values: {}, json: false, help: false };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -44,6 +47,7 @@ function parse(args: string[], names: readonly string[], repeatable: readonly st
     if (arg === "--help" || arg === "-h") { parsed.help = true; continue; }
     if (!arg.startsWith("--")) { parsed.positionals.push(arg); continue; }
     const [name, inline] = arg.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
+    if (switches.includes(name) && inline === undefined) { parsed.values[name] = ["true"]; continue; }
     if (!names.includes(name)) { parsed.error ??= `unknown flag: --${name}`; continue; }
     const value = inline ?? args[++i];
     if (value === undefined || (inline === undefined && value.startsWith("--"))) { parsed.error ??= `--${name} requires a value`; continue; }
@@ -76,6 +80,7 @@ interface MessageRow {
   id: string; seq: number; body: string; createdAt: string; replyCount?: number;
   author: { kind: string; name?: string; actedFor?: string };
   files: Array<{ id: string; name: string }>;
+  reactions?: Array<{ emoji: string; by: string[] }>;
 }
 
 const roomLabel = (room: RoomRow) => (room.kind === "channel" ? `# ${room.name}` : room.name);
@@ -133,6 +138,7 @@ async function read(args: string[]): Promise<number> {
     console.log(`${bold(author)} ${dim(`${message.createdAt}  ${message.id}  seq ${message.seq}`)}`);
     if (message.body) console.log(message.body);
     for (const file of message.files) console.log(dim(`[file] ${file.name}`));
+    if (message.reactions) console.log(dim(message.reactions.map((entry) => `${entry.emoji} ${entry.by.join(", ")}`).join("   ")));
     if (message.replyCount) console.log(dim(`${message.replyCount} ${message.replyCount === 1 ? "reply" : "replies"}`));
     console.log("");
   }
@@ -141,12 +147,26 @@ async function read(args: string[]): Promise<number> {
 
 async function post(args: string[]): Promise<number> {
   const command = "draft rooms post";
-  const flags = parse(args, ["text", "thread", "file-id", "message-id"], ["file-id"]);
+  const flags = parse(args, ["text", "thread", "file-id", "message-id", "react-to", "emoji"], ["file-id"], ["remove"]);
   const [roomId, extra] = flags.positionals;
   const text = flags.values.text?.[0];
   const fileIds = flags.values["file-id"];
-  const problem = flags.error ?? (!roomId || extra ? "give one room id, then the message with --text" : !text && !fileIds ? "give --text, --file-id, or both" : undefined);
+  const reactTo = flags.values["react-to"]?.[0];
+  const emoji = flags.values.emoji?.[0];
+  const remove = Boolean(flags.values.remove);
+  const reacting = Boolean(reactTo || emoji || remove);
+  const problem = flags.error ?? (!roomId || extra ? "give one room id, then the message with --text"
+    : reacting && (text || fileIds || flags.values.thread || flags.values["message-id"]) ? "send a message or a reaction, not both"
+    : reacting && (!reactTo || !emoji) ? "a reaction needs --react-to <message id> and --emoji <emoji>"
+    : !reacting && !text && !fileIds ? "give --text, --file-id, or both" : undefined);
   if (problem) return fail(command, flags.json, "invalid_usage", problem, EXIT_USAGE_ERROR);
+  if (reacting) {
+    const done = await call<{ messageId: string }>(command, flags.json, "rooms.post", { roomId, reaction: { toMessageId: reactTo, emoji, ...(remove ? { remove } : {}) } });
+    if (typeof done === "number") return done;
+    if (flags.json) printJsonLine(done.output);
+    else console.log(`${remove ? "Removed" : "Reacted"} ${emoji}`);
+    return EXIT_SUCCESS;
+  }
   const result = await call<{ messageId: string }>(command, flags.json, "rooms.post", {
     roomId, ...(text ? { text } : {}), ...(fileIds ? { fileIds } : {}),
     ...(flags.values.thread ? { threadRootId: flags.values.thread[0] } : {}), ...(flags.values["message-id"] ? { messageId: flags.values["message-id"][0] } : {}),

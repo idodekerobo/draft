@@ -108,3 +108,19 @@ it("does not advise a blind retry when create gets no answer", async () => {
   expect(result.exitCode).toBe(1);
   expect(result.stderr).toContain("may or may not exist");
 });
+
+it("reacts to a message and takes the reaction back", async () => {
+  answers["rooms.post"] = { messageId: "m1" };
+  expect((await run(["rooms", "post", ROOM, "--react-to", "m1", "--emoji", "👍"])).stdout).toContain("Reacted 👍");
+  expect(toolInput("rooms.post")).toEqual({ roomId: ROOM, reaction: { toMessageId: "m1", emoji: "👍" } });
+  calls = [];
+  await run(["rooms", "post", ROOM, "--react-to", "m1", "--emoji", "👍", "--remove"]);
+  expect(toolInput("rooms.post")).toEqual({ roomId: ROOM, reaction: { toMessageId: "m1", emoji: "👍", remove: true } });
+});
+
+it("refuses half a reaction, or a reaction with a message, without calling Draft", async () => {
+  for (const flags of [["--emoji", "👍"], ["--react-to", "m1"], ["--remove"], ["--react-to", "m1", "--emoji", "👍", "--text", "hi"], ["--react-to", "m1", "--emoji", "👍", "--thread", "m1"]]) {
+    expect((await run(["rooms", "post", ROOM, ...flags])).exitCode).toBe(2);
+  }
+  expect(toolInput("rooms.post")).toBeUndefined();
+});

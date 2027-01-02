@@ -30,7 +30,7 @@ begin
 
   update public.rooms set last_change_seq = last_change_seq + 1, updated_at = now()
   where id = p_room_id returning last_change_seq into v_change;
-  update public.room_messages set body = p_body, mentioned_user_ids = v_mentioned, edited_at = now(), change_seq = v_change
+  update public.room_messages set body = p_body, mentioned_user_ids = v_mentioned, edited_at = now(), change_seq = v_change, content_change_seq = v_change
   where id = p_message_id returning * into v_message;
 
   v_json := public.room_message_json(v_message);

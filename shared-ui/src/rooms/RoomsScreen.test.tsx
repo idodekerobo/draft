@@ -28,6 +28,7 @@ function setup(over: Partial<RoomsApi> = {}, selectedId: string | null = "genera
     send: mock(async (roomId, sent) => ({ ...message(2, { id: sent.id, body: sent.body, authorUserId: ME, roomId, threadRootId: sent.threadRootId }) }) as RoomMessage),
     edit: mock(async (_roomId, id, body) => message(1, { id, body, authorUserId: ME, changeSeq: 2, editedAt: "2026-12-24T10:05:00Z" }) as RoomMessage),
     setNotifyLevel: async () => {},
+    react: mock(async (_roomId, id) => message(1, { id }) as RoomMessage),
     markRead: mock(async () => {}),
     setNotifyLevel: mock(async () => {}),
     upload: mock(async () => ({ id: "f1", name: "a.png", mime: "image/png", sizeBytes: 1, metadata: {} })),
@@ -266,5 +267,62 @@ describe("sidebar", () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
     expect(screen.getByRole("button", { name: "People" }).getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("reactions", () => {
+  const liked = [{ emoji: "👍", userIds: ["u-sam"], agentUserIds: ["u-sam"] }];
+  const withLikes = () => [room({ messages: [message(1, { reactions: liked })] })];
+  const answer = (userIds: string[]) => message(1, { changeSeq: 2, reactions: [{ emoji: "👍", userIds, agentUserIds: ["u-sam"] }] }) as RoomMessage;
+
+  it("names who reacted, agents apart, and adds and removes your own", async () => {
+    const react = mock(async (_room: string, _id: string, _emoji: string, on: boolean) => answer(on ? ["u-sam", ME] : ["u-sam"]));
+    setup({ react }, "general", withLikes());
+    const pill = await screen.findByRole("button", { name: "👍, 2 reactions: Sam, Sam's agent" });
+    expect(pill.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { fireEvent.click(pill); });
+    const mine = await screen.findByRole("button", { name: "👍, 3 reactions: Sam, You, Sam's agent" });
+    expect(react.mock.calls[0]).toEqual(["general", "m1", "👍", true]);
+    await act(async () => { fireEvent.click(mine); });
+    expect(react.mock.calls[1]).toEqual(["general", "m1", "👍", false]);
+  });
+
+  it("takes back a reaction that could not be saved", async () => {
+    setup({ react: mock(async () => { throw new Error("network"); }) }, "general", withLikes());
+    const pill = await screen.findByRole("button", { name: /^👍, 2 reactions/ });
+    await act(async () => { fireEvent.click(pill); });
+    await waitFor(() => expect(pill.getAttribute("aria-label")).toBe("👍, 2 reactions: Sam, Sam's agent"));
+  });
+
+  it("shows a reaction from a live update", async () => {
+    setup({}, "general", withLikes());
+    await screen.findByText("message 1");
+    act(() => emit(ROOM_EVENTS.message, answer(["u-sam", "u-lee"])));
+    expect(await screen.findByRole("button", { name: "👍, 3 reactions: Sam, Lee, Sam's agent" })).toBeTruthy();
+  });
+
+  it("reacts from the toolbar, which only adds", async () => {
+    const { api } = setup();
+    await screen.findByText("message 1");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "React with 👀" })); });
+    expect((api.react as ReturnType<typeof mock>).mock.calls[0]).toEqual(["general", "m1", "👀", true]);
+  });
+
+  it("keeps your reaction when you add one you already have", async () => {
+    const { api } = setup({}, "general", [room({ messages: [message(1, { reactions: [{ emoji: "👍", userIds: [ME], agentUserIds: [] }] })] })]);
+    await screen.findByText("message 1");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "React with 👍" })); });
+    expect(api.react).not.toHaveBeenCalled();
+  });
+
+  it("picks from the picker, then closes it", async () => {
+    const { api } = setup();
+    await screen.findByText("message 1");
+    fireEvent.click(screen.getByRole("button", { name: "Add reaction" }));
+    const picker = screen.getByRole("dialog", { name: "Choose an emoji" });
+    expect(await within(picker).findByRole("button", { name: "Flags" })).toBeTruthy();
+    await act(async () => { fireEvent.click(within(within(picker).getByRole("group", { name: "Frequently used" })).getByRole("button", { name: "🎉" })); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((api.react as ReturnType<typeof mock>).mock.calls[0]).toEqual(["general", "m1", "🎉", true]);
   });
 });

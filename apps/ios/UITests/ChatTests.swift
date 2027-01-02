@@ -31,6 +31,28 @@ final class ChatTests: DraftTestCase {
         shot("22-room-after")
     }
 
+    func testReactions() throws {
+        signIn()
+        openRoom("general")
+        say("React to \(mark)")
+        XCTAssert(element("pending-message").waitForNonExistence(timeout: 10), "the server takes the message")
+
+        text("React to \(mark)").press(forDuration: 0.8)
+        wait(element("quick-👍")); shot("26-reaction-menu")
+        element("quick-👍").tap()
+        wait(element("reaction-👍"), 5, "the reaction shows under the message")
+
+        element("add-reaction").tap()
+        wait(element("emoji-search")); shot("27-emoji-picker")
+        element("emoji-search").tap(); element("emoji-search").typeText("rocket")
+        element("emoji-🚀").tap()
+        wait(element("reaction-🚀"), 5)
+        shot("28-reactions")
+
+        element("reaction-👍").tap()
+        XCTAssert(element("reaction-👍").waitForNonExistence(timeout: 5), "a tap takes your reaction back")
+    }
+
     func testUnreadOpensAtTheFirstNewMessage() throws {
         signIn()
         open(tab: "Home")

@@ -13,7 +13,7 @@ let package = Package(
         .target(name: "DraftKit", dependencies: [
             .product(name: "GRDB", package: "GRDB.swift"),
             .product(name: "Supabase", package: "supabase-swift"),
-        ]),
+        ], resources: [.process("Resources")]),
         .testTarget(name: "DraftKitTests", dependencies: ["DraftKit"]),
     ],
     swiftLanguageModes: [.v5]

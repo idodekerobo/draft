@@ -9,7 +9,7 @@ set search_path = ''
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', m.id,
-    'changeSeq', m.change_seq,
+    'changeSeq', m.content_change_seq,
     'threadRootId', m.thread_root_id,
     'authorKind', m.author_kind,
     'authorName', coalesce(u.display_name, u.email),

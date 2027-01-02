@@ -61,6 +61,7 @@ function client(): SupabaseClient {
   const rpc = async (name: string, args: Row) => {
     rpcs.push({ name, args });
     if (name === "room_reader_ids") return { data: HIDDEN.includes(args.p_room_id as string) ? [] : [OWNER], error: null };
+    if (name === "set_room_message_reaction") return { data: { id: args.p_message_id }, error: null };
     if (name === "post_room_message") return { data: { id: args.p_id, seq: 7 }, error: null };
     if (name === "list_rooms") return { data: tables.rooms!.filter((room) => !HIDDEN.includes(room.id as string)).map((room) => ({ ...room, memberIds: room.id === GROUP ? [OWNER, "u2", "u3"] : room.kind === "dm" ? [OWNER, "u2"] : [], unread: 0, lastMessageAt: null })), error: null };
     if (name === "room_page") return { data: [], error: null };
@@ -157,6 +158,22 @@ describe("rooms.post", () => {
     expect(await use("rooms.read", routine(), { roomId: HIDDEN_GROUP })).toMatchObject({ code: "room_not_found" });
     expect(await use("rooms.post", routine([GROUP]), { roomId: GROUP, text: "hi" })).toMatchObject({ code: "room_not_found" });
     expect(await use("files.create", routine([GROUP]), file({ roomId: GROUP }))).toMatchObject({ code: "room_not_found" });
+  });
+
+  it("reacts as the agent, under the same room rules, and leaves no activity entry", async () => {
+    const reaction = { toMessageId: RUN, emoji: "👍" };
+    expect(await use("rooms.post", routine(), { roomId: CHANNEL, reaction })).toMatchObject({ status: "ok", summary: "Reacted in #company-updates" });
+    expect(rpcs.find((call) => call.name === "set_room_message_reaction")!.args).toMatchObject({ p_user_id: OWNER, p_actor_kind: "agent", p_emoji: "👍", p_on: true });
+    expect(await use("rooms.post", routine(), { roomId: OTHER_CHANNEL, reaction })).toMatchObject({ code: "room_not_allowed" });
+    const tool = createRoomTools(client()).find((entry) => entry.name === "rooms.post")!;
+    expect(tool.event!({ roomId: CHANNEL, reaction }, {})).toBeNull();
+  });
+
+  it("takes a message or a reaction, never both, and only one whole emoji", async () => {
+    const reaction = { toMessageId: RUN, emoji: "❤️" };
+    expect(await use("rooms.post", home, { roomId: CHANNEL, text: "hi", reaction })).toMatchObject({ status: "refused", code: "reaction_alone" });
+    for (const emoji of ["❤", "👍👍", "ok"]) expect((await use("rooms.post", home, { roomId: CHANNEL, reaction: { ...reaction, emoji } })).status).toBe("invalid");
+    expect(rpcs.some((call) => call.name === "post_room_message" || call.name === "set_room_message_reaction")).toBe(false);
   });
 
   it("stops a routine at its limit", async () => {

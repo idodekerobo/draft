@@ -102,6 +102,25 @@ public struct RoomsState: Equatable, Sendable {
         threads[rootId] = thread
     }
 
+    // MARK: Reactions
+
+    func held(_ message: RoomMessage) -> RoomMessage? {
+        rooms[message.roomId]?.room.messages.first { $0.id == message.id }
+            ?? message.threadRootId.flatMap { threads[$0]?.replies.first { $0.id == message.id } }
+            ?? threads[message.id]?.root
+    }
+
+    /// Changes this person's reaction everywhere the message is held. The version stays, so the server's copy replaces it.
+    mutating func react(_ emoji: String, on: Bool, by userId: String, to message: RoomMessage) {
+        func change(_ held: inout RoomMessage) { if held.id == message.id { held.reactions = held.reactions.setting(emoji, by: userId, on: on) } }
+        if let index = rooms[message.roomId]?.room.messages.firstIndex(where: { $0.id == message.id }) { change(&rooms[message.roomId]!.room.messages[index]) }
+        let rootId = message.threadRootId ?? message.id
+        guard var thread = threads[rootId] else { return }
+        if thread.root != nil { change(&thread.root!) }
+        for index in thread.replies.indices { change(&thread.replies[index]) }
+        threads[rootId] = thread
+    }
+
     // MARK: Server snapshots
 
     /// Whether a snapshot shows that this phone missed a change, so loaded history before it cannot be trusted.

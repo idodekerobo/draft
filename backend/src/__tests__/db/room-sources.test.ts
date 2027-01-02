@@ -102,6 +102,22 @@ describeWithDatabase("rooms in the company context", () => {
     expect(saved[2].content_markdown.indexOf("Confirmed")).toBeLessThan(saved[2].content_markdown.indexOf("Daily update"));
   });
 
+  test("a reaction rebuilds nothing and does not change a day's version", async () => {
+    const workspace = await createWorkspace();
+    const ws = workspace.workspaceId;
+    const ana = await user(workspace, "Ana");
+    const channel = await room(ws, "channel", []);
+    const first = await post(ws, channel, ana, "Launch is Friday");
+    await materializeRoomSources(client, ws);
+
+    await db()`select set_room_message_reaction(${first}, ${channel}, ${ana}, '👍', true)`;
+    expect(await materializeRoomSources(client, ws)).toEqual({ items: 0 });
+    const [position] = await db()`select sourced_through_change_seq = last_change_seq as caught_up from rooms where id = ${channel}`;
+    expect(position.caught_up).toBe(true);
+    const [message] = await db()`select change_seq::int, content_change_seq::int from room_messages where id = ${first}`;
+    expect(message).toEqual({ change_seq: 2, content_change_seq: 1 });
+  });
+
   test("saves nothing when another caller read the room first", async () => {
     const workspace = await createWorkspace();
     const channel = await room(workspace.workspaceId, "channel", []);

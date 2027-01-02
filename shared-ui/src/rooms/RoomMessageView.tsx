@@ -1,6 +1,7 @@
 "use client";
 
 import { appNameOf, mentionedIds, type RoomFile, type RoomMessage, type RoomPerson, type RoomTopMessage } from "draft-core/rooms";
+import { Pencil, Reply, SmilePlus } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { cachedMarkdown } from "../live-sessions/markdown-cache";
 import { Prose } from "../live-sessions/Prose";
@@ -8,8 +9,14 @@ import { relativeTime } from "../relative-time";
 import { highlightMentions } from "./highlight";
 import { MentionField } from "./MentionField";
 import { useMentionPicker } from "./MentionPicker";
+import { MessageMenu } from "./MessageMenu";
+import { MessageReactions } from "./MessageReactions";
+import { Overlay, isPhone } from "./Overlay";
+import { ReactionPicker } from "./ReactionPicker";
+import { reactorNames, rememberEmoji, shortcutEmoji } from "./reactions";
 import { RoomFiles } from "./RoomFiles";
 import type { OutboxMessage, RoomsApi } from "./types";
+import { useLongPress } from "./useLongPress";
 
 export type NameOf = (userId: string) => string;
 
@@ -58,7 +65,7 @@ function EditBox({ message, people, onSave, onCancel }: { message: RoomMessage; 
 
 const replyText = (count: number, fresh: number) => (fresh > 0 ? `${fresh} new ${fresh === 1 ? "reply" : "replies"}` : `${count} ${count === 1 ? "reply" : "replies"}`);
 
-export const RoomMessageView = memo(function RoomMessageView({ message, grouped, own, author, api, workspaceId, people, mentionable, onEdit, onOpenThread }: {
+export const RoomMessageView = memo(function RoomMessageView({ message, grouped, own, author, api, workspaceId, people, mentionable, viewerId, nameOf, onEdit, onReact, onOpenThread }: {
   message: RoomMessage | RoomTopMessage;
   /** Follows a message by the same author closely, so the name is not repeated. */
   grouped: boolean;
@@ -69,15 +76,29 @@ export const RoomMessageView = memo(function RoomMessageView({ message, grouped,
   /** Everyone, to name who was mentioned. */
   people: readonly RoomPerson[];
   mentionable: readonly RoomPerson[];
+  viewerId: string;
+  nameOf: NameOf;
   onEdit: (message: RoomMessage, body: string) => void;
+  onReact: (message: RoomMessage, emoji: string, on: boolean) => void;
   /** Left out inside a thread, where replies cannot have replies. */
   onOpenThread?: (rootId: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<{ kind: "picker"; anchor: DOMRect | null } | { kind: "menu" | "names" } | null>(null);
+  const reactions = message.reactions ?? [];
+  const press = useLongPress(() => setOpen({ kind: "menu" }), "a, button, input, textarea, video, summary");
+  const close = () => setOpen(null);
+  const react = (emoji: string, on: boolean) => {
+    if (on) rememberEmoji(emoji);
+    onReact(message, emoji, on);
+  };
+  /** A quick or picked emoji only ever adds. The pill is how one is taken back. */
+  const add = (emoji: string) => { close(); react(emoji, true); };
+  const pickAt = (anchor: DOMRect | null) => setOpen({ kind: "picker", anchor });
   const replies = "replyCount" in message ? message.replyCount : 0;
   const fresh = "newReplies" in message ? message.newReplies : 0;
   return (
-    <li className={`ui-room-message${grouped ? " ui-room-message--grouped" : ""}`} data-message-id={message.id}>
+    <li className={`ui-room-message${grouped ? " ui-room-message--grouped" : ""}${open ? " ui-room-message--active" : ""}`} data-message-id={message.id} {...(editing ? {} : press)}>
       {!grouped && (
         <div className="ui-room-message__top">
           <strong>{author}</strong>
@@ -89,17 +110,30 @@ export const RoomMessageView = memo(function RoomMessageView({ message, grouped,
         : <Body body={message.body} files={message.files} api={api} workspaceId={workspaceId}
           mentioned={people.filter((person) => message.mentionedUserIds?.includes(person.id)).map((person) => person.name)} />}
       {message.editedAt && !editing && <span className="ui-muted ui-room-message__edited">edited</span>}
+      <MessageReactions reactions={reactions} viewerId={viewerId} nameOf={nameOf} onReact={react} onShowNames={() => setOpen({ kind: "names" })} onAdd={pickAt} />
       {onOpenThread && replies > 0 && (
         <button type="button" className={`ui-link ui-room-message__replies${fresh > 0 ? " ui-room-message__replies--new" : ""}`} onClick={() => onOpenThread(message.id)}>
           {replyText(replies, fresh)}
           {"lastReplyAt" in message && message.lastReplyAt && <span className="ui-muted"> · {relativeTime(message.lastReplyAt)}</span>}
         </button>
       )}
-      {!editing && (onOpenThread || own) && (
-        <span className="ui-room-message__actions">
-          {onOpenThread && <button type="button" className="ui-btn" onClick={() => onOpenThread(message.id)}>Reply</button>}
-          {own && <button type="button" className="ui-btn" onClick={() => setEditing(true)}>Edit</button>}
+      {!editing && (
+        <span className="ui-room-message__actions" role="toolbar" aria-label="Actions for this message">
+          {shortcutEmoji().map((emoji) => <button key={emoji} type="button" aria-label={`React with ${emoji}`} data-tip={`React with ${emoji}`} onClick={() => add(emoji)}>{emoji}</button>)}
+          <button type="button" aria-label="Add reaction" data-tip="Add reaction" onClick={(event) => pickAt(event.currentTarget.getBoundingClientRect())}><SmilePlus size={16} aria-hidden="true" /></button>
+          {onOpenThread && <button type="button" aria-label="Reply in thread" data-tip="Reply in thread" onClick={() => onOpenThread(message.id)}><Reply size={16} aria-hidden="true" /></button>}
+          {own && <button type="button" aria-label="Edit" data-tip="Edit" onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" /></button>}
         </span>
+      )}
+      {open?.kind === "picker" && <ReactionPicker anchor={open.anchor} onPick={add} onClose={close} />}
+      {open?.kind === "menu" && <MessageMenu onReact={add} onMore={() => pickAt(null)} onClose={close} body={message.body}
+        onReply={onOpenThread && (() => { close(); onOpenThread(message.id); })} onEdit={own ? () => { close(); setEditing(true); } : undefined} />}
+      {open?.kind === "names" && (
+        <Overlay label="Reactions" anchor={null} sheet={isPhone()} onClose={close}>
+          <ul className="ui-reaction-names">
+            {reactions.map((reaction) => <li key={reaction.emoji}><span className="ui-reaction__emoji">{reaction.emoji}</span>{reactorNames(reaction, viewerId, nameOf)}</li>)}
+          </ul>
+        </Overlay>
       )}
     </li>
   );

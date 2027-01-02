@@ -63,7 +63,7 @@ async function person(tag: string, team: { id: string } | null) {
     client.channel(topic, { config: { private: true } }).on("broadcast", { event: "*" }, (message) => seen.push({ event: message.event, payload: message.payload, at: performance.now() }))
       .subscribe((status) => { if (status !== "CLOSED") resolve(status); });
   });
-  return { id, client, api: createRoomsApi(request, () => () => {}), seen, join };
+  return { id, client, request, api: createRoomsApi(request, () => () => {}), seen, join };
 }
 const text = (body: string, threadRootId: string | null = null, fileIds: string[] = []) => ({ id: crypto.randomUUID(), body, threadRootId, fileIds });
 const refused = async (run: Promise<unknown>, code: RegExp) => assert.match(await run.then(() => "allowed", (error) => (error as Error).message), code);
@@ -140,6 +140,26 @@ try {
   assert.equal((await sam.api.get(channel.id)).messages[0]!.body, "fixed");
   console.log("ok  editing, live, own messages only");
 
+  type Reacted = { message: RoomMessage };
+  const react = async (one: typeof ada, messageId: string, emoji: string, on: boolean) => (await one.request<Reacted>("POST", `/${channel.id}/messages/${messageId}/reactions`, { emoji, on })).message;
+  const liked = await react(sam, root.id, "👍", true);
+  assert.equal(liked.editedAt, edited.editedAt, "a reaction is not an edit");
+  assert.equal((await react(sam, root.id, "👍", true)).changeSeq, liked.changeSeq, "a repeat changes nothing");
+  await until(messageSeen(ada.seen, root.id, liked.changeSeq), "the live reaction");
+  const together = await Promise.all([react(ada, root.id, "👍", true), react(lee, root.id, "🎉", true), react(ada, reply.id, "👀", true)]);
+  assert(together.every(Boolean));
+  const held = (await sam.api.get(channel.id)).messages[0]!;
+  assert.deepEqual(held.reactions!.find((entry) => entry.emoji === "👍")!.userIds.sort(), [ada.id, sam.id].sort(), "two people at once keep both");
+  assert.deepEqual(held.reactions!.map((entry) => entry.emoji), ["👍", "🎉"], "in the order first used");
+  assert.equal((await sam.api.replies(channel.id, root.id))[0]!.reactions![0]!.emoji, "👀", "the replies route carries them");
+  await react(sam, root.id, "👍", false);
+  await react(ada, root.id, "👍", false);
+  assert.deepEqual((await sam.api.get(channel.id)).messages[0]!.reactions!.map((entry) => entry.emoji), ["🎉"], "an emoji with nobody left is removed");
+  await refused(react(sam, root.id, "ok", true), /invalid_body/);
+  await refused(react(sam, crypto.randomUUID(), "👍", true), /message_not_found/);
+  assert((await ada.client.rpc("set_room_message_reaction", { p_message_id: root.id, p_room_id: channel.id, p_user_id: ada.id, p_emoji: "👍", p_on: true })).error, "the browser cannot call the function");
+  console.log("ok  reactions: live, in order, safe to repeat, on replies, no edit mark");
+
   const dm = await ada.api.create({ kind: "dm", name: null, memberIds: [sam.id] });
   assert.equal((await sam.api.create({ kind: "dm", name: null, memberIds: [ada.id] })).id, dm.id, "one direct message room per pair");
   const secret = await ada.api.send(dm.id, text("secret"));
@@ -149,6 +169,7 @@ try {
   assert(!(await lee.api.list()).rooms.some((room) => room.id === dm.id));
   const group = await ada.api.create({ kind: "dm", name: "launch", memberIds: [sam.id, lee.id] });
   assert.equal(group.memberIds.length, 3);
+  await refused(lee.request("POST", `/${dm.id}/messages/${secret.id}/reactions`, { emoji: "👍", on: true }), /room_not_found/);
   console.log("ok  direct messages and group chats, closed to everyone else");
 
   const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (char) => char.charCodeAt(0));

@@ -23,6 +23,8 @@ A simulator or phone talks to this Mac by its own name (`<name>.local:8787`). Th
 | `Config/` | Build settings. `scripts/configure.sh` writes `Generated.xcconfig` from `.env.staging`, or from the desktop app's `build-config.json` for production, with public values only. |
 | `UITests/` | Tests that drive the app against staging. |
 
+The emoji picker reads `DraftKit/Sources/DraftKit/Resources/emoji.json`. Make it again with `bun apps/ios/scripts/emoji-list.ts` after `emojibase-data` changes in `shared-ui`.
+
 `RoomsEngine` is the only code that talks to the server about chats and writes the saved copy. Screens read it. The rules it follows for order, gaps, reads and retries are in its tests.
 
 `Pages` holds what the screens under More last showed, in memory, so they open at once and refresh behind that. `DESIGN.md` at the repository root has an iPhone section with the design rules.

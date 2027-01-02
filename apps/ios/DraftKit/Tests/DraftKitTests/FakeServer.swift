@@ -62,6 +62,20 @@ final class FakeServer: @unchecked Sendable {
         }
     }
 
+    @discardableResult
+    func react(_ room: String, _ id: String, _ emoji: String, by person: String, on: Bool) throws -> RoomMessage {
+        try locked {
+            guard let index = messages[room]?.firstIndex(where: { $0.id == id }) else { throw APIError.refused(code: "message_not_found", status: 404, message: nil, field: nil) }
+            let next = messages[room]![index].reactions.setting(emoji, by: person, on: on)
+            guard next != messages[room]![index].reactions else { return messages[room]![index] }
+            rooms[room]!.lastChangeSeq += 1
+            messages[room]![index].reactions = next
+            messages[room]![index].changeSeq = rooms[room]!.lastChangeSeq
+            tell("room.message", messages[room]![index])
+            return messages[room]![index]
+        }
+    }
+
     func page(_ room: String, for person: String, before: Int? = nil) -> [RoomMessage] {
         locked {
             let all = messages[room] ?? []
@@ -145,6 +159,10 @@ final class FakeAPI: RoomsAPI, @unchecked Sendable {
     func edit(roomId: String, messageId: String, body: String, mentionedUserIds: [String]) async throws -> RoomMessage {
         try await reach()
         return try await answer("edit", try server.edit(roomId, messageId, body), write: true)
+    }
+    func react(roomId: String, messageId: String, emoji: String, on: Bool) async throws -> RoomMessage {
+        try await reach()
+        return try await answer("react", try server.react(roomId, messageId, emoji, by: person, on: on), write: true)
     }
     func markRead(_ reads: [RoomRead]) async throws { try await reach(); server.markRead(reads, for: person); _ = try await answer("read", (), write: true) }
     func setNotifyLevel(roomId: String, level: RoomNotifyLevel?) async throws { try await reach(); server.locked { server.rooms[roomId]?.notifyLevel = level?.rawValue } }

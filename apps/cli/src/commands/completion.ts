@@ -49,7 +49,7 @@ _draft_completion() {
       rooms:list) flags="--json --help" ;;
       rooms:create) flags="--channel --member --name --json --help" ;;
       rooms:read) flags="--thread --before --limit --json --help" ;;
-      rooms:post) flags="--text --thread --file-id --message-id --json --help" ;;
+      rooms:post) flags="--text --thread --file-id --message-id --react-to --emoji --remove --json --help" ;;
       webhooks:list|webhooks:revoke) flags="--json --help" ;;
       webhooks:create) flags="--room --name --json --help" ;;
       files:create) flags="--room --file --metadata-file --cover --json --help" ;;
@@ -131,7 +131,7 @@ _draft_completion() {
       return 0
       ;;
     rooms)
-      COMPREPLY=( $(compgen -W "list read post" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "list read post create" -- "\$cur") )
       return 0
       ;;
     webhooks)
@@ -242,8 +242,16 @@ _draft() {
           _describe 'subcommand' subcmds
           ;;
         rooms)
-          local subcmds=('list:List your rooms' 'read:Read the messages of a room' 'post:Post in a room' 'create:Create a channel or chat')
-          _describe 'subcommand' subcmds
+          if (( CURRENT == 3 )); then
+            local subcmds=('list:List your rooms' 'read:Read the messages of a room' 'post:Post or react in a room' 'create:Create a channel or chat')
+            _describe 'subcommand' subcmds
+          elif [[ \$words[3] == 'read' ]]; then
+            _arguments '--thread[Replies to this message]:id:' '--before[Only messages before this seq]:seq:' '--limit[How many messages]:limit:' '--json[Print as JSON]'
+          elif [[ \$words[3] == 'post' ]]; then
+            _arguments '--text[Message text]:text:' '--thread[Reply in the thread of this message]:id:' '*--file-id[An uploaded file]:id:' '--message-id[Your own id, to retry safely]:id:' '--react-to[React to this message]:id:' '--emoji[The emoji to react with]:emoji:' '--remove[Take your reaction back]' '--json[Print as JSON]'
+          elif [[ \$words[3] == 'create' ]]; then
+            _arguments '--channel[Channel name]:name:' '*--member[A person to add]:id:' '--name[Group chat name]:name:' '--json[Print as JSON]'
+          fi
           ;;
         webhooks)
           local subcmds=('list:List webhooks' 'create:Make a webhook for a channel' 'revoke:Turn off a webhook')

@@ -7,6 +7,7 @@ import { SIGNAL_EVENTS } from "draft-core/live-sessions";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "../toast";
 import { applyMessage, applyReads, applyReply, mergeRoom, prependOlder, replaceRoom } from "./state";
+import { withReaction } from "./reactions";
 import { roomsKey, roomsQueryOptions, SAFETY_CHECK_MS } from "./query";
 import type { OutboxMessage, RoomsApi } from "./types";
 
@@ -20,6 +21,7 @@ export interface RoomsActions {
   retry(id: string): void;
   discard(id: string): void;
   edit(message: RoomMessage, body: string): Promise<boolean>;
+  react(message: RoomMessage, emoji: string, on: boolean): void;
   markRead(read: RoomRead): void;
   setNotifyLevel(roomId: string, level: RoomNotifyLevel | null): void;
   loadOlder(roomId: string, beforeSeq: number): Promise<number>;
@@ -93,6 +95,13 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
     }
   }, [api, mentionsIn, receive, setOutbox]);
 
+  /** Shows a change to one message before the server answers, in its room and in its open thread. */
+  const patch = useCallback((message: RoomMessage, change: <T extends RoomMessage>(entry: T) => T) => {
+    const apply = <T extends RoomMessage>(entry: T) => (entry.id === message.id ? change(entry) : entry);
+    setOverview((held) => replaceRoom(held, message.roomId, (room) => ({ ...room, messages: room.messages.map(apply) })));
+    if (message.threadRootId) client.setQueryData<RoomMessage[]>(threadKey(workspaceId, message.threadRootId), (held) => held?.map(apply));
+  }, [client, setOverview, workspaceId]);
+
   // Reads are collected and saved together, so scrolling through rooms does not send a request each time.
   const reads = useRef(new Map<string, RoomRead>());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -123,10 +132,7 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
     },
     discard: (id) => setOutbox((held) => held.filter((entry) => entry.id !== id)),
     async edit(message, body) {
-      const show = (next: string) => {
-        setOverview((held) => replaceRoom(held, message.roomId, (room) => ({ ...room, messages: room.messages.map((entry) => (entry.id === message.id ? { ...entry, body: next } : entry)) })));
-        if (message.threadRootId) client.setQueryData<RoomMessage[]>(threadKey(workspaceId, message.threadRootId), (held) => held?.map((entry) => (entry.id === message.id ? { ...entry, body: next } : entry)));
-      };
+      const show = (next: string) => patch(message, (entry) => ({ ...entry, body: next }));
       show(body);
       try {
         receive(await api.edit(message.roomId, message.id, body, mentionsIn(body)));
@@ -136,6 +142,17 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
         toast.error("Could not save your edit. Try again.");
         return false;
       }
+    },
+    react(message, emoji, on) {
+      // Already so: a failed request must not then take away what was there before.
+      if (Boolean(message.reactions?.some((entry) => entry.emoji === emoji && entry.userIds.includes(viewerId))) === on) return;
+      // Applied to what is held now, so others' reactions that arrived meanwhile stay.
+      const show = (next: boolean) => patch(message, (entry) => ({ ...entry, reactions: withReaction(entry.reactions ?? [], emoji, viewerId, next) }));
+      show(on);
+      void api.react(message.roomId, message.id, emoji, on).then(receive).catch((error: unknown) => {
+        show(!on);
+        toast.error(error instanceof Error && error.message === "reaction_limit" ? "This message has too many different emoji." : "Could not save your reaction. Try again.");
+      });
     },
     setNotifyLevel(roomId, level) {
       const before = client.getQueryData<RoomsOverview>(roomsKey(workspaceId))?.rooms.find((room) => room.id === roomId)?.notifyLevel ?? null;
@@ -158,7 +175,7 @@ export function useRooms(api: RoomsApi, workspaceId: string, signedInId: string 
       setOverview((held) => prependOlder(held, roomId, page));
       return page.length;
     },
-  }), [api, client, deliver, flushReads, mentionsIn, receive, setOutbox, setOverview, viewerId, workspaceId]);
+  }), [api, client, deliver, flushReads, mentionsIn, patch, receive, setOutbox, setOverview, viewerId, workspaceId]);
 
   return { overview: query.data, isPending: query.isPending, isError: query.isError, refetch: query.refetch, outbox: outbox.data, actions, refetchRoom, setOverview };
 }

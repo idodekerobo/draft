@@ -64,6 +64,33 @@ public struct RoomFile: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// One emoji on a message and who added it. A person's agent is counted apart from the person.
+public struct RoomReaction: Codable, Hashable, Identifiable, Sendable {
+    public var emoji: String
+    public var userIds: [String]
+    public var agentUserIds: [String]
+    public var id: String { emoji }
+    public init(emoji: String, userIds: [String] = [], agentUserIds: [String] = []) { self.emoji = emoji; self.userIds = userIds; self.agentUserIds = agentUserIds }
+
+    public static let quick = ["👍", "👀", "✅", "❤️", "😂", "🎉"]
+    public var count: Int { userIds.count + agentUserIds.count }
+    public func names(viewerId: String, nameOf: (String) -> String) -> String {
+        (userIds.map { $0 == viewerId ? "You" : nameOf($0) } + agentUserIds.map { $0 == viewerId ? "Your agent" : "\(nameOf($0))'s agent" }).joined(separator: ", ")
+    }
+}
+
+extension [RoomReaction] {
+    /// The list with this person's own reaction added or taken away.
+    func setting(_ emoji: String, by userId: String, on: Bool) -> Self {
+        var next = self
+        guard let index = next.firstIndex(where: { $0.emoji == emoji }) else { return on ? next + [RoomReaction(emoji: emoji, userIds: [userId])] : next }
+        if on == next[index].userIds.contains(userId) { return next }
+        if on { next[index].userIds.append(userId) } else { next[index].userIds.removeAll { $0 == userId } }
+        if next[index].count == 0 { next.remove(at: index) }
+        return next
+    }
+}
+
 /// A message as the API and live updates send it. The reply fields come only with a top-level message from the API.
 public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -81,6 +108,7 @@ public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
     public var editedAt: Date?
     public var files: [RoomFile]
     public var mentionedUserIds: [String] = []
+    public var reactions: [RoomReaction] = []
     public var replyCount: Int
     public var newReplies: Int
     public var lastReplyAt: Date?
@@ -116,6 +144,7 @@ public struct RoomMessage: Codable, Hashable, Identifiable, Sendable {
         lastReplyAt = try box.decodeIfPresent(Date.self, forKey: .lastReplyAt)
         inThread = try box.decodeIfPresent(Bool.self, forKey: .inThread) ?? false
         metadata = try box.decodeIfPresent(JSONValue.self, forKey: .metadata)
+        reactions = try box.decodeIfPresent([RoomReaction].self, forKey: .reactions) ?? []
     }
 
     public func isOwn(_ viewerId: String) -> Bool { authorKind == .person && authorUserId == viewerId }
