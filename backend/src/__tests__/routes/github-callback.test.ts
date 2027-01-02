@@ -291,7 +291,7 @@ describe("GET /workspaces/github/callback", () => {
     });
   });
 
-  it("preserves generic handling for a global installation-id conflict", async () => {
+  it("says so when another workspace holds the installation", async () => {
     const code = createInstallSession("ws-1");
     mockPreflight();
     mock.module("../../connections/github/client-instance", () => ({
@@ -316,11 +316,12 @@ describe("GET /workspaces/github/callback", () => {
     })));
 
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain("Something went wrong connecting GitHub.");
+    expect(await response.text()).toContain("This GitHub account is already connected to another Draft workspace. Disconnect it there first.");
     expect(getInstallSession(code)).toEqual({
       status: "error",
       workspaceId: "ws-1",
-      errorMessage: "Something went wrong connecting GitHub.",
+      errorCode: "github_installation_claimed",
+      errorMessage: "This GitHub account is already connected to another Draft workspace. Disconnect it there first.",
     });
   });
 

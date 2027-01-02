@@ -80,6 +80,18 @@ export function resendSettings(): { apiKey: string | undefined; statusApiKey: st
 /** The web app origin, for links in messages. It needs no other setting, so it works where the full config does not load. */
 export const appUrl = (): string => process.env.APP_URL ?? "https://app.draftai.us";
 
+export interface GithubOAuthSettings {
+  clientId: string;
+  clientSecret: string;
+}
+
+/** The GitHub App's user sign-in credentials. Null until both are set; connecting then uses the install page alone. */
+export function githubOAuthSettings(): GithubOAuthSettings | null {
+  const clientId = process.env.GITHUB_APP_CLIENT_ID;
+  const clientSecret = process.env.GITHUB_APP_CLIENT_SECRET;
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
 export function loadConfig(): BackendConfig {
   const port = Number(process.env.PORT ?? 8787);
   const githubAppPrivateKeyPreviousRaw = process.env.GITHUB_APP_PRIVATE_KEY_PREVIOUS;

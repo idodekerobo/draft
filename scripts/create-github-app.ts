@@ -59,7 +59,11 @@ async function main() {
   if (args["webhook-url"]) {
     manifest.hook_attributes = { ...manifest.hook_attributes, url: args["webhook-url"] };
   }
-  if (args["setup-url"]) manifest.setup_url = args["setup-url"];
+  if (args["setup-url"]) {
+    // The same route serves GitHub's post-install redirect and its sign-in callback.
+    manifest.setup_url = args["setup-url"];
+    manifest.callback_urls = [args["setup-url"]];
+  }
 
   const redirectUrl: string = manifest.redirect_url;
   if (!redirectUrl || !redirectUrl.startsWith("http://localhost")) {
@@ -152,6 +156,8 @@ async function main() {
 
   console.log("\nGitHub App created. Paste these into the root .env.staging (dev) or Railway env vars (prod):\n");
   console.log(`GITHUB_APP_ID=${app.id}`);
+  console.log(`GITHUB_APP_CLIENT_ID=${app.client_id}`);
+  console.log(`GITHUB_APP_CLIENT_SECRET=${app.client_secret}`);
   console.log(`GITHUB_APP_SLUG=${app.slug}`);
   console.log(`GITHUB_APP_WEBHOOK_SECRET=${app.webhook_secret}`);
   console.log(`GITHUB_APP_PRIVATE_KEY="${pemOneLine}"`);

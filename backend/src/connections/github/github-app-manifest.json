@@ -6,10 +6,12 @@
   },
   "redirect_url": "http://localhost:4756/callback",
   "setup_url": "https://example.com/workspaces/github/callback",
+  "callback_urls": ["https://example.com/workspaces/github/callback"],
   "setup_on_update": true,
   "public": false,
   "default_permissions": {
     "metadata": "read",
+    "members": "read",
     "actions": "write",
     "administration": "write",
     "statuses": "write",

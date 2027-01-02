@@ -14,10 +14,11 @@ interface GithubConnectPanelProps {
 export function GithubConnectPanel({ onConnected: _onConnected, classPrefix, phase, error, onConnect }: GithubConnectPanelProps) {
   return (
     <div className={`${classPrefix}__connect-panel`}>
-      <span className={`${classPrefix}__panel-label`}>Install the Draft GitHub App</span>
+      <span className={`${classPrefix}__panel-label`}>Connect your GitHub account</span>
       <span className={`${classPrefix}__panel-help`}>
-        Choose which repos to grant access to on GitHub's install screen. Draft only reads pull request and
-        commit activity — it never writes back to GitHub.
+        Sign in to GitHub and pick an account or organization. Draft reads its pull request and commit activity.
+        Cloud sessions can push changes and open pull requests in the repositories you grant. Routines can only if
+        you give them write access.
       </span>
       {error && <span className={`${classPrefix}__validation`}>{error}</span>}
       <button

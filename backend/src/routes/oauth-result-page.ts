@@ -19,7 +19,28 @@ button{margin-top:24px;width:100%;padding:10px 14px;border:0;border-radius:8px;b
 button:active{transform:scale(.98)}
 button:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){button{transition:none}}
+form{margin:0}
+form+form button{margin-top:8px}
+button:disabled{opacity:.7;cursor:default}
+a{color:var(--link)}
+a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.alt{margin-top:16px;text-align:center;font-size:13px}
+.note{margin-top:16px;font-size:13px}
 `;
+
+// `body` is trusted markup: escape every value placed in it.
+function draftPage(title: string, body: string, script: string, status: number): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Draft</title><style>${STYLES}</style></head><body><main><div class="bar"></div><div class="body"><p class="brand">Draft</p>${body}</div></main><script>${script}</script></body></html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "content-security-policy": "frame-ancestors 'none'",
+    },
+  });
+}
 
 export interface OAuthResultPage {
   kind: "success" | "error";
@@ -33,6 +54,38 @@ export function oauthResultResponse(page: OAuthResultPage, status = 200): Respon
   const next = page.next
     ? `<h2>${escapeHtml(page.next.heading)}</h2><p>${escapeHtml(page.next.message)}</p>`
     : "";
-  const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(page.heading)} · Draft</title><style>${STYLES}</style></head><body><main><div class="bar"></div><div class="body"><p class="brand">Draft</p><span class="status ${page.kind === "success" ? "ok" : "err"}">${page.kind === "success" ? "Connected" : "Not connected"}</span><h1>${escapeHtml(page.heading)}</h1><p>${escapeHtml(page.message)}</p>${next}<button type="button" id="close">Close this tab</button><p id="hint" hidden style="margin-top:12px;font-size:13px">Your browser kept this tab open. Close it yourself and return to Draft.</p></div></main><script>document.getElementById("close").addEventListener("click",function(){window.close();setTimeout(function(){document.getElementById("hint").hidden=false},200)})</script></body></html>`;
-  return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+  return draftPage(
+    page.heading,
+    `<span class="status ${page.kind === "success" ? "ok" : "err"}">${page.kind === "success" ? "Connected" : "Not connected"}</span><h1>${escapeHtml(page.heading)}</h1><p>${escapeHtml(page.message)}</p>${next}<button type="button" id="close">Close this tab</button><p id="hint" hidden style="margin-top:12px;font-size:13px">Your browser kept this tab open. Close it yourself and return to Draft.</p>`,
+    `document.getElementById("close").addEventListener("click",function(){window.close();setTimeout(function(){document.getElementById("hint").hidden=false},200)})`,
+    status,
+  );
+}
+
+export interface ChoicePage {
+  heading: string;
+  message: string;
+  choices: Array<{ label: string; fields: Record<string, string> }>;
+  action: string;
+  note?: string;
+  link: { label: string; href: string };
+}
+
+/** A page that asks the person to pick one thing, and posts it back. */
+export function choicePageResponse(page: ChoicePage): Response {
+  const forms = page.choices
+    .map((choice) => {
+      const inputs = Object.entries(choice.fields)
+        .map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`)
+        .join("");
+      return `<form method="post" action="${escapeHtml(page.action)}">${inputs}<button type="submit">${escapeHtml(choice.label)}</button></form>`;
+    })
+    .join("");
+  const note = page.note ? `<p class="note">${escapeHtml(page.note)}</p>` : "";
+  return draftPage(
+    page.heading,
+    `<h1>${escapeHtml(page.heading)}</h1><p>${escapeHtml(page.message)}</p>${forms}${note}<p class="alt"><a href="${escapeHtml(page.link.href)}">${escapeHtml(page.link.label)}</a></p>`,
+    `document.querySelectorAll("form").forEach(function(f){f.addEventListener("submit",function(){var b=f.querySelector("button");b.textContent="Connecting\u2026";document.querySelectorAll("button").forEach(function(x){x.disabled=true})})})`,
+    200,
+  );
 }

@@ -26,6 +26,15 @@ export interface GithubConnectDeps {
   offSignal(signal: "SIGINT" | "SIGTERM", handler: () => void): void;
 }
 
+// Backend failure codes the terminal can explain. Any other is reported as poll_failed.
+const REPORTED_ERRORS = [
+  "github_installation_conflict",
+  "github_installation_claimed",
+  "github_access_denied",
+  "github_no_installation",
+  "github_owner_approval_required",
+] as const;
+
 const defaultDeps: GithubConnectDeps = {
   createSession: createGithubInstallSession,
   createPollAdapter: createGithubInstallPollAdapter,
@@ -98,11 +107,7 @@ export async function runGithubConnect(
       if (result.status === "connected") {
         return output.event({ status: "connected", provider: "github" });
       }
-      return output.error(
-        result.errorCode === "github_installation_conflict"
-          ? "github_installation_conflict"
-          : "poll_failed",
-      );
+      return output.error(REPORTED_ERRORS.find((code) => code === result.errorCode) ?? "poll_failed");
     } catch (error) {
       const adapterFailure = adapter.failureCode();
       if (adapterFailure) return output.error(adapterFailure);
