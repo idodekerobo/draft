@@ -8,6 +8,8 @@ import type { HomeComputer } from "./computer";
 const TAIL_CHARS = 20_000;
 const POLL_MS = 500;
 const TOUCH_MS = 30_000;
+/** GitHub tokens never reach the model or the transcript. A guard, not a barrier: an encoded token is not seen. */
+const mask = (value: string) => value.replace(/gh[a-z]_[A-Za-z0-9_.-]{16,}/g, "[github token]");
 const text = (value: string, isError = false) => ({ output: [{ type: "text" as const, text: value }], ...(isError ? { isError: true } : {}) });
 /** Waits, and ends early when the call is cancelled. */
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -30,7 +32,13 @@ const describe = (error: unknown) => (error instanceof ComputerError ? `${error.
  * replay. If the machine's files were replaced, or the job's record has no process behind it, the result says the command's
  * outcome is unknown and it is not run again.
  */
-export function createComputerTools(input: { computer: () => HomeComputer; context: EmbeddedAgentContext; lifecycle?: { readonly closing: boolean } }): ToolRegistration[] {
+export function createComputerTools(input: {
+  computer: () => HomeComputer;
+  context: EmbeddedAgentContext;
+  lifecycle?: { readonly closing: boolean };
+  /** The GitHub token to send with a command, or null when the workspace has no GitHub. */
+  githubToken?: () => Promise<string | null>;
+}): ToolRegistration[] {
   const { context } = input;
 
   const run = defineTool({
@@ -48,7 +56,8 @@ export function createComputerTools(input: { computer: () => HomeComputer; conte
         // The first call saves which computer the job went to. If that computer's files were replaced, the job is gone.
         const started = await api.memo("computer.generation", generation, callContext);
         if (started !== generation) return text("The computer was replaced while this command was running, so its output is lost. It was not run again. Check the state of the files and decide whether to run it again.", true);
-        await client.exec({ id: jobId, command: args.command, cwd: args.cwd, timeoutSeconds: args.timeoutSeconds });
+        const token = await input.githubToken?.();
+        await client.exec({ id: jobId, command: args.command, cwd: args.cwd, timeoutSeconds: args.timeoutSeconds, ...(token ? { env: { DRAFT_GITHUB_TOKEN: token } } : {}) });
 
         let from = 0;
         let tail = "";
@@ -66,8 +75,8 @@ export function createComputerTools(input: { computer: () => HomeComputer; conte
           }
           const page = await client.job(jobId, from);
           if (page.output) {
-            api.output(page.output);
-            tail = (tail + page.output).slice(-TAIL_CHARS);
+            api.output(mask(page.output));
+            tail = mask(tail + page.output).slice(-TAIL_CHARS);
           }
           from = page.nextOffset;
           if (page.job.state !== "running" && from >= page.job.outputBytes) {
@@ -100,7 +109,8 @@ export function createComputerTools(input: { computer: () => HomeComputer; conte
       try {
         const { client } = await input.computer().client();
         const file = await client.readFile(args.path);
-        return text(file.truncated ? `${file.content}\n[cut: the file is ${file.size} bytes]` : file.content);
+        const content = mask(file.content);
+        return text(file.truncated ? `${content}\n[cut: the file is ${file.size} bytes]` : content);
       } catch (error) {
         return text(`Could not read it: ${describe(error)}`, true);
       }
