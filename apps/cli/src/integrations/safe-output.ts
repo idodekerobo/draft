@@ -32,6 +32,10 @@ export type IntegrationErrorCode =
   | "aborted"
   | "poll_failed"
   | "github_installation_conflict"
+  | "github_access_denied"
+  | "github_installation_claimed"
+  | "github_no_installation"
+  | "github_owner_approval_required"
   | "drive_not_connected"
   | "google_reconnect_required"
   | "drive_folder_already_synced"
@@ -80,6 +84,10 @@ export const INTEGRATION_ERROR_REGISTRY: Record<IntegrationErrorCode, ErrorDefin
   aborted: { message: "Connection setup was interrupted.", exitCode: 130 },
   poll_failed: { message: "Could not verify the connection. Retry shortly.", exitCode: 1 },
   github_installation_conflict: { message: "Another GitHub installation is already connected. Disconnect it first.", exitCode: 1 },
+  github_access_denied: { message: "GitHub access was not granted. Start again and authorize Draft.", exitCode: 1 },
+  github_installation_claimed: { message: "That GitHub account is already connected to another Draft workspace. Disconnect it there first.", exitCode: 1 },
+  github_no_installation: { message: "GitHub shows no installation of Draft that you can connect.", exitCode: 1 },
+  github_owner_approval_required: { message: "A GitHub organization owner must approve the Draft app first. Then start again.", exitCode: 1 },
   drive_not_connected: { message: "Google Drive is not connected.", action: "draft connections connect google", exitCode: 1 },
   google_reconnect_required: { message: "Reconnect Google to restore Drive access.", action: "draft connections connect google", exitCode: 1 },
   drive_folder_already_synced: { message: "That folder is already synced. Check Connections for its owner.", exitCode: 1 },
@@ -197,11 +205,30 @@ function errorCode(value: unknown): IntegrationErrorCode {
   return "request_failed";
 }
 
+const GITHUB_SIGN_IN_PARAMS = ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method"];
+
+// GitHub's sign-in page for the Draft App, which returns to the Draft backend.
+function reviewedGithubSignInUrl(url: URL): string | null {
+  if (url.hostname !== "github.com" || url.pathname !== "/login/oauth/authorize") return null;
+  const keys = [...url.searchParams.keys()];
+  if (keys.length !== GITHUB_SIGN_IN_PARAMS.length || !GITHUB_SIGN_IN_PARAMS.every((key) => keys.includes(key))) return null;
+  const safe = /^[A-Za-z0-9._-]{1,256}$/;
+  if (!["client_id", "state", "code_challenge"].every((key) => safe.test(url.searchParams.get(key)!))) return null;
+  if (url.searchParams.get("code_challenge_method") !== "S256") return null;
+  const redirect = new URL(url.searchParams.get("redirect_uri")!);
+  const local = redirect.protocol === "http:" && redirect.hostname === "localhost";
+  if (redirect.protocol !== "https:" && !local) return null;
+  if (redirect.username || redirect.password || redirect.search || redirect.hash) return null;
+  if (redirect.pathname !== "/workspaces/github/callback") return null;
+  return url.toString();
+}
+
 function reviewedBrowserUrl(provider: "github" | "slack", value: string): string | null {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return null;
     if (provider === "github") {
+      if (url.pathname === "/login/oauth/authorize") return reviewedGithubSignInUrl(url);
       const match = url.pathname.match(/^\/apps\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\/installations\/new$/);
       const states = url.searchParams.getAll("state");
       if (
@@ -372,7 +399,11 @@ export class IntegrationOutput {
     if (event.status === "browser_required") {
       this.writeStderr(`Open this URL: ${String(payload.url)}\n`);
       if (event.provider === "github") {
-        this.writeStderr("Install the Draft GitHub App and select the repositories to grant it access to.\n");
+        this.writeStderr(
+          new URL(String(payload.url)).pathname === "/login/oauth/authorize"
+            ? "Sign in to GitHub, then pick the account to connect.\n"
+            : "Install the Draft GitHub App and select the repositories to grant it access to.\n",
+        );
       }
       return 0;
     }

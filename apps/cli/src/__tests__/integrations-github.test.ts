@@ -175,6 +175,42 @@ describe("GitHub connect provider", () => {
     }
   });
 
+  it("reports the backend's reason when it is one the terminal can explain", async () => {
+    for (const errorCode of ["github_installation_claimed", "github_access_denied", "github_no_installation", "github_owner_approval_required"]) {
+      const harness = dependencies({ poll: async () => ({ status: "error", errorCode, message: "raw-canary" }) });
+      const rendered = output(true);
+      expect(await runGithubConnect({ noOpen: true }, rendered.value, harness.deps)).toBe(1);
+      expect(JSON.parse(rendered.stdout.at(-1)!)).toMatchObject({ status: "error", code: errorCode });
+      expect(rendered.stdout.join("")).not.toContain("raw-");
+    }
+  });
+
+  it("accepts the GitHub sign-in URL and refuses one that returns anywhere else", async () => {
+    const signIn = (redirect: string) => {
+      const url = new URL("https://github.com/login/oauth/authorize");
+      for (const [key, value] of Object.entries({ client_id: "Iv1.test", redirect_uri: redirect, state: "abc", code_challenge: "xyz", code_challenge_method: "S256" })) {
+        url.searchParams.set(key, value);
+      }
+      return url.toString();
+    };
+    const run = async (installUrl: string) => {
+      const harness = dependencies({
+        createSession: async () => ({ ok: true, value: { code: "abc", installUrl, originWorkspaceId: "ws-1" } }),
+      });
+      const rendered = output(false);
+      const exitCode = await runGithubConnect({ noOpen: true }, rendered.value, harness.deps);
+      return { exitCode, stderr: rendered.stderr.join("") };
+    };
+
+    const good = await run(signIn("https://api.draftai.us/workspaces/github/callback"));
+    expect(good.exitCode).toBe(0);
+    expect(good.stderr).toContain("Sign in to GitHub");
+    expect((await run(signIn("http://localhost:8787/workspaces/github/callback"))).exitCode).toBe(0);
+    expect((await run(signIn("https://api.draftai.us/elsewhere"))).exitCode).toBe(1);
+    expect((await run(signIn("http://api.draftai.us/workspaces/github/callback"))).exitCode).toBe(1);
+    expect((await run(`${signIn("https://api.draftai.us/workspaces/github/callback")}&scope=repo`)).exitCode).toBe(1);
+  });
+
   it("maps adapter workspace failures before generic poll errors", async () => {
     const harness = dependencies({
       createPollAdapter: () => ({
