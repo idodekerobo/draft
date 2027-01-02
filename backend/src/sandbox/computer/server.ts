@@ -35,6 +35,10 @@ interface JobRecord {
 }
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
+/** The only variables a caller may set for a command. They last as long as the command and are never saved. */
+const COMMAND_ENV = ["DRAFT_GITHUB_TOKEN"];
+/** Who commits made here are by, as in cloud sessions. */
+const GIT_IDENTITY = { GIT_AUTHOR_NAME: "Draft", GIT_AUTHOR_EMAIL: "draft-sandbox@localhost", GIT_COMMITTER_NAME: "Draft", GIT_COMMITTER_EMAIL: "draft-sandbox@localhost" };
 const sha = (value: string) => createHash("sha256").update(value).digest("hex");
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const refuse = (code: string, status: number, message?: string) => json({ ok: false, error: code, ...(message ? { message } : {}) }, status);
@@ -104,7 +108,7 @@ export function createComputerServer(input: ComputerConfig) {
     await saveRecord({ ...current, state, exitCode, pid: null, finishedAt: new Date().toISOString() });
   }
 
-  async function startJob(record: JobRecord, command: string, cwd: string, seconds: number): Promise<void> {
+  async function startJob(record: JobRecord, command: string, cwd: string, seconds: number, env: Record<string, string>): Promise<void> {
     const out = await open(outputPath(record.id), "a");
     let written = 0;
     const append = async (chunk: Uint8Array) => {
@@ -115,7 +119,7 @@ export function createComputerServer(input: ComputerConfig) {
       await out.write(piece);
       if (chunk.length > room) await out.write("\n[output cut: limit reached]\n");
     };
-    const child = Bun.spawn(["bash", "-lc", command], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", detached: true, env: { ...process.env, DRAFT_COMPUTER_JOB: record.id } });
+    const child = Bun.spawn(["bash", "-lc", command], { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", detached: true, env: { ...process.env, ...GIT_IDENTITY, ...env, DRAFT_COMPUTER_JOB: record.id } });
     await saveRecord({ ...record, pid: child.pid });
     const pump = async (stream: ReadableStream<Uint8Array>) => {
       for await (const chunk of stream) await append(chunk);
@@ -195,7 +199,7 @@ export function createComputerServer(input: ComputerConfig) {
     if (pathname === "/health" && request.method === "GET") return json({ ok: true, generation });
 
     if (pathname === "/jobs" && request.method === "POST") {
-      const body = (await request.json().catch(() => null)) as { id?: string; command?: string; cwd?: string; timeoutSeconds?: number } | null;
+      const body = (await request.json().catch(() => null)) as { id?: string; command?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, unknown> } | null;
       if (!body?.id || !ID.test(body.id)) return refuse("invalid_job_id", 400);
       if (typeof body.command !== "string" || !body.command.trim()) return refuse("invalid_command", 400);
       const hash = sha(body.command);
@@ -210,7 +214,8 @@ export function createComputerServer(input: ComputerConfig) {
       const seconds = Math.min(Math.max(Math.floor(body.timeoutSeconds ?? 600), 1), config.maxJobSeconds);
       const record: JobRecord = { id: body.id, commandHash: hash, state: "running", exitCode: null, pid: null, startedAt: new Date().toISOString(), finishedAt: null };
       await saveRecord(record);
-      await startJob(record, body.command, cwd, seconds);
+      const env = Object.fromEntries(COMMAND_ENV.flatMap((name) => (typeof body.env?.[name] === "string" ? [[name, body.env[name] as string]] : [])));
+      await startJob(record, body.command, cwd, seconds, env);
       return json({ ok: true, attached: false, job: await view((await readRecord(body.id)) ?? record) }, 201);
     }
 

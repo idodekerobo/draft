@@ -220,6 +220,18 @@ globalThis.fetch = async (url, init) => {
     expect(run.stderr).not.toContain("mcp-secret-value");
   });
 
+  it("uses a token sent with the command, without asking the backend", () => {
+    const run = runHelper({ DRAFT_GITHUB_TOKEN: "ghs_SENT", DRAFT_COMPUTER_JOB: "job-1" });
+    expect(run).toMatchObject({ exitCode: 0, stdout: "ghs_SENT", requests: [] });
+  });
+
+  it("tells Home's computer to connect GitHub when no token was sent", () => {
+    const run = runHelper({ DRAFT_COMPUTER_JOB: "job-1" });
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr).toContain("Connections > GitHub");
+    expect(run.requests).toEqual([]);
+  });
+
   it("keeps the routine path: the callback URL and the run token", () => {
     const run = runHelper({ DRAFT_CALLBACK_URL: "https://callback.draft.test/sandbox/callback", DRAFT_RUN_ID: RUN, DRAFT_RUN_TOKEN: "run-secret-value" });
     expect(run.exitCode).toBe(0);

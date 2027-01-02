@@ -171,3 +171,10 @@ bun run build:host
 sh -n src/sandbox/image/entrypoint.sh src/sandbox/image/configure-egress.sh src/sandbox/image/configure-open-egress.sh
 docker build src/sandbox/image
 ```
+
+## GitHub on Home's computer
+
+Home's computer has no Draft token, so it cannot ask for a GitHub token as a run does. The backend sends
+`DRAFT_GITHUB_TOKEN` with each command, and `draft-github-token` prints it for `git` and `gh`. The computer
+server accepts only that variable, and it is not saved with the job. The token can read and write the
+connected repositories. A stopped machine made from an older image is remade on the same volume.

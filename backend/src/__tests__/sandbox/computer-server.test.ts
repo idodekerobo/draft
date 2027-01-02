@@ -56,6 +56,12 @@ describe("the computer server", () => {
     expect(done.output).toContain("oops");
   });
 
+  it("gives a command only the variables it allows, and a git identity", async () => {
+    const s = server();
+    await call(s, "POST", "/jobs", { id: "job-envenvenv", command: 'echo "[$DRAFT_GITHUB_TOKEN][${NOT_ALLOWED:-}][$GIT_AUTHOR_NAME]"', env: { DRAFT_GITHUB_TOKEN: "tok", NOT_ALLOWED: "x" } });
+    expect((await finished(s, "job-envenvenv")).output).toContain("[tok][][Draft]");
+  });
+
   it("attaches to a known job id and never runs the command again, and refuses the id for another command", async () => {
     const s = server();
     const command = "echo run >> count.txt";
