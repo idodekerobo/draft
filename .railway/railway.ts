@@ -22,6 +22,8 @@ export default defineRailway(() => {
       FLY_APP_NAME: preserve(),
       FLY_REGION: preserve(),
       FLY_SANDBOX_IMAGE: preserve(),
+      GITHUB_APP_CLIENT_ID: preserve(),
+      GITHUB_APP_CLIENT_SECRET: preserve(),
       GITHUB_APP_ID: preserve(),
       GITHUB_APP_PRIVATE_KEY: preserve(),
       GITHUB_APP_SLUG: preserve(),
