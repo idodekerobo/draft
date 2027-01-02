@@ -25,12 +25,12 @@ afterEach(async () => {
   for (const provider of providers.splice(0)) await provider.dispose();
 });
 
-function setup(options: { owner?: () => Promise<boolean>; now?: () => number } = {}) {
+function setup(options: { owner?: () => Promise<boolean>; now?: () => number; image?: string } = {}) {
   const provider = new LocalProvider();
   providers.push(provider);
   const store = memoryStore();
   let owner = options.owner ?? (async () => true);
-  const computer = new HomeComputer({ provider, store, sessionId: "22222222-2222-4222-8222-222222222222", stillOwner: () => owner(), now: options.now, bootWaitMs: 5000, retryDelaysMs: [] });
+  const computer = new HomeComputer({ provider, store, sessionId: "22222222-2222-4222-8222-222222222222", stillOwner: () => owner(), now: options.now, image: options.image, bootWaitMs: 5000, retryDelaysMs: [] });
   return { provider, store, computer, setOwner: (next: () => Promise<boolean>) => (owner = next) };
 }
 
@@ -56,6 +56,20 @@ describe("Home's computer", () => {
     const again = await computer.client();
     expect((await again.client.readFile("keep.txt")).content).toBe("still here");
     expect(provider.calls.filter((call) => call === "create")).toHaveLength(1);
+  });
+
+  it("remakes a stopped machine from an older image on the same volume, and leaves a running one", async () => {
+    const { provider, computer, store } = setup({ image: "new" });
+    const first = await computer.client();
+    await first.client.writeFile("keep.txt", "kept", "k1");
+    store.binding = { ...store.binding!, image: "old" };
+    await computer.client();
+    expect(provider.calls.filter((call) => call === "create")).toHaveLength(1);
+    await provider.stop({ provider: "local", machine: store.binding!.machine, volume: null });
+    const next = await computer.client();
+    expect(provider.calls.filter((call) => call === "create")).toHaveLength(2);
+    expect(store.binding!.image).toBe("new");
+    expect((await next.client.readFile("keep.txt")).content).toBe("kept");
   });
 
   it("replaces a machine that is gone on the same volume, keeping its files and its generation", async () => {
