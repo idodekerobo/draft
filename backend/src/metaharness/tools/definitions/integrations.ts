@@ -22,6 +22,7 @@ const VERB_TOOL: Partial<Record<ConnectionVerb, string>> = { read: "connections.
 export const SERVICE_PROVIDERS = [...INTEGRATION_PROVIDERS, "gmail", "google_drive", "google_calendar"] as const;
 
 export interface IntegrationToolDeps {
+  github?: ConnectionAdapterDeps["github"];
   slack?: ConnectionAdapterDeps["slack"];
   slackChannels?: SlackChannelDeps;
   gmail?: ConnectionAdapterDeps["gmail"];
@@ -53,7 +54,7 @@ function scopeEvent(type: WorkspaceEventType, verb: "join" | "leave", input: { p
 }
 
 export function createIntegrationTools(client: SupabaseClient, deps: IntegrationToolDeps = {}) {
-  const adapters = createConnectionAdapters(client, { slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, calendar: deps.calendar, fireflies: deps.fireflies, granola: deps.granola, extra: deps.adapters });
+  const adapters = createConnectionAdapters(client, { github: deps.github, slack: deps.slack, slackChannels: deps.slackChannels, gmail: deps.gmail, drive: deps.drive, calendar: deps.calendar, fireflies: deps.fireflies, granola: deps.granola, extra: deps.adapters });
   const adapterOf = (provider: string) => adapters.find((adapter) => adapter.provider === provider);
   const adapterEvent = (verb: ConnectionVerb) => (input: { provider: string } & Record<string, unknown>, output: unknown) =>
     adapterOf(input.provider)?.event?.(verb, input, output) ?? null;
@@ -79,7 +80,7 @@ export function createIntegrationTools(client: SupabaseClient, deps: Integration
       cursor: z.string().min(1).optional().describe("With available: the nextCursor of the previous page."),
     }),
     providerOf: (input) => input.provider,
-    description: "The workspace's connections (GitHub, Slack, Linear, Fireflies, Granola, Claude Code): whether each is connected, what it brings in, which routine triggers and abilities it unlocks, how to connect it, and what you may do with it. `actions` lists each verb you may call with the fields it takes. For Slack, `channels` lists the channels the bot has joined. For Google Drive, available: true lists the folders and shared drives you could sync (id, name, synced), and the plain list shows the folders you sync. To see every public channel, pass provider \"slack\" and available: true: each channel has id, name, memberCount and joined, biggest first, and `nextCursor` (pass it as cursor for the next page) is null on the last page. Add query to search by name. Then connections.join, connections.read and connections.post take an id or #name.",
+    description: "The workspace's connections (GitHub, Slack, Linear, Fireflies, Granola, Claude Code): whether each is connected, what it brings in, which routine triggers and abilities it unlocks, how to connect it, and what you may do with it. `actions` lists each verb you may call with the fields it takes. For GitHub, `repositories` lists the connected repositories as owner/name. For Slack, `channels` lists the channels the bot has joined. For Google Drive, available: true lists the folders and shared drives you could sync (id, name, synced), and the plain list shows the folders you sync. To see every public channel, pass provider \"slack\" and available: true: each channel has id, name, memberCount and joined, biggest first, and `nextCursor` (pass it as cursor for the next page) is null on the last page. Add query to search by name. Then connections.join, connections.read and connections.post take an id or #name.",
     handler: async ({ caller, input }) => {
       const browsing = input.available === true;
       if (!browsing && (input.query !== undefined || input.limit !== undefined || input.cursor !== undefined)) {

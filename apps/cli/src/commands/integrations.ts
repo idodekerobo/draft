@@ -140,6 +140,9 @@ interface ToolIntegration {
   triggers: Array<{ event: string; label: string }>;
   abilities: string[];
   connect: { cli: string; mcp: string };
+  /** GitHub: the connected repositories, as owner/name. */
+  repositories?: string[];
+  repositoriesError?: string;
   actions?: Array<{ verb: string }>;
   channels?: Array<{ id: string; name: string }>;
   channelsError?: string;
@@ -234,6 +237,8 @@ function renderIntegrations(items: ToolIntegration[], flags: ListFlags = { avail
     if (item.abilities.length > 0) lines.push(`  lets routines: ${item.abilities.join("; ")}`);
     if (item.channels) lines.push(`  channels the bot has joined: ${item.channels.length ? item.channels.map((channel) => `#${channel.name}`).join(", ") : "none yet"}`);
     if (item.channelsError) lines.push(`  channels: ${item.channelsError}`);
+    if (item.repositories) lines.push(`  repositories: ${item.repositories.length ? item.repositories.join(", ") : "none"}`);
+    if (item.repositoriesError) lines.push(`  repositories: ${item.repositoriesError}`);
     lines.push(...renderAvailable(item, flags));
     const verbs = (item.actions ?? []).map((action) => action.verb).filter((verb) => verb !== "connect");
     if (verbs.length > 0) lines.push(`  you can: ${verbs.map((verb) => `draft connections ${verb} --provider ${cliProviderName(item.provider)}`).join(", ")}`);
