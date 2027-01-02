@@ -374,6 +374,10 @@ draft rooms list
 draft rooms read <room id> [--thread <message id>] [--before <seq>] [--limit <n>]
 draft rooms post <room id> --text "Demo is at 3." [--thread <message id>]
 
+# React to a message, or take your reaction back
+draft rooms post <room id> --react-to <message id> --emoji 👍
+draft rooms post <room id> --react-to <message id> --emoji 👍 --remove
+
 # Create a channel, a DM (one member) or a group chat (two or more)
 draft rooms create --channel launch
 draft rooms create --member <user id>
@@ -386,7 +390,9 @@ draft rooms post <room id> --file-id <file id>
 
 Member ids are under **People** in `draft rooms list` (`people` with `--json`). They are not the ids that `draft people find` prints. You are always added to a chat you create. Asking for a DM that exists returns it. A group chat does not: each call makes a new one. A room cannot be renamed, archived or have its members changed yet. If `create` fails without an answer, check `draft rooms list` before you run it again.
 
-A message you post from the CLI is shown as written by your agent. To post a short, pass `--metadata-file` and `--cover` to `draft files create`; see [MCP: Rooms](mcp.md#rooms).
+`--thread` says where a new message goes. `--react-to` says which message gets the reaction, including a reply. One call sends a message or a reaction, never both. Message ids come from `draft rooms read`, which also lists each message's reactions.
+
+A message or reaction you post from the CLI is shown as written by your agent. To post a short, pass `--metadata-file` and `--cover` to `draft files create`; see [MCP: Rooms](mcp.md#rooms).
 
 ## Webhooks
 

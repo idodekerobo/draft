@@ -105,6 +105,8 @@ When you add a concept, add it here first.
 - **Connection**: the user-facing word for a provider a person can connect; the linked account is stored in table `connections`.
 - **Room webhook**: a secret address that lets an outside server post into one channel. Table `room_webhooks`. Not a
   provider webhook, which brings in source items.
+- **Reaction**: an emoji a person or their agent adds to a room message. Stored on the message. It sends no push
+  notification and does not mark the room unread.
 - **Source item**: one piece of ingested content (a meeting, a message, a captured session). Table `source_items`.
 - **Synced Google Drive folder**: a Google Drive folder or shared drive a person chose; Draft syncs every native
   file in it into company context. One per folder per workspace; the connection that added it owns it. Table
