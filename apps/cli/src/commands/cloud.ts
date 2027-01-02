@@ -4,26 +4,49 @@ import { CredentialInputError, PosixCredentialReader } from "../integrations/cre
 import { EXIT_INTERRUPTED, EXIT_OPERATIONAL_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR, errorPayload, printJsonLine } from "../utils/json-output.ts";
 import { bold, dim, red } from "../utils/output.ts";
 
-export const CLOUD_HELP = `${bold("draft cloud")} — configure Draft's cloud sessions.
+export const CLOUD_HELP = `${bold("draft cloud")} — set up the machines Draft runs your workspace's agents on.
 
-usage: draft cloud env list [--json]
-       draft cloud env show <env> [--json]
-       draft cloud env create <env> [--destination <host:port>]... [--dockerfile-file <path>] [--json]
-       draft cloud env update <env> [--name <new>] [--destination <host:port>]... [--no-destinations] [--dockerfile-file <path> | --no-dockerfile] [--json]
-       draft cloud env delete <env> [--json]
-       draft cloud env vars set <env> <KEY>... [--json]
-       draft cloud env vars set <env> <KEY> --stdin [--json]
-       draft cloud env vars set <env> --from-file <path.env> [--json]
-       draft cloud env vars unset <env> <KEY>... [--json]
+usage: draft cloud env show [--json]
+       draft cloud env update [--setup-file <path> | --no-setup] [--package <name>]... [--no-packages]
+                              [--host <host:port>]... [--no-hosts] [--json]
+       draft cloud secrets set <NAME>... [--json]
+       draft cloud secrets set <NAME> --stdin [--json]
+       draft cloud secrets set --from-file <path.env> [--json]
+       draft cloud secrets unset <NAME>... [--json]
 
-A cloud environment is a workspace's env vars and allowed destinations for cloud sessions. Every workspace member
-can see and change it. Start a session with one: draft sessions start "<task>" --cloud-env <env>.
+A workspace has one cloud environment. It applies to every cloud session, Home's computer and routine run, and
+every member can change it. It has four parts:
 
-  --destination   A host:port a session may reach on the restricted network, for example db.example.com:5432.
-                  Repeat it for more. On update, the list given replaces the old one.
-  --dockerfile-file  Dockerfile text for a custom image. It is saved only: sessions still boot Draft's image.
-  vars set        Values are never shown again and never go on the command line: each KEY is asked for on a
-                  hidden prompt, --stdin reads one value from standard input, and --from-file reads KEY=VALUE lines.`;
+  Packages       apt packages (Debian bookworm) that Draft installs as root when a sandbox starts, for libraries
+                 and tools a normal user cannot install. A fresh machine installs them again, so each adds to start time.
+  Setup script   Bash that runs in each sandbox before the agent starts, to install CLIs and tools. It runs as a
+                 normal user with no root, so apt-get does not work here: install into "$HOME/.local/bin", which is on
+                 PATH. It has 5 minutes. It gets the secrets as env vars. It must be safe to run twice. Sessions
+                 and Home keep $HOME and run it again only when it changes; routines run it every time. If it
+                 fails, the sandbox still starts and the agent is told.
+  Allowed hosts  Extra host:port pairs a sandbox on the restricted network may reach. GitHub, npm, PyPI and
+                 the model providers are already allowed: env show --json lists them under built_in.
+  Secrets        Env vars. Agents see their names, and code in a sandbox can read them. No command prints a value.
+                 Change them from your own computer; an agent in a sandbox cannot.
+
+  --setup-file   File holding the whole setup script. It replaces the old one.
+  --package      Repeat for more. The list given replaces the old one.
+  --host         Repeat for more. The list given replaces the old one.
+  --stdin        Read one secret's value from standard input. Values never go on the command line.
+  --from-file    Read NAME=VALUE lines.
+
+example:
+  draft cloud env show
+  draft cloud env update --package ffmpeg --package jq --setup-file setup.sh
+  draft cloud secrets set SUPABASE_ACCESS_TOKEN      # asks for the value at a hidden prompt
+
+A setup script that installs the Supabase CLI:
+  set -euo pipefail
+  mkdir -p "$HOME/.local/bin"
+  if [ "$(supabase --version 2>/dev/null || true)" != "2.111.0" ]; then
+    curl -fsSL https://github.com/supabase/cli/releases/download/v2.111.0/supabase_linux_amd64.tar.gz \\
+      | tar -xz -C "$HOME/.local/bin" supabase
+  fi`;
 
 type Parsed = { positionals: string[]; values: Map<string, string[]>; flags: Set<string> };
 
@@ -68,36 +91,32 @@ async function readStdin(): Promise<string> {
 }
 
 interface EnvironmentView {
-  name: string;
+  setup_script: string;
   allowed_destinations: string[];
-  variables: Array<{ name: string }>;
-  image: { dockerfile: string | null };
+  system_packages: string[];
+  secrets: Array<{ name: string }>;
 }
 
 function printEnvironment(env: EnvironmentView): void {
-  console.log(bold(env.name));
-  console.log(`  destinations: ${env.allowed_destinations.length ? env.allowed_destinations.join(", ") : dim("none")}`);
-  console.log(`  variables:    ${env.variables.length ? env.variables.map((v) => v.name).join(", ") : dim("none")}`);
-  console.log(`  dockerfile:   ${env.image.dockerfile ? `${env.image.dockerfile.length} bytes (saved, not built)` : dim("none")}`);
+  console.log(`${bold("packages")}       ${env.system_packages?.length ? env.system_packages.join(", ") : dim("none")}`);
+  console.log(`${bold("allowed hosts")}  ${env.allowed_destinations.length ? env.allowed_destinations.join(", ") : dim("none")}`);
+  console.log(`${bold("secrets")}        ${env.secrets.length ? env.secrets.map((secret) => secret.name).join(", ") : dim("none")}`);
+  console.log(bold("setup script"));
+  console.log(env.setup_script.trimEnd() || dim("none"));
 }
 
 export async function runCloud(args: string[]): Promise<number> {
   const [area, sub, ...rest] = args;
-  if (!area || area === "--help" || area === "-h" || (area === "env" && (!sub || sub === "--help" || sub === "-h"))) {
+  if (!area || args.includes("--help") || args.includes("-h") || !sub) {
     console.log(CLOUD_HELP);
     return area ? EXIT_SUCCESS : EXIT_USAGE_ERROR;
   }
-  if (rest.includes("--help") || rest.includes("-h")) {
-    console.log(CLOUD_HELP);
-    return EXIT_SUCCESS;
-  }
   const json = args.includes("--json");
-  const command = `draft cloud ${area} ${sub ?? ""}`.trim();
+  const command = `draft cloud ${area} ${sub}`;
   const usage = (message: string) => {
     if (json) printJsonLine(errorPayload("invalid_usage", message)); else console.error(red(`${command}: ${message}`));
     return EXIT_USAGE_ERROR;
   };
-  if (area !== "env") return usage(`unknown area "${area}". Use env.`);
 
   const call = async (tool: string, input: unknown, show: (output: unknown) => void): Promise<number> => {
     const result: ToolCallResult = await callPersonTool(tool, input);
@@ -111,94 +130,68 @@ export async function runCloud(args: string[]): Promise<number> {
     return EXIT_SUCCESS;
   };
 
-  const readDockerfile = (path: string | undefined): string | undefined => (path === undefined ? undefined : readFileSync(path, "utf8"));
-
-  switch (sub) {
-    case "list": {
-      const p = parse(rest, [], []);
-      if (typeof p === "string" || p.positionals.length) return usage(typeof p === "string" ? p : "list takes no arguments");
-      return call("cloud.list_environments", {}, (out) => {
-        const list = out as EnvironmentView[];
-        if (!list.length) console.log(dim("No cloud environments. Create one with draft cloud env create <name>."));
-        for (const env of list) printEnvironment(env);
-      });
-    }
-    case "show": {
-      const p = parse(rest, [], []);
-      if (typeof p === "string" || p.positionals.length !== 1) return usage(typeof p === "string" ? p : "give one cloud environment");
-      return call("cloud.read_environment", { environment: p.positionals[0] }, (out) => printEnvironment(out as EnvironmentView));
-    }
-    case "create": {
-      const p = parse(rest, ["--destination", "--dockerfile-file"], []);
-      if (typeof p === "string" || p.positionals.length !== 1) return usage(typeof p === "string" ? p : "give the new cloud environment's name");
-      let dockerfile: string | undefined;
-      try { dockerfile = readDockerfile(p.values.get("--dockerfile-file")?.at(-1)); } catch { return usage("could not read the Dockerfile"); }
-      return call("cloud.create_environment", { name: p.positionals[0], destinations: p.values.get("--destination") ?? [], ...(dockerfile !== undefined ? { dockerfile } : {}) }, (out) => {
-        console.log(`Created ${bold((out as EnvironmentView).name)}. Add variables with draft cloud env vars set ${(out as EnvironmentView).name} KEY.`);
-      });
-    }
-    case "update": {
-      const p = parse(rest, ["--name", "--destination", "--dockerfile-file"], ["--no-destinations", "--no-dockerfile"]);
-      if (typeof p === "string" || p.positionals.length !== 1) return usage(typeof p === "string" ? p : "give one cloud environment");
-      if (p.flags.has("--no-destinations") && p.values.has("--destination")) return usage("use --destination or --no-destinations, not both");
-      if (p.flags.has("--no-dockerfile") && p.values.has("--dockerfile-file")) return usage("use --dockerfile-file or --no-dockerfile, not both");
-      let dockerfile: string | null | undefined = p.flags.has("--no-dockerfile") ? null : undefined;
-      try { dockerfile = readDockerfile(p.values.get("--dockerfile-file")?.at(-1)) ?? dockerfile; } catch { return usage("could not read the Dockerfile"); }
-      const destinations = p.flags.has("--no-destinations") ? [] : p.values.get("--destination");
-      const input = { environment: p.positionals[0], name: p.values.get("--name")?.at(-1), destinations, ...(dockerfile !== undefined ? { dockerfile } : {}) };
-      if (input.name === undefined && destinations === undefined && dockerfile === undefined) return usage("nothing to change");
-      return call("cloud.update_environment", input, (out) => printEnvironment(out as EnvironmentView));
-    }
-    case "delete": {
-      const p = parse(rest, [], []);
-      if (typeof p === "string" || p.positionals.length !== 1) return usage(typeof p === "string" ? p : "give one cloud environment");
-      return call("cloud.delete_environment", { environment: p.positionals[0] }, (out) => console.log(`Deleted ${bold((out as { name: string }).name)}.`));
-    }
-    case "vars": {
-      const [action, ...varArgs] = rest;
-      if (action === "unset") {
-        const p = parse(varArgs, [], []);
-        if (typeof p === "string" || p.positionals.length < 2) return usage(typeof p === "string" ? p : "give a cloud environment and at least one KEY");
-        const [environment, ...names] = p.positionals;
-        return call("cloud.unset_variables", { environment, names }, (out) => {
-          const unset = (out as { unset: string[] }).unset;
-          console.log(unset.length ? `Removed ${unset.join(", ")}.` : "No such variables.");
-        });
-      }
-      if (action !== "set") return usage("use vars set or vars unset");
-      const p = parse(varArgs, ["--from-file"], ["--stdin"]);
-      if (typeof p === "string" || p.positionals.length < 1) return usage(typeof p === "string" ? p : "give a cloud environment");
-      const [environment, ...names] = p.positionals;
-      const file = p.values.get("--from-file")?.at(-1);
-      let variables: Record<string, string>;
-      try {
-        if (file !== undefined) {
-          if (names.length || p.flags.has("--stdin")) return usage("--from-file takes no KEY and no --stdin");
-          variables = parseDotenv(readFileSync(file, "utf8"));
-        } else if (p.flags.has("--stdin")) {
-          if (names.length !== 1) return usage("--stdin reads the value of exactly one KEY");
-          variables = { [names[0]!]: await readStdin() };
-        } else {
-          if (!names.length) return usage("give at least one KEY, --stdin or --from-file");
-          const values = await new PosixCredentialReader().readHiddenValues(names.map((name) => `${name}:`), [
-            "These are hidden prompts: values are not shown on the screen.",
-            "Press Ctrl+C to cancel.",
-          ]);
-          variables = Object.fromEntries(names.map((name, i) => [name, values[i]!]));
-        }
-      } catch (error) {
-        if (error instanceof CredentialInputError && error.code === "interrupted") return EXIT_INTERRUPTED;
-        if (error instanceof CredentialInputError && error.code === "credential_input_required") return usage("no terminal to prompt on: use --stdin or --from-file");
-        // The error never quotes the input, so a value cannot reach the screen.
-        return usage(file !== undefined ? "could not read the file as KEY=VALUE lines" : "could not read the values");
-      }
-      if (!Object.keys(variables).length) return usage("no variables to set");
-      return call("cloud.set_variables", { environment, variables }, (out) => {
-        const result = out as { name: string; set: string[] };
-        console.log(`Set ${result.set.join(", ")} on ${bold(result.name)}. Sessions get them when they next start or wake.`);
-      });
-    }
-    default:
-      return usage(`unknown command${sub ? ` "${sub}"` : ""}. Use list, show, create, update, delete or vars.`);
+  if (area === "env" && sub === "show") {
+    const p = parse(rest, [], []);
+    if (typeof p === "string" || p.positionals.length) return usage(typeof p === "string" ? p : "show takes no arguments");
+    return call("cloud.read_environment", {}, (out) => printEnvironment(out as EnvironmentView));
   }
+
+  if (area === "env" && sub === "update") {
+    const p = parse(rest, ["--setup-file", "--host", "--package"], ["--no-setup", "--no-hosts", "--no-packages"]);
+    if (typeof p === "string" || p.positionals.length) return usage(typeof p === "string" ? p : "update takes only options");
+    if (p.flags.has("--no-setup") && p.values.has("--setup-file")) return usage("use --setup-file or --no-setup, not both");
+    if (p.flags.has("--no-hosts") && p.values.has("--host")) return usage("use --host or --no-hosts, not both");
+    if (p.flags.has("--no-packages") && p.values.has("--package")) return usage("use --package or --no-packages, not both");
+    const path = p.values.get("--setup-file")?.at(-1);
+    let setup_script: string | undefined = p.flags.has("--no-setup") ? "" : undefined;
+    try { if (path !== undefined) setup_script = readFileSync(path, "utf8"); } catch { return usage("could not read the setup file"); }
+    const allowed_destinations = p.flags.has("--no-hosts") ? [] : p.values.get("--host");
+    const system_packages = p.flags.has("--no-packages") ? [] : p.values.get("--package");
+    if (setup_script === undefined && allowed_destinations === undefined && system_packages === undefined) return usage("nothing to change");
+    return call("cloud.update_environment", { setup_script, system_packages, allowed_destinations }, (out) => printEnvironment(out as EnvironmentView));
+  }
+
+  if (area === "secrets" && sub === "unset") {
+    const p = parse(rest, [], []);
+    if (typeof p === "string" || !p.positionals.length) return usage(typeof p === "string" ? p : "give at least one NAME");
+    return call("cloud.unset_secrets", { names: p.positionals }, (out) => {
+      const unset = (out as { unset: string[] }).unset;
+      console.log(unset.length ? `Removed ${unset.join(", ")}.` : "No such secrets.");
+    });
+  }
+
+  if (area === "secrets" && sub === "set") {
+    const p = parse(rest, ["--from-file"], ["--stdin"]);
+    if (typeof p === "string") return usage(p);
+    const names = p.positionals;
+    const file = p.values.get("--from-file")?.at(-1);
+    let secrets: Record<string, string>;
+    try {
+      if (file !== undefined) {
+        if (names.length || p.flags.has("--stdin")) return usage("--from-file takes no NAME and no --stdin");
+        secrets = parseDotenv(readFileSync(file, "utf8"));
+      } else if (p.flags.has("--stdin")) {
+        if (names.length !== 1) return usage("--stdin reads the value of exactly one NAME");
+        secrets = { [names[0]!]: await readStdin() };
+      } else {
+        if (!names.length) return usage("give at least one NAME, --stdin or --from-file");
+        const values = await new PosixCredentialReader().readHiddenValues(names.map((name) => `${name}:`), [
+          "These are hidden prompts: values are not shown on the screen.",
+          "Press Ctrl+C to cancel.",
+        ]);
+        secrets = Object.fromEntries(names.map((name, i) => [name, values[i]!]));
+      }
+    } catch (error) {
+      if (error instanceof CredentialInputError && error.code === "interrupted") return EXIT_INTERRUPTED;
+      if (error instanceof CredentialInputError && error.code === "credential_input_required") return usage("no terminal to prompt on: use --stdin or --from-file");
+      // The error never quotes the input, so a value cannot reach the screen.
+      return usage(file !== undefined ? "could not read the file as NAME=VALUE lines" : "could not read the values");
+    }
+    if (!Object.keys(secrets).length) return usage("no secrets to set");
+    return call("cloud.set_secrets", { secrets }, (out) => {
+      console.log(`Set ${(out as { set: string[] }).set.join(", ")}. Sandboxes get them when they next start or wake.`);
+    });
+  }
+
+  return usage("unknown command. Use env show, env update, secrets set or secrets unset.");
 }

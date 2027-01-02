@@ -77,6 +77,7 @@ if (command === "--version" || command === "-v") {
       break;
     case "files":
       process.exitCode = await runFiles(rest);
+      break;
     case "cloud":
       process.exitCode = await runCloud(rest);
       break;

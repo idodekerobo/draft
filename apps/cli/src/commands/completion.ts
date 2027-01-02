@@ -67,10 +67,11 @@ _draft_completion() {
       connections:delete) flags="--provider --event-id --calendar-id --scope --email-guests --json" ;;
       activity:list) flags="--cursor --since --types --mine --json" ;;
       workspace:invite-link) flags="--json" ;;
-      cloud:env) flags="--destination --dockerfile-file --name --no-destinations --no-dockerfile --stdin --from-file --json --help" ;;
+      cloud:env) flags="--setup-file --no-setup --package --no-packages --host --no-hosts --json --help" ;;
+      cloud:secrets) flags="--stdin --from-file --json --help" ;;
       sessions:list) flags="--provider --since --until --limit --cursor --json" ;;
       sessions:read) flags="--after-seq --limit --json" ;;
-      sessions:start) flags="--name --team --harness --title --repo --branch --model --network --cloud-env --request-id --json --help" ;;
+      sessions:start) flags="--name --team --harness --title --repo --branch --model --network --request-id --json --help" ;;
       sessions:send) flags="--steer --watch --request-id --json --help" ;;
       sessions:inspect) flags="--reply-seq --reply-offset --reply-limit --json --help" ;;
       sessions:watch) flags="--json --help" ;;
@@ -114,14 +115,14 @@ _draft_completion() {
       return 0
       ;;
     cloud)
-      COMPREPLY=( $(compgen -W "env" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "env secrets" -- "\$cur") )
       return 0
       ;;
     env)
-      COMPREPLY=( $(compgen -W "list show create update delete vars" -- "\$cur") )
+      COMPREPLY=( $(compgen -W "show update" -- "\$cur") )
       return 0
       ;;
-    vars)
+    secrets)
       COMPREPLY=( $(compgen -W "set unset" -- "\$cur") )
       return 0
       ;;
@@ -211,7 +212,7 @@ _draft() {
         'routines:Manage routines'
         'activity:What the workspace agents have run'
         'workspace:Get a workspace invite link'
-        'cloud:Configure cloud environments for cloud sessions'
+        'cloud:Set up the machines your agents run on'
         'sources:Search and read cross-provider source evidence'
         'sessions:Manage coding session capture'
         'skills:Discover and manage the company skill marketplace'
@@ -288,9 +289,9 @@ _draft() {
           ;;
         cloud)
           if (( CURRENT == 3 )); then
-            local subcmds=('env:Cloud environments: env vars and destinations for cloud sessions')
+            local subcmds=('env:Packages, setup script and allowed hosts' 'secrets:Secrets given to sandboxes')
           else
-            local subcmds=('list:List cloud environments' 'show:Show one cloud environment' 'create:Create a cloud environment' 'update:Change a cloud environment' 'delete:Delete a cloud environment' 'vars:Set or unset variables')
+            local subcmds=('show:Show the cloud environment' 'update:Change packages, setup script or allowed hosts')
           fi
           _describe 'subcommand' subcmds
           ;;
