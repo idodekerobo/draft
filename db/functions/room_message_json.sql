@@ -18,6 +18,7 @@ as $$
     'body', p_message.body,
     'mentionedUserIds', to_jsonb(p_message.mentioned_user_ids),
     'metadata', p_message.metadata,
+    'reactions', p_message.reactions,
     'createdAt', p_message.created_at,
     'editedAt', p_message.edited_at,
     'files', coalesce((

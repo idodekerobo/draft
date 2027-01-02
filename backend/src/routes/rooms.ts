@@ -5,9 +5,10 @@ import { withAuth } from "../auth/withAuth";
 import { assertWorkspaceAccess } from "../auth/workspace-access";
 import { serviceClient } from "../db/client";
 import { recordRouteError } from "../errors/route-error";
+import { isEmoji } from "../rooms/emoji";
 import { RoomFileError, completeRoomFile, createRoomFile, roomFileUrls } from "../rooms/files";
 import { createRoomWebhook, listRoomWebhooks, listWebhookChannels, revokeRoomWebhook } from "../rooms/webhooks";
-import { RoomError, assertRoomReader, createRoom, editMessage, getRoom, listRooms, markRead, postMessage, readMessages, readThread, setRoomNotifyLevel, workspacePeople } from "../rooms/service";
+import { RoomError, assertRoomReader, createRoom, editMessage, getRoom, listRooms, markRead, postMessage, readMessages, readThread, setReaction, setRoomNotifyLevel, workspacePeople } from "../rooms/service";
 import { readBody } from "./sessions-live-shared";
 
 type Params<P extends string> = Bun.BunRequest<P>;
@@ -94,6 +95,16 @@ export const EDIT = roomRoute<"/workspaces/:id/rooms/:roomId/messages/:messageId
   if (!body.ok) return body.response;
   await assertRoomReader(serviceClient, workspaceId, userId, roomId);
   return Response.json({ ok: true, message: await editMessage(serviceClient, { roomId, messageId, userId, body: body.input.body, mentionedUserIds: body.input.mentionedUserIds }) });
+});
+
+const reactionBody = z.object({ emoji: z.string().max(32).refine(isEmoji), on: z.boolean() });
+export const REACT = roomRoute<"/workspaces/:id/rooms/:roomId/messages/:messageId/reactions">("room_reaction_failed", async (req, workspaceId, userId) => {
+  const { roomId, messageId } = req.params;
+  if (!isId(roomId) || !isId(messageId)) return refuse("message_not_found", 404);
+  const body = await parse(req, reactionBody);
+  if (!body.ok) return body.response;
+  await assertRoomReader(serviceClient, workspaceId, userId, roomId);
+  return Response.json({ ok: true, message: await setReaction(serviceClient, { roomId, messageId, userId, actorKind: "person", ...body.input }) });
 });
 
 export const REPLIES = roomRoute<"/workspaces/:id/rooms/:roomId/messages/:messageId/replies">("room_replies_failed", async (req, workspaceId, userId) => {

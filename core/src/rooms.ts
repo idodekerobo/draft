@@ -54,6 +54,16 @@ export function shortOf(file: RoomFile): ShortMetadata | null {
   return file.metadata.type === "short" && typeof file.metadata.title === "string" ? (file.metadata as unknown as ShortMetadata) : null;
 }
 
+/** One emoji on a message and who added it. An agent's is kept apart from the person it acts for. */
+export interface RoomReaction {
+  emoji: string;
+  userIds: string[];
+  agentUserIds: string[];
+}
+
+/** Offered first wherever a person reacts. */
+export const QUICK_REACTIONS: readonly string[] = ["👍", "👀", "✅", "❤️", "😂", "🎉"];
+
 /** A message as the API and live updates send it. */
 export interface RoomMessage {
   id: string;
@@ -68,6 +78,8 @@ export interface RoomMessage {
   body: string;
   /** People picked with `@`. Missing from an older backend. */
   mentionedUserIds?: string[];
+  /** In the order first used. Missing from an older backend. */
+  reactions?: RoomReaction[];
   metadata: Record<string, unknown>;
   createdAt: string;
   editedAt: string | null;
@@ -157,6 +169,7 @@ export const ROOM_ERRORS = {
   room_archived: 409,
   thread_full: 409,
   message_id_taken: 409,
+  reaction_limit: 409,
   name_taken: 409,
   file_not_ready: 409,
   name_required: 400,

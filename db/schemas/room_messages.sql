@@ -19,6 +19,10 @@ create table public.room_messages (
   metadata        jsonb not null default '{}'::jsonb,
   -- Picked in the app, never read from the text. Only people who could read the room when it was saved.
   mentioned_user_ids uuid[] not null default '{}',
+  -- [{"emoji","userIds","agentUserIds"}] in the order first used. Written only by set_room_message_reaction.
+  reactions       jsonb not null default '[]'::jsonb,
+  -- change_seq of the post or the last text edit. Reactions move change_seq only, so they rebuild no context.
+  content_change_seq bigint not null default 0,
   created_at      timestamptz not null default now(),
   edited_at       timestamptz,
   deleted_at      timestamptz,

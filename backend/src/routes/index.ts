@@ -122,6 +122,7 @@ export const routes = {
   "/workspaces/:id/rooms/:roomId/notify-level": { PATCH: withCors(rooms.NOTIFY_LEVEL), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages": { GET: withCors(rooms.MESSAGES), POST: withCors(rooms.POST), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages/:messageId": { PATCH: withCors(rooms.EDIT), OPTIONS },
+  "/workspaces/:id/rooms/:roomId/messages/:messageId/reactions": { POST: withCors(rooms.REACT), OPTIONS },
   "/workspaces/:id/rooms/:roomId/messages/:messageId/replies": { GET: withCors(rooms.REPLIES), OPTIONS },
   "/workspaces/:id/rooms/:roomId/files": { POST: withCors(rooms.FILE_CREATE), OPTIONS },
   "/workspaces/:id/rooms/:roomId/files/:fileId/complete": { POST: withCors(rooms.FILE_COMPLETE), OPTIONS },
