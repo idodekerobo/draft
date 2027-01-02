@@ -1,4 +1,5 @@
 import { watchMcpWake } from "./main/host/mcp-recovery";
+import { cloudEnvironmentRequest } from "./main/cloud-environment-api";
 import { roomsRequest } from "./main/rooms-api";
 import { desktopMcp, restoreDesktopMcp, withDesktopMcp } from "./main/host/mcp-runtime";
 import { folderOptionsFromBody, syncedFoldersFromBody } from "draft-core/integrations/google-drive-folders";
@@ -1004,6 +1005,7 @@ const rpc = BrowserView.defineRPC<AppRPCType>({
 
       listLiveSessions: () => listLiveSessions(),
       roomsRequest: (params) => roomsRequest(params),
+      cloudEnvironmentRequest: (params) => cloudEnvironmentRequest(params),
       getSessionStartOptions: () => getSessionStartOptions(),
 
       getLiveSessionView: ({ sessionId, query }) => getLiveSessionView(sessionId, query),

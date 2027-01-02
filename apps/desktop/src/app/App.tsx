@@ -17,6 +17,7 @@ import { ContextViewer } from "./components/views/ContextViewer";
 import { SettingsView } from "./components/views/SettingsView";
 import { ActivityView } from "./components/views/ActivityView";
 import { HomeScreen } from "./components/views/HomeScreen";
+import { CloudEnvironmentView } from "./components/views/CloudEnvironmentView";
 import { ConnectionsView } from "./components/views/ConnectionsView";
 import { RoutinesView } from "./components/views/RoutinesView";
 import { SessionsView } from "./components/views/SessionsView";
@@ -133,7 +134,7 @@ export function App() {
 
           <main className="content">
             {settingsOpen && !showOnboarding && (
-              <SettingsView onOpenFeedback={openFeedback} onOpenConnections={() => handleNavigate("connections")} />
+              <SettingsView onOpenFeedback={openFeedback} onOpenConnections={() => handleNavigate("connections")} onOpenCloudEnvironment={() => handleNavigate("cloud-environment")} />
             )}
             {!identityHydrated && <div className="activity"><div className="ui-page"><HomeSkeleton /></div></div>}
             {showOnboarding && (
@@ -165,6 +166,7 @@ export function App() {
                   />
                 </div>
                 {activeView === "home" && <HomeScreen onOpenSession={(id) => { handleNavigate("sessions"); setRequestedSessionId(id); }} onOpenConnections={() => handleNavigate("connections")} onOpenRoutines={() => handleNavigate("routines")} onOpenActivity={() => handleNavigate("activity")} />}
+                {activeView === "cloud-environment" && <CloudEnvironmentView onBack={() => handleNavigate("settings")} />}
                 {activeView === "connections" && <ConnectionsView onBack={() => handleNavigate("settings")} />}
                 {activityVisited.current && <div className="content__view" hidden={activeView !== "activity"}><ActivityView key={workspaceId ?? "signed-out"} onBack={() => handleNavigate("home")} onOpenRoutine={(id) => { handleNavigate("routines"); setActivityRoutineId(id); }} onFixInConnections={() => handleNavigate("connections")} /></div>}
                 {activeView === "routines" && <RoutinesView initialOpenId={activityRoutineId} onReconnect={() => handleNavigate("connections")} />}

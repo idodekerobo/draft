@@ -1,5 +1,6 @@
 import type { PushSettings } from "draft-core/push";
 import type { SessionViewQuery, SessionViewResponse } from "draft-core/live-sessions";
+import type { CloudEnvironmentRequestParams, CloudEnvironmentRequestResult } from "../main/cloud-environment-api";
 import type { RoomsRequestParams, RoomsRequestResult } from "../main/rooms-api";
 // desktop/src/rpc/schema.ts — typed IPC contract between Bun main process and renderer
 //
@@ -446,6 +447,9 @@ export type AppRPCType = {
 
       /** One request to a path under the workspace's rooms. */
       roomsRequest: { params: RoomsRequestParams; response: RoomsRequestResult };
+
+      /** One request to a path under the workspace's cloud environment. */
+      cloudEnvironmentRequest: { params: CloudEnvironmentRequestParams; response: CloudEnvironmentRequestResult };
 
       /** Events of one live session above `after`. */
       getLiveSessionView: { params: { sessionId: string; query: SessionViewQuery }; response: SessionViewResponse };

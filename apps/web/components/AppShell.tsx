@@ -19,7 +19,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hasUnseenContext = snapshot != null && seenContextVersion !== null && snapshot.versionNumber > seenContextVersion;
   useEffect(() => {
     const section = pathname.split("/")[1];
-    if (["rooms", "sessions", "routines", "activity", "context", "connections"].includes(section)) {
+    if (["rooms", "sessions", "routines", "activity", "context", "connections", "cloud-environment"].includes(section)) {
       try { sessionStorage.setItem(`draft.section.${workspaceId}.${section}`, pathname + window.location.search); } catch {}
     }
   }, [pathname, workspaceId]);

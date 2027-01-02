@@ -79,9 +79,10 @@ function BookCallButton() {
 interface SettingsViewProps {
   onOpenFeedback?: () => void;
   onOpenConnections: () => void;
+  onOpenCloudEnvironment: () => void;
 }
 
-export function SettingsView({ onOpenFeedback, onOpenConnections }: SettingsViewProps) {
+export function SettingsView({ onOpenFeedback, onOpenConnections, onOpenCloudEnvironment }: SettingsViewProps) {
   const [saveError, setSaveError]         = useState<string | null>(null);
   const [saveNotice, setSaveNotice]       = useState<string | null>(null);
   const [updateCheckState, setUpdateCheckState] = useState<"idle" | "checking" | "available" | "up-to-date" | "failed">("idle");
@@ -174,6 +175,9 @@ export function SettingsView({ onOpenFeedback, onOpenConnections }: SettingsView
         <nav className="settings__section" aria-label="Settings pages">
           <button type="button" className="ui-btn ui-settings__destination" onClick={onOpenConnections}>
             Connections <span aria-hidden="true">›</span>
+          </button>
+          <button type="button" className="ui-btn ui-settings__destination" onClick={onOpenCloudEnvironment}>
+            Cloud environment <span aria-hidden="true">›</span>
           </button>
         </nav>
 
