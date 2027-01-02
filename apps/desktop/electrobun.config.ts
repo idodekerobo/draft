@@ -29,7 +29,7 @@ export default {
   app: {
     name: "Draft",
     identifier: "us.draftai.draft-desktop",
-    version: "0.14.9",
+    version: "0.15.0",
   },
   release: {
     baseUrl: "https://github.com/idodekerobo/draft/releases/latest/download",
