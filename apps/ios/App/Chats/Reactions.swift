@@ -59,7 +59,7 @@ struct ReactionPills: View {
                 }
                 .modifier(Pill(isOn: mine))
                 .onTapGesture { react(reaction.emoji, !mine) }
-                .onLongPressGesture(minimumDuration: 0.35) { showNames() }
+                .modifier(HoldAction(scale: 0.9) { showNames() })
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(mine ? [.isButton, .isSelected] : .isButton)
                 .accessibilityLabel("\(reaction.emoji), \(reaction.count) \(reaction.count == 1 ? "reaction" : "reactions"): \(index < names.count ? names[index] : "")")

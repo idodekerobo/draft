@@ -151,9 +151,10 @@ private struct MessageRow: View {
         }
         .foregroundStyle(Color(.textPrimary))
         .padding(.horizontal, 16).padding(.top, row.isGrouped ? 2 : 8).padding(.bottom, 2)
-        .background(Color(.background)).contentShape(.rect)
+        .contentShape(.rect)
         .onTapGesture { actions.openThread?(message) }
-        .onLongPressGesture(minimumDuration: 0.35) { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); actions.showMenu(message) }
+        .modifier(HoldAction(fill: Color(.surface)) { actions.showMenu(message) })
+        .background(Color(.background))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("message")
         .accessibilityAction(named: "More actions") { actions.showMenu(message) }

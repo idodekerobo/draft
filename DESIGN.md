@@ -82,6 +82,7 @@ The app in `apps/ios` follows this document with native SwiftUI parts. Colors, w
 - **Type:** use the system text styles, so text grows with the person's setting. The pixel sizes above are for web and desktop.
 - **Corners:** use 10px for controls and 14px for cards. System lists keep their own shape.
 - **Press:** buttons Draft draws shrink to 0.98 in 120ms, through the styles in `App/Common/Look.swift`. With reduced motion they only fade.
+- **Press and hold:** what can be held shows it at once. A message lights up and draws in while the finger is down (`HoldAction`).
 - **Skeletons:** build them from the bones in `App/Common/Skeletons.swift`. They pulse instead of shimmer, and appear after 150ms so a quick answer shows none. Spinners are for actions, such as opening a file, and for older items at the end of a list.
 - **Saved content:** a page shows what it last had and refreshes behind it. Chats and Home chat are saved on the phone. Pages under More stay in memory until sign-out.
 - **Instant changes:** show a change at once when it is easy to undo and rarely fails, such as a routine switch or a message. Put it back and say why when the save fails. A decision, such as approving a person, waits for the server.
