@@ -97,7 +97,7 @@ export const routes = {
   "/workspaces/:id/source-items": { POST: sourceItems.POST },
   "/workspaces/:id/github/install-sessions": { POST: withCors(githubInstall.createPOST), OPTIONS },
   "/workspaces/:id/github/install-sessions/:code": { GET: withCors(githubInstall.pollGET), OPTIONS },
-  "/workspaces/github/callback": { GET: githubCallback.GET },
+  "/workspaces/github/callback": { GET: githubCallback.GET, POST: githubCallback.POST },
   "/workspaces/:id/google/connect-sessions": { POST: withCors(googleConnect.createPOST), OPTIONS },
   "/workspaces/:id/google/connect-sessions/:code": { GET: withCors(googleConnect.pollGET), OPTIONS },
   "/workspaces/google/callback": { GET: googleCallback.GET },

@@ -10,7 +10,16 @@ interface PendingInstallSession {
   workspaceId: string;
   userId?: string;
   createdAt: number;
+  codeVerifier: string;
+  sentToInstall?: boolean;
+  confirmation?: InstallConfirmation;
   result?: GithubInstallSessionResult;
+}
+
+export interface InstallConfirmation {
+  /** Known only to the browser that signed in to GitHub. Whoever started the session knows `state`, not this. */
+  token: string;
+  installationIds: string[];
 }
 
 export type InstallSessionState =
@@ -38,11 +47,43 @@ export function createInstallSession(workspaceId: string, userId?: string): stri
   for (let attempt = 0; attempt < 10; attempt++) {
     const code = randomBytes(16).toString("hex");
     if (!pending.has(code)) {
-      pending.set(code, { workspaceId, ...(userId ? { userId } : {}), createdAt: now() });
+      pending.set(code, {
+        workspaceId,
+        ...(userId ? { userId } : {}),
+        createdAt: now(),
+        codeVerifier: randomBytes(32).toString("base64url"),
+      });
       return code;
     }
   }
   throw new Error("unable_to_allocate_install_session_code");
+}
+
+export function getInstallCodeVerifier(code: string): string | undefined {
+  sweepExpired();
+  return pending.get(code)?.codeVerifier;
+}
+
+export function markSentToInstall(code: string): void {
+  const entry = pending.get(code);
+  if (entry) entry.sentToInstall = true;
+}
+
+export function wasSentToInstall(code: string): boolean {
+  return pending.get(code)?.sentToInstall === true;
+}
+
+export function offerInstallations(code: string, installationIds: string[]): string {
+  const token = randomBytes(32).toString("base64url");
+  const entry = pending.get(code);
+  if (entry) entry.confirmation = { token, installationIds };
+  return token;
+}
+
+export function isOfferedInstallation(code: string, token: string, installationId: string): boolean {
+  sweepExpired();
+  const confirmation = pending.get(code)?.confirmation;
+  return !!confirmation && confirmation.token === token && confirmation.installationIds.includes(installationId);
 }
 
 // The first terminal result wins; later callbacks cannot overwrite it.
